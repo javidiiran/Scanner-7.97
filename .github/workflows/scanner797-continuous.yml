@@ -1,6 +1,3 @@
-BACKUP OF .github/workflows/scanner797-continuous.yml FROM main
-Original blob SHA: 5b26b52a1a05a7d2d9098cf67811e32f7381f54f
-
 name: Scanner 7.97 Continuous Runner
 
 on:
