@@ -3017,10 +3017,10 @@ def _self_test() -> None:
     assert not _rsi_is_fatigued(70.0, "BUY")
     assert _rsi_is_fatigued(29.99, "SELL")
     assert not _rsi_is_fatigued(30.0, "SELL")
-    assert _ratings_conflict("BUY", {"5m":"SELL", "15m":"BUY", "30m":"BUY", "1h":"BUY"}) == []
-    assert _ratings_conflict("BUY", {"5m":"SELL", "15m":"NEUTRAL", "30m":"BUY", "1h":"BUY"}) == ["15m"]
-    assert _ratings_conflict("SELL", {"5m":"BUY", "15m":"SELL", "30m":"SELL", "1h":"BUY"}) == ["1h"]
-    assert _ratings_conflict("BUY", {"5m":"SELL", "15m":"BUY", "30m":"BUY", "1h":"N/A"}) == ["1h"]
+    assert _ratings_conflict("BUY", {"5m":"SELL", "15m":"BUY", "30m":"BUY", "1h":"BUY"}) == ["5m"]
+    assert _ratings_conflict("BUY", {"5m":"SELL", "15m":"NEUTRAL", "30m":"BUY", "1h":"BUY"}) == ["5m", "15m"]
+    assert _ratings_conflict("SELL", {"5m":"BUY", "15m":"SELL", "30m":"SELL", "1h":"BUY"}) == ["5m"]
+    assert _ratings_conflict("BUY", {"5m":"SELL", "15m":"BUY", "30m":"BUY", "1h":"N/A"}) == ["5m"]
     assert _btc_ratings_consensus({"5m":"SELL","15m":"BUY","30m":"BUY","1h":"BUY"}) == "BUY"
     assert _btc_ratings_consensus({"5m":"BUY","15m":"SELL","30m":"SELL","1h":"SELL"}) == "SELL"
     assert _btc_ratings_consensus({"5m":"SELL","15m":"BUY","30m":"SELL","1h":"BUY"}) is None
