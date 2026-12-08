@@ -2590,6 +2590,7 @@ def run(manual_report: bool = False) -> int:
             continue
         # All post-initial filters are rechecked after RSI returns to the allowed zone.
         if not _sqzmom_15m_confirms(data.get("sqz15_color"), direction):
+            stage_counts["sqzmom15_rejected"] += 1
             pending_rsi.pop(symbol, None)
             continue
         passed, metrics = _downstream_filters(data, direction)
@@ -2816,6 +2817,7 @@ def run(manual_report: bool = False) -> int:
         f"\nTechnical Ratings rejected: {stage_counts['technical_rating_rejected']}"
         f"\nFinal signals this cycle: {len(final_signals)}"
         "\nCounts are per scan cycle; pending counts are current live queues."
+        "\nA symbol may fail more than one filter, so filter rejection counts can overlap."
     )
     if not ordered and not initial_status_report_sent:
         message = "🟦 INITIAL START / BASKET STATUS REPORT — NO SIGNALS YET\n\n" + message
