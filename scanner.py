@@ -1906,6 +1906,7 @@ def _downstream_filters(bundle: dict[str, Any], direction: str) -> tuple[bool, d
     exhaustion = exhaustion_blocks_signal(c15, direction)
     ok = adx_ok and macd_ok and not exhaustion
     return ok, {"adx_5m":round(a5,4) if a5 is not None else None,
+                "adx_blocked":not adx_ok, "impulse_1h_blocked":not macd_ok,
                 "adx_15m":round(a15,4) if a15 is not None else None,
                 "macd_1h_direction":impulse or "N/A",
                 "macd_15m_direction":impulse_macd_direction(c15) or "N/A",
@@ -2501,7 +2502,14 @@ def run(manual_report: bool = False) -> int:
             "er": round(float(er_1h) * 100.0, 2) if er_1h is not None else None,
         }
 
-    stage_counts = {"sqzmom5_events":0, "sqzmom15_confirmed":0, "downstream_passed":0, "rsi_delayed":0, "final_impulse_confirmed":0, "technical_rating_rejected":0}
+    stage_counts = {
+        "sqzmom5_events": 0, "sqzmom15_confirmed": 0, "sqzmom15_rejected": 0,
+        "adx_rejected": 0, "impulse1h_rejected": 0, "exhaustion_rejected": 0,
+        "downstream_passed": 0, "rsi_delayed": 0, "rsi_expired": 0,
+        "final15_waiting": 0, "final15_expired": 0, "final_impulse_confirmed": 0,
+        "cooldown_blocked": 0, "technical_rating_rejected": 0,
+        "data_errors": errors, "symbols_scanned": len(symbols),
+    }
 
     # 1) A 5m SQZMOM event is admitted only once per newly closed 5m candle.
     for symbol, data in bundles.items():
@@ -2541,10 +2549,17 @@ def run(manual_report: bool = False) -> int:
             continue
         direction = entry.get("direction")
         if not _sqzmom_15m_confirms(data.get("sqz15_color"), direction):
+            stage_counts["sqzmom15_rejected"] += 1
             continue
         stage_counts["sqzmom15_confirmed"] += 1
         pending15.pop(symbol, None)
         passed, metrics = _downstream_filters(data, direction)
+        if metrics.get("adx_blocked"):
+            stage_counts["adx_rejected"] += 1
+        if metrics.get("impulse_1h_blocked"):
+            stage_counts["impulse1h_rejected"] += 1
+        if metrics.get("exhaustion_blocked"):
+            stage_counts["exhaustion_rejected"] += 1
         if not passed:
             continue
         stage_counts["downstream_passed"] += 1
@@ -2564,6 +2579,7 @@ def run(manual_report: bool = False) -> int:
         data = bundles.get(symbol)
         if now_ms >= int(entry.get("expires_at", 0)):
             pending_rsi.pop(symbol, None)
+            stage_counts["rsi_expired"] += 1
             continue
         if symbol not in signal_symbols:
             continue
@@ -2578,6 +2594,12 @@ def run(manual_report: bool = False) -> int:
             continue
         passed, metrics = _downstream_filters(data, direction)
         pending_rsi.pop(symbol, None)
+        if metrics.get("adx_blocked"):
+            stage_counts["adx_rejected"] += 1
+        if metrics.get("impulse_1h_blocked"):
+            stage_counts["impulse1h_rejected"] += 1
+        if metrics.get("exhaustion_blocked"):
+            stage_counts["exhaustion_rejected"] += 1
         if not passed:
             continue
         stage_counts["downstream_passed"] += 1
@@ -2614,6 +2636,7 @@ def run(manual_report: bool = False) -> int:
             continue
         if now_ms >= expires_at:
             pending_final.pop(symbol, None)
+            stage_counts["final15_expired"] += 1
             LOG.info("Final 15m Impulse wait expired: %s %s", symbol, entry.get("direction"))
             continue
         if symbol not in signal_symbols:
@@ -2632,6 +2655,7 @@ def run(manual_report: bool = False) -> int:
         impulse_15m_direction = data.get("macd_15m_direction")
         if impulse_15m_direction != direction:
             entry["ready"] = False
+            stage_counts["final15_waiting"] += 1
             LOG.info("Final 15m Impulse not aligned yet: %s signal=%s 15m=%s",
                      symbol, direction, impulse_15m_direction or "N/A")
             continue
@@ -2648,7 +2672,9 @@ def run(manual_report: bool = False) -> int:
     # 5) Final gate: each signal symbol, including BTC and XAUT, must pass
     #    its own All Technical Ratings on all three closed timeframes.
     #    No asset's direction or ratings gate another asset.
-    final_signals = _filter_signals_by_cooldown(list(final_candidates.values()), cooldowns)
+    candidates_before_cooldown = list(final_candidates.values())
+    final_signals = _filter_signals_by_cooldown(candidates_before_cooldown, cooldowns)
+    stage_counts["cooldown_blocked"] = len(candidates_before_cooldown) - len(final_signals)
     rating_symbols = [btc_symbol] + [item["symbol"] for item in final_signals]
     ratings = fetch_technical_ratings(rating_symbols, bundles=bundles)
     aligned_signals: list[dict[str, Any]] = []
@@ -2679,6 +2705,19 @@ def run(manual_report: bool = False) -> int:
     btc_adx_15m = btc_adx_series[-1] if btc_adx_series else None
     btc_er_15m = _timeframe_efficiency_ratio(btc_c15_for_gate) if btc_c15_for_gate else None
 
+    stage_counts["pending_15m"] = sum(
+        1 for entry in pending15.values()
+        if isinstance(entry, dict) and int(entry.get("expires_at", 0) or 0) > now_ms
+    )
+    stage_counts["pending_rsi"] = sum(
+        1 for entry in pending_rsi.values()
+        if isinstance(entry, dict) and int(entry.get("expires_at", 0) or 0) > now_ms
+    )
+    stage_counts["pending_final15"] = sum(
+        1 for entry in pending_final.values()
+        if isinstance(entry, dict) and int(entry.get("expires_at", 0) or 0) > now_ms
+    )
+    stage_counts["data_errors"] = errors
     LOG.info("Signal pipeline this cycle: %s", stage_counts)
     # Use a separate visibility marker so the one-time status report is resent
     # once after changing delivery order; preserve the older state marker.
@@ -2754,6 +2793,30 @@ def run(manual_report: bool = False) -> int:
                             if scanner_state.get("daily_signal_count_tehran_date") == today_tehran else 0)
     projected_daily_count = previous_daily_count + len(ordered)
     message += "\n\nSignals recorded today (Tehran): " + str(projected_daily_count)
+    message += (
+        "\n\n📊 FILTER EXCLUSION COUNTS — THIS SCAN CYCLE"
+        f"\nUnique symbols scanned: {stage_counts['symbols_scanned']}"
+        f"\nData errors / skipped this cycle: {stage_counts['data_errors']}"
+        f"\nNew 5m SQZMOM candidates: {stage_counts['sqzmom5_events']}"
+        f"\n15m SQZMOM rejected: {stage_counts['sqzmom15_rejected']}"
+        f" | confirmed: {stage_counts['sqzmom15_confirmed']}"
+        f" | still pending: {stage_counts['pending_15m']}"
+        f"\nADX 5m+15m rejected: {stage_counts['adx_rejected']}"
+        f"\n1h Impulse MACD rejected: {stage_counts['impulse1h_rejected']}"
+        f"\n15m trend exhaustion rejected: {stage_counts['exhaustion_rejected']}"
+        f"\nPassed downstream filters: {stage_counts['downstream_passed']}"
+        f"\n1h RSI delayed: {stage_counts['rsi_delayed']}"
+        f" | expired: {stage_counts['rsi_expired']}"
+        f" | pending: {stage_counts['pending_rsi']}"
+        f"\nFinal 15m Impulse waiting: {stage_counts['final15_waiting']}"
+        f" | expired: {stage_counts['final15_expired']}"
+        f" | confirmed: {stage_counts['final_impulse_confirmed']}"
+        f" | pending: {stage_counts['pending_final15']}"
+        f"\n60m cooldown blocked: {stage_counts['cooldown_blocked']}"
+        f"\nTechnical Ratings rejected: {stage_counts['technical_rating_rejected']}"
+        f"\nFinal signals this cycle: {len(final_signals)}"
+        "\nCounts are per scan cycle; pending counts are current live queues."
+    )
     if not ordered and not initial_status_report_sent:
         message = "🟦 INITIAL START / BASKET STATUS REPORT — NO SIGNALS YET\n\n" + message
 
