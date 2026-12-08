@@ -922,9 +922,10 @@ def load_state() -> dict:
     defaults = {"last_stale_fingerprint":None,"signal_cooldowns_until":{},
         "pending_sqzmom15":{},"pending_rsi_fatigue":{},"pending_final_impulse5":{},"last_initial_sqzmom5_candle":{},
         "report_date_tehran":None,"report_counter_tehran":0,
-        "daily_basket_date_tehran":None,"daily_basket":[],"daily_basket_complete":False,
+        "basket_hour_utc":None,"daily_basket":[],"daily_basket_complete":False,
         "daily_trend_basket":[],"daily_trend_basket_complete":False,
         "daily_mover_basket":[],"daily_mover_basket_complete":False,
+        "daily_mover_basket_hour_utc":None,
         "daily_mover_changes":{},
         "daily_strength_metrics":{},"permanently_excluded_symbols":[],
         "initial_status_report_sent":False,"initial_status_report_visible_sent":False,
@@ -3036,6 +3037,7 @@ def _self_test() -> None:
     assert number == 1 and len(today) == 10
 
     # Incomplete hourly baskets keep available symbols active and retry next cycle.
+    selected_test_basket = [f"PF_TEST{i}USD" for i in range(10)]
     retry_state = {}
     incomplete, _, _, _ = _get_or_build_hourly_baskets(
         retry_state, "2026-12-06T08:00Z",
