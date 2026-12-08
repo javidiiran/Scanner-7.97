@@ -840,20 +840,27 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         weekly_value = weekly_changes.get(symbol)
         strength_lines.append(basket_row(symbol, weekly_value))
     hourly_ranked = []
-    for symbol in set(weekly_basket) | set(strength_basket) | set(daily_mover_basket):
+    hourly_symbols = set(weekly_basket) | set(strength_basket) | set(daily_mover_basket)
+    for symbol in hourly_symbols:
         values = hourly_basket_metrics.get(symbol, {})
         if not isinstance(values, dict):
-            continue
+            values = {}
         score = values.get("hourly_score")
-        if score is not None:
-            hourly_ranked.append((symbol, values, float(score)))
-    hourly_ranked.sort(key=lambda item: (-item[2], item[0]))
+        numeric_score = float(score) if score is not None else None
+        hourly_ranked.append((symbol, values, numeric_score))
+    # Report every member of the monitored baskets: valid scores first (highest
+    # to lowest), followed by symbols whose hourly ADX/ER data is unavailable.
+    hourly_ranked.sort(key=lambda item: (
+        item[2] is None,
+        -(item[2] if item[2] is not None else 0.0),
+        item[0],
+    ))
     hourly_metric_lines = [
         f"{symbol.translate(bold_symbol_table)} | "
         f"ADX 1h {fmt_num(values.get('adx'))} | "
         f"ER 1h {fmt_num(values.get('er'))}{'%' if values.get('er') is not None else ''} | "
         f"ADX+ER score {fmt_num(score)}"
-        for symbol, values, score in hourly_ranked[:10]
+        for symbol, values, score in hourly_ranked
     ]
     basket_lines = [
         "", "━━ DAILY BASKETS ━━",
@@ -866,7 +873,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         "DAILY ADX+ER — TOP 10 (INDEPENDENT)",
         "\n".join(strength_lines) if strength_lines else "N/A",
         "",
-        "HOURLY ADX+ER — TOP 10 BY COMBINED SCORE (INFO ONLY)",
+        "HOURLY ADX+ER — ALL BASKET MEMBERS RANKED BY SCORE (INFO ONLY)",
         "\n".join(hourly_metric_lines) if hourly_metric_lines else "N/A",
         "",
         "24H +5 — TOP DAILY GAINERS",
@@ -3148,7 +3155,7 @@ def _self_test() -> None:
         weekly_basket=["PF_TEST1USD"], strength_basket=["PF_TEST1USD"],
         daily_mover_basket=["PF_TEST2USD"],
     )
-    assert "HOURLY ADX+ER — TOP 10 BY COMBINED SCORE (INFO ONLY)" in hourly_test_report
+    assert "HOURLY ADX+ER — ALL BASKET MEMBERS RANKED BY SCORE (INFO ONLY)" in hourly_test_report
     assert "ADX 1h 31.25 | ER 1h 72.50% | ADX+ER score 51.88" in hourly_test_report
     assert "ADX 1h N/A | ER 1h N/A" in hourly_test_report
     assert report.index("DAILY ADX+ER — TOP 10 (INDEPENDENT)") < report.index("24H +5 — TOP DAILY GAINERS")
