@@ -904,7 +904,7 @@ def load_state() -> dict:
             "last_stale_fingerprint":None, "signal_cooldowns_until":{},
             "pending_sqzmom15":{}, "pending_rsi_fatigue":{},
             "pending_final_impulse5":{}, "last_initial_sqzmom5_candle":{}, "report_date_tehran":None,
-            "report_counter_tehran":0, "daily_basket_date_tehran":None,
+            "report_counter_tehran":0, "basket_hour_utc":None, "daily_mover_basket_hour_utc":None,
             "daily_basket":[], "daily_basket_complete":False,
             "daily_trend_basket":[], "daily_trend_basket_complete":False,
             "daily_mover_basket":[], "daily_mover_basket_complete":False,
@@ -2136,28 +2136,36 @@ def build_daily_mover_basket(
     return selected, changes
 
 
-def _get_or_build_daily_mover_basket(
-    scanner_state: dict[str, Any], today_tehran: str, build_basket,
+def _get_or_build_hourly_mover_basket(
+    scanner_state: dict[str, Any], utc_hour_slot: str, build_basket,
 ) -> tuple[list[str], dict[str, float], bool]:
-    """Refresh the independent 24h top-mover basket on every scan cycle."""
+    """Lock the independent 24h top-mover basket per UTC hour; retry incomplete lists."""
     excluded = {str(x).upper() for x in scanner_state.get("permanently_excluded_symbols", [])}
     previous_basket = [str(x).upper() for x in scanner_state.get("daily_mover_basket", [])
                        if isinstance(x, str) and str(x).upper() not in excluded]
     previous_changes = scanner_state.get("daily_mover_changes", {})
+    if (scanner_state.get("daily_mover_basket_hour_utc") == utc_hour_slot
+            and scanner_state.get("daily_mover_basket_complete") is True
+            and len(previous_basket) == 10):
+        return previous_basket, previous_changes if isinstance(previous_changes, dict) else {}, True
     try:
         built, built_changes = build_basket()
-        # Re-rank every cycle from current 24h changes. Exclusions are permanent;
-        # overlaps with weekly/ADX+ER baskets remain independent memberships.
+        # Rank once per UTC hour. Incomplete selections retry next scan cycle;
+        # complete selections remain locked until the next UTC hour.
         basket = [str(x).upper() for x in built
                   if str(x).strip() and str(x).upper() not in excluded][:10]
         complete = len(basket) == 10
         scanner_state["daily_mover_basket"] = basket
         scanner_state["daily_mover_basket_complete"] = complete
+        scanner_state["daily_mover_basket_hour_utc"] = utc_hour_slot
         scanner_state["daily_mover_changes"] = {
             str(k).upper(): float(v) for k, v in (built_changes or {}).items() if v is not None
         }
         if not complete:
-            LOG.warning("24h mover basket currently incomplete (%d/10); available symbols remain active and ranking refreshes next cycle", len(basket))
+            LOG.warning("24h mover basket incomplete (%d/10) for UTC hour %s; available symbols remain active and selection retries next cycle",
+                        len(basket), utc_hour_slot)
+        else:
+            LOG.info("24h mover basket locked for UTC hour %s: %s", utc_hour_slot, ",".join(basket))
         return basket, scanner_state["daily_mover_changes"], complete
     except Exception as exc:
         # A transient ticker/instrument failure must not empty a working basket.
@@ -2258,21 +2266,22 @@ def build_weekly_and_strength_baskets(
     return weekly_basket, strength_basket, strength_metrics
 
 
-def _get_or_build_daily_baskets(
-    scanner_state: dict[str, Any], today_tehran: str, build_baskets,
+def _get_or_build_hourly_baskets(
+    scanner_state: dict[str, Any], utc_hour_slot: str, build_baskets,
 ) -> tuple[list[str], list[str], bool, bool]:
-    """Maintain weekly and ADX+ER baskets independently; each freezes at its own target size."""
-    if scanner_state.get("daily_basket_date_tehran") != today_tehran:
-        scanner_state["daily_basket_date_tehran"] = today_tehran
+    """Build weekly and ADX+ER baskets once per UTC hour; retry incomplete lists each cycle."""
+    if scanner_state.get("basket_hour_utc") != utc_hour_slot:
+        scanner_state["basket_hour_utc"] = utc_hour_slot
         scanner_state["daily_basket"] = []
         scanner_state["daily_basket_complete"] = False
         scanner_state["daily_trend_basket"] = []
         scanner_state["daily_trend_basket_complete"] = False
         scanner_state["daily_mover_basket"] = []
         scanner_state["daily_mover_basket_complete"] = False
+        scanner_state["daily_mover_basket_hour_utc"] = None
         scanner_state["daily_mover_changes"] = {}
         scanner_state["daily_strength_metrics"] = {}
-        LOG.info("Tehran trading day changed to %s; all independent baskets reset", today_tehran)
+        LOG.info("UTC hourly basket slot changed to %s; all independent baskets reset", utc_hour_slot)
 
     # One-time migration: rebuild only the ADX+ER list under the independent
     # selection rule; keep the already-locked weekly gainers/losers unchanged.
@@ -2313,7 +2322,7 @@ def _get_or_build_daily_baskets(
         if isinstance(metrics, dict):
             scanner_state["daily_strength_metrics"] = metrics
         LOG.info(
-            "Independent Tehran baskets: weekly=%d/10 (%s), ADX+ER=%d/10 (%s); union=%d",
+            "Independent UTC-hour baskets: weekly=%d/10 (%s), ADX+ER=%d/10 (%s); union=%d",
             len(weekly), "locked" if weekly_complete else "retrying",
             len(trend), "locked" if trend_complete else "retrying",
             len(set(weekly) | set(trend)),
@@ -2323,44 +2332,6 @@ def _get_or_build_daily_baskets(
         scanner_state["daily_basket"] = weekly
         scanner_state["daily_trend_basket"] = trend
     return weekly, trend, weekly_complete, trend_complete
-
-
-def _get_or_build_daily_basket(scanner_state: dict[str, Any], today_tehran: str,
-                              build_basket) -> tuple[list[str], bool]:
-    """Retry an incomplete basket each cycle; freeze it only when all ten exist."""
-    if scanner_state.get("daily_basket_date_tehran") != today_tehran:
-        scanner_state["daily_basket_date_tehran"] = today_tehran
-        scanner_state["daily_basket"] = []
-        scanner_state["daily_basket_complete"] = False
-        LOG.info("Tehran trading day changed to %s; daily basket reset", today_tehran)
-
-    excluded = {str(x).upper() for x in scanner_state.get("permanently_excluded_symbols", [])}
-    if scanner_state.get("daily_basket_complete") is True:
-        basket = [str(x).upper() for x in scanner_state.get("daily_basket", [])
-                  if isinstance(x, str) and str(x).upper() not in excluded]
-        return basket, len(basket) == 10 and len(set(basket)) == 10
-
-    try:
-        selected = [str(x).upper() for x in build_basket()]
-        selected = list(dict.fromkeys(x for x in selected if x and x not in excluded))
-        if len(selected) > 10:
-            selected = selected[:10]
-        scanner_state["daily_basket"] = selected
-        complete = len(selected) == 10
-        scanner_state["daily_basket_complete"] = complete
-        if complete:
-            LOG.info("Daily Tehran basket locked for %s: %s", today_tehran, ",".join(selected))
-        else:
-            LOG.warning("Daily basket is incomplete (%d/10); scanning available members now "
-                        "and retrying basket selection next cycle: %s",
-                        len(selected), ",".join(selected) or "none")
-        return list(selected), complete
-    except Exception as exc:
-        # Keep scanning BTC; retry basket construction on the next cycle.
-        scanner_state["daily_basket"] = []
-        scanner_state["daily_basket_complete"] = False
-        LOG.warning("Daily basket selection failed; scanning BTC only and retrying next cycle: %s", exc)
-        return [], False
 
 
 def _log_cycle_symbol_failures(failed: dict[str, str]) -> None:
@@ -2396,20 +2367,19 @@ def run(manual_report: bool = False) -> int:
         btc_symbol = "PF_XBTUSD"
         LOG.warning("BTC reference contract unavailable; continuing basket scan without BTC priority: %s", exc)
 
-    # Build immediately on the first scan invocation, regardless of Tehran clock hour.
-    # After selection, both baskets remain frozen for the Tehran day and incomplete
-    # baskets retry on subsequent cycles.
-    today_tehran = datetime.now(REPORT_TIMEZONE).date().isoformat()
-    weekly_movers, strength_movers, weekly_ready, strength_ready = _get_or_build_daily_baskets(
-        scanner_state, today_tehran,
+    # All baskets are rebuilt on UTC hour boundaries, never at Tehran midnight.
+    # Complete baskets stay locked for that UTC hour; incomplete ones retry each scan cycle.
+    utc_hour_slot = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:00Z")
+    weekly_movers, strength_movers, weekly_ready, strength_ready = _get_or_build_hourly_baskets(
+        scanner_state, utc_hour_slot,
         lambda: build_weekly_and_strength_baskets(
             instruments, tickers, btc_symbol,
             set(scanner_state.get("permanently_excluded_symbols", [])),
             XAUT_SYMBOL,
         ),
     )
-    daily_movers, daily_mover_changes, daily_movers_ready = _get_or_build_daily_mover_basket(
-        scanner_state, today_tehran,
+    daily_movers, daily_mover_changes, daily_movers_ready = _get_or_build_hourly_mover_basket(
+        scanner_state, utc_hour_slot,
         lambda: build_daily_mover_basket(
             instruments, tickers, btc_symbol,
             set(scanner_state.get("permanently_excluded_symbols", [])),
@@ -2980,8 +2950,8 @@ def _self_test() -> None:
     independent_state = {}
     weekly_test_basket = [f"PF_WEEK{i}USD" for i in range(10)]
     trend_test_basket = [weekly_test_basket[0], *[f"PF_TREND{i}USD" for i in range(9)]]
-    weekly_result, trend_result, weekly_locked, trend_locked = _get_or_build_daily_baskets(
-        independent_state, "2026-12-07",
+    weekly_result, trend_result, weekly_locked, trend_locked = _get_or_build_hourly_baskets(
+        independent_state, "2026-12-07T06:00Z",
         lambda: (weekly_test_basket, trend_test_basket, {}),
     )
     assert weekly_locked and trend_locked
@@ -2995,11 +2965,17 @@ def _self_test() -> None:
     selected_strength = _select_strength_basket(weekly_test_basket, overlap_metrics)
     assert selected_strength == [weekly_test_basket[0], *[f"PF_NEXT{i}USD" for i in range(9)]]
     assert set(selected_strength).intersection(set(weekly_test_basket)) == {weekly_test_basket[0]}
-    frozen_weekly, frozen_trend, _, _ = _get_or_build_daily_baskets(
-        independent_state, "2026-12-07",
-        lambda: (_ for _ in ()).throw(AssertionError("independent baskets rebuilt before Tehran midnight")),
+    frozen_weekly, frozen_trend, _, _ = _get_or_build_hourly_baskets(
+        independent_state, "2026-12-07T06:00Z",
+        lambda: (_ for _ in ()).throw(AssertionError("baskets rebuilt within the same UTC hour")),
     )
     assert frozen_weekly == weekly_test_basket and frozen_trend == trend_test_basket
+    next_hour_weekly, next_hour_trend, _, _ = _get_or_build_hourly_baskets(
+        independent_state, "2026-12-07T07:00Z",
+        lambda: (list(reversed(weekly_test_basket)), list(reversed(trend_test_basket)), {}),
+    )
+    assert next_hour_weekly == list(reversed(weekly_test_basket))
+    assert next_hour_trend == list(reversed(trend_test_basket))
     test_now = 1_000_000
     active = _active_signal_cooldowns({"BTC":test_now+SIGNAL_COOLDOWN_MS,"OLD":test_now},test_now)
     assert list(active) == ["BTC"]
@@ -3059,34 +3035,20 @@ def _self_test() -> None:
     today, number = _next_report_number({"report_date_tehran":"2000-01-01","report_counter_tehran":99})
     assert number == 1 and len(today) == 10
 
-    # Daily basket is selected once, stays frozen despite per-cycle symbol errors,
-    # and is rebuilt only after the Tehran date changes.
-    basket_state = {}
-    selected_test_basket = [f"PF_TEST{i}USD" for i in range(10)]
-    first_basket, basket_ok = _get_or_build_daily_basket(
-        basket_state, "2026-12-06", lambda: list(selected_test_basket))
-    assert basket_ok and first_basket == selected_test_basket
-    frozen_basket, basket_ok = _get_or_build_daily_basket(
-        basket_state, "2026-12-06", lambda: (_ for _ in ()).throw(AssertionError("rebuilt same day")))
-    assert basket_ok and frozen_basket == selected_test_basket
-    # Failed members are merely marked for this cycle; the persisted basket is untouched.
-    _log_cycle_symbol_failures({"PF_TEST3USD":"insufficient_history"})
-    assert basket_state["daily_basket"] == selected_test_basket
-    next_day_basket, basket_ok = _get_or_build_daily_basket(
-        basket_state, "2026-12-07", lambda: list(reversed(selected_test_basket)))
-    assert basket_ok and next_day_basket == list(reversed(selected_test_basket))
-    assert basket_state["daily_basket_date_tehran"] == "2026-12-07"
-
-    # An incomplete basket must not fall back to a partial set; next cycle retries.
+    # Incomplete hourly baskets keep available symbols active and retry next cycle.
     retry_state = {}
-    incomplete, basket_ok = _get_or_build_daily_basket(
-        retry_state, "2026-12-06", lambda: selected_test_basket[:9])
-    assert not basket_ok and incomplete == selected_test_basket[:9]
-    assert retry_state["daily_basket"] == selected_test_basket[:9]
+    incomplete, _, _, _ = _get_or_build_hourly_baskets(
+        retry_state, "2026-12-06T08:00Z",
+        lambda: (selected_test_basket[:9], trend_test_basket[:9], {}),
+    )
+    assert len(incomplete) == 9
     assert retry_state["daily_basket_complete"] is False
-    complete, basket_ok = _get_or_build_daily_basket(
-        retry_state, "2026-12-06", lambda: list(selected_test_basket))
-    assert basket_ok and complete == selected_test_basket
+    complete, _, _, _ = _get_or_build_hourly_baskets(
+        retry_state, "2026-12-06T08:00Z",
+        lambda: (selected_test_basket, trend_test_basket, {}),
+    )
+    assert complete == selected_test_basket
+    assert retry_state["basket_hour_utc"] == "2026-12-06T08:00Z"
 
     # Independent 24h mover basket: five largest gainers followed by five largest losers.
     mover_instruments = []
@@ -3107,20 +3069,25 @@ def _self_test() -> None:
 
     # Overlap with the other baskets is intentionally preserved as separate membership.
     mover_state = {"daily_mover_basket": [], "daily_mover_basket_complete": False}
-    selected_movers, _, mover_ready = _get_or_build_daily_mover_basket(
-        mover_state, "2026-12-07",
+    selected_movers, _, mover_ready = _get_or_build_hourly_mover_basket(
+        mover_state, "2026-12-07T06:00Z",
         lambda: ([weekly_test_basket[0], *mover_basket[1:]], mover_changes),
     )
     assert mover_ready and selected_movers[0] == weekly_test_basket[0]
     assert weekly_test_basket[0] in selected_movers
 
-    # The 24h basket must be reranked on every cycle, not frozen for the day.
+    # A complete 24h mover basket stays fixed for the hour and refreshes next UTC hour.
     refreshed_basket = ["PF_NEXT_GAIN1", "PF_NEXT_GAIN2", "PF_NEXT_GAIN3",
                         "PF_NEXT_GAIN4", "PF_NEXT_GAIN5", "PF_NEXT_LOSS1",
                         "PF_NEXT_LOSS2", "PF_NEXT_LOSS3", "PF_NEXT_LOSS4",
                         "PF_NEXT_LOSS5"]
-    refreshed, _, refreshed_ready = _get_or_build_daily_mover_basket(
-        mover_state, "2026-12-07", lambda: (refreshed_basket, {})
+    refreshed, _, refreshed_ready = _get_or_build_hourly_mover_basket(
+        mover_state, "2026-12-07T06:00Z",
+        lambda: (_ for _ in ()).throw(AssertionError("mover basket rebuilt within same UTC hour"))
+    )
+    assert refreshed_ready and refreshed == selected_movers
+    refreshed, _, refreshed_ready = _get_or_build_hourly_mover_basket(
+        mover_state, "2026-12-07T07:00Z", lambda: (refreshed_basket, {})
     )
     assert refreshed_ready and refreshed == refreshed_basket
     assert mover_state["daily_mover_basket"] == refreshed_basket
@@ -3150,7 +3117,7 @@ def _self_test() -> None:
     assert "HOURLY ADX / ER — ALL BASKET MEMBERS (INFO ONLY)" in hourly_test_report
     assert "ADX 1h 31.25 | ER 1h 72.50%" in hourly_test_report
     assert "ADX 1h N/A | ER 1h N/A" in hourly_test_report
-    assert report.index("DAILY ADX+ER — TOP 5 (INDEPENDENT)") < report.index("24H +5 — TOP DAILY GAINERS")
+    assert report.index("DAILY ADX+ER — TOP 10 (INDEPENDENT)") < report.index("24H +5 — TOP DAILY GAINERS")
     assert report.index("24H +5 — TOP DAILY GAINERS") < report.index("24H -5 — TOP DAILY LOSERS")
     print("Scanner 7.97 self-tests: OK")
 
