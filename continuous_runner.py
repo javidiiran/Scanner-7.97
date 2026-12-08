@@ -231,10 +231,19 @@ class TelegramScanControl:
             LOG.warning("STOP SCAN received; current cycle will finish before pausing")
             answer = "Scan paused after the current cycle finishes."
         elif action == "scanner797_start":
+            was_enabled = self.enabled
             self.enabled = True
             self._save_state()
-            LOG.info("START SCAN received; scanning is enabled")
-            answer = "Scanning enabled. The next cycle will start."
+            if not was_enabled:
+                # A STOP -> START transition is a fresh activation: force the
+                # same complete initial/status report as the first session cycle,
+                # even when the cycle produces no BUY/SELL signals.
+                self.manual_report_requested.set()
+                LOG.info("START SCAN received after pause; queued a complete initial status report")
+                answer = "Scanning enabled. A complete status report will be sent after the next scan cycle, even if there are no signals."
+            else:
+                LOG.info("START SCAN received; scanning is already enabled")
+                answer = "Scanning is already enabled."
         elif action == "scanner797_manual_report":
             self.manual_report_requested.set()
             LOG.info("Manual no-signal-capable report requested; queued for the next scan cycle")
