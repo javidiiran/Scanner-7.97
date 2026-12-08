@@ -2631,6 +2631,11 @@ def run(manual_report: bool = False) -> int:
     #    earlier stage wait up to 60m for the closed 15m Impulse MACD direction
     #    to match the signal. No 5m or 1m Impulse filter is used here.
     for symbol, candidate in final_candidates.items():
+        # Once a symbol has entered the Technical Ratings wait, it is detached
+        # from all earlier pending stages; do not recreate its Impulse wait.
+        if symbol in pending_technical_ratings:
+            pending_final.pop(symbol, None)
+            continue
         existing = pending_final.get(symbol)
         if isinstance(existing, dict) and existing.get("direction") == candidate.get("direction"):
             # Preserve the original one-hour deadline; refresh display metadata only.
@@ -2697,6 +2702,9 @@ def run(manual_report: bool = False) -> int:
     for item in eligible_candidates:
         symbol = str(item["symbol"]).upper()
         direction = str(item["direction"]).upper()
+        # Transfer ownership to the Technical Ratings queue. The earlier
+        # 15m Impulse pending entry must no longer be revisited.
+        pending_final.pop(symbol, None)
         existing = pending_technical_ratings.get(symbol)
         if isinstance(existing, dict) and str(existing.get("direction", "")).upper() == direction:
             existing["candidate"] = item
