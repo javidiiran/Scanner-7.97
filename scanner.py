@@ -6,8 +6,8 @@ same symbol's closed 15m SQZMOM color confirmation. After confirmation, the
 symbol's ADX 5m/15m, 1h LazyBear Impulse MACD position, and 15m exhaustion
 filters are evaluated. A separate 60m RSI-fatigue basket delays overextended
 signals and rechecks every post-initial filter without repeating 5m SQZMOM.
-A final independent 60m basket waits for matching closed 5m and 1m Impulse
-MACD line positions; earlier filters are not repeated during this final wait.
+A final independent 60m basket waits for the closed 15m Impulse MACD direction
+to match; earlier filters are not repeated during this final wait.
 After both Impulse timeframes confirm, each signal symbol's own All Technical
 Ratings on 5m/15m/30m must match its direction. BTC and XAUT are permanent
 independent signal symbols; BTC direction never gates or prioritizes other
@@ -789,12 +789,12 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         ((symbol, weekly_changes.get(symbol)) for symbol in weekly_basket
          if weekly_changes.get(symbol) is not None and float(weekly_changes[symbol]) > 0),
         key=lambda item: float(item[1]), reverse=True,
-    )[:5]
+     )[:10]
     negative = sorted(
         ((symbol, weekly_changes.get(symbol)) for symbol in weekly_basket
          if weekly_changes.get(symbol) is not None and float(weekly_changes[symbol]) < 0),
         key=lambda item: float(item[1]),
-    )[:5]
+    )[:10]
     bold_symbol_table = str.maketrans(
         "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
         "𝗔𝗕𝗖𝗗𝗘𝗙𝗚𝗛𝗜𝗝𝗞𝗟𝗠𝗡𝗢𝗣𝗤𝗥𝗦𝗧𝗨𝗩𝗪𝗫𝗬𝗭𝟬𝟭𝟮𝟯𝟰𝟱𝟲𝟳𝟴𝟵",
@@ -850,10 +850,10 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         )
     basket_lines = [
         "", "━━ DAILY BASKETS ━━",
-        "WEEKLY +5 — LARGEST GAINERS",
+        "WEEKLY +10 — LARGEST GAINERS",
         fmt_weekly_list(positive),
         "",
-        "WEEKLY -5 — LARGEST LOSERS",
+        "WEEKLY -10 — LARGEST LOSERS",
         fmt_weekly_list(negative),
         "",
         "DAILY ADX+ER — TOP 10 (INDEPENDENT)",
@@ -1040,6 +1040,9 @@ def send_telegram(message: str, basket_symbols: list[str] | None = None) -> bool
     ])
     keyboard.append([
         {"text": "📋 MANUAL REPORT", "callback_data": "scanner797_manual_report"},
+    ])
+    keyboard.append([
+        {"text": "🧰 FILTER REPORT", "callback_data": "scanner797_filter_report"},
     ])
     reply_markup = {"inline_keyboard": keyboard}
     try:
@@ -1861,6 +1864,7 @@ def fetch_symbol_bundle(symbol: str) -> tuple[str, dict[str, Any]]:
                         "rsi_1h":rsi1h, "sqz5":detect_sqzmom_signal(c5),
                         "sqz15_color": colors15[-1] if colors15 else None,
                         "macd_1h_direction": impulse1h,
+                        "macd_15m_direction":impulse_macd_direction(c15) or "N/A",
                         "macd_5m_direction":impulse_macd_direction(c5) or "N/A"}
     except Exception as exc:
         LOG.warning("Market %s skipped: %s", symbol, exc)
@@ -1903,12 +1907,10 @@ def _downstream_filters(bundle: dict[str, Any], direction: str) -> tuple[bool, d
     ok = adx_ok and macd_ok and not exhaustion
     return ok, {"adx_5m":round(a5,4) if a5 is not None else None,
                 "adx_15m":round(a15,4) if a15 is not None else None,
-                "macd_1h_direction":impulse or "N/A", "exhaustion_blocked":exhaustion}
+                "macd_1h_direction":impulse or "N/A",
+                "macd_15m_direction":impulse_macd_direction(c15) or "N/A",
+                "exhaustion_blocked":exhaustion}
 
-
-def _btc_adx_allows_signals(adx_15m: float | None) -> bool:
-    """Global final gate: BTC 15m ADX must be strictly above 20."""
-    return isinstance(adx_15m, (int, float)) and math.isfinite(float(adx_15m)) and float(adx_15m) > ADX_MINIMUM
 
 
 def _rsi_is_fatigued(rsi: float | None, direction: str) -> bool:
@@ -2015,7 +2017,7 @@ def _fetch_weekly_and_daily_strength(symbol: str, ticker: dict) -> tuple[str, fl
 def build_weekly_mover_basket(instruments: list[dict], tickers: dict[str, dict],
                               btc_symbol: str, excluded_symbols: set[str] | None = None,
                               xaut_symbol: str = XAUT_SYMBOL) -> list[str]:
-    """Choose up to five strongest positive and five strongest negative 7-day movers.
+    """Choose up to ten strongest positive and ten strongest negative 7-day movers.
 
     One representative tradable contract is used per underlying currency pair;
     BTC and XAUT are reserved as permanent independent scan symbols.
@@ -2070,12 +2072,12 @@ def build_weekly_mover_basket(instruments: list[dict], tickers: dict[str, dict],
                 changes[symbol] = change
 
     positive = sorted(((s, v) for s, v in changes.items() if v > 0),
-                      key=lambda item: item[1], reverse=True)[:5]
+                      key=lambda item: item[1], reverse=True)[:10]
     negative = sorted(((s, v) for s, v in changes.items() if v < 0),
-                      key=lambda item: item[1])[:5]
-    # Before ten eligible movers are available, return the partial basket rather
+                      key=lambda item: item[1])[:10]
+    # Before twenty eligible movers are available, return the partial basket rather
     # than stopping the cycle. The caller scans these members and retries selection
-    # on the next cycle until five gainers and five losers are available.
+    # on the next cycle until ten gainers and ten losers are available.
     selected = [symbol for symbol, _ in positive] + [symbol for symbol, _ in negative]
     LOG.info("Weekly mover basket: gainers=%s losers=%s",
              ",".join(f"{s}({v:+.2f}%)" for s, v in positive) or "none",
@@ -2252,9 +2254,9 @@ def build_weekly_and_strength_baskets(
                 LOG.warning("Daily basket candidate skipped independently: %s (%s)", symbol, exc)
 
     positive = sorted(((s, v) for s, v in weekly_changes.items() if v > 0),
-                      key=lambda item: item[1], reverse=True)[:5]
+                      key=lambda item: item[1], reverse=True)[:10]
     negative = sorted(((s, v) for s, v in weekly_changes.items() if v < 0),
-                      key=lambda item: item[1])[:5]
+                      key=lambda item: item[1])[:10]
     weekly_basket = [symbol for symbol, _ in positive] + [symbol for symbol, _ in negative]
     strength_basket = _select_strength_basket(weekly_basket, strength_metrics, limit=10)
     LOG.info(
@@ -2298,7 +2300,7 @@ def _get_or_build_hourly_baskets(
     trend = [str(x).upper() for x in scanner_state.get("daily_trend_basket", [])
              if isinstance(x, str) and str(x).upper() not in excluded
              and str(x).upper() not in {XAUT_SYMBOL, "PF_XBTUSD", "PF_BTCUSD"}]
-    weekly_complete = scanner_state.get("daily_basket_complete") is True and len(weekly) == 10 and len(set(weekly)) == 10
+    weekly_complete = scanner_state.get("daily_basket_complete") is True and len(weekly) == 20 and len(set(weekly)) == 20
     trend_complete = scanner_state.get("daily_trend_basket_complete") is True and len(trend) == 10 and len(set(trend)) == 10
 
     if weekly_complete and trend_complete:
@@ -2308,8 +2310,8 @@ def _get_or_build_hourly_baskets(
         built_weekly, built_trend, metrics = build_baskets()
         if not weekly_complete:
             weekly = list(dict.fromkeys(str(x).upper() for x in built_weekly
-                                        if str(x).strip() and str(x).upper() not in excluded))[:10]
-            weekly_complete = len(weekly) == 10
+                                        if str(x).strip() and str(x).upper() not in excluded))[:20]
+            weekly_complete = len(weekly) == 20
             scanner_state["daily_basket"] = weekly
             scanner_state["daily_basket_complete"] = weekly_complete
         # The ADX+ER list is independent: weekly membership never removes or
@@ -2323,7 +2325,7 @@ def _get_or_build_hourly_baskets(
         if isinstance(metrics, dict):
             scanner_state["daily_strength_metrics"] = metrics
         LOG.info(
-            "Independent UTC-hour baskets: weekly=%d/10 (%s), ADX+ER=%d/10 (%s); union=%d",
+            "Independent UTC-hour baskets: weekly=%d/20 (%s), ADX+ER=%d/10 (%s); union=%d",
             len(weekly), "locked" if weekly_complete else "retrying",
             len(trend), "locked" if trend_complete else "retrying",
             len(set(weekly) | set(trend)),
@@ -2395,8 +2397,8 @@ def run(manual_report: bool = False) -> int:
     symbols = sorted(signal_symbols)
     basket_slots = len(weekly_movers) + len(strength_movers) + len(daily_movers)
     LOG.info(
-        "Scanning BTC+XAUT plus independent baskets: weekly=%d/10 (%s), "
-        "ADX+ER=%d/5 (%s), 24h movers=%d/10 (%s), basket slots=%d/25, "
+        "Scanning BTC+XAUT plus independent baskets: weekly=%d/20 (%s), "
+        "ADX+ER=%d/10 (%s), 24h movers=%d/10 (%s), basket slots=%d/40, "
         "unique variable symbols=%d, permanent=%d, total unique contracts=%d",
         len(weekly_movers), "locked" if weekly_ready else "partial",
         len(strength_movers), "locked" if strength_ready else "partial",
@@ -2584,8 +2586,8 @@ def run(manual_report: bool = False) -> int:
             "change24h":ticker_change_24h(tickers.get(symbol)), "change7d":weekly_changes.get(symbol), "candle_time":entry.get("initial_5m_candle_time")}
 
     # 4) Final independent basket: candidates that have passed every
-    #    earlier stage wait up to 60m for BOTH closed 5m and 1m Impulse MACD
-    #    directions to match. Earlier filters are not repeated during this wait.
+    #    earlier stage wait up to 60m for the closed 15m Impulse MACD direction
+    #    to match the signal. No 5m or 1m Impulse filter is used here.
     for symbol, candidate in final_candidates.items():
         existing = pending_final.get(symbol)
         if isinstance(existing, dict) and existing.get("direction") == candidate.get("direction"):
@@ -2612,7 +2614,7 @@ def run(manual_report: bool = False) -> int:
             continue
         if now_ms >= expires_at:
             pending_final.pop(symbol, None)
-            LOG.info("Final 5m+1m Impulse wait expired: %s %s", symbol, entry.get("direction"))
+            LOG.info("Final 15m Impulse wait expired: %s %s", symbol, entry.get("direction"))
             continue
         if symbol not in signal_symbols:
             continue
@@ -2622,53 +2624,22 @@ def run(manual_report: bool = False) -> int:
             pending_final.pop(symbol, None)
             continue
 
-        # Keep the existing 5m gate unchanged. The 1m gate is event-based:
-        # only closed 1m bars opening after created_at count, and it latches
-        # the first opposite -> aligned sequence for this pending signal.
         data = bundles.get(symbol)
         if not data or data.get("reason") != "ok":
             entry["ready"] = False
-            entry.pop("confirmed_at", None)
             continue
 
-        try:
-            candles_1m = fetch_candles(symbol, "1m", INTERVAL_1M_MS)
-            if (len(candles_1m) < IMPULSE_LENGTH + IMPULSE_SIGNAL_LENGTH + 2
-                    or candle_is_stale(candles_1m[-1], INTERVAL_1M_MS)):
-                entry["ready"] = False
-                entry.pop("confirmed_at", None)
-                LOG.info("Final 1m Impulse data unavailable/stale: %s; keep waiting", symbol)
-                continue
-            md_1m, signal_1m = impulse_macd_series(candles_1m)
-            one_minute_confirmed_at = entry.get("one_minute_confirmed_at")
-            if not isinstance(one_minute_confirmed_at, (int, float)):
-                one_minute_confirmed_at = _impulse_1m_reversal_confirmation_time(
-                    candles_1m, md_1m, signal_1m, direction,
-                    int(entry.get("created_at", now_ms) or now_ms), now_ms,
-                )
-                if one_minute_confirmed_at is not None:
-                    entry["one_minute_confirmed_at"] = one_minute_confirmed_at
-                    LOG.info("Final 1m Impulse reversal confirmed: %s %s at=%s",
-                             symbol, direction, one_minute_confirmed_at)
-        except Exception as exc:
+        impulse_15m_direction = data.get("macd_15m_direction")
+        if impulse_15m_direction != direction:
             entry["ready"] = False
-            entry.pop("confirmed_at", None)
-            LOG.warning("Final 1m Impulse check failed for %s; keep waiting: %s", symbol, exc)
-            continue
-
-        impulse_5m_direction = data.get("macd_5m_direction")
-        if impulse_5m_direction != direction or not isinstance(one_minute_confirmed_at, (int, float)):
-            entry["ready"] = False
-            entry.pop("confirmed_at", None)
-            LOG.info("Final Impulse not aligned yet: %s signal=%s 5m=%s 1m_reversal=%s",
-                     symbol, direction, impulse_5m_direction or "N/A",
-                     "confirmed" if isinstance(one_minute_confirmed_at, (int, float)) else "waiting")
+            LOG.info("Final 15m Impulse not aligned yet: %s signal=%s 15m=%s",
+                     symbol, direction, impulse_15m_direction or "N/A")
             continue
 
         entry["ready"] = True
         entry["confirmed_at"] = now_ms
         stage_counts["final_impulse_confirmed"] += 1
-        LOG.info("Final 5m+1m Impulse confirmed: %s %s", symbol, direction)
+        LOG.info("Final 15m Impulse confirmed: %s %s", symbol, direction)
 
         candidate = entry.get("candidate")
         if isinstance(candidate, dict):
@@ -2699,8 +2670,7 @@ def run(manual_report: bool = False) -> int:
         aligned_signals.append(item)
     final_signals = aligned_signals
 
-    # Global final BTC regime gate: every signal (all baskets, BTC and XAUT)
-    # must pass BTC's latest closed 15m ADX > 20 immediately before reporting.
+    # BTC ADX/ER are informational only; BTC must not gate independent basket or XAUT signals.
     btc_bundle_for_gate = bundles.get(btc_symbol)
     btc_c15_for_gate = (btc_bundle_for_gate.get("c15")
                         if isinstance(btc_bundle_for_gate, dict)
@@ -2708,17 +2678,6 @@ def run(manual_report: bool = False) -> int:
     btc_adx_series = adx_values(btc_c15_for_gate) if btc_c15_for_gate else []
     btc_adx_15m = btc_adx_series[-1] if btc_adx_series else None
     btc_er_15m = _timeframe_efficiency_ratio(btc_c15_for_gate) if btc_c15_for_gate else None
-    if not _btc_adx_allows_signals(btc_adx_15m):
-        LOG.info(
-            "Global BTC 15m ADX final gate BLOCKED all signal reports: ADX=%s (must be > %.1f). "
-            "Qualified signals remain pending where applicable.",
-            f"{btc_adx_15m:.2f}" if isinstance(btc_adx_15m, (int, float)) else "N/A",
-            ADX_MINIMUM,
-        )
-        final_signals = []
-    else:
-        LOG.info("Global BTC 15m ADX final gate PASSED: ADX=%.2f > %.1f",
-                 float(btc_adx_15m), ADX_MINIMUM)
 
     LOG.info("Signal pipeline this cycle: %s", stage_counts)
     # Use a separate visibility marker so the one-time status report is resent
@@ -2914,11 +2873,6 @@ def _self_test() -> None:
     assert all(value is None for value in signal_series[:IMPULSE_LENGTH+IMPULSE_SIGNAL_LENGTH-2])
     assert signal_series[IMPULSE_LENGTH+IMPULSE_SIGNAL_LENGTH-2] is not None
     assert signal_series[-1] is not None and math.isfinite(float(signal_series[-1]))
-    assert _btc_adx_allows_signals(20.0001)
-    assert not _btc_adx_allows_signals(20.0)
-    assert not _btc_adx_allows_signals(19.99)
-    assert not _btc_adx_allows_signals(None)
-    assert not _btc_adx_allows_signals(float("nan"))
     assert _rsi_is_fatigued(70.01, "BUY")
     assert not _rsi_is_fatigued(70.0, "BUY")
     assert _rsi_is_fatigued(29.99, "SELL")
@@ -2949,16 +2903,16 @@ def _self_test() -> None:
     assert _daily_strength_score(40.0, 0.8) == 60.0
     assert _daily_strength_score(20.0, 0.2) == 20.0
     independent_state = {}
-    weekly_test_basket = [f"PF_WEEK{i}USD" for i in range(10)]
+    weekly_test_basket = [f"PF_WEEK{i}USD" for i in range(20)]
     trend_test_basket = [weekly_test_basket[0], *[f"PF_TREND{i}USD" for i in range(9)]]
     weekly_result, trend_result, weekly_locked, trend_locked = _get_or_build_hourly_baskets(
         independent_state, "2026-12-07T06:00Z",
         lambda: (weekly_test_basket, trend_test_basket, {}),
     )
     assert weekly_locked and trend_locked
-    assert len(weekly_result) == 10 and len(trend_result) == 10
+    assert len(weekly_result) == 20 and len(trend_result) == 10
     assert weekly_result[0] in trend_result
-    assert len(set(weekly_result) | set(trend_result)) == 19
+    assert len(set(weekly_result) | set(trend_result)) == 29
     overlap_metrics = {
         weekly_test_basket[0]: {"daily_score": 100.0},
         **{f"PF_NEXT{i}USD": {"daily_score": 90.0-i} for i in range(10)},
