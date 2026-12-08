@@ -1790,7 +1790,7 @@ def calculate_technical_rating(candles: list[Candle]) -> str:
 def fetch_technical_ratings(symbols: list[str], bundles: dict[str, dict[str, Any]]) -> dict[str, dict[str, str]]:
     """Calculate Overall Technical Ratings locally from each symbol's closed Kraken candles."""
     result: dict[str, dict[str, str]] = {}
-    timeframe_keys = {"15m":"c15", "30m":"c30", "1h":"c1h"}
+    timeframe_keys = {"5m":"c5", "15m":"c15", "30m":"c30"}
     for raw_symbol in dict.fromkeys(str(s).upper() for s in symbols):
         bundle = bundles.get(raw_symbol, {})
         ratings: dict[str, str] = {}
@@ -1805,7 +1805,7 @@ def fetch_technical_ratings(symbols: list[str], bundles: dict[str, dict[str, Any
         result[raw_symbol] = ratings
         if any(value == "N/A" for value in ratings.values()):
             LOG.warning("Native Technical Ratings incomplete for %s: %s", raw_symbol,
-                        "/".join(ratings.get(tf,"N/A") for tf in ("15m","30m","1h")))
+                        "/".join(ratings.get(tf,"N/A") for tf in ("5m","15m","30m")))
     return result
 
 
@@ -1844,9 +1844,9 @@ def fetch_btc_reporting_technical_ratings(
 
 
 def _ratings_conflict(direction: str, ratings: dict[str, str]) -> list[str]:
-    """Strict alignment gate: 15m/30m/1h ratings must equal the signal direction."""
+    """Strict alignment gate: 5m/15m/30m ratings must equal the signal direction."""
     expected = str(direction).upper()
-    return [tf for tf in ("15m", "30m", "1h")
+    return [tf for tf in ("5m", "15m", "30m")
             if str(ratings.get(tf, "N/A")).upper() != expected]
 
 
@@ -2750,7 +2750,7 @@ def run(manual_report: bool = False) -> int:
             LOG.info(
                 "Technical Ratings still waiting: %s %s; conflicts=%s ratings=%s; expires_in_ms=%d",
                 symbol, direction, symbol_conflicts,
-                "/".join(str(symbol_ratings.get(tf, "N/A")) for tf in ("15m", "30m", "1h")),
+                "/".join(str(symbol_ratings.get(tf, "N/A")) for tf in ("5m", "15m", "30m")),
                 max(0, expires_at - now_ms),
             )
             continue
