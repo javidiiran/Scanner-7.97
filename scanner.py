@@ -75,6 +75,7 @@ REPORT_TIMEZONE = ZoneInfo("Asia/Tehran")
 PENDING_15M_MS = 30 * 60 * 1000
 PENDING_RSI_MS = 60 * 60 * 1000
 PENDING_FINAL_IMPULSE_MS = 60 * 60 * 1000
+PENDING_TECHNICAL_RATINGS_MS = 30 * 60 * 1000
 INTERVAL_1M_MS = 60 * 1000
 INTERVAL_1H_MS = 60 * 60 * 1000
 
@@ -2373,6 +2374,7 @@ def run(manual_report: bool = False) -> int:
     pending15 = scanner_state.setdefault("pending_sqzmom15", {})
     pending_rsi = scanner_state.setdefault("pending_rsi_fatigue", {})
     pending_final = scanner_state.setdefault("pending_final_impulse5", {})
+    pending_technical_ratings = scanner_state.setdefault("pending_technical_ratings", {})
     last_initial = scanner_state.setdefault("last_initial_sqzmom5_candle", {})
 
     instruments = get_instruments()
@@ -2524,6 +2526,7 @@ def run(manual_report: bool = False) -> int:
         "downstream_passed": 0, "rsi_delayed": 0, "rsi_expired": 0,
         "final15_waiting": 0, "final15_expired": 0, "final_impulse_confirmed": 0,
         "cooldown_blocked": 0, "technical_rating_rejected": 0,
+        "technical_rating_waiting": 0, "technical_rating_expired": 0,
         "data_errors": errors, "symbols_scanned": len(symbols),
     }
 
@@ -2686,31 +2689,66 @@ def run(manual_report: bool = False) -> int:
         if isinstance(candidate, dict):
             final_candidates[symbol] = candidate
 
-    # 5) Final gate: each signal symbol, including BTC and XAUT, must pass
-    #    its own All Technical Ratings on all three closed timeframes.
-    #    No asset's direction or ratings gate another asset.
+    # 5) Final Technical Ratings gate: wait up to 30 minutes and recheck
+    #    all three closed timeframes on every scan cycle. Each symbol is independent.
     candidates_before_cooldown = list(final_candidates.values())
-    final_signals = _filter_signals_by_cooldown(candidates_before_cooldown, cooldowns)
-    stage_counts["cooldown_blocked"] = len(candidates_before_cooldown) - len(final_signals)
-    rating_symbols = [btc_symbol] + [item["symbol"] for item in final_signals]
-    ratings = fetch_technical_ratings(rating_symbols, bundles=bundles)
-    aligned_signals: list[dict[str, Any]] = []
-    for item in final_signals:
+    eligible_candidates = _filter_signals_by_cooldown(candidates_before_cooldown, cooldowns)
+    stage_counts["cooldown_blocked"] = len(candidates_before_cooldown) - len(eligible_candidates)
+    for item in eligible_candidates:
         symbol = str(item["symbol"]).upper()
         direction = str(item["direction"]).upper()
+        existing = pending_technical_ratings.get(symbol)
+        if isinstance(existing, dict) and str(existing.get("direction", "")).upper() == direction:
+            existing["candidate"] = item
+        else:
+            pending_technical_ratings[symbol] = {
+                "direction": direction,
+                "created_at": now_ms,
+                "expires_at": now_ms + PENDING_TECHNICAL_RATINGS_MS,
+                "candidate": item,
+            }
+
+    rating_symbols = [btc_symbol] + list(pending_technical_ratings)
+    ratings = fetch_technical_ratings(rating_symbols, bundles=bundles)
+    aligned_signals: list[dict[str, Any]] = []
+    for symbol, entry in list(pending_technical_ratings.items()):
+        if not isinstance(entry, dict):
+            pending_technical_ratings.pop(symbol, None)
+            continue
+        try:
+            expires_at = int(entry.get("expires_at", 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            pending_technical_ratings.pop(symbol, None)
+            pending_final.pop(symbol, None)
+            continue
+        if now_ms >= expires_at:
+            pending_technical_ratings.pop(symbol, None)
+            pending_final.pop(symbol, None)
+            stage_counts["technical_rating_expired"] += 1
+            LOG.info("Technical Ratings 30m wait expired; signal removed: %s %s",
+                     symbol, entry.get("direction"))
+            continue
+
+        candidate = entry.get("candidate")
+        if not isinstance(candidate, dict):
+            pending_technical_ratings.pop(symbol, None)
+            pending_final.pop(symbol, None)
+            continue
+        direction = str(entry.get("direction", "")).upper()
         symbol_ratings = ratings.get(symbol, {})
         symbol_conflicts = _ratings_conflict(direction, symbol_ratings)
         if symbol_conflicts:
-            stage_counts["technical_rating_rejected"] += 1
+            stage_counts["technical_rating_waiting"] += 1
             LOG.info(
-                "Signal rejected by symbol Technical Ratings alignment: %s %s; "
-                "symbol conflicts=%s symbol ratings=%s",
+                "Technical Ratings still waiting: %s %s; conflicts=%s ratings=%s; expires_in_ms=%d",
                 symbol, direction, symbol_conflicts,
                 "/".join(str(symbol_ratings.get(tf, "N/A")) for tf in ("15m", "30m", "1h")),
+                max(0, expires_at - now_ms),
             )
-            pending_final.pop(symbol, None)
             continue
-        aligned_signals.append(item)
+        aligned_signals.append(candidate)
+        pending_technical_ratings.pop(symbol, None)
+        LOG.info("Technical Ratings aligned; signal released: %s %s", symbol, direction)
     final_signals = aligned_signals
 
     # BTC ADX/ER are informational only; BTC must not gate independent basket or XAUT signals.
@@ -2734,6 +2772,10 @@ def run(manual_report: bool = False) -> int:
         1 for entry in pending_final.values()
         if isinstance(entry, dict) and int(entry.get("expires_at", 0) or 0) > now_ms
     )
+    stage_counts["pending_technical_ratings"] = sum(
+        1 for entry in pending_technical_ratings.values()
+        if isinstance(entry, dict) and int(entry.get("expires_at", 0) or 0) > now_ms
+    )
     stage_counts["data_errors"] = errors
     LOG.info("Signal pipeline this cycle: %s", stage_counts)
     # Use a separate visibility marker so the one-time status report is resent
@@ -2744,6 +2786,7 @@ def run(manual_report: bool = False) -> int:
         scanner_state["pending_sqzmom15"] = pending15
         scanner_state["pending_rsi_fatigue"] = pending_rsi
         scanner_state["pending_final_impulse5"] = pending_final
+        scanner_state["pending_technical_ratings"] = pending_technical_ratings
         scanner_state["last_initial_sqzmom5_candle"] = last_initial
         save_state(state)
         LOG.info("No final BUY/SELL signals after initial report; Telegram report suppressed.")
@@ -2833,6 +2876,9 @@ def run(manual_report: bool = False) -> int:
         f" | expired: {stage_counts['final15_expired']}"
         f" | confirmed: {stage_counts['final_impulse_confirmed']}"
         f" | pending: {stage_counts['pending_final15']}"
+        f"\nTechnical Ratings waiting: {stage_counts['technical_rating_waiting']}"
+        f" | expired: {stage_counts['technical_rating_expired']}"
+        f" | pending: {stage_counts['pending_technical_ratings']}"
         f"\n60m cooldown blocked: {stage_counts['cooldown_blocked']}"
         f"\nTechnical Ratings rejected: {stage_counts['technical_rating_rejected']}"
         f"\nFinal signals this cycle: {len(final_signals)}"
@@ -2916,6 +2962,7 @@ def run(manual_report: bool = False) -> int:
     scanner_state["pending_sqzmom15"] = pending15
     scanner_state["pending_rsi_fatigue"] = pending_rsi
     scanner_state["pending_final_impulse5"] = pending_final
+    scanner_state["pending_technical_ratings"] = pending_technical_ratings
     scanner_state["last_initial_sqzmom5_candle"] = last_initial
     save_state(state)
     return 0
@@ -3038,6 +3085,10 @@ def _self_test() -> None:
     st["pending_final_impulse5"] = {"ETH":{"direction":"BUY", "created_at":test_now,
         "expires_at":test_now+PENDING_FINAL_IMPULSE_MS, "ready":False}}
     assert st["pending_final_impulse5"]["ETH"]["expires_at"]-test_now == 60*60*1000
+    assert PENDING_TECHNICAL_RATINGS_MS == 30*60*1000
+    st["pending_technical_ratings"] = {"ETH":{"direction":"BUY","created_at":test_now,
+        "expires_at":test_now+PENDING_TECHNICAL_RATINGS_MS}}
+    assert st["pending_technical_ratings"]["ETH"]["expires_at"]-test_now == 30*60*1000
     assert impulse_direction_from_values([2.0,2.1,2.2],[1.0,1.1,1.2],100.0) == "BUY"
     assert impulse_direction_from_values([-2.0,-2.1,-2.2],[-1.0,-1.1,-1.2],100.0) == "SELL"
     assert impulse_macd_neutral_positions([0.0,2.0,3.0,0.0],[1.0,2.0,3.0,0.0]) == {
