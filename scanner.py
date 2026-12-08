@@ -774,7 +774,8 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         icon = "🟢" if item["direction"] == "BUY" else "🔴"
         lines.append(f"{icon} {item['symbol']} | {item['direction']} | "
                      f"ADX 5m/15m/1d: {fmt_num(item.get('adx_5m'))}/{fmt_num(item.get('adx_15m'))}/{fmt_num(item.get('adx_1d'))} | "
-                     f"ER 1d: {fmt_num(item.get('er_1d'))} | ADX+ER score: {fmt_num(item.get('daily_score'))} | "
+                     f"ER 1d: {fmt_num(item.get('er_1d'))} | Daily ADX+ER score: {fmt_num(item.get('daily_score'))} | "
+                     f"ADX 1h: {fmt_num(item.get('adx_1h'))} | ER 1h: {fmt_num(item.get('er_1h'))}% | Hourly ADX+ER score: {fmt_num(item.get('hourly_score'))} | "
                      f"Impulse MACD 1h: {item.get('macd_1h_direction','N/A')} | "
                      f"RSI 1h: {fmt_num(item.get('rsi_1h'))} | "
                      f"24h: {fmt_pct(item.get('change24h'))} | 1h: {fmt_pct(item.get('change1h'))} | 7d: {fmt_pct(item.get('change7d'))}")
@@ -2759,6 +2760,10 @@ def run(manual_report: bool = False) -> int:
         item["adx_1d"] = daily_values.get("adx_1d") if isinstance(daily_values, dict) else None
         item["er_1d"] = daily_values.get("er_1d") if isinstance(daily_values, dict) else None
         item["daily_score"] = daily_values.get("daily_score") if isinstance(daily_values, dict) else None
+        hourly_values = hourly_basket_metrics.get(str(item.get("symbol", "")).upper(), {})
+        item["adx_1h"] = hourly_values.get("adx") if isinstance(hourly_values, dict) else None
+        item["er_1h"] = hourly_values.get("er") if isinstance(hourly_values, dict) else None
+        item["hourly_score"] = hourly_values.get("hourly_score") if isinstance(hourly_values, dict) else None
     ordered = _ordered_signals(final_signals)
     # Higher-timeframe BTC Technical Ratings are report-only; the existing
     # 5m/15m/30m signal gate remains unchanged.
