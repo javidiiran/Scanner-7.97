@@ -193,10 +193,26 @@ class TelegramScanControl:
         LOG.info("Telegram START/STOP control panel sent (status=%s)", status)
 
     def start(self) -> None:
-        try:
-            self.send_panel()
-        except Exception:
-            LOG.exception("Could not send Telegram scan-control panel")
+        # Telegram can transiently reject or time out the first sendMessage call.
+        # Retry the control panel instead of silently continuing without controls.
+        panel_sent = False
+        for attempt in range(1, 6):
+            try:
+                self.send_panel()
+                panel_sent = True
+                break
+            except Exception:
+                LOG.exception(
+                    "Could not send Telegram scan-control panel (attempt %d/5)",
+                    attempt,
+                )
+                if attempt < 5:
+                    time.sleep(5)
+        if not panel_sent:
+            LOG.error(
+                "TELEGRAM CONTROL PANEL NOT DELIVERED after 5 attempts; "
+                "check TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, and bot access to the chat."
+            )
         self.thread = threading.Thread(
             target=self._poll, name="telegram-scan-control", daemon=True
         )
