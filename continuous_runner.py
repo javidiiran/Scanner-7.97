@@ -187,10 +187,41 @@ class TelegramScanControl:
                     {"text": "■ STOP SCAN", "callback_data": "scanner797_stop"},
                 ], [
                     {"text": "📋 MANUAL REPORT", "callback_data": "scanner797_manual_report"},
+                ], [
+                    {"text": "🧰 FILTER REPORT", "callback_data": "scanner797_filter_report"},
                 ]]
             },
         })
         LOG.info("Telegram START/STOP control panel sent (status=%s)", status)
+
+    def send_filter_report(self) -> None:
+        message = (
+            "🧰 SCANNER 7.97 — FILTERS & BASKET RULES\n\n"
+            "BASKETS (independent; overlap is allowed):\n"
+            "• Weekly: top 10 positive + top 10 negative 7d movers (20 total).\n"
+            "• ADX+ER: top 10 daily combined-score symbols, selected independently.\n"
+            "• 24h: top 5 gainers + top 5 losers (10 total).\n"
+            "• BTC and XAUT are always scanned independently.\n\n"
+            "SIGNAL FILTERS (closed candles):\n"
+            "1. 5m SQZMOM event starts the candidate.\n"
+            "2. Matching 15m SQZMOM confirmation, within the 30m pending window.\n"
+            "3. ADX must be >20 on both 5m and 15m.\n"
+            "4. 1h LazyBear Impulse MACD must match BUY/SELL direction.\n"
+            "5. 15m trend-exhaustion filter must not block the direction.\n"
+            "6. 1h RSI fatigue: BUY is delayed above 70; SELL below 30. "
+            "After RSI recovers, downstream filters are checked again.\n"
+            "7. Final 15m Impulse MACD must match the signal direction "
+            "(replaces the old 5m+1m confirmation); wait window up to 60m.\n"
+            "8. Symbol's own Technical Ratings must agree on 15m, 30m and 1h.\n"
+            "9. Per-symbol signal cooldown: 60m.\n\n"
+            "BTC 15m ADX is informational only and does not block other symbols. "
+            "One bad symbol is skipped for that cycle; the others continue."
+        )
+        self._api("sendMessage", {
+            "chat_id": self.chat_id,
+            "text": message,
+            "disable_web_page_preview": True,
+        })
 
     def start(self) -> None:
         # Telegram can transiently reject or time out the first sendMessage call.
@@ -264,6 +295,13 @@ class TelegramScanControl:
             self.manual_report_requested.set()
             LOG.info("Manual no-signal-capable report requested; queued for the next scan cycle")
             answer = "Manual report queued. It will be sent after the next scan cycle, even if there are no signals."
+        elif action == "scanner797_filter_report":
+            try:
+                self.send_filter_report()
+                answer = "Filter report sent."
+            except Exception:
+                LOG.exception("Could not send Scanner 7.97 filter report")
+                answer = "Could not send the filter report; check Telegram delivery."
         elif isinstance(action, str) and action.startswith("scanner797_remove:"):
             symbol = action.split(":", 1)[1].strip().upper()
             try:
