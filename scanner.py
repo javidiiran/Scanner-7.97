@@ -4,8 +4,8 @@
 A closed 5m SQZMOM event enters an independent 30m pending basket for the
 same symbol's closed 15m SQZMOM color confirmation. After confirmation, the
 symbol's ADX 5m/15m, 1h LazyBear Impulse MACD position, and 15m exhaustion
-filters are evaluated. A separate 60m RSI-fatigue basket delays overextended
-signals and rechecks every post-initial filter without repeating 5m SQZMOM.
+filters are evaluated. 1h RSI above 70 for BUY or below 30 for SELL
+rejects the candidate immediately; RSI never creates a waiting basket.
 A final independent 60m basket waits for the closed 15m Impulse MACD direction
 to match; earlier filters are not repeated during this final wait.
 After both Impulse timeframes confirm, each signal symbol's own All Technical
@@ -3213,10 +3213,6 @@ def run(manual_report: bool = False) -> int:
         1 for entry in pending15.values()
         if isinstance(entry, dict) and int(entry.get("expires_at", 0) or 0) > now_ms
     )
-    stage_counts["pending_rsi"] = sum(
-        1 for entry in pending_rsi.values()
-        if isinstance(entry, dict) and int(entry.get("expires_at", 0) or 0) > now_ms
-    )
     stage_counts["pending_final15"] = sum(
         1 for entry in pending_final.values()
         if isinstance(entry, dict) and int(entry.get("expires_at", 0) or 0) > now_ms
@@ -3431,7 +3427,6 @@ def run(manual_report: bool = False) -> int:
             ("final1m_waiting", "در انتظار رنگ تأییدکننده هیستوگرام Impulse یک‌دقیقه"),
             ("final1m_confirmed", "تأییدشده با رنگ هیستوگرام نهایی یک‌دقیقه"),
             ("pending_15m", "در صف انتظار SQZMOM پانزده‌دقیقه"),
-            ("pending_rsi", "در صف انتظار RSI"),
             ("pending_final15", "در صف انتظار Impulse پانزده‌دقیقه"),
             ("pending_technical_ratings", "در صف انتظار Technical Ratings"),
             ("pending_final1m", "در صف انتظار تقاطع یک‌دقیقه"),
