@@ -1188,9 +1188,23 @@ def _daily_signal_history_text(history: list[dict[str, Any]], current_prices: di
             clock = "--:--:--"
         symbol = str(item.get("symbol", "N/A")).upper()
         direction = str(item.get("direction", "N/A")).upper()
-        issued = _format_price(item.get("signal_price"))
-        current = _format_price(current_prices.get(symbol))
-        lines.append(f"{index}. {clock} | {symbol} | {direction} | قیمت صدور: {issued} | قیمت فعلی: {current}")
+        signal_price = item.get("signal_price")
+        current_price = current_prices.get(symbol)
+        issued = _format_price(signal_price)
+        current = _format_price(current_price)
+        direction_icon = "🟢" if direction == "BUY" else "🔴" if direction == "SELL" else "⚪"
+        adverse_move = False
+        try:
+            issued_value = float(signal_price)
+            current_value = float(current_price)
+            if direction == "BUY":
+                adverse_move = current_value < issued_value
+            elif direction == "SELL":
+                adverse_move = current_value > issued_value
+        except (TypeError, ValueError, OverflowError):
+            pass
+        signal_marker = direction_icon + ("❌" if adverse_move else "")
+        lines.append(f"{index}. {clock} | {symbol} | {signal_marker} | قیمت صدور: {issued} | قیمت فعلی: {current}")
         rating_values = item.get("report_technical_ratings", {})
         macd_values = item.get("report_impulse_macd", {})
         timeframe_order = ("5m", "15m", "30m", "1h", "4h", "1d")
