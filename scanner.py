@@ -3655,42 +3655,32 @@ def _self_test() -> None:
     test_candles = [Candle(i*INTERVAL_1M_MS, 1, 1, 1, 1) for i in range(6)]
     test_md = [2.0, 2.0, -2.0, 2.0, 2.0, 2.0]
     test_signal = [1.0, 1.0, -1.0, 1.0, 1.0, 1.0]
-    # Final 1m gate colors ImpulseHisto = MD - Signal, not MD itself.
-    color_candles = [Candle(i * INTERVAL_1M_MS, 1, 1, 1, 1) for i in range(4)]
-    zero_signal = [0.0, 0.0, 0.0, 0.0]
-    assert _impulse_1m_histogram_color_confirmation_time(
-        color_candles, [-3.0, -2.0, -1.0, -0.5], zero_signal, "BUY",
-        2 * INTERVAL_1M_MS, 4 * INTERVAL_1M_MS,
-    ) == 4 * INTERVAL_1M_MS  # DARK_RED: rising below zero
-    assert _impulse_1m_histogram_color_confirmation_time(
-        color_candles, [-2.0, -1.0, 1.0, 2.0], zero_signal, "BUY",
-        2 * INTERVAL_1M_MS, 4 * INTERVAL_1M_MS,
-    ) == 4 * INTERVAL_1M_MS  # LIGHT_GREEN: rising above zero
-    assert _impulse_1m_histogram_color_confirmation_time(
-        color_candles, [3.0, 2.0, 1.0, 0.5], zero_signal, "SELL",
-        2 * INTERVAL_1M_MS, 4 * INTERVAL_1M_MS,
-    ) == 4 * INTERVAL_1M_MS  # DARK_GREEN: falling above zero
-    assert _impulse_1m_histogram_color_confirmation_time(
-        color_candles, [2.0, 1.0, -1.0, -2.0], zero_signal, "SELL",
-        2 * INTERVAL_1M_MS, 4 * INTERVAL_1M_MS,
-    ) == 4 * INTERVAL_1M_MS  # LIGHT_RED: falling below zero
-    # The signal line changes the actual ImpulseHisto color; never color MD alone.
-    assert _impulse_1m_histogram_color_confirmation_time(
-        color_candles, [3.0, 3.0, 3.0, 3.0], [1.0, 1.0, 1.0, 4.0], "SELL",
-        2 * INTERVAL_1M_MS, 4 * INTERVAL_1M_MS,
-    ) == 4 * INTERVAL_1M_MS  # ImpulseHisto: +2,+2,+2,-1 => LIGHT_RED
-    assert _impulse_1m_histogram_color_confirmation_time(
-        color_candles, [-3.0, -2.0, -1.0, -2.0], zero_signal, "BUY",
-        2 * INTERVAL_1M_MS, 4 * INTERVAL_1M_MS,
-    ) is None  # LIGHT_RED is not a BUY color
-    assert _impulse_1m_histogram_color_confirmation_time(
-        color_candles, [3.0, 2.0, 1.0, 2.0], zero_signal, "SELL",
-        2 * INTERVAL_1M_MS, 4 * INTERVAL_1M_MS,
-    ) is None  # LIGHT_GREEN is not a SELL color
-    assert _impulse_1m_histogram_color_confirmation_time(
-        color_candles, [-3.0, -2.0, -1.0, -0.5], zero_signal, "BUY",
-        4 * INTERVAL_1M_MS, 4 * INTERVAL_1M_MS,
-    ) is None  # pre-candidate bar is not eligible
+    # Final 1m gate is the latest CLOSED Impulse MACD line slope.
+    # It is direction-based and independent of whether MD is above/below zero.
+    assert _impulse_1m_macd_slope_confirmation_time(
+        test_candles, [2.0, 2.0, 1.0, 1.0, 2.0, 3.0], "BUY",
+        2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
+    ) == 6 * INTERVAL_1M_MS
+    assert _impulse_1m_macd_slope_confirmation_time(
+        test_candles, [2.0, 2.0, 3.0, 3.0, 2.0, 1.0], "SELL",
+        2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
+    ) == 6 * INTERVAL_1M_MS
+    assert _impulse_1m_macd_slope_confirmation_time(
+        test_candles, [2.0, 2.0, 1.0, 1.0, 2.0, 3.0], "SELL",
+        2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
+    ) is None
+    assert _impulse_1m_macd_slope_confirmation_time(
+        test_candles, [2.0, 2.0, 3.0, 3.0, 2.0, 1.0], "BUY",
+        2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
+    ) is None
+    assert _impulse_1m_macd_slope_confirmation_time(
+        test_candles, [2.0, 2.0, 1.0, 1.0, 2.0, 3.0], "BUY",
+        6 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
+    ) is None  # the final candle opened before the pending candidate
+    assert _impulse_1m_macd_slope_confirmation_time(
+        test_candles, [2.0, 2.0, 1.0, 1.0, 2.0, 3.0], "BUY",
+        2 * INTERVAL_1M_MS, 5 * INTERVAL_1M_MS,
+    ) is None  # the final candle has not closed yet
     # Pre-entry bars are ignored; aligned-first requires opposite then aligned.
     assert _impulse_1m_reversal_confirmation_time(
         test_candles, test_md, test_signal, "BUY",
