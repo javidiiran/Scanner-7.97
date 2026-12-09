@@ -774,6 +774,58 @@ def sort_signals(items: list[dict[str, Any]], priority_direction: str) -> list[d
 
 
 
+def analyze_hourly_market_phase(candles: list[Candle]) -> dict[str, Any]:
+    """Report-only 1H regime/phase estimate using closed candles; never gates signals."""
+    unavailable = {"regime": "نامشخص", "phase": "نامشخص", "trend_score": None, "range_score": None, "detail": "داده کافی نیست"}
+    if len(candles) < 80: return unavailable
+    closes=[c.close for c in candles]; highs=[c.high for c in candles]; lows=[c.low for c in candles]
+    adx=adx_values(candles,14); rsi=rsi_values(closes,14); md,sig=impulse_macd_series(candles)
+    if any(v is None for v in (adx[-1],adx[-4],rsi[-1],md[-1],sig[-1],md[-2],sig[-2])): return unavailable
+    n=20; travel=abs(closes[-1]-closes[-1-n]); path=sum(abs(closes[i]-closes[i-1]) for i in range(len(closes)-n,len(closes)))
+    efficiency=travel/path if path>0 else 0.0
+    widths=[]
+    for end in range(len(closes)-50,len(closes)+1):
+        w=closes[end-20:end]
+        if len(w)==20:
+            mean=sum(w)/20.0; variance=sum((x-mean)**2 for x in w)/20.0
+            widths.append(4.0*math.sqrt(variance)/mean if mean else 0.0)
+    base=sorted(widths[:-1])[len(widths[:-1])//2] if len(widths)>2 else None
+    compressed=bool(widths and base is not None and widths[-1]<=base*1.10)
+    an,ao=float(adx[-1]),float(adx[-4])
+    range_score=(35 if an<20 else 0)+(35 if efficiency<0.25 else 0)+(30 if compressed else 0)
+    if range_score>=65:
+        return {"regime":"رنج","phase":"بازار خنثی","trend_score":100-range_score,"range_score":range_score,
+                "detail":"ADX %.1f | ER %.2f | فشردگی نوسان %s"%(an,efficiency,"بله" if compressed else "خیر")}
+    e20,e50=ema(closes,20),ema(closes,50)
+    bull=e20[-1] is not None and e50[-1] is not None and e20[-1]>e50[-1] and e20[-1]>e20[-4]
+    bear=e20[-1] is not None and e50[-1] is not None and e20[-1]<e50[-1] and e20[-1]<e20[-4]
+    hist=[float(a)-float(b) if a is not None and b is not None else None for a,b in zip(md,sig)]
+    vh=[float(x) for x in hist[-4:] if x is not None]
+    if len(vh)<4: return unavailable
+    hup=vh[-1]>vh[-2]>vh[-3]; hdown=vh[-1]<vh[-2]<vh[-3]
+    bmacd=float(md[-1])>float(sig[-1]); smacd=float(md[-1])<float(sig[-1])
+    direction="صعودی" if bull and bmacd else "نزولی" if bear and smacd else None
+    cross_age=None
+    for age in range(9):
+        i=len(hist)-1-age
+        if i>0 and hist[i] is not None and hist[i-1] is not None and (float(hist[i-1])<=0<float(hist[i]) or float(hist[i-1])>=0>float(hist[i])):
+            cross_age=age; break
+    hi,lo=max(highs[-48:]),min(lows[-48:]); location=(closes[-1]-lo)/(hi-lo) if hi>lo else 0.5
+    rn=float(rsi[-1]); weakening=(hdown if direction=="صعودی" else hup) if direction else False
+    trend_score=min(100,(30 if an>=25 else 15 if an>=20 else 0)+(25 if efficiency>=0.45 else 12 if efficiency>=0.30 else 0)+(25 if direction else 0)+(20 if ((hup if direction=="صعودی" else hdown) and direction) else 0))
+    if direction is None: phase="گذار / نامشخص"
+    elif cross_age is not None and cross_age<=4 and an<25: phase="ابتدای روند"
+    elif an>=22 and not weakening and efficiency>=0.30: phase="میانه روند"
+    elif weakening and (an<ao or (direction=="صعودی" and (rn>=68 or location>=0.85)) or (direction=="نزولی" and (rn<=32 or location<=0.15))): phase="انتهای روند / احتمال فرسودگی"
+    else: phase="روند در حال شکل‌گیری"
+    warning=""
+    if cross_age is not None and cross_age<=3 and location>=0.80 and float(hist[-1])>0: warning=" | هشدار: تقاطع صعودی MACD نزدیک سقف محدوده"
+    elif cross_age is not None and cross_age<=3 and location<=0.20 and float(hist[-1])<0: warning=" | هشدار: تقاطع نزولی MACD نزدیک کف محدوده"
+    return {"regime":"روند "+direction if direction else "گذار / بدون جهت معتبر","phase":phase,
+            "trend_score":trend_score,"range_score":range_score,
+            "detail":"ADX %.1f | ER %.2f | RSI %.1f | جایگاه محدوده %.0f%%%s"%(an,efficiency,rn,location*100,warning)}
+
+
 def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                  signals: list[dict[str, Any]], btc_rsi: float | None,
                  btc_ratings: dict[str, str] | None = None,
@@ -840,6 +892,10 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
             lines.append("   Impulse MACD (5m→1d): " + " | ".join(
                 f"{tf}: {indicator_icons.get(str(macd_values.get(tf, 'N/A')).upper(), '⚪')}"
                 for tf in timeframe_order))
+            phase = item.get("report_hourly_phase", {})
+            if phase:
+                lines.append("   وضعیت بازار 1H: %s | مرحله: %s" % (phase.get("regime", "نامشخص"), phase.get("phase", "نامشخص")))
+                lines.append("   Trend %s/100 | Range %s/100 | %s" % (phase.get("trend_score", "N/A"), phase.get("range_score", "N/A"), phase.get("detail", "")))
     weekly_basket = [str(x).upper() for x in (weekly_basket or [])]
     strength_basket = [str(x).upper() for x in (strength_basket or [])]
     weekly_changes = weekly_changes or {}
@@ -3084,6 +3140,11 @@ def run(manual_report: bool = False) -> int:
                 signal_macd = dict(signal_ratings)
             item["report_technical_ratings"] = signal_ratings
             item["report_impulse_macd"] = signal_macd
+            try:
+                item["report_hourly_phase"] = analyze_hourly_market_phase(symbol_bundle.get("c1h", []))
+            except Exception as exc:
+                LOG.warning("1H market phase analysis failed for %s: %s", symbol, exc)
+                item["report_hourly_phase"] = {"regime": "نامشخص", "phase": "نامشخص", "trend_score": None, "range_score": None, "detail": "خطا در تحلیل"}
     # Higher-timeframe BTC Technical Ratings are report-only; the existing
     # 5m/15m/30m signal gate remains unchanged.
     btc_report_ratings = fetch_btc_reporting_technical_ratings(
