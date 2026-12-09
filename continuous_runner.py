@@ -195,30 +195,90 @@ class TelegramScanControl:
         LOG.info("Telegram START/STOP control panel sent (status=%s)", status)
 
     def send_filter_report(self) -> None:
+        """Send live statistics from the most recently completed scanner cycle."""
+        try:
+            state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+            data = state.get(STATE_KEY, {}) if isinstance(state, dict) else {}
+            counts = data.get("last_cycle_filter_rejections", {})
+            if not isinstance(counts, dict) or not counts:
+                counts = {}
+        except FileNotFoundError:
+            data, counts = {}, {}
+        except Exception:
+            LOG.exception("Could not read Scanner 7.97 filter-report state")
+            raise
+
+        def count(key: str) -> int:
+            try:
+                return max(0, int(counts.get(key, 0) or 0))
+            except (TypeError, ValueError, OverflowError):
+                return 0
+
+        checked_at = data.get("last_cycle_filter_rejections_at_ms")
+        if checked_at:
+            try:
+                checked_label = time.strftime(
+                    "%Y-%m-%d %H:%M:%S UTC", time.gmtime(float(checked_at) / 1000)
+                )
+            except (TypeError, ValueError, OverflowError, OSError):
+                checked_label = "نامشخص"
+        else:
+            checked_label = "هنوز چرخه‌ای ثبت نشده"
+
+        weekly = data.get("daily_basket", [])
+        trend = data.get("daily_trend_basket", [])
+        movers = data.get("daily_mover_basket", [])
+        weekly_n = len(weekly) if isinstance(weekly, list) else 0
+        trend_n = len(trend) if isinstance(trend, list) else 0
+        movers_n = len(movers) if isinstance(movers, list) else 0
+        unique_basket = len({
+            str(symbol).upper()
+            for basket in (weekly, trend, movers) if isinstance(basket, list)
+            for symbol in basket
+        })
+        complete = (
+            data.get("daily_basket_complete") is True
+            and data.get("daily_trend_basket_complete") is True
+            and data.get("daily_mover_basket_complete") is True
+        )
+
+        if counts:
+            pipeline = (
+                f"زمان آخرین چرخه: {checked_label}\n"
+                f"ارزهای اسکن‌شده: {count('symbols_scanned')} | خطای دریافت/تحلیل: {count('data_errors')}\n\n"
+                "نتیجه مراحل در آخرین چرخه (تعداد رخدادهای همین چرخه، نه مجموع روز):\n"
+                f"• رویداد اولیه SQZMOM پنج‌دقیقه: {count('sqzmom5_events')}\n"
+                f"• تأیید SQZMOM پانزده‌دقیقه: {count('sqzmom15_confirmed')} | هنوز تأیید نشده در این چرخه: {count('sqzmom15_rejected')}\n"
+                f"• رد به‌علت ADX: {count('adx_rejected')}\n"
+                f"• رد به‌علت Impulse یک‌ساعته: {count('impulse1h_rejected')}\n"
+                f"• رد به‌علت فرسودگی روند ۱۵دقیقه: {count('exhaustion_rejected')}\n"
+                f"• عبور از فیلترهای میانی: {count('downstream_passed')}\n"
+                f"• حذف دائمی به‌علت RSI یک‌ساعته: {count('rsi_rejected')}\n"
+                f"• انتظار/انقضای Impulse پانزده‌دقیقه: {count('final15_waiting')} / {count('final15_expired')}\n"
+                f"• عبور از Impulse پانزده‌دقیقه: {count('final_impulse_confirmed')}\n"
+                f"• مسدودشده با Cooldown: {count('cooldown_blocked')}\n"
+                f"• انتظار/انقضای Technical Ratings: {count('technical_rating_waiting')} / {count('technical_rating_expired')}\n"
+                f"• انتظار/تأیید Impulse یک‌دقیقه: {count('final1m_waiting')} / {count('final1m_confirmed')}\n\n"
+                "موارد در انتظار در پایان چرخه:\n"
+                f"• SQZMOM پانزده‌دقیقه: {count('pending_15m')}\n"
+                f"• Impulse پانزده‌دقیقه: {count('pending_final15')}\n"
+                f"• Technical Ratings: {count('pending_technical_ratings')}\n"
+                f"• Impulse یک‌دقیقه: {count('pending_final1m')}"
+            )
+        else:
+            pipeline = "هنوز آمار هیچ چرخه اسکن معتبری در state.json ثبت نشده است."
+
         message = (
-            "🧰 SCANNER 7.97 — FILTERS & BASKET RULES\n\n"
-            "BASKETS (independent; overlap is allowed):\n"
-            "• Weekly: top 10 positive + top 10 negative 7d movers (20 total).\n"
-            "• ADX+ER: top 10 daily combined-score symbols, selected independently.\n"
-            "• 24h: top 5 gainers + top 5 losers (10 total).\n"
-            "• BTC and XAUT are always scanned independently.\n\n"
-            "SIGNAL FILTERS (closed candles):\n"
-            "1. 5m SQZMOM event starts the candidate.\n"
-            "2. Matching 15m SQZMOM confirmation, within the 30m pending window.\n"
-            "3. ADX must be >20 on both 5m and 15m.\n"
-            "4. 1h LazyBear Impulse MACD must match BUY/SELL direction.\n"
-            "5. 15m trend-exhaustion filter must not block the direction.\n"
-            "6. 1h RSI fatigue: BUY is delayed above 70; SELL below 30. "
-            "After RSI recovers, downstream filters are checked again.\n"
-            "7. Final 15m Impulse MACD must match the signal direction; wait up to 60m.\n"
-            "8. Symbol's own Technical Ratings must agree on 5m, 15m and 30m within a maximum 30m wait; "
-            "if they do not align in time, the signal is discarded.\n"
-            "9. Final gate: a CLOSED 1m Impulse MACD MD/Signal crossover must occur in the signal direction. "
-            "This wait has no expiry; BUY crosses from MD-Signal <= 0 to > 0, SELL from >= 0 to < 0.\n"
-            "10. Non-manual signal reports show that symbol's Technical Ratings and Impulse MACD on 5m, 15m, 30m, 1h, 4h and 1d.\n"
-            "11. Per-symbol signal cooldown: 60m.\n\n"
-            "BTC 15m ADX is informational only and does not block other symbols. "
-            "One bad symbol is skipped for that cycle; the others continue."
+            "🧰 گزارش عملکرد فیلترها — Scanner 7.97\n\n"
+            f"سبدها: هفتگی {weekly_n}/20 | ADX+ER {trend_n}/10 | تغییرات ۲۴ساعته {movers_n}/10\n"
+            f"تکمیل هر سه سبد: {'بله' if complete else 'خیر'} | اعضای یکتای سبدها: {unique_basket}\n"
+            f"BTC و XAUT نیز مستقل از سبدها اسکن می‌شوند.\n\n"
+            f"{pipeline}\n\n"
+            "ترتیب فیلترها: SQZMOM 5m → SQZMOM 15m → ADX 5m/15m → Impulse 1h "
+            "→ فرسودگی 15m → RSI 1h (حذف، بدون انتظار) → Impulse 15m "
+            "→ Technical Ratings 5m/15m/30m (حداکثر 30 دقیقه) "
+            "→ رنگ هیستوگرام Impulse 1m (بدون مهلت).\n"
+            "این گزارش آمار آخرین چرخه ثبت‌شده را نشان می‌دهد؛ شمارش‌ها تجمعی روزانه نیستند."
         )
         self._api("sendMessage", {
             "chat_id": self.chat_id,
