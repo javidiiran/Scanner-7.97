@@ -3417,6 +3417,9 @@ def _self_test() -> None:
     e2 = ema([float(value) for value in e1], 4)
     assert zlema(zsource, 4) == [2.0 * float(a) - float(b) for a, b in zip(e1, e2)]
     synthetic = [Candle(i * 1_800_000, 100+i, 102+i, 99+i, 101+i) for i in range(120)]
+    range_test = [Candle(i * INTERVAL_1H_MS, 100+math.sin(i*0.8), 101+math.sin(i*0.8), 99+math.sin(i*0.8), 100+math.sin(i*0.8), 100) for i in range(120)]
+    range_phase = analyze_hourly_market_phase(range_test)
+    assert range_phase["regime"] == "رنج" and range_phase["range_score"] >= 65
     md_series, signal_series = impulse_macd_series(synthetic)
     assert len(md_series) == len(synthetic) and len(signal_series) == len(synthetic)
     # LazyBear SMMA(34) warm-up is unavailable, not falsely painted as MD=0.
