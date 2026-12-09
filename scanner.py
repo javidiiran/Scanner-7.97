@@ -3225,6 +3225,9 @@ def run(manual_report: bool = False) -> int:
         candidate["confirmed_at"] = int(confirmed_at)
         candidate["signal_price"] = signal_price
         final_signals.append(candidate)
+        # Confirmation is a one-shot transition: consume the 1m queue entry
+        # immediately so the same signal cannot be emitted again next cycle.
+        pending_final_1m.pop(symbol, None)
         stage_counts["final1m_confirmed"] += 1
 
     # Record final signals immediately, before any report formatting/chart/Telegram
