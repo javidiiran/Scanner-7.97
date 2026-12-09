@@ -111,7 +111,7 @@ class TelegramScanControl:
                 if isinstance(daily_mover_changes, dict):
                     daily_mover_changes.pop(symbol, None)
                 for key in ("pending_sqzmom15", "pending_rsi_fatigue", "pending_final_impulse5",
-                            "last_initial_sqzmom5_candle", "signal_cooldowns_until"):
+                            "pending_final_impulse1m", "last_initial_sqzmom5_candle", "signal_cooldowns_until"):
                     bucket = data.get(key)
                     if isinstance(bucket, dict):
                         bucket.pop(symbol, None)
@@ -210,10 +210,11 @@ class TelegramScanControl:
             "5. 15m trend-exhaustion filter must not block the direction.\n"
             "6. 1h RSI fatigue: BUY is delayed above 70; SELL below 30. "
             "After RSI recovers, downstream filters are checked again.\n"
-            "7. Final 15m Impulse MACD must match the signal direction "
-            "(replaces the old 5m+1m confirmation); wait window up to 60m.\n"
-            "8. Symbol's own Technical Ratings must agree on 15m, 30m and 1h.\n"
-            "9. Per-symbol signal cooldown: 60m.\n\n"
+            "7. Final 15m Impulse MACD must match the signal direction; wait up to 60m.\n"
+            "8. Symbol's own Technical Ratings must agree on 5m, 15m and 30m.\n"
+            "9. Final gate: a CLOSED 1m Impulse MACD MD/Signal crossover must occur in the signal direction. "
+            "This wait has no expiry; BUY crosses from MD-Signal <= 0 to > 0, SELL from >= 0 to < 0.\n"
+            "10. Per-symbol signal cooldown: 60m.\n\n"
             "BTC 15m ADX is informational only and does not block other symbols. "
             "One bad symbol is skipped for that cycle; the others continue."
         )
