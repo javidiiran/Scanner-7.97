@@ -2877,7 +2877,7 @@ def run(manual_report: bool = False) -> int:
         else:
             pending_final_1m[symbol] = {
                 "direction": direction,
-                "created_at": now_ms,
+                "created_at": int(time.time() * 1000),
                 "candidate": candidate,
                 "confirmed_at": None,
                 "signal_price": None,
@@ -3090,7 +3090,11 @@ def run(manual_report: bool = False) -> int:
             "signal_price": item.get("signal_price"),
         }
         key = _signal_history_key(record)
-        if key[0] and key[2] > 0 and key not in history_keys:
+        try:
+            signal_day = datetime.fromtimestamp(key[2] / 1000, tz=timezone.utc).astimezone(REPORT_TIMEZONE).date().isoformat()
+        except (ValueError, OverflowError, OSError):
+            signal_day = None
+        if key[0] and key[2] > 0 and signal_day == today_tehran and key not in history_keys:
             projected_history.append(record)
             history_keys.add(key)
 
