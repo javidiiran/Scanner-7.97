@@ -1135,6 +1135,28 @@ def _daily_signal_history_text(history: list[dict[str, Any]], current_prices: di
         issued = _format_price(item.get("signal_price"))
         current = _format_price(current_prices.get(symbol))
         lines.append(f"{index}. {clock} | {symbol} | {direction} | قیمت صدور: {issued} | قیمت فعلی: {current}")
+        rating_values = item.get("report_technical_ratings", {})
+        macd_values = item.get("report_impulse_macd", {})
+        timeframe_order = ("5m", "15m", "30m", "1h", "4h", "1d")
+        indicator_icons = {
+            "BUY": "🟢", "STRONG_BUY": "🟢",
+            "SELL": "🔴", "STRONG_SELL": "🔴",
+            "NEUTRAL": "⚪", "N/A": "⚪", "NONE": "⚪",
+        }
+        if isinstance(rating_values, dict) or isinstance(macd_values, dict):
+            lines.append("   Technical Ratings: " + " | ".join(
+                f"{tf}: {indicator_icons.get(str((rating_values or {}).get(tf, 'N/A')).upper(), '⚪')}"
+                for tf in timeframe_order))
+            lines.append("   Impulse MACD: " + " | ".join(
+                f"{tf}: {indicator_icons.get(str((macd_values or {}).get(tf, 'N/A')).upper(), '⚪')}"
+                for tf in timeframe_order))
+        phase = item.get("report_hourly_phase")
+        if isinstance(phase, dict):
+            lines.append("   وضعیت بازار 1H: %s | مرحله: %s" % (
+                phase.get("regime", "نامشخص"), phase.get("phase", "نامشخص")))
+            lines.append("   Trend %s/100 | Range %s/100 | MACD: %s | %s" % (
+                phase.get("trend_score", "N/A"), phase.get("range_score", "N/A"),
+                phase.get("macd_event", "نامشخص"), phase.get("detail", "")))
     return "\n".join(lines)
 
 
@@ -3317,6 +3339,9 @@ def run(manual_report: bool = False) -> int:
             "direction": str(item.get("direction", "")).upper(),
             "signal_time_ms": int(item.get("confirmed_at", 0) or 0),
             "signal_price": item.get("signal_price"),
+            "report_technical_ratings": item.get("report_technical_ratings", {}),
+            "report_impulse_macd": item.get("report_impulse_macd", {}),
+            "report_hourly_phase": item.get("report_hourly_phase", {}),
         }
         key = _signal_history_key(record)
         try:
