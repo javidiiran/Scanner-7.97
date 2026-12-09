@@ -583,48 +583,40 @@ def _impulse_1m_reversal_confirmation_time(
     return None
 
 
-def _impulse_1m_histogram_color_confirmation_time(
+def _impulse_1m_macd_slope_confirmation_time(
     candles: list[Candle],
     md: list[float | None],
-    signal_line: list[float | None],
     direction: str,
     since_ms: int,
     now_ms: int,
 ) -> int | None:
-    """Confirm using the latest CLOSED 1m ImpulseHisto = MD - Signal bar.
+    """Confirm from the slope of the Impulse MACD line on a CLOSED 1m bar.
 
-    Apply the conventional four-state MACD histogram color scheme to the
-    ImpulseHisto (not to MD itself): BUY accepts rising negative DARK_RED or
-    rising positive LIGHT_GREEN; SELL accepts falling positive DARK_GREEN or
-    falling negative LIGHT_RED. Only a post-candidate closed bar is eligible.
+    BUY requires MD to rise versus the preceding closed bar; SELL requires it
+    to fall. This comparison is independent of whether MD is above or below
+    zero, so a rising negative MD confirms BUY and a falling positive MD
+    confirms SELL. Only a post-candidate closed bar is eligible.
     """
     if direction not in ("BUY", "SELL") or len(candles) < 2:
         return None
-    limit = min(len(candles), len(md), len(signal_line))
+    limit = min(len(candles), len(md))
     if limit < 2:
         return None
-    histogram: list[float | None] = []
-    for md_value, signal_value in zip(md[:limit], signal_line[:limit]):
-        if md_value is None or signal_value is None:
-            histogram.append(None)
-            continue
-        try:
-            value = float(md_value) - float(signal_value)
-        except (TypeError, ValueError, OverflowError):
-            histogram.append(None)
-            continue
-        histogram.append(value if math.isfinite(value) else None)
-    previous_value, current_value = histogram[limit - 2], histogram[limit - 1]
-    if previous_value is None or current_value is None:
+    try:
+        previous_value = float(md[limit - 2])
+        current_value = float(md[limit - 1])
+    except (TypeError, ValueError, OverflowError):
         return None
+    if not math.isfinite(previous_value) or not math.isfinite(current_value):
+        return None
+    slope = current_value - previous_value
     candle = candles[limit - 1]
     close_time = int(candle.time) + INTERVAL_1M_MS
     first_open = ((int(since_ms) + INTERVAL_1M_MS - 1) // INTERVAL_1M_MS) * INTERVAL_1M_MS
     if int(candle.time) < first_open or close_time > int(now_ms):
         return None
-    latest_color = histogram_color(current_value, previous_value)
-    accepted = ("DARK_RED", "LIGHT_GREEN") if direction == "BUY" else ("DARK_GREEN", "LIGHT_RED")
-    return close_time if latest_color in accepted else None
+    confirmed = slope > 0.0 if direction == "BUY" else slope < 0.0
+    return close_time if confirmed else None
 
 
 def impulse_macd_neutral_positions(
@@ -3158,19 +3150,19 @@ def run(manual_report: bool = False) -> int:
                     stage_counts["final1m_waiting"] += 1
                     continue
                 md_1m, signal_1m = impulse_macd_series(candles_1m)
-                confirmed_at = _impulse_1m_histogram_color_confirmation_time(
-                    candles_1m, md_1m, signal_1m, direction,
+                confirmed_at = _impulse_1m_macd_slope_confirmation_time(
+                    candles_1m, md_1m, direction,
                     int(entry.get("created_at", now_ms) or now_ms), int(time.time() * 1000),
                 )
                 if confirmed_at is None:
                     stage_counts["final1m_waiting"] += 1
-                    latest_color = (
-                        histogram_color(float(md_1m[-1]) - float(signal_1m[-1]), float(md_1m[-2]) - float(signal_1m[-2]))
+                    latest_slope = (
+                        float(md_1m[-1]) - float(md_1m[-2])
                         if len(md_1m) >= 2 and md_1m[-1] is not None and md_1m[-2] is not None
-                        else "N/A"
+                        else None
                     )
-                    LOG.info("Final 1m Impulse histogram color still pending: %s %s latest_color=%s",
-                             symbol, direction, latest_color)
+                    LOG.info("Final 1m Impulse MACD slope still pending: %s %s slope=%s",
+                             symbol, direction, latest_slope)
                     continue
                 matching = next((bar for bar in candles_1m
                                  if int(bar.time) + INTERVAL_1M_MS == int(confirmed_at)), None)
@@ -3180,8 +3172,8 @@ def run(manual_report: bool = False) -> int:
                 signal_price = float(matching.close)
                 entry["confirmed_at"] = int(confirmed_at)
                 entry["signal_price"] = signal_price
-                LOG.info("Final 1m Impulse histogram color confirmed: %s %s color=%s at %s price=%s",
-                         symbol, direction, histogram_color(float(md_1m[-1]) - float(signal_1m[-1]), float(md_1m[-2]) - float(signal_1m[-2])),
+                LOG.info("Final 1m Impulse MACD slope confirmed: %s %s slope=%s at %s price=%s",
+                         symbol, direction, float(md_1m[-1]) - float(md_1m[-2]),
                          confirmed_at, signal_price)
             except Exception as exc:
                 stage_counts["final1m_waiting"] += 1
