@@ -781,10 +781,7 @@ def analyze_hourly_market_phase(candles: list[Candle]) -> dict[str, Any]:
         "trend_score": None, "range_score": None,
         "macd_event": "بدون داده کافی", "detail": "داده کافی نیست",
     }
-    # The caller supplies the chart series; discard a still-forming final candle.
-    if len(candles) < 81:
-        return unavailable
-    candles = candles[:-1]
+    # fetch_candles() already removes the still-forming candle.
     if len(candles) < 80:
         return unavailable
 
