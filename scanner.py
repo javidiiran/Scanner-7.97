@@ -974,7 +974,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                 for tf in timeframe_order))
             phase = item.get("report_hourly_phase", {})
             if phase:
-                lines.append("   وضعیت بازار 1H: %s | مرحله: %s" % (phase.get("regime", "نامشخص"), phase.get("phase", "نامشخص")))
+                lines.append("   وضعیت حرکتی همین ارز (1H): جهت %s | مرحله: %s" % (phase.get("regime", "نامشخص"), phase.get("phase", "نامشخص")))
                 lines.append("   Trend %s/100 | Range %s/100 | MACD: %s | %s" % (phase.get("trend_score", "N/A"), phase.get("range_score", "N/A"), phase.get("macd_event", "نامشخص"), phase.get("detail", "")))
     weekly_basket = [str(x).upper() for x in (weekly_basket or [])]
     strength_basket = [str(x).upper() for x in (strength_basket or [])]
@@ -1152,7 +1152,7 @@ def _daily_signal_history_text(history: list[dict[str, Any]], current_prices: di
                 for tf in timeframe_order))
         phase = item.get("report_hourly_phase")
         if isinstance(phase, dict):
-            lines.append("   وضعیت بازار 1H: %s | مرحله: %s" % (
+            lines.append("   وضعیت حرکتی همین ارز (1H): جهت %s | مرحله: %s" % (
                 phase.get("regime", "نامشخص"), phase.get("phase", "نامشخص")))
             lines.append("   Trend %s/100 | Range %s/100 | MACD: %s | %s" % (
                 phase.get("trend_score", "N/A"), phase.get("range_score", "N/A"),
@@ -3319,7 +3319,7 @@ def run(manual_report: bool = False) -> int:
         f" | pending: {stage_counts['pending_technical_ratings']}"
         f"\n60m cooldown blocked: {stage_counts['cooldown_blocked']}"
         f"\nTechnical Ratings rejected: {stage_counts['technical_rating_rejected']}"
-        f"\nFinal 1m Impulse crossover waiting: {stage_counts['final1m_waiting']}"
+        f"\nFinal 1m Impulse histogram-color waiting: {stage_counts['final1m_waiting']}"
         f" | confirmed: {stage_counts['final1m_confirmed']}"
         f" | pending: {stage_counts['pending_final1m']}"
         f"\nFinal signals this cycle: {len(final_signals)}"
@@ -3388,8 +3388,8 @@ def run(manual_report: bool = False) -> int:
             ("technical_rating_expired", "منقضی‌شده در مهلت Technical Ratings"),
             ("technical_rating_rejected", "ردشده در Technical Ratings"),
             ("cooldown_blocked", "مسدودشده با محدودیت ۶۰ دقیقه‌ای"),
-            ("final1m_waiting", "در انتظار تقاطع نهایی Impulse یک‌دقیقه"),
-            ("final1m_confirmed", "تأییدشده با تقاطع نهایی یک‌دقیقه"),
+            ("final1m_waiting", "در انتظار رنگ تأییدکننده هیستوگرام Impulse یک‌دقیقه"),
+            ("final1m_confirmed", "تأییدشده با رنگ هیستوگرام نهایی یک‌دقیقه"),
             ("pending_15m", "در صف انتظار SQZMOM پانزده‌دقیقه"),
             ("pending_rsi", "در صف انتظار RSI"),
             ("pending_final15", "در صف انتظار Impulse پانزده‌دقیقه"),
@@ -3792,7 +3792,7 @@ def _self_test() -> None:
                                include_signal_technical_details=True)
     assert "Technical Ratings (5m→1d)" in report_text and "1d: ⚪" in report_text
     assert "Impulse MACD (5m→1d)" in report_text and "4h: 🔴" in report_text
-    assert "وضعیت بازار 1H: روند صعودی | مرحله: ابتدای روند" in report_text
+    assert "وضعیت حرکتی همین ارز (1H): جهت روند صعودی | مرحله: ابتدای روند" in report_text
     assert "تقاطع نزولی نزدیک سقف" in report_text
     manual_style_text = build_report(1, "PF_XBTUSD", {"reason":"unavailable"}, [report_signal_test], None,
                                      include_signal_technical_details=False)
