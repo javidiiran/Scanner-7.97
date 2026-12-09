@@ -3761,7 +3761,8 @@ def _self_test() -> None:
     assert "PF_TESTUSD" in history_text and "11:45:00" in history_text
     report_signal_test = {"symbol":"PF_TESTUSD", "direction":"BUY",
         "report_technical_ratings":{"5m":"BUY","15m":"BUY","30m":"BUY","1h":"SELL","4h":"NEUTRAL","1d":"N/A"},
-        "report_impulse_macd":{"5m":"BUY","15m":"SELL","30m":"BUY","1h":"BUY","4h":"SELL","1d":"N/A"},\n        "report_hourly_phase":{"regime":"روند صعودی","phase":"ابتدای روند","trend_score":72,"range_score":20,"macd_event":"تقاطع نزولی نزدیک سقف","detail":"هشدار برگشت/تضعیف صعود"}}
+        "report_impulse_macd":{"5m":"BUY","15m":"SELL","30m":"BUY","1h":"BUY","4h":"SELL","1d":"N/A"},
+        "report_hourly_phase":{"regime":"روند صعودی","phase":"ابتدای روند","trend_score":72,"range_score":20,"macd_event":"تقاطع نزولی نزدیک سقف","detail":"هشدار برگشت/تضعیف صعود"}}
     report_text = build_report(1, "PF_XBTUSD", {"reason":"unavailable"}, [report_signal_test], None,
                                include_signal_technical_details=True)
     assert "Technical Ratings (5m→1d)" in report_text and "1d: ⚪" in report_text
