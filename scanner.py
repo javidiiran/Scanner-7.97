@@ -1179,11 +1179,19 @@ def _append_confirmed_signals_to_daily_history(
                     symbol, direction, stamp, signal_day, today_tehran,
                 )
                 continue
+            try:
+                signal_price = float(item.get("signal_price"))
+            except (TypeError, ValueError, OverflowError):
+                LOG.error("Confirmed signal has no valid execution price; keeping it out of daily history: %s", item)
+                continue
+            if not math.isfinite(signal_price) or signal_price <= 0:
+                LOG.error("Confirmed signal has invalid execution price; keeping it out of daily history: %s", item)
+                continue
             record = {
                 "symbol": symbol,
                 "direction": direction,
                 "signal_time_ms": stamp,
-                "signal_price": item.get("signal_price"),
+                "signal_price": signal_price,
                 "report_technical_ratings": item.get("report_technical_ratings", {}),
                 "report_impulse_macd": item.get("report_impulse_macd", {}),
                 "report_hourly_phase": item.get("report_hourly_phase", {}),
@@ -3242,43 +3250,66 @@ def run(manual_report: bool = False) -> int:
             continue
         confirmed_at = entry.get("confirmed_at")
         signal_price = entry.get("signal_price")
-        if confirmed_at is None:
+        # Recover legacy/interrupted queue entries that already have a confirmation
+        # timestamp but lost the matching execution price before state persistence.
+        if confirmed_at is None or signal_price is None:
             try:
                 candles_1m = fetch_candles(symbol, "1m", INTERVAL_1M_MS)
                 if len(candles_1m) < IMPULSE_LENGTH + IMPULSE_SIGNAL_LENGTH + 2 or candle_is_stale(candles_1m[-1], INTERVAL_1M_MS):
                     stage_counts["final1m_waiting"] += 1
                     continue
                 md_1m, signal_1m = impulse_macd_series(candles_1m)
-                confirmed_at = _impulse_1m_macd_slope_confirmation_time(
-                    candles_1m, md_1m, direction,
-                    int(entry.get("created_at", now_ms) or now_ms), int(time.time() * 1000),
-                )
                 if confirmed_at is None:
-                    stage_counts["final1m_waiting"] += 1
-                    latest_slope = (
-                        float(md_1m[-1]) - float(md_1m[-2])
-                        if len(md_1m) >= 2 and md_1m[-1] is not None and md_1m[-2] is not None
-                        else None
+                    confirmed_at = _impulse_1m_macd_slope_confirmation_time(
+                        candles_1m, md_1m, direction,
+                        int(entry.get("created_at", now_ms) or now_ms), int(time.time() * 1000),
                     )
-                    LOG.info("Final 1m Impulse MACD slope still pending: %s %s slope=%s",
-                             symbol, direction, latest_slope)
-                    continue
+                    if confirmed_at is None:
+                        stage_counts["final1m_waiting"] += 1
+                        latest_slope = (
+                            float(md_1m[-1]) - float(md_1m[-2])
+                            if len(md_1m) >= 2 and md_1m[-1] is not None and md_1m[-2] is not None
+                            else None
+                        )
+                        LOG.info("Final 1m Impulse MACD slope still pending: %s %s slope=%s",
+                                 symbol, direction, latest_slope)
+                        continue
+                confirmed_at = int(confirmed_at)
+                if 0 < confirmed_at < 100_000_000_000:
+                    confirmed_at *= 1000
                 matching = next((bar for bar in candles_1m
-                                 if int(bar.time) + INTERVAL_1M_MS == int(confirmed_at)), None)
+                                 if int(bar.time) + INTERVAL_1M_MS == confirmed_at), None)
                 if matching is None:
                     stage_counts["final1m_waiting"] += 1
+                    LOG.warning("Confirmed 1m candle not present for %s at %s; retaining pending signal",
+                                symbol, confirmed_at)
                     continue
                 signal_price = float(matching.close)
-                entry["confirmed_at"] = int(confirmed_at)
+                if not math.isfinite(signal_price) or signal_price <= 0:
+                    stage_counts["final1m_waiting"] += 1
+                    LOG.warning("Invalid confirmed 1m close for %s at %s; retaining pending signal",
+                                symbol, confirmed_at)
+                    continue
+                entry["confirmed_at"] = confirmed_at
                 entry["signal_price"] = signal_price
-                LOG.info("Final 1m Impulse MACD slope confirmed: %s %s slope=%s at %s price=%s",
-                         symbol, direction, float(md_1m[-1]) - float(md_1m[-2]),
-                         confirmed_at, signal_price)
+                LOG.info("Final 1m Impulse MACD confirmation price secured: %s %s at %s price=%s",
+                         symbol, direction, confirmed_at, signal_price)
             except Exception as exc:
                 stage_counts["final1m_waiting"] += 1
                 LOG.warning("Final 1m Impulse check unavailable for %s; keep waiting: %s", symbol, exc)
                 continue
-        candidate["confirmed_at"] = int(confirmed_at)
+        try:
+            confirmed_at = int(confirmed_at)
+            signal_price = float(signal_price)
+        except (TypeError, ValueError, OverflowError):
+            stage_counts["final1m_waiting"] += 1
+            LOG.warning("Final signal missing timestamp/price; retaining pending entry: %s", symbol)
+            continue
+        if not math.isfinite(signal_price) or signal_price <= 0 or confirmed_at <= 0:
+            stage_counts["final1m_waiting"] += 1
+            LOG.warning("Final signal has invalid timestamp/price; retaining pending entry: %s", symbol)
+            continue
+        candidate["confirmed_at"] = confirmed_at
         candidate["signal_price"] = signal_price
         final_signals.append(candidate)
         # Confirmation is a one-shot transition: consume the 1m queue entry
@@ -3886,6 +3917,25 @@ def _self_test() -> None:
     history_test = [{"symbol":"PF_TESTUSD", "direction":"BUY",
                      "signal_time_ms":int(datetime(2026,12,9,8,15,tzinfo=timezone.utc).timestamp()*1000),
                      "signal_price":0.00012345}]
+    history_state = {"daily_signal_history": []}
+    history_added = _append_confirmed_signals_to_daily_history(
+        history_state,
+        [{"symbol":"PF_TESTUSD","direction":"BUY",
+          "confirmed_at":int(datetime.now(REPORT_TIMEZONE).timestamp()*1000),
+          "signal_price":0.00012345}],
+        datetime.now(REPORT_TIMEZONE).date().isoformat(),
+    )
+    assert history_added == 1
+    assert history_state["daily_signal_history"][0]["signal_price"] == 0.00012345
+    invalid_history_state = {"daily_signal_history": []}
+    invalid_history_added = _append_confirmed_signals_to_daily_history(
+        invalid_history_state,
+        [{"symbol":"PF_TESTUSD","direction":"BUY",
+          "confirmed_at":int(datetime.now(REPORT_TIMEZONE).timestamp()*1000),
+          "signal_price":None}],
+        datetime.now(REPORT_TIMEZONE).date().isoformat(),
+    )
+    assert invalid_history_added == 0 and not invalid_history_state["daily_signal_history"]
     history_text = _daily_signal_history_text(history_test, {"PF_TESTUSD":0.00023456})
     assert "قیمت صدور: 0.00012345" in history_text
     assert "قیمت فعلی: 0.00023456" in history_text
