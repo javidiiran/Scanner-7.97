@@ -3859,6 +3859,17 @@ def _self_test() -> None:
     assert "قیمت صدور: 0.00012345" in history_text
     assert "قیمت فعلی: 0.00023456" in history_text
     assert "PF_TESTUSD" in history_text and "11:45:00" in history_text
+    assert "🟢❌" not in history_text  # BUY moved in the favorable direction
+    adverse_buy_text = _daily_signal_history_text(
+        [{"symbol":"PF_BUYUSD","direction":"BUY","signal_time_ms":1796804100000,"signal_price":100.0}],
+        {"PF_BUYUSD":99.0},
+    )
+    adverse_sell_text = _daily_signal_history_text(
+        [{"symbol":"PF_SELLUSD","direction":"SELL","signal_time_ms":1796804100000,"signal_price":100.0}],
+        {"PF_SELLUSD":101.0},
+    )
+    assert "🟢❌" in adverse_buy_text
+    assert "🔴❌" in adverse_sell_text
     report_signal_test = {"symbol":"PF_TESTUSD", "direction":"BUY",
         "report_technical_ratings":{"5m":"BUY","15m":"BUY","30m":"BUY","1h":"SELL","4h":"NEUTRAL","1d":"N/A"},
         "report_impulse_macd":{"5m":"BUY","15m":"SELL","30m":"BUY","1h":"BUY","4h":"SELL","1d":"N/A"},
