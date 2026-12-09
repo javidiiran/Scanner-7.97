@@ -822,11 +822,8 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
     for item in signals:
         icon = "🟢" if item["direction"] == "BUY" else "🔴"
         lines.append(f"{icon} {item['symbol']} | {item['direction']} | "
-                     f"ADX 5m/15m/1d: {fmt_num(item.get('adx_5m'))}/{fmt_num(item.get('adx_15m'))}/{fmt_num(item.get('adx_1d'))} | "
-                     f"ER 1d: {fmt_num(item.get('er_1d'))} | Daily ADX+ER score: {fmt_num(item.get('daily_score'))} | "
-                     f"ADX 1h: {fmt_num(item.get('adx_1h'))} | ER 1h: {fmt_num(item.get('er_1h'))}% | Hourly ADX+ER score: {fmt_num(item.get('hourly_score'))} | "
-                     f"Impulse MACD 1h: {item.get('macd_1h_direction','N/A')} | "
-                     f"RSI 1h: {fmt_num(item.get('rsi_1h'))} | "
+                     f"Daily ADX+ER cumulative: {fmt_num(item.get('daily_score'))} | "
+                     f"Hourly ADX+ER cumulative: {fmt_num(item.get('hourly_score'))} | "
                      f"24h: {fmt_pct(item.get('change24h'))} | 1h: {fmt_pct(item.get('change1h'))} | 7d: {fmt_pct(item.get('change7d'))}")
         if include_signal_technical_details:
             rating_values = item.get("report_technical_ratings", {})
