@@ -964,32 +964,34 @@ def _signal_history_key(item: dict[str, Any]) -> tuple[str, str, int]:
 
 
 def _daily_signal_history_text(history: list[dict[str, Any]], current_prices: dict[str, float | None]) -> str:
-    if not history:
-        return ("📈 سیگنال‌های امروز (از زمان نصب این قابلیت): هنوز سیگنالی در تاریخچه ثبت نشده است.\n"
-                "تاریخچه سیگنال‌های صادرشده پیش از نصب این نسخه قابل بازیابی نیست.")
-    grouped: dict[str, list[dict[str, Any]]] = {}
+    """Render every stored signal for today in strict chronological order."""
+    valid: list[dict[str, Any]] = []
     for item in history:
-        try:
-            stamp = int(item.get("signal_time_ms", 0))
-            local = datetime.fromtimestamp(stamp / 1000, tz=timezone.utc).astimezone(REPORT_TIMEZONE)
-            grouped.setdefault(local.strftime("%H:00"), []).append(item)
-        except (TypeError, ValueError, OverflowError, OSError):
+        if not isinstance(item, dict):
             continue
-    lines = ["📈 سیگنال‌های امروز به تفکیک ساعت تهران"]
-    for hour in sorted(grouped):
-        lines.append(f"\n⏰ {hour}")
-        for item in sorted(grouped[hour], key=lambda row: int(row.get("signal_time_ms", 0) or 0)):
-            try:
-                local = datetime.fromtimestamp(int(item.get("signal_time_ms", 0)) / 1000,
-                                               tz=timezone.utc).astimezone(REPORT_TIMEZONE)
-                clock = local.strftime("%H:%M")
-            except (TypeError, ValueError, OverflowError, OSError):
-                clock = "--:--"
-            symbol = str(item.get("symbol", "N/A")).upper()
-            direction = str(item.get("direction", "N/A")).upper()
-            issued = _format_price(item.get("signal_price"))
-            current = _format_price(current_prices.get(symbol))
-            lines.append(f"{clock} | {symbol} | {direction} | قیمت صدور: {issued} | قیمت فعلی: {current}")
+        try:
+            stamp = int(item.get("signal_time_ms", item.get("confirmed_at", 0)) or 0)
+            if stamp > 0:
+                valid.append(item)
+        except (TypeError, ValueError, OverflowError):
+            continue
+    valid.sort(key=lambda row: int(row.get("signal_time_ms", row.get("confirmed_at", 0)) or 0))
+    if not valid:
+        return ("📈 سیگنال‌های امروز: هنوز سیگنالی در تاریخچه ثبت نشده است.\n"
+                "سیگنال‌های قبل از فعال‌شدن ثبت تاریخچه، از state فعلی قابل بازیابی نیستند.")
+    lines = [f"📈 همه سیگنال‌های امروز — به ترتیب زمان صدور (تهران) | تعداد: {len(valid)}"]
+    for index, item in enumerate(valid, 1):
+        try:
+            stamp = int(item.get("signal_time_ms", item.get("confirmed_at", 0)) or 0)
+            local = datetime.fromtimestamp(stamp / 1000, tz=timezone.utc).astimezone(REPORT_TIMEZONE)
+            clock = local.strftime("%H:%M:%S")
+        except (TypeError, ValueError, OverflowError, OSError):
+            clock = "--:--:--"
+        symbol = str(item.get("symbol", "N/A")).upper()
+        direction = str(item.get("direction", "N/A")).upper()
+        issued = _format_price(item.get("signal_price"))
+        current = _format_price(current_prices.get(symbol))
+        lines.append(f"{index}. {clock} | {symbol} | {direction} | قیمت صدور: {issued} | قیمت فعلی: {current}")
     return "\n".join(lines)
 
 
@@ -3106,6 +3108,11 @@ def run(manual_report: bool = False) -> int:
         xaut_data=bundles.get(XAUT_SYMBOL, {}),
         include_signal_technical_details=not manual_report,
     )
+    if manual_report:
+        message = (
+            f"📋 گزارش دستی Scanner 7.97 | {datetime.now(REPORT_TIMEZONE).strftime('%Y-%m-%d %H:%M:%S')} تهران\n"
+            "این گزارش شامل تمام سیگنال‌های ثبت‌شده امروز و آمار کامل آخرین چرخه اسکن است."
+        )
     today_tehran = datetime.now(REPORT_TIMEZONE).date().isoformat()
     previous_daily_count = (int(scanner_state.get("daily_signal_count", 0) or 0)
                             if scanner_state.get("daily_signal_count_tehran_date") == today_tehran else 0)
@@ -3142,8 +3149,8 @@ def run(manual_report: bool = False) -> int:
         "\nCounts are per scan cycle; pending counts are current live queues."
         "\nA symbol may fail more than one filter, so filter rejection counts can overlap."
     )
-    # Build a non-duplicated projected daily history. It is committed only after
-    # Telegram confirms delivery of this report.
+    # Build a non-duplicated projected daily history. Persist it before Telegram
+    # delivery so a temporary Telegram failure cannot erase a newly issued signal.
     daily_history = scanner_state.get("daily_signal_history", [])
     if not isinstance(daily_history, list):
         daily_history = []
@@ -3181,19 +3188,44 @@ def run(manual_report: bool = False) -> int:
                     current_prices[symbol] = None
                     LOG.warning("Manual-report current price skipped for %s: %s", symbol, exc)
         message += "\n\n" + _daily_signal_history_text(projected_history, current_prices)
-        message += "\n\n📊 آخرین آمار حذفیات فیلترها (آخرین چرخه اسکن)"
-        for key, label in (("sqzmom5_events", "نامزدهای اولیه SQZMOM 5m"),
-                           ("sqzmom15_rejected", "رد SQZMOM 15m"),
-                           ("adx_rejected", "رد ADX 5m/15m"),
-                           ("impulse1h_rejected", "رد Impulse MACD 1h"),
-                           ("exhaustion_rejected", "رد فرسودگی روند 15m"),
-                           ("rsi_delayed", "تأخیر RSI 1h"),
-                           ("final15_waiting", "انتظار Impulse 15m"),
-                           ("technical_rating_waiting", "انتظار Technical Ratings"),
-                           ("cooldown_blocked", "محدودیت Cooldown"),
-                           ("final1m_waiting", "انتظار تقاطع نهایی Impulse 1m")):
+        message += "\n\n📊 آمار کامل فیلترهای آخرین چرخه اسکن"
+        filter_labels = (
+            ("symbols_scanned", "تعداد نمادهای بررسی‌شده"),
+            ("data_errors", "خطای دریافت داده / نمادهای ردشده به‌علت داده"),
+            ("sqzmom5_events", "نامزدهای اولیه SQZMOM در ۵ دقیقه"),
+            ("sqzmom15_confirmed", "تأیید SQZMOM در ۱۵ دقیقه"),
+            ("sqzmom15_rejected", "ردشده در SQZMOM پانزده‌دقیقه"),
+            ("adx_rejected", "ردشده در ADX پنج و پانزده‌دقیقه"),
+            ("impulse1h_rejected", "ردشده در Impulse MACD یک‌ساعته"),
+            ("exhaustion_rejected", "ردشده در فیلتر فرسودگی روند"),
+            ("downstream_passed", "عبورکرده از فیلترهای اولیه"),
+            ("rsi_delayed", "به‌تعویق‌افتاده در RSI"),
+            ("rsi_expired", "منقضی‌شده در انتظار RSI"),
+            ("final15_waiting", "در انتظار Impulse MACD پانزده‌دقیقه"),
+            ("final15_expired", "منقضی‌شده در انتظار Impulse پانزده‌دقیقه"),
+            ("final_impulse_confirmed", "تأییدشده در Impulse پانزده‌دقیقه"),
+            ("technical_rating_waiting", "در انتظار هم‌جهتی Technical Ratings"),
+            ("technical_rating_expired", "منقضی‌شده در مهلت Technical Ratings"),
+            ("technical_rating_rejected", "ردشده در Technical Ratings"),
+            ("cooldown_blocked", "مسدودشده با محدودیت ۶۰ دقیقه‌ای"),
+            ("final1m_waiting", "در انتظار تقاطع نهایی Impulse یک‌دقیقه"),
+            ("final1m_confirmed", "تأییدشده با تقاطع نهایی یک‌دقیقه"),
+            ("pending_15m", "در صف انتظار SQZMOM پانزده‌دقیقه"),
+            ("pending_rsi", "در صف انتظار RSI"),
+            ("pending_final15", "در صف انتظار Impulse پانزده‌دقیقه"),
+            ("pending_technical_ratings", "در صف انتظار Technical Ratings"),
+            ("pending_final1m", "در صف انتظار تقاطع یک‌دقیقه"),
+        )
+        for key, label in filter_labels:
             message += f"\n{label}: {int(stage_counts.get(key, 0) or 0)}"
+        message += f"\nسیگنال‌های نهایی این چرخه: {len(final_signals)}"
         message += f"\nزمان ثبت آمار: {datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).astimezone(REPORT_TIMEZONE).strftime('%Y-%m-%d %H:%M:%S')} تهران"
+
+    scanner_state["daily_signal_history_date_tehran"] = today_tehran
+    scanner_state["daily_signal_history"] = projected_history
+    scanner_state["last_cycle_filter_rejections"] = dict(stage_counts)
+    scanner_state["last_cycle_filter_rejections_at_ms"] = now_ms
+    save_state(state)
 
     if not ordered and not initial_status_report_sent:
         message = "🟦 INITIAL START / BASKET STATUS REPORT — NO SIGNALS YET\n\n" + message
