@@ -9,7 +9,10 @@ signals and rechecks every post-initial filter without repeating 5m SQZMOM.
 A final independent 60m basket waits for the closed 15m Impulse MACD direction
 to match; earlier filters are not repeated during this final wait.
 After both Impulse timeframes confirm, each signal symbol's own All Technical
-Ratings on 5m/15m/30m must match its direction. BTC and XAUT are permanent
+Ratings on 5m/15m/30m must match its direction within a 30-minute wait. Once
+aligned, the final closed 1m MD/Signal crossover has no timeout. Non-manual
+signal reports include per-symbol Technical Ratings and Impulse MACD from 5m to 1d.
+BTC and XAUT are permanent
 independent signal symbols; BTC direction never gates or prioritizes other
 symbols. Report numbering uses Asia/Tehran.
 """
@@ -778,7 +781,8 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                  daily_mover_changes: dict[str, float | None] | None = None,
                  hourly_basket_metrics: dict[str, dict[str, float | None]] | None = None,
                   xaut_symbol: str = XAUT_SYMBOL,
-                  xaut_data: dict[str, Any] | None = None) -> str:
+                  xaut_data: dict[str, Any] | None = None,
+                  include_signal_technical_details: bool = True) -> str:
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
     digits = str(report_number).translate(str.maketrans("0123456789", "𝟬𝟭𝟮𝟯𝟰𝟱𝟲𝟳𝟴𝟵"))
     lines = [f"🔷 𝗥𝗘𝗣𝗢𝗥𝗧 #{digits} | Scanner 7.97 | Kraken Futures",
@@ -820,6 +824,15 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                      f"Impulse MACD 1h: {item.get('macd_1h_direction','N/A')} | "
                      f"RSI 1h: {fmt_num(item.get('rsi_1h'))} | "
                      f"24h: {fmt_pct(item.get('change24h'))} | 1h: {fmt_pct(item.get('change1h'))} | 7d: {fmt_pct(item.get('change7d'))}")
+        if include_signal_technical_details:
+            rating_values = item.get("report_technical_ratings", {})
+            macd_values = item.get("report_impulse_macd", {})
+            timeframe_order = ("5m", "15m", "30m", "1h", "4h", "1d")
+            lines.append("   Technical Ratings (5m→1d): " + " | ".join(
+                f"{tf}: {rating_icons.get(str(rating_values.get(tf, 'N/A')).upper(), '⚪')} {rating_values.get(tf, 'N/A')}"
+                for tf in timeframe_order))
+            lines.append("   Impulse MACD (5m→1d): " + " | ".join(
+                f"{tf}: {macd_values.get(tf, 'N/A')}" for tf in timeframe_order))
     weekly_basket = [str(x).upper() for x in (weekly_basket or [])]
     strength_basket = [str(x).upper() for x in (strength_basket or [])]
     weekly_changes = weekly_changes or {}
@@ -1909,6 +1922,45 @@ def fetch_technical_ratings(symbols: list[str], bundles: dict[str, dict[str, Any
             LOG.warning("Native Technical Ratings incomplete for %s: %s", raw_symbol,
                         "/".join(ratings.get(tf,"N/A") for tf in ("5m","15m","30m")))
     return result
+
+
+def fetch_signal_reporting_indicators(symbol: str, bundle: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
+    """Fetch/calculate report-only Technical Ratings and LazyBear Impulse MACD from 5m to 1d."""
+    timeframe_specs = (
+        ("5m", "c5", SQZ_INTERVAL_MS),
+        ("15m", "c15", INTERVAL_15M_MS),
+        ("30m", "c30", 30 * 60 * 1000),
+        ("1h", "c1h", INTERVAL_1H_MS),
+        ("4h", "c4h", 4 * 60 * 60 * 1000),
+        ("1d", "c1d", DAILY_INTERVAL_MS),
+    )
+    ratings: dict[str, str] = {}
+    macd: dict[str, str] = {}
+    for timeframe, bundle_key, interval_ms in timeframe_specs:
+        try:
+            candles = bundle.get(bundle_key)
+            if candles is None:
+                candles = fetch_candles(symbol, timeframe, interval_ms)
+                bundle[bundle_key] = candles
+            if not candles or candle_is_stale(candles[-1], interval_ms):
+                ratings[timeframe] = "N/A"
+                macd[timeframe] = "N/A"
+                continue
+            try:
+                ratings[timeframe] = calculate_technical_rating(candles) if len(candles) >= 260 else "N/A"
+            except Exception as exc:
+                ratings[timeframe] = "N/A"
+                LOG.warning("Signal report Technical Ratings unavailable for %s %s: %s", symbol, timeframe, exc)
+            try:
+                macd[timeframe] = impulse_macd_direction(candles) or "N/A"
+            except Exception as exc:
+                macd[timeframe] = "N/A"
+                LOG.warning("Signal report Impulse MACD unavailable for %s %s: %s", symbol, timeframe, exc)
+        except Exception as exc:
+            ratings[timeframe] = "N/A"
+            macd[timeframe] = "N/A"
+            LOG.warning("Signal report indicators unavailable for %s %s: %s", symbol, timeframe, exc)
+    return ratings, macd
 
 
 def fetch_btc_reporting_technical_ratings(
@@ -3002,6 +3054,20 @@ def run(manual_report: bool = False) -> int:
         item["er_1h"] = hourly_values.get("er") if isinstance(hourly_values, dict) else None
         item["hourly_score"] = hourly_values.get("hourly_score") if isinstance(hourly_values, dict) else None
     ordered = _ordered_signals(final_signals)
+    # Report-only details are collected for every released signal. Manual reports
+    # intentionally retain their existing compact signal presentation.
+    if not manual_report:
+        for item in ordered:
+            symbol = str(item.get("symbol", "")).upper()
+            symbol_bundle = bundles.get(symbol, {})
+            try:
+                signal_ratings, signal_macd = fetch_signal_reporting_indicators(symbol, symbol_bundle)
+            except Exception as exc:
+                LOG.warning("Signal technical detail collection failed for %s: %s", symbol, exc)
+                signal_ratings = {tf: "N/A" for tf in ("5m", "15m", "30m", "1h", "4h", "1d")}
+                signal_macd = dict(signal_ratings)
+            item["report_technical_ratings"] = signal_ratings
+            item["report_impulse_macd"] = signal_macd
     # Higher-timeframe BTC Technical Ratings are report-only; the existing
     # 5m/15m/30m signal gate remains unchanged.
     btc_report_ratings = fetch_btc_reporting_technical_ratings(
@@ -3038,6 +3104,7 @@ def run(manual_report: bool = False) -> int:
         hourly_basket_metrics=hourly_basket_metrics,
         xaut_symbol=XAUT_SYMBOL,
         xaut_data=bundles.get(XAUT_SYMBOL, {}),
+        include_signal_technical_details=not manual_report,
     )
     today_tehran = datetime.now(REPORT_TIMEZONE).date().isoformat()
     previous_daily_count = (int(scanner_state.get("daily_signal_count", 0) or 0)
@@ -3257,6 +3324,7 @@ def _self_test() -> None:
     assert _rsi_is_fatigued(29.99, "SELL")
     assert not _rsi_is_fatigued(30.0, "SELL")
     assert _ratings_conflict("BUY", {"5m":"SELL", "15m":"BUY", "30m":"BUY", "1h":"BUY"}) == ["5m"]
+    assert _ratings_conflict("BUY", {"5m":"BUY", "15m":"BUY", "30m":"BUY", "1h":"SELL", "4h":"N/A", "1d":"NEUTRAL"}) == []
     assert _ratings_conflict("BUY", {"5m":"SELL", "15m":"NEUTRAL", "30m":"BUY", "1h":"BUY"}) == ["5m", "15m"]
     assert _ratings_conflict("SELL", {"5m":"BUY", "15m":"SELL", "30m":"SELL", "1h":"BUY"}) == ["5m"]
     assert _ratings_conflict("BUY", {"5m":"SELL", "15m":"BUY", "30m":"BUY", "1h":"N/A"}) == ["5m"]
@@ -3482,6 +3550,17 @@ def _self_test() -> None:
     assert "قیمت صدور: 0.00012345" in history_text
     assert "قیمت فعلی: 0.00023456" in history_text
     assert "PF_TESTUSD" in history_text and "11:00" in history_text
+    report_signal_test = {"symbol":"PF_TESTUSD", "direction":"BUY",
+        "report_technical_ratings":{"5m":"BUY","15m":"BUY","30m":"BUY","1h":"SELL","4h":"NEUTRAL","1d":"N/A"},
+        "report_impulse_macd":{"5m":"BUY","15m":"SELL","30m":"BUY","1h":"BUY","4h":"SELL","1d":"N/A"}}
+    report_text = build_report(1, "PF_XBTUSD", {"reason":"unavailable"}, [report_signal_test], None,
+                               include_signal_technical_details=True)
+    assert "Technical Ratings (5m→1d)" in report_text and "1d: N/A" in report_text
+    assert "Impulse MACD (5m→1d)" in report_text and "4h: SELL" in report_text
+    manual_style_text = build_report(1, "PF_XBTUSD", {"reason":"unavailable"}, [report_signal_test], None,
+                                     include_signal_technical_details=False)
+    assert "Technical Ratings (5m→1d)" not in manual_style_text
+    assert "Impulse MACD (5m→1d)" not in manual_style_text
     assert _format_price(0.000000123456) == "1.23456e-07"
     print("Scanner 7.97 self-tests: OK")
 
