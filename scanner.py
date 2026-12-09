@@ -2,9 +2,9 @@
 """Scanner 7.97 — independent Kraken Futures scanner.
 
 A closed 5m SQZMOM event enters an independent 30m pending basket for the
-same symbol's closed 15m SQZMOM color confirmation. After confirmation, the
-symbol's ADX 5m/15m, 1h LazyBear Impulse MACD position, and 15m exhaustion
-filters are evaluated. 1h RSI above 70 for BUY or below 30 for SELL
+same symbol's closed 15m SQZMOM color confirmation. After confirmation, a
+direction-aligned 1h end-of-trend exhaustion gate runs before ADX 5m/15m,
+1h LazyBear Impulse MACD position, and 15m exhaustion filters. 1h RSI above 70 for BUY or below 30 for SELL
 rejects the candidate immediately; RSI never creates a waiting basket.
 A final independent 60m basket waits for the closed 15m Impulse MACD direction
 to match; earlier filters are not repeated during this final wait.
@@ -767,7 +767,7 @@ def sort_signals(items: list[dict[str, Any]], priority_direction: str) -> list[d
 
 
 def analyze_hourly_market_phase(candles: list[Candle]) -> dict[str, Any]:
-    """Report-only 1H regime/phase and MACD-location context; never gates signals."""
+    """Analyze 1H regime/phase and MACD-location for reporting and end-phase gating."""
     unavailable = {
         "regime": "نامشخص", "phase": "نامشخص",
         "trend_score": None, "range_score": None,
@@ -2344,9 +2344,25 @@ def _has_live_pending_direction(pending15: dict[str, Any], pending_rsi: dict[str
     return False
 
 
+def hourly_trend_exhaustion_blocks_signal(candles: list[Candle], direction: str) -> bool:
+    """Block only a signal that continues the same 1H trend after it is classified as exhausted.
+
+    Missing/insufficient 1H analysis is fail-open; an opposite-direction signal
+    is not rejected by the exhaustion of the prior trend.
+    """
+    if direction not in ("BUY", "SELL") or len(candles) < 80:
+        return False
+    phase = analyze_hourly_market_phase(candles)
+    if phase.get("phase") != "انتهای روند / احتمال فرسودگی":
+        return False
+    expected_regime = "روند صعودی" if direction == "BUY" else "روند نزولی"
+    return phase.get("regime") == expected_regime
+
+
 def _downstream_filters(bundle: dict[str, Any], direction: str) -> tuple[bool, dict[str, Any]]:
-    """Re-run every post-5m filter; the initial 5m SQZMOM is deliberately excluded."""
+    """Run the 1H end-phase gate immediately after 15m SQZMOM confirmation, then existing filters."""
     c5, c15, c1h = bundle["c5"], bundle["c15"], bundle["c1h"]
+    hourly_exhaustion = hourly_trend_exhaustion_blocks_signal(c1h, direction)
     a5s, a15s = adx_values(c5), adx_values(c15)
     a5 = a5s[-1] if a5s else None
     a15 = a15s[-1] if a15s else None
@@ -2354,12 +2370,13 @@ def _downstream_filters(bundle: dict[str, Any], direction: str) -> tuple[bool, d
     adx_ok = a5 is not None and a15 is not None and a5 > ADX_MINIMUM and a15 > ADX_MINIMUM
     macd_ok = impulse == direction
     exhaustion = exhaustion_blocks_signal(c15, direction)
-    ok = adx_ok and macd_ok and not exhaustion
+    ok = not hourly_exhaustion and adx_ok and macd_ok and not exhaustion
     return ok, {"adx_5m":round(a5,4) if a5 is not None else None,
                 "adx_blocked":not adx_ok, "impulse_1h_blocked":not macd_ok,
                 "adx_15m":round(a15,4) if a15 is not None else None,
                 "macd_1h_direction":impulse or "N/A",
                 "macd_15m_direction":impulse_macd_direction(c15) or "N/A",
+                "hourly_exhaustion_blocked":hourly_exhaustion,
                 "exhaustion_blocked":exhaustion}
 
 
@@ -2984,7 +3001,8 @@ def run(manual_report: bool = False) -> int:
 
     stage_counts = {
         "sqzmom5_events": 0, "sqzmom15_confirmed": 0, "sqzmom15_rejected": 0,
-        "adx_rejected": 0, "impulse1h_rejected": 0, "exhaustion_rejected": 0,
+        "hourly_exhaustion_rejected": 0, "adx_rejected": 0,
+        "impulse1h_rejected": 0, "exhaustion_rejected": 0,
         "downstream_passed": 0, "rsi_rejected": 0,
         "final15_waiting": 0, "final15_expired": 0, "final_impulse_confirmed": 0,
         "cooldown_blocked": 0, "technical_rating_rejected": 0,
@@ -3036,6 +3054,8 @@ def run(manual_report: bool = False) -> int:
         stage_counts["sqzmom15_confirmed"] += 1
         pending15.pop(symbol, None)
         passed, metrics = _downstream_filters(data, direction)
+        if metrics.get("hourly_exhaustion_blocked"):
+            stage_counts["hourly_exhaustion_rejected"] += 1
         if metrics.get("adx_blocked"):
             stage_counts["adx_rejected"] += 1
         if metrics.get("impulse_1h_blocked"):
@@ -3450,6 +3470,7 @@ def run(manual_report: bool = False) -> int:
             ("sqzmom5_events", "نامزدهای اولیه SQZMOM در ۵ دقیقه"),
             ("sqzmom15_confirmed", "تأیید SQZMOM در ۱۵ دقیقه"),
             ("sqzmom15_rejected", "ردشده در SQZMOM پانزده‌دقیقه"),
+            ("hourly_exhaustion_rejected", "ردشده در فیلتر انتهای روند یک‌ساعته"),
             ("adx_rejected", "ردشده در ADX پنج و پانزده‌دقیقه"),
             ("impulse1h_rejected", "ردشده در Impulse MACD یک‌ساعته"),
             ("exhaustion_rejected", "ردشده در فیلتر فرسودگی روند"),
@@ -3600,6 +3621,9 @@ def _self_test() -> None:
     assert range_phase["regime"] == "رنج" and range_phase["range_score"] >= 65
     assert compact_hourly_market_label({"regime":"روند صعودی","phase":"ابتدای روند","trend_score":75}) == "صعودی - ابتدای روند"
     assert compact_hourly_market_label({"regime":"روند نزولی","phase":"انتهای روند / احتمال فرسودگی","trend_score":55}) == "نزولی - انتهای روند"
+    assert hourly_trend_exhaustion_blocks_signal(
+        range_test, "BUY"
+    ) is False  # range/unknown regimes must not be mistaken for an exhausted uptrend
     assert compact_hourly_market_label({"regime":"رنج","phase":"بازار خنثی","range_score":80}) == "رنج -"
     assert compact_hourly_market_label({"regime":"نامشخص"}) == "گذار - نامشخص"
     md_series, signal_series = impulse_macd_series(synthetic)
