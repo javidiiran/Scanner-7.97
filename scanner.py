@@ -10,7 +10,7 @@ A final independent 60m basket waits for the closed 15m Impulse MACD direction
 to match; earlier filters are not repeated during this final wait.
 After both Impulse timeframes confirm, each signal symbol's own All Technical
 Ratings on 5m/15m/30m must match its direction within a 30-minute wait. Once
-aligned, the final closed 1m MD/Signal crossover has no timeout. Non-manual
+aligned, the latest closed 1m Impulse-MACD histogram bar color confirms direction. Non-manual
 signal reports include per-symbol Technical Ratings and Impulse MACD from 5m to 1d.
 BTC and XAUT are permanent
 independent signal symbols; BTC direction never gates or prioritizes other
