@@ -974,7 +974,8 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         lines.append("No final BUY/SELL signals in this scan.")
     for item in signals:
         icon = "🟢" if item["direction"] == "BUY" else "🔴"
-        lines.append(f"{icon} {item['symbol']} | {item['direction']} | "
+        # Telegram does not support colored font; the blue marker identifies the signal symbol.
+        lines.append(f"🔵 {item['symbol']} {icon} | "
                      f"Daily ADX+ER cumulative: {fmt_num(item.get('daily_score'))} | "
                      f"Hourly ADX+ER cumulative: {fmt_num(item.get('hourly_score'))} | "
                      f"24h: {fmt_pct(item.get('change24h'))} | 1h: {fmt_pct(item.get('change1h'))} | 7d: {fmt_pct(item.get('change7d'))}")
@@ -3321,25 +3322,24 @@ def run(manual_report: bool = False) -> int:
         item["er_1h"] = hourly_values.get("er") if isinstance(hourly_values, dict) else None
         item["hourly_score"] = hourly_values.get("hourly_score") if isinstance(hourly_values, dict) else None
     ordered = _ordered_signals(final_signals)
-    # Report-only details are collected for every released signal. Manual reports
-    # intentionally retain their existing compact signal presentation.
-    if not manual_report:
-        for item in ordered:
-            symbol = str(item.get("symbol", "")).upper()
-            symbol_bundle = bundles.get(symbol, {})
-            try:
-                signal_ratings, signal_macd = fetch_signal_reporting_indicators(symbol, symbol_bundle)
-            except Exception as exc:
-                LOG.warning("Signal technical detail collection failed for %s: %s", symbol, exc)
-                signal_ratings = {tf: "N/A" for tf in ("5m", "15m", "30m", "1h", "4h", "1d")}
-                signal_macd = dict(signal_ratings)
-            item["report_technical_ratings"] = signal_ratings
-            item["report_impulse_macd"] = signal_macd
-            try:
-                item["report_hourly_phase"] = analyze_hourly_market_phase(symbol_bundle.get("c1h", []))
-            except Exception as exc:
-                LOG.warning("1H market phase analysis failed for %s: %s", symbol, exc)
-                item["report_hourly_phase"] = {"regime": "نامشخص", "phase": "نامشخص", "trend_score": None, "range_score": None, "detail": "خطا در تحلیل"}
+    # Always collect the six-timeframe report-only indicators for every confirmed signal,
+    # including when the report was requested manually. These values never gate signals.
+    for item in ordered:
+        symbol = str(item.get("symbol", "")).upper()
+        symbol_bundle = bundles.get(symbol, {})
+        try:
+            signal_ratings, signal_macd = fetch_signal_reporting_indicators(symbol, symbol_bundle)
+        except Exception as exc:
+            LOG.warning("Signal technical detail collection failed for %s: %s", symbol, exc)
+            signal_ratings = {tf: "N/A" for tf in ("5m", "15m", "30m", "1h", "4h", "1d")}
+            signal_macd = dict(signal_ratings)
+        item["report_technical_ratings"] = signal_ratings
+        item["report_impulse_macd"] = signal_macd
+        try:
+            item["report_hourly_phase"] = analyze_hourly_market_phase(symbol_bundle.get("c1h", []))
+        except Exception as exc:
+            LOG.warning("1H market phase analysis failed for %s: %s", symbol, exc)
+            item["report_hourly_phase"] = {"regime": "نامشخص", "phase": "نامشخص", "trend_score": None, "range_score": None, "detail": "خطا در تحلیل"}
     # Higher-timeframe BTC Technical Ratings are report-only; the existing
     # 5m/15m/30m signal gate remains unchanged.
     btc_report_ratings = fetch_btc_reporting_technical_ratings(
@@ -3376,12 +3376,13 @@ def run(manual_report: bool = False) -> int:
         hourly_basket_metrics=hourly_basket_metrics,
         xaut_symbol=XAUT_SYMBOL,
         xaut_data=bundles.get(XAUT_SYMBOL, {}),
-        include_signal_technical_details=not manual_report,
+        include_signal_technical_details=True,
     )
     if manual_report:
         message = (
             f"📋 گزارش دستی Scanner 7.97 | {datetime.now(REPORT_TIMEZONE).strftime('%Y-%m-%d %H:%M:%S')} تهران\n"
-            "این گزارش شامل تمام سیگنال‌های ثبت‌شده امروز و آمار کامل آخرین چرخه اسکن است."
+            "وضعیت آخرین چرخه و جزئیات سیگنال‌های تأییدشده:\n\n"
+            + message
         )
     today_tehran = datetime.now(REPORT_TIMEZONE).date().isoformat()
     previous_daily_count = (int(scanner_state.get("daily_signal_count", 0) or 0)
