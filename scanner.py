@@ -1106,6 +1106,62 @@ def _signal_history_key(item: dict[str, Any]) -> tuple[str, str, int]:
             int(item.get("signal_time_ms", item.get("confirmed_at", 0)) or 0))
 
 
+def _append_confirmed_signals_to_daily_history(
+    scanner_state: dict[str, Any], signals: list[dict[str, Any]], today_tehran: str
+) -> int:
+    """Persist each newly confirmed signal exactly once, independently of Telegram delivery."""
+    history = scanner_state.get("daily_signal_history")
+    if not isinstance(history, list):
+        history = []
+    else:
+        history = list(history)
+    known = {_signal_history_key(item) for item in history if isinstance(item, dict)}
+    for item in signals:
+        try:
+            stamp = int(item.get("confirmed_at", 0) or 0)
+            if 0 < stamp < 100_000_000_000:
+                stamp *= 1000
+            symbol = str(item.get("symbol", "")).strip().upper()
+            direction = str(item.get("direction", "")).strip().upper()
+            if not symbol or direction not in ("BUY", "SELL") or stamp <= 0:
+                LOG.error("Confirmed signal missing valid history fields: %s", item)
+                continue
+            signal_day = datetime.fromtimestamp(
+                stamp / 1000, tz=timezone.utc
+            ).astimezone(REPORT_TIMEZONE).date().isoformat()
+            if signal_day != today_tehran:
+                LOG.warning(
+                    "Confirmed signal history date mismatch; not silently relabeling it: %s %s timestamp=%s date=%s today=%s",
+                    symbol, direction, stamp, signal_day, today_tehran,
+                )
+                continue
+            record = {
+                "symbol": symbol,
+                "direction": direction,
+                "signal_time_ms": stamp,
+                "signal_price": item.get("signal_price"),
+                "report_technical_ratings": item.get("report_technical_ratings", {}),
+                "report_impulse_macd": item.get("report_impulse_macd", {}),
+                "report_hourly_phase": item.get("report_hourly_phase", {}),
+            }
+            key = _signal_history_key(record)
+            if key not in known:
+                history.append(record)
+                known.add(key)
+        except (TypeError, ValueError, OverflowError, OSError) as exc:
+            LOG.exception("Could not add confirmed signal to daily history: %s", exc)
+    history.sort(key=lambda row: _signal_history_key(row)[2] if isinstance(row, dict) else 0)
+    scanner_state["daily_signal_history_date_tehran"] = today_tehran
+    scanner_state["daily_signal_history"] = history
+    previous_count = (
+        int(scanner_state.get("daily_signal_count", 0) or 0)
+        if scanner_state.get("daily_signal_count_tehran_date") == today_tehran else 0
+    )
+    scanner_state["daily_signal_count_tehran_date"] = today_tehran
+    scanner_state["daily_signal_count"] = max(previous_count, len(history))
+    return len(history)
+
+
 def _daily_signal_history_text(history: list[dict[str, Any]], current_prices: dict[str, float | None]) -> str:
     """Render every stored signal for today in strict chronological order."""
     valid: list[dict[str, Any]] = []
@@ -3157,6 +3213,11 @@ def run(manual_report: bool = False) -> int:
         final_signals.append(candidate)
         stage_counts["final1m_confirmed"] += 1
 
+    # Record final signals immediately, before any report formatting/chart/Telegram
+    # work. A delivery failure or process interruption must not erase a confirmed signal.
+    _append_confirmed_signals_to_daily_history(scanner_state, final_signals, today_tehran)
+    save_state(state)
+
     # BTC ADX/ER are informational only; BTC must not gate independent basket or XAUT signals.
     btc_bundle_for_gate = bundles.get(btc_symbol)
     btc_c15_for_gate = (btc_bundle_for_gate.get("c15")
@@ -3293,7 +3354,7 @@ def run(manual_report: bool = False) -> int:
     today_tehran = datetime.now(REPORT_TIMEZONE).date().isoformat()
     previous_daily_count = (int(scanner_state.get("daily_signal_count", 0) or 0)
                             if scanner_state.get("daily_signal_count_tehran_date") == today_tehran else 0)
-    projected_daily_count = previous_daily_count + len(ordered)
+    projected_daily_count = max(previous_daily_count, len(scanner_state.get("daily_signal_history", [])))
     message += "\n\nSignals recorded today (Tehran): " + str(projected_daily_count)
     message += (
         "\n\n📊 FILTER EXCLUSION COUNTS — THIS SCAN CYCLE"
