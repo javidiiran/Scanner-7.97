@@ -583,44 +583,40 @@ def _impulse_1m_reversal_confirmation_time(
     return None
 
 
-def _impulse_1m_crossover_confirmation_time(
+def _impulse_1m_histogram_color_confirmation_time(
     candles: list[Candle],
     md: list[float | None],
-    signal_line: list[float | None],
     direction: str,
     since_ms: int,
     now_ms: int,
 ) -> int | None:
-    """Return the close time of the first closed 1m MD/Signal crossover in direction.
+    """Confirm from the latest CLOSED 1m Impulse-MACD histogram bar color.
 
-    BUY requires MD-Signal to move from <=0 to >0; SELL requires >=0 to <0.
-    Only crossover candles opened at/after the pending candidate start are eligible.
-    Missing bars do not invalidate a crossover between adjacent returned valid bars.
+    The LazyBear MD histogram colors encode both zero-side and momentum slope:
+    BUY accepts DARK_RED (rising below zero) or LIGHT_GREEN (rising above zero);
+    SELL accepts DARK_GREEN (falling above zero) or LIGHT_RED (falling below zero).
+    Only the latest closed bar is eligible, and it must open at/after candidate creation.
     """
-    if direction not in ("BUY", "SELL"):
+    if direction not in ("BUY", "SELL") or len(candles) < 2 or len(md) < 2:
         return None
+    index = min(len(candles), len(md)) - 1
+    previous_md, current_md = md[index - 1], md[index]
+    if previous_md is None or current_md is None:
+        return None
+    try:
+        previous_value, current_value = float(previous_md), float(current_md)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not all(math.isfinite(value) for value in (previous_value, current_value)):
+        return None
+    candle = candles[index]
+    close_time = int(candle.time) + INTERVAL_1M_MS
     first_open = ((int(since_ms) + INTERVAL_1M_MS - 1) // INTERVAL_1M_MS) * INTERVAL_1M_MS
-    limit = min(len(candles), len(md), len(signal_line))
-    for index in range(1, limit):
-        previous_md, previous_signal = md[index - 1], signal_line[index - 1]
-        current_md, current_signal = md[index], signal_line[index]
-        if any(value is None for value in (previous_md, previous_signal, current_md, current_signal)):
-            continue
-        try:
-            before = float(previous_md) - float(previous_signal)
-            after = float(current_md) - float(current_signal)
-        except (TypeError, ValueError, OverflowError):
-            continue
-        if not all(math.isfinite(value) for value in (before, after)):
-            continue
-        candle = candles[index]
-        close_time = int(candle.time) + INTERVAL_1M_MS
-        if int(candle.time) < first_open or close_time > int(now_ms):
-            continue
-        crossed = (before <= 0.0 and after > 0.0) if direction == "BUY" else (before >= 0.0 and after < 0.0)
-        if crossed:
-            return close_time
-    return None
+    if int(candle.time) < first_open or close_time > int(now_ms):
+        return None
+    latest_color = histogram_color(current_value, previous_value)
+    accepted = ("DARK_RED", "LIGHT_GREEN") if direction == "BUY" else ("DARK_GREEN", "LIGHT_RED")
+    return close_time if latest_color in accepted else None
 
 
 def impulse_macd_neutral_positions(
@@ -786,7 +782,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
     digits = str(report_number).translate(str.maketrans("0123456789", "𝟬𝟭𝟮𝟯𝟰𝟱𝟲𝟳𝟴𝟵"))
     lines = [f"🔷 𝗥𝗘𝗣𝗢𝗥𝗧 #{digits} | Scanner 7.97 | Kraken Futures",
-             "SQZMOM 5m → SQZMOM 15m → Impulse MACD 1h → final 1m MD/Signal crossover"]
+             "SQZMOM 5m → SQZMOM 15m → Impulse MACD 1h → final 1m histogram-color confirmation"]
     btc_direction = btc_data.get("macd_30m_direction") or "N/A"
     btc_has_final_signal = any(item.get("symbol") == btc_symbol for item in signals)
     btc_status = "FINAL SIGNAL" if btc_has_final_signal else "NO CONFIRMED SIGNAL"
@@ -2919,9 +2915,9 @@ def run(manual_report: bool = False) -> int:
         aligned_signals.append(candidate)
         pending_technical_ratings.pop(symbol, None)
         LOG.info("Technical Ratings aligned; signal released: %s %s", symbol, direction)
-    # Final gate: wait without expiry until a CLOSED 1m Impulse MACD MD/Signal
-    # crossover occurs in the candidate direction. This gate runs after every
-    # existing filter and does not re-run or alter any earlier filter.
+    # Final gate: wait without expiry until the latest CLOSED 1m Impulse MACD
+    # histogram bar has the direction-confirming LazyBear color. This gate runs
+    # after every existing filter and does not re-run or alter earlier filters.
     for candidate in aligned_signals:
         symbol = str(candidate.get("symbol", "")).upper()
         direction = str(candidate.get("direction", "")).upper()
@@ -2958,13 +2954,19 @@ def run(manual_report: bool = False) -> int:
                     stage_counts["final1m_waiting"] += 1
                     continue
                 md_1m, signal_1m = impulse_macd_series(candles_1m)
-                confirmed_at = _impulse_1m_crossover_confirmation_time(
-                    candles_1m, md_1m, signal_1m, direction,
+                confirmed_at = _impulse_1m_histogram_color_confirmation_time(
+                    candles_1m, md_1m, direction,
                     int(entry.get("created_at", now_ms) or now_ms), int(time.time() * 1000),
                 )
                 if confirmed_at is None:
                     stage_counts["final1m_waiting"] += 1
-                    LOG.info("Final 1m Impulse crossover still pending: %s %s", symbol, direction)
+                    latest_color = (
+                        histogram_color(float(md_1m[-1]), float(md_1m[-2]))
+                        if len(md_1m) >= 2 and md_1m[-1] is not None and md_1m[-2] is not None
+                        else "N/A"
+                    )
+                    LOG.info("Final 1m Impulse histogram color still pending: %s %s latest_color=%s",
+                             symbol, direction, latest_color)
                     continue
                 matching = next((bar for bar in candles_1m
                                  if int(bar.time) + INTERVAL_1M_MS == int(confirmed_at)), None)
@@ -2974,8 +2976,9 @@ def run(manual_report: bool = False) -> int:
                 signal_price = float(matching.close)
                 entry["confirmed_at"] = int(confirmed_at)
                 entry["signal_price"] = signal_price
-                LOG.info("Final 1m Impulse crossover confirmed: %s %s at %s price=%s",
-                         symbol, direction, confirmed_at, signal_price)
+                LOG.info("Final 1m Impulse histogram color confirmed: %s %s color=%s at %s price=%s",
+                         symbol, direction, histogram_color(float(md_1m[-1]), float(md_1m[-2])),
+                         confirmed_at, signal_price)
             except Exception as exc:
                 stage_counts["final1m_waiting"] += 1
                 LOG.warning("Final 1m Impulse check unavailable for %s; keep waiting: %s", symbol, exc)
@@ -3445,23 +3448,36 @@ def _self_test() -> None:
     test_candles = [Candle(i*INTERVAL_1M_MS, 1, 1, 1, 1) for i in range(6)]
     test_md = [2.0, 2.0, -2.0, 2.0, 2.0, 2.0]
     test_signal = [1.0, 1.0, -1.0, 1.0, 1.0, 1.0]
-    # Final 1m gate requires a true MD/Signal crossover after candidate creation.
-    cross_candles = [Candle(i * INTERVAL_1M_MS, 1, 1, 1, 1) for i in range(5)]
-    assert _impulse_1m_crossover_confirmation_time(
-        cross_candles, [-2.0, -1.0, 0.0, 1.0, 2.0],
-        [-1.0, -0.5, 0.0, 0.5, 1.0], "BUY", 2 * INTERVAL_1M_MS,
-        5 * INTERVAL_1M_MS,
-    ) == 4 * INTERVAL_1M_MS
-    assert _impulse_1m_crossover_confirmation_time(
-        cross_candles, [2.0, 1.0, 0.0, -1.0, -2.0],
-        [1.0, 0.5, 0.0, -0.5, -1.0], "SELL", 2 * INTERVAL_1M_MS,
-        5 * INTERVAL_1M_MS,
-    ) == 4 * INTERVAL_1M_MS
-    assert _impulse_1m_crossover_confirmation_time(
-        cross_candles, [2.0, 2.0, 2.0, 2.0, 2.0],
-        [1.0, 1.0, 1.0, 1.0, 1.0], "BUY", 0,
-        5 * INTERVAL_1M_MS,
-    ) is None
+    # Final 1m gate uses the latest CLOSED Impulse-MACD histogram bar color.
+    color_candles = [Candle(i * INTERVAL_1M_MS, 1, 1, 1, 1) for i in range(4)]
+    assert _impulse_1m_histogram_color_confirmation_time(
+        color_candles, [-3.0, -2.0, -1.0, -0.5], "BUY",
+        2 * INTERVAL_1M_MS, 4 * INTERVAL_1M_MS,
+    ) == 4 * INTERVAL_1M_MS  # DARK_RED: rising below zero
+    assert _impulse_1m_histogram_color_confirmation_time(
+        color_candles, [-2.0, -1.0, 1.0, 2.0], "BUY",
+        2 * INTERVAL_1M_MS, 4 * INTERVAL_1M_MS,
+    ) == 4 * INTERVAL_1M_MS  # LIGHT_GREEN: rising above zero
+    assert _impulse_1m_histogram_color_confirmation_time(
+        color_candles, [3.0, 2.0, 1.0, 0.5], "SELL",
+        2 * INTERVAL_1M_MS, 4 * INTERVAL_1M_MS,
+    ) == 4 * INTERVAL_1M_MS  # DARK_GREEN: falling above zero
+    assert _impulse_1m_histogram_color_confirmation_time(
+        color_candles, [2.0, 1.0, -1.0, -2.0], "SELL",
+        2 * INTERVAL_1M_MS, 4 * INTERVAL_1M_MS,
+    ) == 4 * INTERVAL_1M_MS  # LIGHT_RED: falling below zero
+    assert _impulse_1m_histogram_color_confirmation_time(
+        color_candles, [3.0, 2.0, 1.0, 2.0], "SELL",
+        2 * INTERVAL_1M_MS, 4 * INTERVAL_1M_MS,
+    ) is None  # DARK_RED is not a SELL color
+    assert _impulse_1m_histogram_color_confirmation_time(
+        color_candles, [-3.0, -2.0, -1.0, -2.0], "BUY",
+        2 * INTERVAL_1M_MS, 4 * INTERVAL_1M_MS,
+    ) is None  # LIGHT_RED is not a BUY color
+    assert _impulse_1m_histogram_color_confirmation_time(
+        color_candles, [-3.0, -2.0, -1.0, -0.5], "BUY",
+        4 * INTERVAL_1M_MS, 4 * INTERVAL_1M_MS,
+    ) is None  # pre-candidate bar is not eligible
     # Pre-entry bars are ignored; aligned-first requires opposite then aligned.
     assert _impulse_1m_reversal_confirmation_time(
         test_candles, test_md, test_signal, "BUY",
