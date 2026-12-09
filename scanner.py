@@ -774,6 +774,138 @@ def sort_signals(items: list[dict[str, Any]], priority_direction: str) -> list[d
 
 
 
+def analyze_hourly_market_phase(candles: list[Candle]) -> dict[str, Any]:
+    """Report-only 1H regime/phase and MACD-location context; never gates signals."""
+    unavailable = {
+        "regime": "نامشخص", "phase": "نامشخص",
+        "trend_score": None, "range_score": None,
+        "macd_event": "بدون داده کافی", "detail": "داده کافی نیست",
+    }
+    # fetch_candles() already removes the still-forming candle.
+    if len(candles) < 80:
+        return unavailable
+
+    closes = [c.close for c in candles]
+    highs = [c.high for c in candles]
+    lows = [c.low for c in candles]
+    adx = adx_values(candles, 14)
+    rsi = rsi_values(closes, 14)
+    md, sig = impulse_macd_series(candles)
+    if any(v is None for v in (adx[-1], adx[-4], rsi[-1], md[-1], sig[-1])):
+        return unavailable
+
+    lookback = 20
+    travel = abs(closes[-1] - closes[-1-lookback])
+    path = sum(abs(closes[i] - closes[i-1])
+               for i in range(len(closes)-lookback, len(closes)))
+    efficiency = travel / path if path > 0 else 0.0
+
+    widths = []
+    for end_idx in range(len(closes)-50, len(closes)+1):
+        window = closes[end_idx-20:end_idx]
+        if len(window) == 20:
+            mean = sum(window) / 20.0
+            variance = sum((x-mean)**2 for x in window) / 20.0
+            widths.append(4.0 * math.sqrt(variance) / mean if mean else 0.0)
+    baseline = sorted(widths[:-1])[len(widths[:-1])//2] if len(widths) > 2 else None
+    compressed = bool(widths and baseline is not None and widths[-1] <= baseline * 1.10)
+
+    adx_now, adx_prior = float(adx[-1]), float(adx[-4])
+    range_score = ((35 if adx_now < 20 else 0)
+                   + (35 if efficiency < 0.25 else 0)
+                   + (30 if compressed else 0))
+    hi, lo = max(highs[-48:]), min(lows[-48:])
+    location = (closes[-1]-lo)/(hi-lo) if hi > lo else 0.5
+    near_high, near_low = location >= 0.80, location <= 0.20
+
+    histogram = [
+        float(a)-float(b) if a is not None and b is not None else None
+        for a, b in zip(md, sig)
+    ]
+    cross_age = None
+    cross_direction = None
+    for age in range(9):
+        idx = len(histogram)-1-age
+        if idx <= 0 or histogram[idx] is None or histogram[idx-1] is None:
+            continue
+        previous, current = float(histogram[idx-1]), float(histogram[idx])
+        if previous <= 0 < current:
+            cross_age, cross_direction = age, "bullish"
+            break
+        if previous >= 0 > current:
+            cross_age, cross_direction = age, "bearish"
+            break
+
+    macd_event = "بدون تقاطع تازه"
+    warning = ""
+    if cross_age is not None and cross_age <= 3:
+        if cross_direction == "bearish" and near_high:
+            macd_event = "تقاطع نزولی نزدیک سقف"
+            warning = "هشدار برگشت/تضعیف صعود؛ نیازمند تأیید قیمت"
+        elif cross_direction == "bullish" and near_low:
+            macd_event = "تقاطع صعودی نزدیک کف"
+            warning = "هشدار برگشت/تضعیف نزول؛ نیازمند تأیید قیمت"
+        elif cross_direction == "bullish" and near_high:
+            macd_event = "تقاطع صعودی نزدیک سقف"
+            warning = "شتاب صعودی/احتمال شکست؛ نه الزاماً برگشت"
+        elif cross_direction == "bearish" and near_low:
+            macd_event = "تقاطع نزولی نزدیک کف"
+            warning = "شتاب نزولی/احتمال شکست کف؛ نه الزاماً برگشت"
+
+    if range_score >= 65:
+        return {
+            "regime": "رنج", "phase": "بازار خنثی",
+            "trend_score": 100-range_score, "range_score": range_score,
+            "macd_event": macd_event,
+            "detail": "ADX %.1f | ER %.2f | فشردگی نوسان %s | جایگاه %.0f%%" %
+                      (adx_now, efficiency, "بله" if compressed else "خیر", location*100)
+                      + ((" | " + warning) if warning else ""),
+        }
+
+    e20, e50 = ema(closes, 20), ema(closes, 50)
+    bull = (e20[-1] is not None and e50[-1] is not None
+            and e20[-1] > e50[-1] and e20[-1] > e20[-4])
+    bear = (e20[-1] is not None and e50[-1] is not None
+            and e20[-1] < e50[-1] and e20[-1] < e20[-4])
+    hist_tail = [float(x) for x in histogram[-4:] if x is not None]
+    if len(hist_tail) < 4:
+        return unavailable
+    hist_rising = hist_tail[-1] > hist_tail[-2] > hist_tail[-3]
+    hist_falling = hist_tail[-1] < hist_tail[-2] < hist_tail[-3]
+    macd_bull = float(md[-1]) > float(sig[-1])
+    macd_bear = float(md[-1]) < float(sig[-1])
+    direction = "صعودی" if bull and macd_bull else "نزولی" if bear and macd_bear else None
+    weakening = (hist_falling if direction == "صعودی" else
+                 hist_rising if direction == "نزولی" else False)
+    rsi_now = float(rsi[-1])
+
+    trend_score = min(100, (30 if adx_now >= 25 else 15 if adx_now >= 20 else 0)
+                      + (25 if efficiency >= 0.45 else 12 if efficiency >= 0.30 else 0)
+                      + (25 if direction else 0)
+                      + (20 if ((hist_rising if direction == "صعودی" else hist_falling)
+                                and direction) else 0))
+    if direction is None:
+        phase = "گذار / نامشخص"
+    elif cross_age is not None and cross_age <= 4 and adx_now < 25:
+        phase = "ابتدای روند"
+    elif adx_now >= 22 and not weakening and efficiency >= 0.30:
+        phase = "میانه روند"
+    elif weakening and (adx_now < adx_prior
+                        or (direction == "صعودی" and (rsi_now >= 68 or near_high))
+                        or (direction == "نزولی" and (rsi_now <= 32 or near_low))):
+        phase = "انتهای روند / احتمال فرسودگی"
+    else:
+        phase = "روند در حال شکل‌گیری"
+
+    return {
+        "regime": "روند " + direction if direction else "گذار / بدون جهت معتبر",
+        "phase": phase, "trend_score": trend_score, "range_score": range_score,
+        "macd_event": macd_event,
+        "detail": "ADX %.1f | ER %.2f | RSI %.1f | جایگاه محدوده %.0f%%" %
+                  (adx_now, efficiency, rsi_now, location*100)
+                  + ((" | " + warning) if warning else ""),
+    }
+
 def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                  signals: list[dict[str, Any]], btc_rsi: float | None,
                  btc_ratings: dict[str, str] | None = None,
@@ -840,6 +972,10 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
             lines.append("   Impulse MACD (5m→1d): " + " | ".join(
                 f"{tf}: {indicator_icons.get(str(macd_values.get(tf, 'N/A')).upper(), '⚪')}"
                 for tf in timeframe_order))
+            phase = item.get("report_hourly_phase", {})
+            if phase:
+                lines.append("   وضعیت بازار 1H: %s | مرحله: %s" % (phase.get("regime", "نامشخص"), phase.get("phase", "نامشخص")))
+                lines.append("   Trend %s/100 | Range %s/100 | MACD: %s | %s" % (phase.get("trend_score", "N/A"), phase.get("range_score", "N/A"), phase.get("macd_event", "نامشخص"), phase.get("detail", "")))
     weekly_basket = [str(x).upper() for x in (weekly_basket or [])]
     strength_basket = [str(x).upper() for x in (strength_basket or [])]
     weekly_changes = weekly_changes or {}
@@ -3084,6 +3220,11 @@ def run(manual_report: bool = False) -> int:
                 signal_macd = dict(signal_ratings)
             item["report_technical_ratings"] = signal_ratings
             item["report_impulse_macd"] = signal_macd
+            try:
+                item["report_hourly_phase"] = analyze_hourly_market_phase(symbol_bundle.get("c1h", []))
+            except Exception as exc:
+                LOG.warning("1H market phase analysis failed for %s: %s", symbol, exc)
+                item["report_hourly_phase"] = {"regime": "نامشخص", "phase": "نامشخص", "trend_score": None, "range_score": None, "detail": "خطا در تحلیل"}
     # Higher-timeframe BTC Technical Ratings are report-only; the existing
     # 5m/15m/30m signal gate remains unchanged.
     btc_report_ratings = fetch_btc_reporting_technical_ratings(
@@ -3356,6 +3497,9 @@ def _self_test() -> None:
     e2 = ema([float(value) for value in e1], 4)
     assert zlema(zsource, 4) == [2.0 * float(a) - float(b) for a, b in zip(e1, e2)]
     synthetic = [Candle(i * 1_800_000, 100+i, 102+i, 99+i, 101+i) for i in range(120)]
+    range_test = [Candle(i * INTERVAL_1H_MS, 100+math.sin(i*0.8), 101+math.sin(i*0.8), 99+math.sin(i*0.8), 100+math.sin(i*0.8), 100) for i in range(120)]
+    range_phase = analyze_hourly_market_phase(range_test)
+    assert range_phase["regime"] == "رنج" and range_phase["range_score"] >= 65
     md_series, signal_series = impulse_macd_series(synthetic)
     assert len(md_series) == len(synthetic) and len(signal_series) == len(synthetic)
     # LazyBear SMMA(34) warm-up is unavailable, not falsely painted as MD=0.
@@ -3617,11 +3761,14 @@ def _self_test() -> None:
     assert "PF_TESTUSD" in history_text and "11:45:00" in history_text
     report_signal_test = {"symbol":"PF_TESTUSD", "direction":"BUY",
         "report_technical_ratings":{"5m":"BUY","15m":"BUY","30m":"BUY","1h":"SELL","4h":"NEUTRAL","1d":"N/A"},
-        "report_impulse_macd":{"5m":"BUY","15m":"SELL","30m":"BUY","1h":"BUY","4h":"SELL","1d":"N/A"}}
+        "report_impulse_macd":{"5m":"BUY","15m":"SELL","30m":"BUY","1h":"BUY","4h":"SELL","1d":"N/A"},
+        "report_hourly_phase":{"regime":"روند صعودی","phase":"ابتدای روند","trend_score":72,"range_score":20,"macd_event":"تقاطع نزولی نزدیک سقف","detail":"هشدار برگشت/تضعیف صعود"}}
     report_text = build_report(1, "PF_XBTUSD", {"reason":"unavailable"}, [report_signal_test], None,
                                include_signal_technical_details=True)
-    assert "Technical Ratings (5m→1d)" in report_text and "1d: N/A" in report_text
-    assert "Impulse MACD (5m→1d)" in report_text and "4h: SELL" in report_text
+    assert "Technical Ratings (5m→1d)" in report_text and "1d: ⚪" in report_text
+    assert "Impulse MACD (5m→1d)" in report_text and "4h: 🔴" in report_text
+    assert "وضعیت بازار 1H: روند صعودی | مرحله: ابتدای روند" in report_text
+    assert "تقاطع نزولی نزدیک سقف" in report_text
     manual_style_text = build_report(1, "PF_XBTUSD", {"reason":"unavailable"}, [report_signal_test], None,
                                      include_signal_technical_details=False)
     assert "Technical Ratings (5m→1d)" not in manual_style_text
