@@ -939,7 +939,8 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                  hourly_basket_metrics: dict[str, dict[str, float | None]] | None = None,
                   xaut_symbol: str = XAUT_SYMBOL,
                   xaut_data: dict[str, Any] | None = None,
-                  include_signal_technical_details: bool = True) -> str:
+                  include_signal_technical_details: bool = True,
+                  include_hourly_adx_details: bool = True) -> str:
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
     digits = str(report_number).translate(str.maketrans("0123456789", "𝟬𝟭𝟮𝟯𝟰𝟱𝟲𝟳𝟴𝟵"))
     lines = [f"🔷 𝗥𝗘𝗣𝗢𝗥𝗧 #{digits} | Scanner 7.97 | Kraken Futures",
@@ -975,10 +976,14 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
     for item in signals:
         icon = "🟢" if item["direction"] == "BUY" else "🔴"
         # Telegram does not support colored font; the blue marker identifies the signal symbol.
-        lines.append(f"🔵 {item['symbol']} {icon} | "
-                     f"Daily ADX+ER cumulative: {fmt_num(item.get('daily_score'))} | "
-                     f"Hourly ADX+ER cumulative: {fmt_num(item.get('hourly_score'))} | "
-                     f"24h: {fmt_pct(item.get('change24h'))} | 1h: {fmt_pct(item.get('change1h'))} | 7d: {fmt_pct(item.get('change7d'))}")
+        signal_line = (f"🔵 {item['symbol']} {icon} | "
+                       f"Daily ADX+ER cumulative: {fmt_num(item.get('daily_score'))} | "
+                       f"24h: {fmt_pct(item.get('change24h'))} | 1h: {fmt_pct(item.get('change1h'))} | 7d: {fmt_pct(item.get('change7d'))}")
+        if include_hourly_adx_details:
+            signal_line = signal_line.replace(
+                " | 24h:", f" | Hourly ADX+ER cumulative: {fmt_num(item.get('hourly_score'))} | 24h:"
+            )
+        lines.append(signal_line)
         if include_signal_technical_details:
             rating_values = item.get("report_technical_ratings", {})
             macd_values = item.get("report_impulse_macd", {})
@@ -1103,9 +1108,14 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         "",
         "DAILY ADX+ER — TOP 10 (INDEPENDENT)",
         "\n".join(strength_lines) if strength_lines else "N/A",
-        "",
-        "HOURLY ADX+ER — ALL BASKET MEMBERS RANKED BY SCORE (INFO ONLY)",
-        "\n".join(hourly_metric_lines) if hourly_metric_lines else "N/A",
+    ]
+    if include_hourly_adx_details:
+        basket_lines.extend([
+            "",
+            "HOURLY ADX+ER — ALL BASKET MEMBERS RANKED BY SCORE (INFO ONLY)",
+            "\n".join(hourly_metric_lines) if hourly_metric_lines else "N/A",
+        ])
+    basket_lines.extend([
         "",
         "24H +5 — TOP DAILY GAINERS",
         "\n".join(daily_mover_row(symbol) for symbol in daily_mover_basket[:5]) or "N/A",
@@ -1114,7 +1124,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         "\n".join(daily_mover_row(symbol) for symbol in daily_mover_basket[5:10]) or "N/A",
         "",
         "BTC status charts first; XAUT monitored permanently; each signal has its own 1h Impulse MACD chart.",
-    ]
+    ])
     # Keep the report title first, then show all basket lists in the requested
     # order, followed by the complete existing BTC/XAUT status and signal report.
     return "\n".join([*lines[:2], *basket_lines, *lines[2:]])
@@ -3377,6 +3387,7 @@ def run(manual_report: bool = False) -> int:
         xaut_symbol=XAUT_SYMBOL,
         xaut_data=bundles.get(XAUT_SYMBOL, {}),
         include_signal_technical_details=True,
+        include_hourly_adx_details=manual_report,
     )
     if manual_report:
         message = (
@@ -3388,36 +3399,8 @@ def run(manual_report: bool = False) -> int:
     previous_daily_count = (int(scanner_state.get("daily_signal_count", 0) or 0)
                             if scanner_state.get("daily_signal_count_tehran_date") == today_tehran else 0)
     projected_daily_count = max(previous_daily_count, len(scanner_state.get("daily_signal_history", [])))
-    message += "\n\nSignals recorded today (Tehran): " + str(projected_daily_count)
-    message += (
-        "\n\n📊 FILTER EXCLUSION COUNTS — THIS SCAN CYCLE"
-        f"\nUnique symbols scanned: {stage_counts['symbols_scanned']}"
-        f"\nData errors / skipped this cycle: {stage_counts['data_errors']}"
-        f"\nNew 5m SQZMOM candidates: {stage_counts['sqzmom5_events']}"
-        f"\n15m SQZMOM rejected: {stage_counts['sqzmom15_rejected']}"
-        f" | confirmed: {stage_counts['sqzmom15_confirmed']}"
-        f" | still pending: {stage_counts['pending_15m']}"
-        f"\nADX 5m+15m rejected: {stage_counts['adx_rejected']}"
-        f"\n1h Impulse MACD rejected: {stage_counts['impulse1h_rejected']}"
-        f"\n15m trend exhaustion rejected: {stage_counts['exhaustion_rejected']}"
-        f"\nPassed downstream filters: {stage_counts['downstream_passed']}"
-        f"\n1h RSI rejected: {stage_counts['rsi_rejected']}"
-        f"\nFinal 15m Impulse waiting: {stage_counts['final15_waiting']}"
-        f" | expired: {stage_counts['final15_expired']}"
-        f" | confirmed: {stage_counts['final_impulse_confirmed']}"
-        f" | pending: {stage_counts['pending_final15']}"
-        f"\nTechnical Ratings waiting: {stage_counts['technical_rating_waiting']}"
-        f" | expired: {stage_counts['technical_rating_expired']}"
-        f" | pending: {stage_counts['pending_technical_ratings']}"
-        f"\n60m cooldown blocked: {stage_counts['cooldown_blocked']}"
-        f"\nTechnical Ratings rejected: {stage_counts['technical_rating_rejected']}"
-        f"\nFinal 1m Impulse histogram-color waiting: {stage_counts['final1m_waiting']}"
-        f" | confirmed: {stage_counts['final1m_confirmed']}"
-        f" | pending: {stage_counts['pending_final1m']}"
-        f"\nFinal signals this cycle: {len(final_signals)}"
-        "\nCounts are per scan cycle; pending counts are current live queues."
-        "\nA symbol may fail more than one filter, so filter rejection counts can overlap."
-    )
+    if manual_report:
+        message += "\n\nSignals recorded today (Tehran): " + str(projected_daily_count)
     # Build a non-duplicated projected daily history. Persist it before Telegram
     # delivery so a temporary Telegram failure cannot erase a newly issued signal.
     daily_history = scanner_state.get("daily_signal_history", [])
