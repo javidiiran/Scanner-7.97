@@ -898,6 +898,31 @@ def analyze_hourly_market_phase(candles: list[Candle]) -> dict[str, Any]:
                   + ((" | " + warning) if warning else ""),
     }
 
+def compact_hourly_market_label(phase: dict[str, Any] | None) -> str:
+    """Return exactly two Persian words: 1h market direction and its strength."""
+    if not isinstance(phase, dict):
+        return "نامشخص نامشخص"
+    regime = str(phase.get("regime", "نامشخص"))
+    if regime == "رنج":
+        direction = "رنج"
+        score = phase.get("range_score")
+    elif "صعودی" in regime:
+        direction = "صعودی"
+        score = phase.get("trend_score")
+    elif "نزولی" in regime:
+        direction = "نزولی"
+        score = phase.get("trend_score")
+    else:
+        direction = "گذار"
+        score = phase.get("trend_score")
+    try:
+        numeric = float(score)
+    except (TypeError, ValueError):
+        return f"{direction} نامشخص"
+    strength = "قوی" if numeric >= 70 else "متوسط" if numeric >= 45 else "ضعیف"
+    return f"{direction} {strength}"
+
+
 def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                  signals: list[dict[str, Any]], btc_rsi: float | None,
                  btc_ratings: dict[str, str] | None = None,
@@ -993,12 +1018,17 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         values = daily_strength_metrics.get(symbol, {})
         if not isinstance(values, dict):
             values = {}
+        market_label = compact_hourly_market_label(
+            {"regime": values.get("market_regime"),
+             "trend_score": values.get("trend_score"),
+             "range_score": values.get("range_score")}
+        )
         circle = "🟢" if weekly_value is not None and float(weekly_value) > 0 else (
             "🔴" if weekly_value is not None and float(weekly_value) < 0 else "⚪"
         )
         prominent_symbol = symbol.translate(bold_symbol_table)
         return (
-            f"{circle} {prominent_symbol} | "
+            f"{circle} {prominent_symbol} ({market_label}) | "
             f"7d {fmt_pct(weekly_value)} | "
             f"24h {fmt_pct(values.get('change24h'))} | "
             f"1h {fmt_pct(values.get('change1h'))} | "
@@ -1017,8 +1047,13 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         circle = "🟢" if value is not None and float(value) > 0 else (
             "🔴" if value is not None and float(value) < 0 else "⚪"
         )
+        market_label = compact_hourly_market_label(
+            {"regime": metrics.get("market_regime"),
+             "trend_score": metrics.get("trend_score"),
+             "range_score": metrics.get("range_score")}
+        )
         return (
-            f"{circle} {symbol.translate(bold_symbol_table)} | 24h {fmt_pct(value)} | "
+            f"{circle} {symbol.translate(bold_symbol_table)} ({market_label}) | 24h {fmt_pct(value)} | "
             f"1h {fmt_pct(metrics.get('change1h'))} | "
             f"ADX 1d {fmt_num(metrics.get('adx_1d'))} | "
             f"ER 1d {fmt_num(metrics.get('er_1d'))} | "
@@ -1045,7 +1080,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         item[0],
     ))
     hourly_metric_lines = [
-        f"{symbol.translate(bold_symbol_table)} | "
+        f"{symbol.translate(bold_symbol_table)} ({compact_hourly_market_label(values)}) | "
         f"ADX 1h {fmt_num(values.get('adx'))} | "
         f"ER 1h {fmt_num(values.get('er'))}{'%' if values.get('er') is not None else ''} | "
         f"ADX+ER score {fmt_num(score)}"
@@ -2908,6 +2943,18 @@ def run(manual_report: bool = False) -> int:
             "hourly_score": _daily_strength_score(float(adx_1h), float(er_1h))
                 if adx_1h is not None and er_1h is not None else None,
         }
+        try:
+            phase = analyze_hourly_market_phase(candles_1h)
+            hourly_basket_metrics[symbol].update({
+                "market_regime": phase.get("regime"),
+                "trend_score": phase.get("trend_score"),
+                "range_score": phase.get("range_score"),
+            })
+        except Exception as exc:
+            LOG.warning("1h market direction/strength unavailable for basket symbol %s: %s", symbol, exc)
+            hourly_basket_metrics[symbol].update({
+                "market_regime": "نامشخص", "trend_score": None, "range_score": None,
+            })
 
     stage_counts = {
         "sqzmom5_events": 0, "sqzmom15_confirmed": 0, "sqzmom15_rejected": 0,
@@ -3552,6 +3599,10 @@ def _self_test() -> None:
     range_test = [Candle(i * INTERVAL_1H_MS, 100+math.sin(i*0.8), 101+math.sin(i*0.8), 99+math.sin(i*0.8), 100+math.sin(i*0.8), 100) for i in range(120)]
     range_phase = analyze_hourly_market_phase(range_test)
     assert range_phase["regime"] == "رنج" and range_phase["range_score"] >= 65
+    assert compact_hourly_market_label({"regime":"روند صعودی","trend_score":75}) == "صعودی قوی"
+    assert compact_hourly_market_label({"regime":"روند نزولی","trend_score":55}) == "نزولی متوسط"
+    assert compact_hourly_market_label({"regime":"رنج","range_score":80}) == "رنج قوی"
+    assert compact_hourly_market_label({"regime":"نامشخص"}) == "گذار نامشخص"
     md_series, signal_series = impulse_macd_series(synthetic)
     assert len(md_series) == len(synthetic) and len(signal_series) == len(synthetic)
     # LazyBear SMMA(34) warm-up is unavailable, not falsely painted as MD=0.
