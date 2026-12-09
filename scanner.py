@@ -3766,7 +3766,9 @@ def _self_test() -> None:
     report_text = build_report(1, "PF_XBTUSD", {"reason":"unavailable"}, [report_signal_test], None,
                                include_signal_technical_details=True)
     assert "Technical Ratings (5m→1d)" in report_text and "1d: ⚪" in report_text
-    assert "Impulse MACD (5m→1d)" in report_text and "4h: 🔴" in report_text\n    assert "وضعیت بازار 1H: روند صعودی | مرحله: ابتدای روند" in report_text\n    assert "تقاطع نزولی نزدیک سقف" in report_text
+    assert "Impulse MACD (5m→1d)" in report_text and "4h: 🔴" in report_text
+    assert "وضعیت بازار 1H: روند صعودی | مرحله: ابتدای روند" in report_text
+    assert "تقاطع نزولی نزدیک سقف" in report_text
     manual_style_text = build_report(1, "PF_XBTUSD", {"reason":"unavailable"}, [report_signal_test], None,
                                      include_signal_technical_details=False)
     assert "Technical Ratings (5m→1d)" not in manual_style_text
