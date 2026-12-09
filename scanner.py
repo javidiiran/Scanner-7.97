@@ -2764,6 +2764,7 @@ def run(manual_report: bool = False) -> int:
     cooldowns = _active_signal_cooldowns(scanner_state.get("signal_cooldowns_until", {}), now_ms)
     pending15 = scanner_state.setdefault("pending_sqzmom15", {})
     pending_rsi = scanner_state.setdefault("pending_rsi_fatigue", {})
+    pending_rsi.clear()  # Legacy RSI waits are discarded; RSI is now a permanent rejection gate.
     pending_final = scanner_state.setdefault("pending_final_impulse5", {})
     pending_final_1m = scanner_state.setdefault("pending_final_impulse1m", {})
     today_tehran = datetime.now(REPORT_TIMEZONE).date().isoformat()
@@ -2919,7 +2920,7 @@ def run(manual_report: bool = False) -> int:
     stage_counts = {
         "sqzmom5_events": 0, "sqzmom15_confirmed": 0, "sqzmom15_rejected": 0,
         "adx_rejected": 0, "impulse1h_rejected": 0, "exhaustion_rejected": 0,
-        "downstream_passed": 0, "rsi_delayed": 0, "rsi_expired": 0,
+        "downstream_passed": 0, "rsi_rejected": 0,
         "final15_waiting": 0, "final15_expired": 0, "final_impulse_confirmed": 0,
         "cooldown_blocked": 0, "technical_rating_rejected": 0,
         "technical_rating_waiting": 0, "technical_rating_expired": 0,
@@ -2980,46 +2981,10 @@ def run(manual_report: bool = False) -> int:
             continue
         stage_counts["downstream_passed"] += 1
         if data.get("rsi_1h") is None or _rsi_is_fatigued(data.get("rsi_1h"), direction):
-            stage_counts["rsi_delayed"] += 1
-            pending_rsi[symbol] = {"direction":direction, "created_at":now_ms,
-                                   "expires_at":now_ms + PENDING_RSI_MS,
-                                   "initial_5m_candle_time":entry.get("initial_5m_candle_time")}
+            stage_counts["rsi_rejected"] += 1
+            LOG.info("Signal rejected permanently by 1h RSI: %s %s RSI=%s",
+                     symbol, direction, data.get("rsi_1h"))
             continue
-        final_candidates[symbol] = {"symbol":symbol, "direction":direction, **metrics,
-            "rsi_1h":data.get("rsi_1h"), "change1h":change_1h(data["c15"]),
-            "change24h":ticker_change_24h(tickers.get(symbol)), "change7d":weekly_changes.get(symbol), "candle_time":entry.get("initial_5m_candle_time")}
-
-    # 3) Independent RSI-fatigue basket: max 60m; on release rerun all downstream filters,
-    #    but never repeat the already-consumed 5m or 15m SQZMOM stages.
-    for symbol, entry in list(pending_rsi.items()):
-        data = bundles.get(symbol)
-        if now_ms >= int(entry.get("expires_at", 0)):
-            pending_rsi.pop(symbol, None)
-            stage_counts["rsi_expired"] += 1
-            continue
-        if symbol not in signal_symbols:
-            continue
-        if not data or data.get("reason") != "ok":
-            continue
-        direction = entry.get("direction")
-        if data.get("rsi_1h") is None or _rsi_is_fatigued(data.get("rsi_1h"), direction):
-            continue
-        # All post-initial filters are rechecked after RSI returns to the allowed zone.
-        if not _sqzmom_15m_confirms(data.get("sqz15_color"), direction):
-            stage_counts["sqzmom15_rejected"] += 1
-            pending_rsi.pop(symbol, None)
-            continue
-        passed, metrics = _downstream_filters(data, direction)
-        pending_rsi.pop(symbol, None)
-        if metrics.get("adx_blocked"):
-            stage_counts["adx_rejected"] += 1
-        if metrics.get("impulse_1h_blocked"):
-            stage_counts["impulse1h_rejected"] += 1
-        if metrics.get("exhaustion_blocked"):
-            stage_counts["exhaustion_rejected"] += 1
-        if not passed:
-            continue
-        stage_counts["downstream_passed"] += 1
         final_candidates[symbol] = {"symbol":symbol, "direction":direction, **metrics,
             "rsi_1h":data.get("rsi_1h"), "change1h":change_1h(data["c15"]),
             "change24h":ticker_change_24h(tickers.get(symbol)), "change7d":weekly_changes.get(symbol), "candle_time":entry.get("initial_5m_candle_time")}
@@ -3385,9 +3350,7 @@ def run(manual_report: bool = False) -> int:
         f"\n1h Impulse MACD rejected: {stage_counts['impulse1h_rejected']}"
         f"\n15m trend exhaustion rejected: {stage_counts['exhaustion_rejected']}"
         f"\nPassed downstream filters: {stage_counts['downstream_passed']}"
-        f"\n1h RSI delayed: {stage_counts['rsi_delayed']}"
-        f" | expired: {stage_counts['rsi_expired']}"
-        f" | pending: {stage_counts['pending_rsi']}"
+        f"\n1h RSI rejected: {stage_counts['rsi_rejected']}"
         f"\nFinal 15m Impulse waiting: {stage_counts['final15_waiting']}"
         f" | expired: {stage_counts['final15_expired']}"
         f" | confirmed: {stage_counts['final_impulse_confirmed']}"
@@ -3457,8 +3420,7 @@ def run(manual_report: bool = False) -> int:
             ("impulse1h_rejected", "ردشده در Impulse MACD یک‌ساعته"),
             ("exhaustion_rejected", "ردشده در فیلتر فرسودگی روند"),
             ("downstream_passed", "عبورکرده از فیلترهای اولیه"),
-            ("rsi_delayed", "به‌تعویق‌افتاده در RSI"),
-            ("rsi_expired", "منقضی‌شده در انتظار RSI"),
+            ("rsi_rejected", "حذف‌شده به‌علت RSI یک‌ساعته"),
             ("final15_waiting", "در انتظار Impulse MACD پانزده‌دقیقه"),
             ("final15_expired", "منقضی‌شده در انتظار Impulse پانزده‌دقیقه"),
             ("final_impulse_confirmed", "تأییدشده در Impulse پانزده‌دقیقه"),
