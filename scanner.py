@@ -2344,6 +2344,16 @@ def _has_live_pending_direction(pending15: dict[str, Any], pending_rsi: dict[str
     return False
 
 
+def _hourly_phase_blocks_signal(phase: dict[str, Any], direction: str) -> bool:
+    """Reject only when the candidate continues the same 1H trend classified as exhausted."""
+    if direction not in ("BUY", "SELL"):
+        return False
+    if phase.get("phase") != "انتهای روند / احتمال فرسودگی":
+        return False
+    expected_regime = "روند صعودی" if direction == "BUY" else "روند نزولی"
+    return phase.get("regime") == expected_regime
+
+
 def hourly_trend_exhaustion_blocks_signal(candles: list[Candle], direction: str) -> bool:
     """Block only a signal that continues the same 1H trend after it is classified as exhausted.
 
@@ -2352,11 +2362,7 @@ def hourly_trend_exhaustion_blocks_signal(candles: list[Candle], direction: str)
     """
     if direction not in ("BUY", "SELL") or len(candles) < 80:
         return False
-    phase = analyze_hourly_market_phase(candles)
-    if phase.get("phase") != "انتهای روند / احتمال فرسودگی":
-        return False
-    expected_regime = "روند صعودی" if direction == "BUY" else "روند نزولی"
-    return phase.get("regime") == expected_regime
+    return _hourly_phase_blocks_signal(analyze_hourly_market_phase(candles), direction)
 
 
 def _downstream_filters(bundle: dict[str, Any], direction: str) -> tuple[bool, dict[str, Any]]:
@@ -3624,6 +3630,15 @@ def _self_test() -> None:
     assert hourly_trend_exhaustion_blocks_signal(
         range_test, "BUY"
     ) is False  # range/unknown regimes must not be mistaken for an exhausted uptrend
+    exhausted_up = {"regime":"روند صعودی","phase":"انتهای روند / احتمال فرسودگی"}
+    exhausted_down = {"regime":"روند نزولی","phase":"انتهای روند / احتمال فرسودگی"}
+    assert _hourly_phase_blocks_signal(exhausted_up, "BUY")
+    assert not _hourly_phase_blocks_signal(exhausted_up, "SELL")
+    assert _hourly_phase_blocks_signal(exhausted_down, "SELL")
+    assert not _hourly_phase_blocks_signal(exhausted_down, "BUY")
+    assert not _hourly_phase_blocks_signal(
+        {"regime":"روند صعودی","phase":"میانه روند"}, "BUY"
+    )
     assert compact_hourly_market_label({"regime":"رنج","phase":"بازار خنثی","range_score":80}) == "رنج -"
     assert compact_hourly_market_label({"regime":"نامشخص"}) == "گذار - نامشخص"
     md_series, signal_series = impulse_macd_series(synthetic)
