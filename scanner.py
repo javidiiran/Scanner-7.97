@@ -2950,6 +2950,13 @@ def run(manual_report: bool = False) -> int:
                 "trend_score": phase.get("trend_score"),
                 "range_score": phase.get("range_score"),
             })
+            display_metrics = daily_strength_metrics.setdefault(symbol, {})
+            if isinstance(display_metrics, dict):
+                display_metrics.update({
+                    "market_regime": phase.get("regime"),
+                    "trend_score": phase.get("trend_score"),
+                    "range_score": phase.get("range_score"),
+                })
         except Exception as exc:
             LOG.warning("1h market direction/strength unavailable for basket symbol %s: %s", symbol, exc)
             hourly_basket_metrics[symbol].update({
