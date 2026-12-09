@@ -829,11 +829,17 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
             rating_values = item.get("report_technical_ratings", {})
             macd_values = item.get("report_impulse_macd", {})
             timeframe_order = ("5m", "15m", "30m", "1h", "4h", "1d")
+            indicator_icons = {
+                "BUY": "🟢", "STRONG_BUY": "🟢",
+                "SELL": "🔴", "STRONG_SELL": "🔴",
+                "NEUTRAL": "⚪", "N/A": "⚪", "NONE": "⚪",
+            }
             lines.append("   Technical Ratings (5m→1d): " + " | ".join(
-                f"{tf}: {rating_icons.get(str(rating_values.get(tf, 'N/A')).upper(), '⚪')} {rating_values.get(tf, 'N/A')}"
+                f"{tf}: {indicator_icons.get(str(rating_values.get(tf, 'N/A')).upper(), '⚪')}"
                 for tf in timeframe_order))
             lines.append("   Impulse MACD (5m→1d): " + " | ".join(
-                f"{tf}: {macd_values.get(tf, 'N/A')}" for tf in timeframe_order))
+                f"{tf}: {indicator_icons.get(str(macd_values.get(tf, 'N/A')).upper(), '⚪')}"
+                for tf in timeframe_order))
     weekly_basket = [str(x).upper() for x in (weekly_basket or [])]
     strength_basket = [str(x).upper() for x in (strength_basket or [])]
     weekly_changes = weekly_changes or {}
