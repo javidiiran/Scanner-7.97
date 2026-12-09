@@ -899,28 +899,32 @@ def analyze_hourly_market_phase(candles: list[Candle]) -> dict[str, Any]:
     }
 
 def compact_hourly_market_label(phase: dict[str, Any] | None) -> str:
-    """Return exactly two Persian words: 1h market direction and its strength."""
+    """Return concise Persian 1h direction and phase; never expose numeric scores."""
     if not isinstance(phase, dict):
-        return "نامشخص نامشخص"
+        return "نامشخص - نامشخص"
     regime = str(phase.get("regime", "نامشخص"))
     if regime == "رنج":
-        direction = "رنج"
-        score = phase.get("range_score")
-    elif "صعودی" in regime:
+        return "رنج -"
+    if "صعودی" in regime:
         direction = "صعودی"
-        score = phase.get("trend_score")
     elif "نزولی" in regime:
         direction = "نزولی"
-        score = phase.get("trend_score")
     else:
         direction = "گذار"
-        score = phase.get("trend_score")
-    try:
-        numeric = float(score)
-    except (TypeError, ValueError):
-        return f"{direction} نامشخص"
-    strength = "قوی" if numeric >= 70 else "متوسط" if numeric >= 45 else "ضعیف"
-    return f"{direction} {strength}"
+    phase_name = str(phase.get("phase", "نامشخص"))
+    if "ابتدای روند" in phase_name:
+        stage = "ابتدای روند"
+    elif "میانه روند" in phase_name:
+        stage = "میانه روند"
+    elif "انتهای روند" in phase_name:
+        stage = "انتهای روند"
+    elif "شکل‌گیری" in phase_name:
+        stage = "در حال شکل‌گیری"
+    elif "خنثی" in phase_name:
+        stage = "خنثی"
+    else:
+        stage = "نامشخص"
+    return f"{direction} - {stage}"
 
 
 def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
@@ -1020,6 +1024,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
             values = {}
         market_label = compact_hourly_market_label(
             {"regime": values.get("market_regime"),
+             "phase": values.get("market_phase"),
              "trend_score": values.get("trend_score"),
              "range_score": values.get("range_score")}
         )
@@ -1049,6 +1054,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         )
         market_label = compact_hourly_market_label(
             {"regime": metrics.get("market_regime"),
+             "phase": metrics.get("market_phase"),
              "trend_score": metrics.get("trend_score"),
              "range_score": metrics.get("range_score")}
         )
@@ -2947,6 +2953,7 @@ def run(manual_report: bool = False) -> int:
             phase = analyze_hourly_market_phase(candles_1h)
             hourly_basket_metrics[symbol].update({
                 "market_regime": phase.get("regime"),
+                "market_phase": phase.get("phase"),
                 "trend_score": phase.get("trend_score"),
                 "range_score": phase.get("range_score"),
             })
@@ -2954,6 +2961,7 @@ def run(manual_report: bool = False) -> int:
             if isinstance(display_metrics, dict):
                 display_metrics.update({
                     "market_regime": phase.get("regime"),
+                    "market_phase": phase.get("phase"),
                     "trend_score": phase.get("trend_score"),
                     "range_score": phase.get("range_score"),
                 })
@@ -3606,10 +3614,10 @@ def _self_test() -> None:
     range_test = [Candle(i * INTERVAL_1H_MS, 100+math.sin(i*0.8), 101+math.sin(i*0.8), 99+math.sin(i*0.8), 100+math.sin(i*0.8), 100) for i in range(120)]
     range_phase = analyze_hourly_market_phase(range_test)
     assert range_phase["regime"] == "رنج" and range_phase["range_score"] >= 65
-    assert compact_hourly_market_label({"regime":"روند صعودی","trend_score":75}) == "صعودی قوی"
-    assert compact_hourly_market_label({"regime":"روند نزولی","trend_score":55}) == "نزولی متوسط"
-    assert compact_hourly_market_label({"regime":"رنج","range_score":80}) == "رنج قوی"
-    assert compact_hourly_market_label({"regime":"نامشخص"}) == "گذار نامشخص"
+    assert compact_hourly_market_label({"regime":"روند صعودی","phase":"ابتدای روند","trend_score":75}) == "صعودی - ابتدای روند"
+    assert compact_hourly_market_label({"regime":"روند نزولی","phase":"انتهای روند / احتمال فرسودگی","trend_score":55}) == "نزولی - انتهای روند"
+    assert compact_hourly_market_label({"regime":"رنج","phase":"بازار خنثی","range_score":80}) == "رنج -"
+    assert compact_hourly_market_label({"regime":"نامشخص"}) == "گذار - نامشخص"
     md_series, signal_series = impulse_macd_series(synthetic)
     assert len(md_series) == len(synthetic) and len(signal_series) == len(synthetic)
     # LazyBear SMMA(34) warm-up is unavailable, not falsely painted as MD=0.
