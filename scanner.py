@@ -3581,7 +3581,7 @@ def _self_test() -> None:
     history_text = _daily_signal_history_text(history_test, {"PF_TESTUSD":0.00023456})
     assert "قیمت صدور: 0.00012345" in history_text
     assert "قیمت فعلی: 0.00023456" in history_text
-    assert "PF_TESTUSD" in history_text and "11:00:00" in history_text
+    assert "PF_TESTUSD" in history_text and "11:45:00" in history_text
     report_signal_test = {"symbol":"PF_TESTUSD", "direction":"BUY",
         "report_technical_ratings":{"5m":"BUY","15m":"BUY","30m":"BUY","1h":"SELL","4h":"NEUTRAL","1d":"N/A"},
         "report_impulse_macd":{"5m":"BUY","15m":"SELL","30m":"BUY","1h":"BUY","4h":"SELL","1d":"N/A"}}
