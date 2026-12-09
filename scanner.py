@@ -580,6 +580,46 @@ def _impulse_1m_reversal_confirmation_time(
     return None
 
 
+def _impulse_1m_crossover_confirmation_time(
+    candles: list[Candle],
+    md: list[float | None],
+    signal_line: list[float | None],
+    direction: str,
+    since_ms: int,
+    now_ms: int,
+) -> int | None:
+    """Return the close time of the first closed 1m MD/Signal crossover in direction.
+
+    BUY requires MD-Signal to move from <=0 to >0; SELL requires >=0 to <0.
+    Only crossover candles opened at/after the pending candidate start are eligible.
+    Missing bars do not invalidate a crossover between adjacent returned valid bars.
+    """
+    if direction not in ("BUY", "SELL"):
+        return None
+    first_open = ((int(since_ms) + INTERVAL_1M_MS - 1) // INTERVAL_1M_MS) * INTERVAL_1M_MS
+    limit = min(len(candles), len(md), len(signal_line))
+    for index in range(1, limit):
+        previous_md, previous_signal = md[index - 1], signal_line[index - 1]
+        current_md, current_signal = md[index], signal_line[index]
+        if any(value is None for value in (previous_md, previous_signal, current_md, current_signal)):
+            continue
+        try:
+            before = float(previous_md) - float(previous_signal)
+            after = float(current_md) - float(current_signal)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if not all(math.isfinite(value) for value in (before, after)):
+            continue
+        candle = candles[index]
+        close_time = int(candle.time) + INTERVAL_1M_MS
+        if int(candle.time) < first_open or close_time > int(now_ms):
+            continue
+        crossed = (before <= 0.0 and after > 0.0) if direction == "BUY" else (before >= 0.0 and after < 0.0)
+        if crossed:
+            return close_time
+    return None
+
+
 def impulse_macd_neutral_positions(
     md: list[float | None], signal: list[float | None]
 ) -> dict[str, list[int]]:
@@ -742,7 +782,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
     digits = str(report_number).translate(str.maketrans("0123456789", "𝟬𝟭𝟮𝟯𝟰𝟱𝟲𝟳𝟴𝟵"))
     lines = [f"🔷 𝗥𝗘𝗣𝗢𝗥𝗧 #{digits} | Scanner 7.97 | Kraken Futures",
-             "SQZMOM 5m → SQZMOM 15m → Symbol Impulse MACD 1h | ADX 5m/15m | RSI fatigue 1h"]
+             "SQZMOM 5m → SQZMOM 15m → Impulse MACD 1h → final 1m MD/Signal crossover"]
     btc_direction = btc_data.get("macd_30m_direction") or "N/A"
     btc_has_final_signal = any(item.get("symbol") == btc_symbol for item in signals)
     btc_status = "FINAL SIGNAL" if btc_has_final_signal else "NO CONFIRMED SIGNAL"
@@ -896,6 +936,60 @@ def fmt_num(value: Any) -> str:
     except (TypeError, ValueError):
         return "N/A"
 
+
+def _format_price(value: Any) -> str:
+    try:
+        number = float(value)
+        return f"{number:.10g}" if math.isfinite(number) and number > 0 else "N/A"
+    except (TypeError, ValueError, OverflowError):
+        return "N/A"
+
+
+def _signal_history_key(item: dict[str, Any]) -> tuple[str, str, int]:
+    return (str(item.get("symbol", "")).upper(), str(item.get("direction", "")).upper(),
+            int(item.get("signal_time_ms", item.get("confirmed_at", 0)) or 0))
+
+
+def _daily_signal_history_text(history: list[dict[str, Any]], current_prices: dict[str, float | None]) -> str:
+    if not history:
+        return ("📈 سیگنال‌های امروز (از زمان نصب این قابلیت): هنوز سیگنالی در تاریخچه ثبت نشده است.\n"
+                "تاریخچه سیگنال‌های صادرشده پیش از نصب این نسخه قابل بازیابی نیست.")
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for item in history:
+        try:
+            stamp = int(item.get("signal_time_ms", 0))
+            local = datetime.fromtimestamp(stamp / 1000, tz=timezone.utc).astimezone(REPORT_TIMEZONE)
+            grouped.setdefault(local.strftime("%H:00"), []).append(item)
+        except (TypeError, ValueError, OverflowError, OSError):
+            continue
+    lines = ["📈 سیگنال‌های امروز به تفکیک ساعت تهران"]
+    for hour in sorted(grouped):
+        lines.append(f"\n⏰ {hour}")
+        for item in sorted(grouped[hour], key=lambda row: int(row.get("signal_time_ms", 0) or 0)):
+            try:
+                local = datetime.fromtimestamp(int(item.get("signal_time_ms", 0)) / 1000,
+                                               tz=timezone.utc).astimezone(REPORT_TIMEZONE)
+                clock = local.strftime("%H:%M")
+            except (TypeError, ValueError, OverflowError, OSError):
+                clock = "--:--"
+            symbol = str(item.get("symbol", "N/A")).upper()
+            direction = str(item.get("direction", "N/A")).upper()
+            issued = _format_price(item.get("signal_price"))
+            current = _format_price(current_prices.get(symbol))
+            lines.append(f"{clock} | {symbol} | {direction} | قیمت صدور: {issued} | قیمت فعلی: {current}")
+    return "\n".join(lines)
+
+
+def _fetch_latest_closed_1m_price(symbol: str) -> tuple[str, float | None]:
+    try:
+        candles = fetch_candles(symbol, "1m", INTERVAL_1M_MS)
+        if not candles or candle_is_stale(candles[-1], INTERVAL_1M_MS):
+            return symbol, None
+        return symbol, float(candles[-1].close)
+    except Exception as exc:
+        LOG.warning("Current 1m price unavailable for manual report %s: %s", symbol, exc)
+        return symbol, None
+
 def stale_data_report(stale_symbols: list[str]) -> str:
     shown = ", ".join(stale_symbols[:20])
     if len(stale_symbols) > 20:
@@ -918,8 +1012,10 @@ def load_state() -> dict:
         return {"schema_version":797, STATE_KEY:{
             "last_stale_fingerprint":None, "signal_cooldowns_until":{},
             "pending_sqzmom15":{}, "pending_rsi_fatigue":{},
-            "pending_final_impulse5":{}, "last_initial_sqzmom5_candle":{}, "report_date_tehran":None,
-            "report_counter_tehran":0, "basket_hour_utc":None, "daily_mover_basket_hour_utc":None,
+            "pending_final_impulse5":{}, "pending_final_impulse1m":{}, "last_initial_sqzmom5_candle":{},
+            "daily_signal_history_date_tehran":None, "daily_signal_history":[],
+            "last_cycle_filter_rejections":{}, "last_cycle_filter_rejections_at_ms":None,
+            "report_date_tehran":None, "report_counter_tehran":0, "basket_hour_utc":None, "daily_mover_basket_hour_utc":None,
             "daily_basket":[], "daily_basket_complete":False,
             "daily_trend_basket":[], "daily_trend_basket_complete":False,
             "daily_mover_basket":[], "daily_mover_basket_complete":False,
@@ -935,7 +1031,9 @@ def load_state() -> dict:
         raise RuntimeError("state.json must contain a JSON object")
     data = state.setdefault(STATE_KEY,{})
     defaults = {"last_stale_fingerprint":None,"signal_cooldowns_until":{},
-        "pending_sqzmom15":{},"pending_rsi_fatigue":{},"pending_final_impulse5":{},"last_initial_sqzmom5_candle":{},
+        "pending_sqzmom15":{},"pending_rsi_fatigue":{},"pending_final_impulse5":{},"pending_final_impulse1m":{},"last_initial_sqzmom5_candle":{},
+        "daily_signal_history_date_tehran":None,"daily_signal_history":[],
+        "last_cycle_filter_rejections":{},"last_cycle_filter_rejections_at_ms":None,
         "report_date_tehran":None,"report_counter_tehran":0,
         "basket_hour_utc":None,"daily_basket":[],"daily_basket_complete":False,
         "daily_trend_basket":[],"daily_trend_basket_complete":False,
@@ -947,9 +1045,13 @@ def load_state() -> dict:
         "daily_signal_count_tehran_date":None,"daily_signal_count":0}
     for key,value in defaults.items():
         data.setdefault(key,value)
-    for key in ("signal_cooldowns_until","pending_sqzmom15","pending_rsi_fatigue","pending_final_impulse5","last_initial_sqzmom5_candle"):
+    for key in ("signal_cooldowns_until","pending_sqzmom15","pending_rsi_fatigue","pending_final_impulse5","pending_final_impulse1m","last_initial_sqzmom5_candle"):
         if not isinstance(data.get(key),dict):
             data[key]={}
+    if not isinstance(data.get("daily_signal_history"), list):
+        data["daily_signal_history"] = []
+    if not isinstance(data.get("last_cycle_filter_rejections"), dict):
+        data["last_cycle_filter_rejections"] = {}
     if not isinstance(data.get("daily_basket"),list):
         data["daily_basket"]=[]
     if not isinstance(data.get("daily_basket_complete"),bool):
@@ -1005,7 +1107,7 @@ def save_state(state: dict) -> None:
                 current_data["daily_trend_basket_complete"] = False
             if old_mover_basket.intersection(excluded):
                 current_data["daily_mover_basket_complete"] = False
-            for key in ("pending_sqzmom15", "pending_rsi_fatigue", "pending_final_impulse5", "last_initial_sqzmom5_candle", "signal_cooldowns_until"):
+            for key in ("pending_sqzmom15", "pending_rsi_fatigue", "pending_final_impulse5", "pending_final_impulse1m", "last_initial_sqzmom5_candle", "signal_cooldowns_until"):
                 if isinstance(current_data.get(key), dict):
                     for symbol in excluded:
                         current_data[key].pop(symbol, None)
@@ -2374,6 +2476,11 @@ def run(manual_report: bool = False) -> int:
     pending15 = scanner_state.setdefault("pending_sqzmom15", {})
     pending_rsi = scanner_state.setdefault("pending_rsi_fatigue", {})
     pending_final = scanner_state.setdefault("pending_final_impulse5", {})
+    pending_final_1m = scanner_state.setdefault("pending_final_impulse1m", {})
+    today_tehran = datetime.now(REPORT_TIMEZONE).date().isoformat()
+    if scanner_state.get("daily_signal_history_date_tehran") != today_tehran:
+        scanner_state["daily_signal_history_date_tehran"] = today_tehran
+        scanner_state["daily_signal_history"] = []
     pending_technical_ratings = scanner_state.setdefault("pending_technical_ratings", {})
     last_initial = scanner_state.setdefault("last_initial_sqzmom5_candle", {})
 
@@ -2527,6 +2634,7 @@ def run(manual_report: bool = False) -> int:
         "final15_waiting": 0, "final15_expired": 0, "final_impulse_confirmed": 0,
         "cooldown_blocked": 0, "technical_rating_rejected": 0,
         "technical_rating_waiting": 0, "technical_rating_expired": 0,
+        "final1m_waiting": 0, "final1m_confirmed": 0,
         "data_errors": errors, "symbols_scanned": len(symbols),
     }
 
@@ -2757,7 +2865,71 @@ def run(manual_report: bool = False) -> int:
         aligned_signals.append(candidate)
         pending_technical_ratings.pop(symbol, None)
         LOG.info("Technical Ratings aligned; signal released: %s %s", symbol, direction)
-    final_signals = aligned_signals
+    # Final gate: wait without expiry until a CLOSED 1m Impulse MACD MD/Signal
+    # crossover occurs in the candidate direction. This gate runs after every
+    # existing filter and does not re-run or alter any earlier filter.
+    for candidate in aligned_signals:
+        symbol = str(candidate.get("symbol", "")).upper()
+        direction = str(candidate.get("direction", "")).upper()
+        existing = pending_final_1m.get(symbol)
+        if isinstance(existing, dict) and str(existing.get("direction", "")).upper() == direction:
+            existing["candidate"] = candidate
+        else:
+            pending_final_1m[symbol] = {
+                "direction": direction,
+                "created_at": now_ms,
+                "candidate": candidate,
+                "confirmed_at": None,
+                "signal_price": None,
+            }
+
+    final_signals = []
+    for symbol, entry in list(pending_final_1m.items()):
+        if not isinstance(entry, dict):
+            pending_final_1m.pop(symbol, None)
+            continue
+        if symbol not in signal_symbols:
+            continue
+        direction = str(entry.get("direction", "")).upper()
+        candidate = entry.get("candidate")
+        if direction not in ("BUY", "SELL") or not isinstance(candidate, dict):
+            pending_final_1m.pop(symbol, None)
+            continue
+        confirmed_at = entry.get("confirmed_at")
+        signal_price = entry.get("signal_price")
+        if confirmed_at is None:
+            try:
+                candles_1m = fetch_candles(symbol, "1m", INTERVAL_1M_MS)
+                if len(candles_1m) < IMPULSE_LENGTH + IMPULSE_SIGNAL_LENGTH + 2 or candle_is_stale(candles_1m[-1], INTERVAL_1M_MS):
+                    stage_counts["final1m_waiting"] += 1
+                    continue
+                md_1m, signal_1m = impulse_macd_series(candles_1m)
+                confirmed_at = _impulse_1m_crossover_confirmation_time(
+                    candles_1m, md_1m, signal_1m, direction,
+                    int(entry.get("created_at", now_ms) or now_ms), int(time.time() * 1000),
+                )
+                if confirmed_at is None:
+                    stage_counts["final1m_waiting"] += 1
+                    LOG.info("Final 1m Impulse crossover still pending: %s %s", symbol, direction)
+                    continue
+                matching = next((bar for bar in candles_1m
+                                 if int(bar.time) + INTERVAL_1M_MS == int(confirmed_at)), None)
+                if matching is None:
+                    stage_counts["final1m_waiting"] += 1
+                    continue
+                signal_price = float(matching.close)
+                entry["confirmed_at"] = int(confirmed_at)
+                entry["signal_price"] = signal_price
+                LOG.info("Final 1m Impulse crossover confirmed: %s %s at %s price=%s",
+                         symbol, direction, confirmed_at, signal_price)
+            except Exception as exc:
+                stage_counts["final1m_waiting"] += 1
+                LOG.warning("Final 1m Impulse check unavailable for %s; keep waiting: %s", symbol, exc)
+                continue
+        candidate["confirmed_at"] = int(confirmed_at)
+        candidate["signal_price"] = signal_price
+        final_signals.append(candidate)
+        stage_counts["final1m_confirmed"] += 1
 
     # BTC ADX/ER are informational only; BTC must not gate independent basket or XAUT signals.
     btc_bundle_for_gate = bundles.get(btc_symbol)
@@ -2784,7 +2956,13 @@ def run(manual_report: bool = False) -> int:
         1 for entry in pending_technical_ratings.values()
         if isinstance(entry, dict) and int(entry.get("expires_at", 0) or 0) > now_ms
     )
+    stage_counts["pending_final1m"] = sum(
+        1 for entry in pending_final_1m.values()
+        if isinstance(entry, dict) and entry.get("confirmed_at") is None
+    )
     stage_counts["data_errors"] = errors
+    scanner_state["last_cycle_filter_rejections"] = dict(stage_counts)
+    scanner_state["last_cycle_filter_rejections_at_ms"] = now_ms
     LOG.info("Signal pipeline this cycle: %s", stage_counts)
     # Use a separate visibility marker so the one-time status report is resent
     # once after changing delivery order; preserve the older state marker.
@@ -2794,6 +2972,7 @@ def run(manual_report: bool = False) -> int:
         scanner_state["pending_sqzmom15"] = pending15
         scanner_state["pending_rsi_fatigue"] = pending_rsi
         scanner_state["pending_final_impulse5"] = pending_final
+        scanner_state["pending_final_impulse1m"] = pending_final_1m
         scanner_state["pending_technical_ratings"] = pending_technical_ratings
         scanner_state["last_initial_sqzmom5_candle"] = last_initial
         save_state(state)
@@ -2889,10 +3068,62 @@ def run(manual_report: bool = False) -> int:
         f" | pending: {stage_counts['pending_technical_ratings']}"
         f"\n60m cooldown blocked: {stage_counts['cooldown_blocked']}"
         f"\nTechnical Ratings rejected: {stage_counts['technical_rating_rejected']}"
+        f"\nFinal 1m Impulse crossover waiting: {stage_counts['final1m_waiting']}"
+        f" | confirmed: {stage_counts['final1m_confirmed']}"
+        f" | pending: {stage_counts['pending_final1m']}"
         f"\nFinal signals this cycle: {len(final_signals)}"
         "\nCounts are per scan cycle; pending counts are current live queues."
         "\nA symbol may fail more than one filter, so filter rejection counts can overlap."
     )
+    # Build a non-duplicated projected daily history. It is committed only after
+    # Telegram confirms delivery of this report.
+    daily_history = scanner_state.get("daily_signal_history", [])
+    if not isinstance(daily_history, list):
+        daily_history = []
+    projected_history = list(daily_history)
+    history_keys = {_signal_history_key(item) for item in projected_history if isinstance(item, dict)}
+    for item in ordered:
+        record = {
+            "symbol": str(item.get("symbol", "")).upper(),
+            "direction": str(item.get("direction", "")).upper(),
+            "signal_time_ms": int(item.get("confirmed_at", 0) or 0),
+            "signal_price": item.get("signal_price"),
+        }
+        key = _signal_history_key(record)
+        if key[0] and key[2] > 0 and key not in history_keys:
+            projected_history.append(record)
+            history_keys.add(key)
+
+    if manual_report:
+        current_prices: dict[str, float | None] = {}
+        history_symbols = sorted({str(item.get("symbol", "")).upper()
+                                  for item in projected_history if isinstance(item, dict) and item.get("symbol")})
+        with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+            price_futures = {pool.submit(_fetch_latest_closed_1m_price, symbol): symbol
+                             for symbol in history_symbols}
+            for future in as_completed(price_futures):
+                symbol = price_futures[future]
+                try:
+                    returned_symbol, price = future.result()
+                    current_prices[returned_symbol] = price
+                except Exception as exc:
+                    current_prices[symbol] = None
+                    LOG.warning("Manual-report current price skipped for %s: %s", symbol, exc)
+        message += "\n\n" + _daily_signal_history_text(projected_history, current_prices)
+        message += "\n\n📊 آخرین آمار حذفیات فیلترها (آخرین چرخه اسکن)"
+        for key, label in (("sqzmom5_events", "نامزدهای اولیه SQZMOM 5m"),
+                           ("sqzmom15_rejected", "رد SQZMOM 15m"),
+                           ("adx_rejected", "رد ADX 5m/15m"),
+                           ("impulse1h_rejected", "رد Impulse MACD 1h"),
+                           ("exhaustion_rejected", "رد فرسودگی روند 15m"),
+                           ("rsi_delayed", "تأخیر RSI 1h"),
+                           ("final15_waiting", "انتظار Impulse 15m"),
+                           ("technical_rating_waiting", "انتظار Technical Ratings"),
+                           ("cooldown_blocked", "محدودیت Cooldown"),
+                           ("final1m_waiting", "انتظار تقاطع نهایی Impulse 1m")):
+            message += f"\n{label}: {int(stage_counts.get(key, 0) or 0)}"
+        message += f"\nزمان ثبت آمار: {datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).astimezone(REPORT_TIMEZONE).strftime('%Y-%m-%d %H:%M:%S')} تهران"
+
     if not ordered and not initial_status_report_sent:
         message = "🟦 INITIAL START / BASKET STATUS REPORT — NO SIGNALS YET\n\n" + message
 
@@ -2953,6 +3184,9 @@ def run(manual_report: bool = False) -> int:
             symbol = str(item["symbol"]).upper()
             cooldowns[symbol] = sent_at_ms + SIGNAL_COOLDOWN_MS
             pending_final.pop(symbol, None)
+            pending_final_1m.pop(symbol, None)
+        scanner_state["daily_signal_history_date_tehran"] = today_tehran
+        scanner_state["daily_signal_history"] = projected_history
         scanner_state["report_date_tehran"] = report_date
         scanner_state["report_counter_tehran"] = report_number
         scanner_state["daily_signal_count_tehran_date"] = today_tehran
@@ -2970,6 +3204,7 @@ def run(manual_report: bool = False) -> int:
     scanner_state["pending_sqzmom15"] = pending15
     scanner_state["pending_rsi_fatigue"] = pending_rsi
     scanner_state["pending_final_impulse5"] = pending_final
+    scanner_state["pending_final_impulse1m"] = pending_final_1m
     scanner_state["pending_technical_ratings"] = pending_technical_ratings
     scanner_state["last_initial_sqzmom5_candle"] = last_initial
     save_state(state)
@@ -3106,6 +3341,23 @@ def _self_test() -> None:
     test_candles = [Candle(i*INTERVAL_1M_MS, 1, 1, 1, 1) for i in range(6)]
     test_md = [2.0, 2.0, -2.0, 2.0, 2.0, 2.0]
     test_signal = [1.0, 1.0, -1.0, 1.0, 1.0, 1.0]
+    # Final 1m gate requires a true MD/Signal crossover after candidate creation.
+    cross_candles = [Candle(i * INTERVAL_1M_MS, 1, 1, 1, 1) for i in range(5)]
+    assert _impulse_1m_crossover_confirmation_time(
+        cross_candles, [-2.0, -1.0, 0.0, 1.0, 2.0],
+        [-1.0, -0.5, 0.0, 0.5, 1.0], "BUY", 2 * INTERVAL_1M_MS,
+        5 * INTERVAL_1M_MS,
+    ) == 4 * INTERVAL_1M_MS
+    assert _impulse_1m_crossover_confirmation_time(
+        cross_candles, [2.0, 1.0, 0.0, -1.0, -2.0],
+        [1.0, 0.5, 0.0, -0.5, -1.0], "SELL", 2 * INTERVAL_1M_MS,
+        5 * INTERVAL_1M_MS,
+    ) == 4 * INTERVAL_1M_MS
+    assert _impulse_1m_crossover_confirmation_time(
+        cross_candles, [2.0, 2.0, 2.0, 2.0, 2.0],
+        [1.0, 1.0, 1.0, 1.0, 1.0], "BUY", 0,
+        5 * INTERVAL_1M_MS,
+    ) is None
     # Pre-entry bars are ignored; aligned-first requires opposite then aligned.
     assert _impulse_1m_reversal_confirmation_time(
         test_candles, test_md, test_signal, "BUY",
@@ -3219,6 +3471,14 @@ def _self_test() -> None:
     assert "ADX 1h N/A | ER 1h N/A" in hourly_test_report
     assert report.index("DAILY ADX+ER — TOP 10 (INDEPENDENT)") < report.index("24H +5 — TOP DAILY GAINERS")
     assert report.index("24H +5 — TOP DAILY GAINERS") < report.index("24H -5 — TOP DAILY LOSERS")
+    history_test = [{"symbol":"PF_TESTUSD", "direction":"BUY",
+                     "signal_time_ms":int(datetime(2026,12,9,8,15,tzinfo=timezone.utc).timestamp()*1000),
+                     "signal_price":0.00012345}]
+    history_text = _daily_signal_history_text(history_test, {"PF_TESTUSD":0.00023456})
+    assert "قیمت صدور: 0.00012345" in history_text
+    assert "قیمت فعلی: 0.00023456" in history_text
+    assert "PF_TESTUSD" in history_text and "11:00" in history_text
+    assert _format_price(0.000000123456) == "1.23456e-07"
     print("Scanner 7.97 self-tests: OK")
 
 
