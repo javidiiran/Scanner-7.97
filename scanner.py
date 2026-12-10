@@ -935,8 +935,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                  weekly_changes: dict[str, float | None] | None = None,
                  daily_strength_metrics: dict[str, dict[str, float]] | None = None,
                  daily_mover_basket: list[str] | None = None,
-                 daily_mover_changes: dict[str, float | None] | None = None,
-                 hourly_basket_metrics: dict[str, dict[str, float | None]] | None = None,
+                 daily_mover_changes: dict[str, float | None] | None = None
                   xaut_symbol: str = XAUT_SYMBOL,
                   xaut_data: dict[str, Any] | None = None,
                   include_signal_technical_details: bool = True,
@@ -1020,7 +1019,6 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
     daily_strength_metrics = daily_strength_metrics or {}
     daily_mover_basket = [str(x).upper() for x in (daily_mover_basket or [])]
     daily_mover_changes = daily_mover_changes or {}
-    hourly_basket_metrics = hourly_basket_metrics or {}
     positive = sorted(
         ((symbol, weekly_changes.get(symbol)) for symbol in weekly_basket
          if weekly_changes.get(symbol) is not None and float(weekly_changes[symbol]) > 0),
@@ -3413,10 +3411,6 @@ def run(manual_report: bool = False) -> int:
         item["adx_1d"] = daily_values.get("adx_1d") if isinstance(daily_values, dict) else None
         item["er_1d"] = daily_values.get("er_1d") if isinstance(daily_values, dict) else None
         item["daily_score"] = daily_values.get("daily_score") if isinstance(daily_values, dict) else None
-        hourly_values = hourly_basket_metrics.get(str(item.get("symbol", "")).upper(), {})
-        item["adx_1h"] = hourly_values.get("adx") if isinstance(hourly_values, dict) else None
-        item["er_1h"] = hourly_values.get("er") if isinstance(hourly_values, dict) else None
-        item["hourly_score"] = hourly_values.get("hourly_score") if isinstance(hourly_values, dict) else None
     ordered = _ordered_signals(final_signals)
     # Always collect the six-timeframe report-only indicators for every confirmed signal,
     # including when the report was requested manually. These values never gate signals.
@@ -3480,11 +3474,9 @@ def run(manual_report: bool = False) -> int:
         daily_strength_metrics=daily_strength_metrics,
         daily_mover_basket=daily_movers,
         daily_mover_changes=daily_mover_changes,
-        hourly_basket_metrics=hourly_basket_metrics,
         xaut_symbol=XAUT_SYMBOL,
         xaut_data=bundles.get(XAUT_SYMBOL, {}),
         include_signal_technical_details=True,
-        include_hourly_adx_details=manual_report,
     )
     if manual_report:
         message = (
@@ -3942,25 +3934,18 @@ def _self_test() -> None:
     assert "24H -5 — TOP DAILY LOSERS" in report
     hourly_test_report = build_report(
         13, "PF_XBTUSD", {"macd_30m_direction":"N/A"}, [], None,
-        hourly_basket_metrics={
-            "PF_TEST1USD": {"adx": 31.25, "er": 72.5, "hourly_score": 51.875},
-            "PF_TEST2USD": {"adx": None, "er": None},
-        },
         weekly_basket=["PF_TEST1USD"], strength_basket=["PF_TEST1USD"],
         daily_mover_basket=["PF_TEST2USD"],
-        include_hourly_adx_details=True,
     )
     assert "HOURLY ADX+ER — ALL BASKET MEMBERS RANKED BY SCORE (INFO ONLY)" in hourly_test_report
     assert "ADX 1h 31.25 | ER 1h 72.50% | ADX+ER score 51.88" in hourly_test_report
     assert "ADX 1h N/A | ER 1h N/A" in hourly_test_report
     auto_hourly_test_report = build_report(
         14, "PF_XBTUSD", {"macd_30m_direction":"N/A"}, [],
-        None, hourly_basket_metrics={
-            "PF_TEST1USD": {"adx": 31.25, "er": 72.5, "hourly_score": 51.875},
-        }, weekly_basket=["PF_TEST1USD"],
+        None, weekly_basket=["PF_TEST1USD"],
     )
-    assert "HOURLY ADX+ER — ALL BASKET MEMBERS RANKED BY SCORE (INFO ONLY)" not in auto_hourly_test_report
-    assert "ADX 1h 31.25" not in auto_hourly_test_report
+    assert "HOURLY ADX+ER" not in auto_hourly_test_report
+    assert "ADX 1h" not in auto_hourly_test_report and "ER 1h" not in auto_hourly_test_report
     assert report.index("DAILY ADX+ER — TOP 10 (INDEPENDENT)") < report.index("24H +5 — TOP DAILY GAINERS")
     assert report.index("24H +5 — TOP DAILY GAINERS") < report.index("24H -5 — TOP DAILY LOSERS")
     history_test = [{"symbol":"PF_TESTUSD", "direction":"BUY",
