@@ -989,7 +989,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
     digits = str(report_number).translate(str.maketrans("0123456789", "𝟬𝟭𝟮𝟯𝟰𝟱𝟲𝟳𝟴𝟵"))
     lines = [f"🔷 𝗥𝗘𝗣𝗢𝗥𝗧 #{digits} | Scanner 7.97 | Kraken Spot + Futures",
-             "SQZMOM 5m line valley/peak → SQZMOM 15m line slope → market/ADX/1h Impulse gates → mandatory 15m Impulse → Technical Ratings 5m/15m/30m → final 1m Impulse"]
+             "SQZMOM 5m line valley/peak → SQZMOM 15m line slope → market/ADX/1h Impulse gates → mandatory 15m Impulse → Technical Ratings 5m/15m/30m → final 1m MACD-line slope"]
     btc_direction = btc_data.get("macd_30m_direction") or "N/A"
     btc_has_final_signal = any(item.get("symbol") == btc_symbol for item in signals)
     btc_status = "FINAL SIGNAL" if btc_has_final_signal else "NO CONFIRMED SIGNAL"
@@ -997,7 +997,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
     if not isinstance(btc_market, dict):
         btc_market = {}
     lines.extend(["", "━━ BTC STATUS ━━",
-                  f"BTC: {btc_symbol} | {btc_status} | SQZMOM 15m latest histogram color: {btc_data.get('sqz15_color','N/A')}",
+                  f"BTC: {btc_symbol} | {btc_status} | SQZMOM 15m line slope: {btc_data.get('sqz15_slope','N/A')}",
                   f"BTC Impulse MACD 1h (own signal filter): {btc_data.get('macd_1h_direction','N/A')}",
                   f"BTC Impulse MACD 30m (report-only): {btc_direction}",
                   f"BTC ADX 15m: {fmt_num(btc_data.get('adx_15m'))} | ER 15m: {fmt_num(btc_data.get('er_15m'))}",
@@ -1022,7 +1022,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                   f"XAUT: {xaut_symbol} | {'FINAL SIGNAL' if xaut_signal else 'MONITORED — NO CONFIRMED SIGNAL'}",
                   f"Impulse MACD 1h: {xaut_data.get('macd_1h_direction','N/A')} | RSI 1h: {fmt_num(xaut_data.get('rsi_1h'))}",
                   f"XAUT وضعیت بازار 1H: {compact_hourly_market_label({'regime': xaut_market.get('market_regime'), 'phase': xaut_market.get('market_phase')})} | Trend {fmt_num(xaut_market.get('trend_score'))}/100 | Range {fmt_num(xaut_market.get('range_score'))}/100",
-                  f"SQZMOM 15m color: {xaut_data.get('sqz15_color','N/A')}"])
+                  f"SQZMOM 15m line slope: {xaut_data.get('sqz15_slope','N/A')}"])
     lines.extend(["", "━━ FINAL SIGNALS ━━"])
     if not signals:
         lines.append("No final BUY/SELL signals in this scan.")
@@ -2209,11 +2209,16 @@ def fetch_symbol_bundle(symbol: str) -> tuple[str, dict[str, Any]]:
         h1 = rsi_values([c.close for c in c1h], 14)
         rsi1h = float(h1[-1]) if h1 and h1[-1] is not None else None
         histogram15 = sqzmom_histogram(c15)
+        sqz15_previous = histogram15[-2] if len(histogram15) >= 2 else None
+        sqz15_latest = histogram15[-1] if histogram15 else None
+        sqz15_slope = ("UP" if sqz15_previous is not None and sqz15_latest is not None and sqz15_latest > sqz15_previous
+                       else "DOWN" if sqz15_previous is not None and sqz15_latest is not None and sqz15_latest < sqz15_previous
+                       else "FLAT/NA")
         impulse1h = impulse_macd_direction(c1h)
         return symbol, {"reason":"ok", "c5":c5, "c15":c15, "c30":c30, "c1h":c1h,
                         "rsi_1h":rsi1h, "sqz5":detect_sqzmom_signal(c5),
-                        "sqz15_previous": histogram15[-2] if len(histogram15) >= 2 else None,
-                        "sqz15_latest": histogram15[-1] if histogram15 else None,
+                        "sqz15_previous": sqz15_previous, "sqz15_latest": sqz15_latest,
+                        "sqz15_slope": sqz15_slope,
                         "macd_1h_direction": impulse1h,
                         "macd_15m_direction":impulse_macd_direction(c15) or "N/A",
                         "macd_5m_direction":impulse_macd_direction(c5) or "N/A"}
@@ -2904,7 +2909,7 @@ def run(manual_report: bool = False) -> int:
         LOG.warning("BTC data unavailable: continuing all symbol signal processing without BTC priority")
         btc_data = {"reason":"unavailable", "macd_30m_direction":None,
                     "macd_5m_direction":"N/A", "rsi_1h":None,
-                    "sqz15_previous":None, "sqz15_latest":None}
+                    "sqz15_previous":None, "sqz15_latest":None, "sqz15_slope":"N/A"}
     btc_data["adx_15m"] = btc_adx_15m
     btc_data["er_15m"] = btc_er_15m
     btc_macd_direction = btc_data.get("macd_30m_direction")
