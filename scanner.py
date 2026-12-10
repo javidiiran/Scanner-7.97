@@ -1043,7 +1043,8 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         )
         prominent_symbol = symbol.translate(bold_symbol_table)
         return (
-            f"{circle} {prominent_symbol} ({market_label}) | "
+            f"{circle} {prominent_symbol} ({market_label}; Trend {fmt_num(values.get('trend_score'))}/100; "
+            f"Range {fmt_num(values.get('range_score'))}/100) | "
             f"7d {fmt_pct(weekly_value)} | "
             f"24h {fmt_pct(values.get('change24h'))} | "
             f"1h {fmt_pct(values.get('change1h'))} | "
@@ -1069,12 +1070,16 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
              "range_score": metrics.get("range_score")}
         )
         return (
-            f"{circle} {symbol.translate(bold_symbol_table)} ({market_label}) | 24h {fmt_pct(value)} | "
+            f"{circle} {symbol.translate(bold_symbol_table)} ({market_label}; "
+            f"Trend {fmt_num(metrics.get('trend_score'))}/100; "
+            f"Range {fmt_num(metrics.get('range_score'))}/100) | 24h {fmt_pct(value)} | "
             f"1h {fmt_pct(metrics.get('change1h'))} | "
             f"ADX 1d {fmt_num(metrics.get('adx_1d'))} | "
             f"ER 1d {fmt_num(metrics.get('er_1d'))} | "
             f"Score {fmt_num(metrics.get('daily_score'))}"
         )
+    weekly_displayed = {symbol for symbol, _ in positive + negative}
+    weekly_unclassified = [symbol for symbol in weekly_basket if symbol not in weekly_displayed]
     strength_lines = []
     for symbol in strength_basket[:10]:
         weekly_value = weekly_changes.get(symbol)
@@ -1086,6 +1091,9 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         "",
         "WEEKLY -10 — LARGEST LOSERS",
         fmt_weekly_list(negative),
+        "",
+        "WEEKLY — CHANGE UNAVAILABLE / FLAT (MARKET STATUS)",
+        "\\n".join(basket_row(symbol, weekly_changes.get(symbol)) for symbol in weekly_unclassified) or "None",
         "",
         "DAILY ADX+ER — TOP 10 (INDEPENDENT)",
         "\n".join(strength_lines) if strength_lines else "N/A",
@@ -2974,6 +2982,12 @@ def run(manual_report: bool = False) -> int:
         candles_1h = data.get("c1h") if data.get("reason") == "ok" else None
         if not candles_1h:
             hourly_basket_metrics[symbol] = {"adx": None, "er": None, "hourly_score": None}
+            display_metrics = daily_strength_metrics.setdefault(symbol, {})
+            if isinstance(display_metrics, dict):
+                display_metrics.update({
+                    "market_regime": "نامشخص", "market_phase": "داده کافی نیست",
+                    "trend_score": None, "range_score": None,
+                })
             continue
         adx_series_1h = adx_values(candles_1h, ADX_LENGTH)
         adx_1h = adx_series_1h[-1] if adx_series_1h else None
@@ -3003,8 +3017,15 @@ def run(manual_report: bool = False) -> int:
         except Exception as exc:
             LOG.warning("1h market direction/strength unavailable for basket symbol %s: %s", symbol, exc)
             hourly_basket_metrics[symbol].update({
-                "market_regime": "نامشخص", "trend_score": None, "range_score": None,
+                "market_regime": "نامشخص", "market_phase": "داده کافی نیست",
+                "trend_score": None, "range_score": None,
             })
+            display_metrics = daily_strength_metrics.setdefault(symbol, {})
+            if isinstance(display_metrics, dict):
+                display_metrics.update({
+                    "market_regime": "نامشخص", "market_phase": "داده کافی نیست",
+                    "trend_score": None, "range_score": None,
+                })
 
     stage_counts = {
         "sqzmom5_events": 0, "sqzmom15_confirmed": 0, "sqzmom15_rejected": 0,
@@ -3906,12 +3927,15 @@ def _self_test() -> None:
     assert "DAILY ADX+ER — TOP 10 (INDEPENDENT)" in hourly_test_report
     assert "HOURLY ADX+ER" not in hourly_test_report
     assert "ADX 1h" not in hourly_test_report and "ER 1h" not in hourly_test_report
+    assert "WEEKLY — CHANGE UNAVAILABLE / FLAT (MARKET STATUS)" in hourly_test_report
+    assert "Trend N/A/100; Range N/A/100" in hourly_test_report
     auto_hourly_test_report = build_report(
         14, "PF_XBTUSD", {"macd_30m_direction":"N/A"}, [],
         None, weekly_basket=["PF_TEST1USD"],
     )
     assert "HOURLY ADX+ER" not in auto_hourly_test_report
     assert "ADX 1h" not in auto_hourly_test_report and "ER 1h" not in auto_hourly_test_report
+    assert "Trend N/A/100; Range N/A/100" in auto_hourly_test_report
     assert report.index("DAILY ADX+ER — TOP 10 (INDEPENDENT)") < report.index("24H +5 — TOP DAILY GAINERS")
     assert report.index("24H +5 — TOP DAILY GAINERS") < report.index("24H -5 — TOP DAILY LOSERS")
     history_test = [{"symbol":"PF_TESTUSD", "direction":"BUY",
