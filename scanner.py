@@ -1366,6 +1366,10 @@ def send_telegram(message: str) -> bool:
             {"text": "■ STOP SCAN", "callback_data": "scanner797_stop"},
         ],
         [{"text": "📋 MANUAL REPORT", "callback_data": "scanner797_manual_report"}],
+        [
+            {"text": "فیوچرز", "callback_data": "scanner797_market_futures"},
+            {"text": "فیوچرز اسپات", "callback_data": "scanner797_market_both"},
+        ],
     ]
     reply_markup = {"inline_keyboard": keyboard}
     try:
