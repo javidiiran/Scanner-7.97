@@ -1093,7 +1093,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         fmt_weekly_list(negative),
         "",
         "WEEKLY — CHANGE UNAVAILABLE / FLAT (MARKET STATUS)",
-        "\\n".join(basket_row(symbol, weekly_changes.get(symbol)) for symbol in weekly_unclassified) or "None",
+        "\n".join(basket_row(symbol, weekly_changes.get(symbol)) for symbol in weekly_unclassified) or "None",
         "",
         "DAILY ADX+ER — TOP 10 (INDEPENDENT)",
         "\n".join(strength_lines) if strength_lines else "N/A",
@@ -3923,12 +3923,19 @@ def _self_test() -> None:
         13, "PF_XBTUSD", {"macd_30m_direction":"N/A"}, [], None,
         weekly_basket=["PF_TEST1USD"], strength_basket=["PF_TEST1USD"],
         daily_mover_basket=["PF_TEST2USD"],
+        daily_strength_metrics={
+            "PF_TEST1USD":{"market_regime":"روند صعودی","market_phase":"ابتدای روند",
+                           "trend_score":77,"range_score":18},
+            "PF_TEST2USD":{"market_regime":"رنج","market_phase":"بازار خنثی",
+                           "trend_score":15,"range_score":85},
+        },
     )
     assert "DAILY ADX+ER — TOP 10 (INDEPENDENT)" in hourly_test_report
     assert "HOURLY ADX+ER" not in hourly_test_report
     assert "ADX 1h" not in hourly_test_report and "ER 1h" not in hourly_test_report
     assert "WEEKLY — CHANGE UNAVAILABLE / FLAT (MARKET STATUS)" in hourly_test_report
-    assert "Trend N/A/100; Range N/A/100" in hourly_test_report
+    assert "PF_TEST1USD (صعودی - ابتدای روند; Trend 77.00/100; Range 18.00/100)" in hourly_test_report
+    assert "PF_TEST2USD (رنج -; Trend 15.00/100; Range 85.00/100)" in hourly_test_report
     auto_hourly_test_report = build_report(
         14, "PF_XBTUSD", {"macd_30m_direction":"N/A"}, [],
         None, weekly_basket=["PF_TEST1USD"],
