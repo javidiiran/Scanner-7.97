@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import fcntl
 import os
 import signal
 import subprocess
@@ -23,7 +22,6 @@ SCANNER_PATH = Path(__file__).resolve().with_name("scanner.py")
 CONTROL_PATH = Path(os.getenv("SCAN_CONTROL_PATH", Path(__file__).resolve().with_name("scan_control.json")))
 STATE_PATH = Path(os.getenv("STATE_PATH", Path(__file__).resolve().with_name("state.json")))
 STATE_KEY = "scanner797_independent_pending_baskets_v1"
-STATE_LOCK_PATH = STATE_PATH.with_suffix(".lock")
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO"),
@@ -66,105 +64,6 @@ class TelegramScanControl:
                 encoding="utf-8",
             )
             temporary.replace(CONTROL_PATH)
-
-    def _permanently_remove_symbol(self, symbol: str) -> bool:
-        """Atomically blacklist a symbol and invalidate the daily basket for same-side refill."""
-        symbol = str(symbol).strip().upper()
-        if not symbol or len(symbol) > 40:
-            return False
-        STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        STATE_LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with STATE_LOCK_PATH.open("a+", encoding="utf-8") as lock_handle:
-            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
-            try:
-                try:
-                    state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
-                except FileNotFoundError:
-                    state = {"schema_version": 797, STATE_KEY: {}}
-                if not isinstance(state, dict):
-                    raise RuntimeError("state.json must contain a JSON object")
-                data = state.setdefault(STATE_KEY, {})
-                excluded = {str(x).upper() for x in data.get("permanently_excluded_symbols", []) if isinstance(x, str)}
-                already = symbol in excluded
-                excluded.add(symbol)
-                data["permanently_excluded_symbols"] = sorted(excluded)
-                weekly_basket = [str(x).upper() for x in data.get("daily_basket", [])]
-                trend_basket = [str(x).upper() for x in data.get("daily_trend_basket", [])]
-                mover_basket = [str(x).upper() for x in data.get("daily_mover_basket", [])]
-                was_weekly = symbol in weekly_basket
-                was_trend = symbol in trend_basket
-                was_mover = symbol in mover_basket
-                data["daily_basket"] = [x for x in weekly_basket if x != symbol]
-                data["daily_trend_basket"] = [x for x in trend_basket if x != symbol]
-                data["daily_mover_basket"] = [x for x in mover_basket if x != symbol]
-                daily_metrics = data.get("daily_strength_metrics")
-                if isinstance(daily_metrics, dict):
-                    daily_metrics.pop(symbol, None)
-                # Refill only the independent filter(s) from which this symbol was removed.
-                if was_weekly:
-                    data["daily_basket_complete"] = False
-                if was_trend:
-                    data["daily_trend_basket_complete"] = False
-                if was_mover:
-                    data["daily_mover_basket_complete"] = False
-                daily_mover_changes = data.get("daily_mover_changes")
-                if isinstance(daily_mover_changes, dict):
-                    daily_mover_changes.pop(symbol, None)
-                for key in ("pending_sqzmom15", "pending_rsi_fatigue", "pending_final_impulse5",
-                            "pending_final_impulse1m", "last_initial_sqzmom5_candle", "signal_cooldowns_until"):
-                    bucket = data.get(key)
-                    if isinstance(bucket, dict):
-                        bucket.pop(symbol, None)
-                temporary = STATE_PATH.with_suffix(STATE_PATH.suffix + ".tmp")
-                temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-                temporary.replace(STATE_PATH)
-                return not already
-            finally:
-                fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
-
-    def _persist_state_to_github(self) -> None:
-        """Persist Telegram exclusions immediately so a restarted Actions job cannot restore old baskets."""
-        try:
-            state_path = STATE_PATH.resolve()
-            repo_root = Path.cwd().resolve()
-            relative_state_path = state_path.relative_to(repo_root)
-            branch = os.getenv("GITHUB_REF_NAME", "main").strip() or "main"
-
-            subprocess.run(
-                ["git", "config", "user.name", "github-actions[bot]"],
-                check=True, capture_output=True, text=True,
-            )
-            subprocess.run(
-                ["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"],
-                check=True, capture_output=True, text=True,
-            )
-            subprocess.run(
-                ["git", "add", "--", str(relative_state_path)],
-                check=True, capture_output=True, text=True,
-            )
-            changed = subprocess.run(
-                ["git", "diff", "--cached", "--quiet", "--", str(relative_state_path)],
-                check=False, capture_output=True, text=True,
-            )
-            if changed.returncode == 0:
-                LOG.info("Scanner 7.97 state already persisted; no Git commit needed")
-                return
-            if changed.returncode != 1:
-                raise RuntimeError(changed.stderr.strip() or "Could not inspect staged Scanner 7.97 state")
-
-            subprocess.run(
-                ["git", "commit", "-m", "Persist Scanner 7.97 permanent basket exclusions [skip ci]",
-                 "--", str(relative_state_path)],
-                check=True, capture_output=True, text=True,
-            )
-            subprocess.run(
-                ["git", "push", "origin", f"HEAD:refs/heads/{branch}"],
-                check=True, capture_output=True, text=True,
-            )
-            LOG.info("Scanner 7.97 permanent basket exclusions persisted to GitHub branch %s", branch)
-        except Exception:
-            LOG.exception("Could not immediately persist Scanner 7.97 basket exclusions to GitHub")
-            raise
 
     def _api(self, method: str, payload: dict, timeout: int = 20) -> dict:
         response = requests.post(
@@ -225,32 +124,16 @@ class TelegramScanControl:
         else:
             checked_label = "هنوز چرخه‌ای ثبت نشده"
 
-        weekly = data.get("daily_basket", [])
-        trend = data.get("daily_trend_basket", [])
-        movers = data.get("daily_mover_basket", [])
-        weekly_n = len(weekly) if isinstance(weekly, list) else 0
-        trend_n = len(trend) if isinstance(trend, list) else 0
-        movers_n = len(movers) if isinstance(movers, list) else 0
-        unique_basket = len({
-            str(symbol).upper()
-            for basket in (weekly, trend, movers) if isinstance(basket, list)
-            for symbol in basket
-        })
-        complete = (
-            data.get("daily_basket_complete") is True
-            and data.get("daily_trend_basket_complete") is True
-            and data.get("daily_mover_basket_complete") is True
-        )
-
         if counts:
             pipeline = (
                 f"زمان آخرین چرخه: {checked_label}\n"
-                f"ارزهای اسکن‌شده: {count('symbols_scanned')} | خطای دریافت/تحلیل: {count('data_errors')}\n\n"
+                f"کل نمادهای اسکن‌شده: {count('symbols_scanned')} | Spot: {count('spot_symbols_scanned')} | Futures: {count('futures_symbols_scanned')} | خطای دریافت/تحلیل: {count('data_errors')}\n\n"
                 "نتیجه مراحل در آخرین چرخه (تعداد رخدادهای همین چرخه، نه مجموع روز):\n"
                 f"• رویداد اولیه SQZMOM پنج‌دقیقه: {count('sqzmom5_events')}\n"
                 f"• تأیید SQZMOM پانزده‌دقیقه: {count('sqzmom15_confirmed')} | هنوز تأیید نشده در این چرخه: {count('sqzmom15_rejected')}\n"
                 f"• رد به‌علت ADX: {count('adx_rejected')}\n"
                 f"• رد به‌علت Impulse یک‌ساعته: {count('impulse1h_rejected')}\n"
+                f"• رد به‌علت نبود روند جهت‌دار یا بازار رنج/گذار: {count('market_direction_rejected')}\n"
                 f"• رد به‌علت فرسودگی روند ۱۵دقیقه: {count('exhaustion_rejected')}\n"
                 f"• عبور از فیلترهای میانی: {count('downstream_passed')}\n"
                 f"• حذف دائمی به‌علت RSI یک‌ساعته: {count('rsi_rejected')}\n"
@@ -270,9 +153,7 @@ class TelegramScanControl:
 
         message = (
             "🧰 گزارش عملکرد فیلترها — Scanner 7.97\n\n"
-            f"سبدها: هفتگی {weekly_n}/20 | ADX+ER {trend_n}/10 | تغییرات ۲۴ساعته {movers_n}/10\n"
-            f"تکمیل هر سه سبد: {'بله' if complete else 'خیر'} | اعضای یکتای سبدها: {unique_basket}\n"
-            f"BTC و XAUT نیز مستقل از سبدها اسکن می‌شوند.\n\n"
+            "تمام نمادهای فعال Spot و Futures اسکن می‌شوند؛ هیچ محدودیت انتخاب ارزی وجود ندارد.\n\n"
             f"{pipeline}\n\n"
             "ترتیب فیلترها: SQZMOM 5m → SQZMOM 15m → ADX 5m/15m → Impulse 1h "
             "→ فرسودگی 15m → RSI 1h (حذف، بدون انتظار) → Impulse 15m "
@@ -365,19 +246,6 @@ class TelegramScanControl:
             except Exception:
                 LOG.exception("Could not send Scanner 7.97 filter report")
                 answer = "Could not send the filter report; check Telegram delivery."
-        elif isinstance(action, str) and action.startswith("scanner797_remove:"):
-            symbol = action.split(":", 1)[1].strip().upper()
-            try:
-                newly_removed = self._permanently_remove_symbol(symbol)
-                if newly_removed:
-                    self._persist_state_to_github()
-                answer = (f"{symbol} permanently removed and saved. The next-ranked eligible symbol will refill "
-                          f"each affected independent basket on the next scan cycle." if newly_removed else
-                          f"{symbol} was already permanently excluded.")
-                LOG.warning("Telegram permanent basket removal: %s (new=%s)", symbol, newly_removed)
-            except Exception as exc:
-                LOG.exception("Could not permanently remove basket symbol %s", symbol)
-                answer = f"Could not remove {symbol}: state update failed."
         else:
             return
 
@@ -450,7 +318,7 @@ def run_session() -> int:
                 if manual_report or cycle == 1:
                     command.append("--manual-report")
                     if cycle == 1 and not manual_report:
-                        LOG.info("First cycle of this Actions session: forcing the initial basket/status report.")
+                        LOG.info("First cycle of this Actions session: forcing the initial full-market status report.")
                 child = subprocess.Popen(command)
                 return_code = child.wait()
                 if return_code == 0:
