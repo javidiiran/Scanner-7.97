@@ -1070,36 +1070,35 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                 f"رتبه ADX/ER روزانه در بازار {item.get('market_type') or market_type_for_symbol(item['symbol'])}: N/A"
             )
         lines.append(signal_line + " | " + daily_rank_text)
-        # Signal diagnostics are mandatory report content, never hidden behind a
-        # presentation flag. Missing source data is shown explicitly as N/A.
-        rating_values = item.get("report_technical_ratings", {})
-        macd_values = item.get("report_impulse_macd", {})
-        if not isinstance(rating_values, dict):
-            rating_values = {}
-        if not isinstance(macd_values, dict):
-            macd_values = {}
-        timeframe_order = ("5m", "15m", "30m", "1h", "4h", "1d")
-        indicator_icons = {
-            "BUY": "🟢", "STRONG_BUY": "🟢",
-            "SELL": "🔴", "STRONG_SELL": "🔴",
-            "NEUTRAL": "⚪", "N/A": "⚪", "NONE": "⚪",
-        }
-        lines.append("   Technical Ratings (5m→1d): " + " | ".join(
-            f"{tf}: {indicator_icons.get(str(rating_values.get(tf, 'N/A')).upper(), '⚪')}"
-            for tf in timeframe_order))
-        lines.append("   Impulse MACD (5m→1d): " + " | ".join(
-            f"{tf}: {indicator_icons.get(str(macd_values.get(tf, 'N/A')).upper(), '⚪')}"
-            for tf in timeframe_order))
-        phase = item.get("report_hourly_phase")
-        if not isinstance(phase, dict):
-            phase = {}
-        lines.append("   وضعیت حرکتی همین ارز (1H): جهت %s | مرحله: %s" % (
-            phase.get("regime") or "نامشخص", phase.get("phase") or "نامشخص"))
-        lines.append("   قدرت روند: Trend %s/100 | Range %s/100 | MACD: %s | %s" % (
-            phase.get("trend_score") if phase.get("trend_score") is not None else "N/A",
-            phase.get("range_score") if phase.get("range_score") is not None else "N/A",
-            phase.get("macd_event") or "نامشخص",
-            phase.get("detail") or "داده کافی نیست"))
+        if include_signal_technical_details:
+            rating_values = item.get("report_technical_ratings", {})
+            macd_values = item.get("report_impulse_macd", {})
+            if not isinstance(rating_values, dict):
+                rating_values = {}
+            if not isinstance(macd_values, dict):
+                macd_values = {}
+            timeframe_order = ("5m", "15m", "30m", "1h", "4h", "1d")
+            indicator_icons = {
+                "BUY": "🟢", "STRONG_BUY": "🟢",
+                "SELL": "🔴", "STRONG_SELL": "🔴",
+                "NEUTRAL": "⚪", "N/A": "⚪", "NONE": "⚪",
+            }
+            lines.append("   Technical Ratings (5m→1d): " + " | ".join(
+                f"{tf}: {indicator_icons.get(str(rating_values.get(tf, 'N/A')).upper(), '⚪')}"
+                for tf in timeframe_order))
+            lines.append("   Impulse MACD (5m→1d): " + " | ".join(
+                f"{tf}: {indicator_icons.get(str(macd_values.get(tf, 'N/A')).upper(), '⚪')}"
+                for tf in timeframe_order))
+            phase = item.get("report_hourly_phase")
+            if not isinstance(phase, dict):
+                phase = {}
+            lines.append("   وضعیت حرکتی همین ارز (1H): جهت %s | مرحله: %s" % (
+                phase.get("regime") or "نامشخص", phase.get("phase") or "نامشخص"))
+            lines.append("   قدرت روند: Trend %s/100 | Range %s/100 | MACD: %s | %s" % (
+                phase.get("trend_score") if phase.get("trend_score") is not None else "N/A",
+                phase.get("range_score") if phase.get("range_score") is not None else "N/A",
+                phase.get("macd_event") or "نامشخص",
+                phase.get("detail") or "داده کافی نیست"))
     return "\n".join(lines)
 
 
@@ -1248,26 +1247,6 @@ def _daily_signal_history_text(history: list[dict[str, Any]], current_prices: di
             phase.get("range_score") if phase.get("range_score") is not None else "N/A",
             phase.get("macd_event") or "نامشخص",
             phase.get("detail") or "داده کافی نیست"))
-        # Render the indicator snapshot saved when this signal was issued;
-        # never recalculate historical indicators using current market data.
-        rating_values = item.get("report_technical_ratings", {})
-        macd_values = item.get("report_impulse_macd", {})
-        if not isinstance(rating_values, dict):
-            rating_values = {}
-        if not isinstance(macd_values, dict):
-            macd_values = {}
-        timeframe_order = ("5m", "15m", "30m", "1h", "4h", "1d")
-        indicator_icons = {
-            "BUY": "🟢", "STRONG_BUY": "🟢",
-            "SELL": "🔴", "STRONG_SELL": "🔴",
-            "NEUTRAL": "⚪", "N/A": "⚪", "NONE": "⚪",
-        }
-        lines.append("   Technical Ratings (5m→1d): " + " | ".join(
-            f"{tf}: {indicator_icons.get(str(rating_values.get(tf, 'N/A')).upper(), '⚪')}"
-            for tf in timeframe_order))
-        lines.append("   Impulse MACD (5m→1d): " + " | ".join(
-            f"{tf}: {indicator_icons.get(str(macd_values.get(tf, 'N/A')).upper(), '⚪')}"
-            for tf in timeframe_order))
     return "\n".join(lines)
 
 
@@ -1297,6 +1276,87 @@ def _fetch_latest_market_price(symbol: str) -> tuple[str, float | None]:
     except Exception as exc:
         LOG.warning("Live ticker price unavailable for manual report %s: %s", symbol, exc)
         return symbol, None
+
+def send_manual_daily_report() -> int:
+    """Send today's persisted signal history and the last completed scan's filter funnel only."""
+    state = load_state()
+    scanner_state = state[STATE_KEY]
+    today = datetime.now(REPORT_TIMEZONE).date().isoformat()
+    history = scanner_state.get("daily_signal_history", [])
+    if not isinstance(history, list):
+        history = []
+    symbols = sorted({str(item.get("symbol", "")).upper()
+                      for item in history if isinstance(item, dict) and item.get("symbol")})
+    current_prices: dict[str, float | None] = {}
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        futures = {pool.submit(_fetch_latest_market_price, symbol): symbol for symbol in symbols}
+        for future in as_completed(futures):
+            symbol = futures[future]
+            try:
+                returned_symbol, price = future.result()
+                current_prices[returned_symbol] = price
+            except Exception as exc:
+                current_prices[symbol] = None
+                LOG.warning("Manual report price lookup failed for %s: %s", symbol, exc)
+    lines = [
+        f"📋 گزارش دستی روزانه Scanner 7.97 | {today} | تهران",
+        "این گزارش فقط تاریخچه ذخیره‌شده و آمار آخرین چرخه کامل‌شده را می‌خواند؛ اسکن بازار اجرا نمی‌کند.",
+        "",
+        _daily_signal_history_text(history, current_prices),
+        "",
+        "📊 آمار فیلترهای آخرین چرخه کامل‌شده",
+    ]
+    stats = scanner_state.get("last_cycle_filter_rejections", {})
+    if not isinstance(stats, dict) or not stats:
+        lines.append("هنوز آمار چرخه کامل‌شده‌ای در state ذخیره نشده است.")
+    else:
+        labels = (
+            ("symbols_scanned", "مجموع نمادهای بررسی‌شده"),
+            ("spot_symbols_scanned", "نمادهای Spot بررسی‌شده"),
+            ("futures_symbols_scanned", "نمادهای Futures بررسی‌شده"),
+            ("data_errors", "خطای دریافت داده"),
+            ("sqzmom5_events", "رویداد اولیه SQZMOM پنج‌دقیقه"),
+            ("sqzmom15_confirmed", "تأیید SQZMOM پانزده‌دقیقه"),
+            ("sqzmom15_rejected", "رد در SQZMOM پانزده‌دقیقه"),
+            ("sqzmom15_expired", "انقضای انتظار SQZMOM پانزده‌دقیقه"),
+            ("market_direction_rejected", "رد به‌علت رنج/گذار/جهت مخالف بازار"),
+            ("final_market_blocked", "رد در کنترل نهایی وضعیت بازار"),
+            ("hourly_exhaustion_rejected", "رد در فرسودگی یک‌ساعته"),
+            ("adx_rejected", "رد در ADX پنج/پانزده‌دقیقه"),
+            ("impulse1h_rejected", "رد در Impulse MACD یک‌ساعته"),
+            ("exhaustion_rejected", "رد در فیلتر فرسودگی"),
+            ("downstream_passed", "عبور از فیلترهای اولیه"),
+            ("rsi_rejected", "رد در RSI یک‌ساعته"),
+            ("final15_waiting", "انتظار Impulse پانزده‌دقیقه"),
+            ("final15_expired", "انقضای انتظار Impulse پانزده‌دقیقه"),
+            ("final_impulse_confirmed", "تأیید Impulse پانزده‌دقیقه"),
+            ("technical_rating_waiting", "انتظار Technical Ratings"),
+            ("technical_rating_expired", "انقضای Technical Ratings"),
+            ("technical_rating_rejected", "رد در Technical Ratings"),
+            ("cooldown_blocked", "محدودیت فاصله سیگنال"),
+            ("final1m_waiting", "انتظار Impulse یک‌دقیقه"),
+            ("final1m_confirmed", "تأیید Impulse یک‌دقیقه"),
+            ("pending_15m", "در صف SQZMOM پانزده‌دقیقه"),
+            ("pending_final15", "در صف Impulse پانزده‌دقیقه"),
+            ("pending_technical_ratings", "در صف Technical Ratings"),
+            ("pending_final1m", "در صف تأیید یک‌دقیقه"),
+        )
+        for key, label in labels:
+            lines.append(f"{label}: {int(stats.get(key, 0) or 0)}")
+        stamp = scanner_state.get("last_cycle_filter_rejections_at_ms")
+        if stamp:
+            try:
+                when = datetime.fromtimestamp(int(stamp) / 1000, tz=timezone.utc).astimezone(REPORT_TIMEZONE)
+                lines.append("زمان آخرین چرخه: " + when.strftime("%Y-%m-%d %H:%M:%S") + " تهران")
+            except (TypeError, ValueError, OverflowError, OSError):
+                lines.append("زمان آخرین چرخه: نامشخص")
+    delivered = send_telegram("\n".join(lines))
+    if delivered:
+        LOG.info("Manual daily report delivered from persisted state; no market scan was run.")
+        return 0
+    LOG.error("Manual daily report delivery was not confirmed.")
+    return 1
+
 
 def stale_data_report(stale_symbols: list[str]) -> str:
     shown = ", ".join(stale_symbols[:20])
@@ -2548,6 +2608,8 @@ def _should_send_report(final_signals: list[dict[str, Any]], initial_status_repo
 
 
 def run(manual_report: bool = False) -> int:
+    if manual_report:
+        return send_manual_daily_report()
     state = load_state()
     scanner_state = state[STATE_KEY]
     now_ms = int(time.time() * 1000)
@@ -3012,11 +3074,6 @@ def run(manual_report: bool = False) -> int:
         pending_final_1m.pop(symbol, None)
         stage_counts["final1m_confirmed"] += 1
 
-    # Record final signals immediately, before any report formatting/chart/Telegram
-    # work. A delivery failure or process interruption must not erase a confirmed signal.
-    _append_confirmed_signals_to_daily_history(scanner_state, final_signals, today_tehran)
-    save_state(state)
-
     # BTC ADX/ER are informational only; BTC must not gate independent market or XAUT signals.
     btc_bundle_for_gate = bundles.get(btc_symbol)
     btc_c15_for_gate = (btc_bundle_for_gate.get("c15")
@@ -3110,6 +3167,11 @@ def run(manual_report: bool = False) -> int:
                 "trend_score": None, "range_score": None,
                 "macd_event": "بدون داده کافی", "detail": "خطا در تحلیل",
             }
+    # Persist confirmed signals after report snapshots are attached. Historical records
+    # lacking snapshots stay N/A; current values are never backfilled into old signals.
+    _append_confirmed_signals_to_daily_history(scanner_state, final_signals, today_tehran)
+    save_state(state)
+
     # Higher-timeframe BTC Technical Ratings are report-only; the existing
     # 5m/15m/30m signal gate remains unchanged.
     btc_report_ratings = fetch_btc_reporting_technical_ratings(
@@ -3234,6 +3296,7 @@ def run(manual_report: bool = False) -> int:
             ("sqzmom15_rejected", "تأییدنشده در SQZMOM پانزده‌دقیقه در این چرخه"),
             ("sqzmom15_expired", "منقضی‌شده در انتظار SQZMOM پانزده‌دقیقه"),
             ("market_direction_rejected", "ردشده به‌علت نبود روند جهت‌دار یا بازار رنج/گذار"),
+            ("final_market_blocked", "ردشده در کنترل نهایی وضعیت بازار"),
             ("hourly_exhaustion_rejected", "ردشده در فیلتر انتهای روند یک‌ساعته"),
             ("adx_rejected", "ردشده در ADX پنج و پانزده‌دقیقه"),
             ("impulse1h_rejected", "ردشده در Impulse MACD یک‌ساعته"),
@@ -3602,10 +3665,8 @@ def _self_test() -> None:
     assert "قیمت فعلی: 0.00023456" in history_text
     assert "PF_TESTUSD" in history_text and "11:45:00" in history_text
     assert "🟢❌" not in history_text  # BUY moved in the favorable direction
-    assert "Technical Ratings (5m→1d)" in history_text
-    assert "Impulse MACD (5m→1d)" in history_text
-    assert "5m: 🟢 | 15m: 🔴 | 30m: ⚪ | 1h: 🟢 | 4h: 🔴 | 1d: ⚪" in history_text
-    assert "5m: 🔴 | 15m: 🟢 | 30m: 🟢 | 1h: ⚪ | 4h: 🔴 | 1d: 🟢" in history_text
+    assert "Technical Ratings (5m→1d)" not in history_text
+    assert "Impulse MACD (5m→1d)" not in history_text
     adverse_buy_text = _daily_signal_history_text(
         [{"symbol":"PF_BUYUSD","direction":"BUY","signal_time_ms":history_test_stamp,"signal_price":100.0}],
         {"PF_BUYUSD":99.0},
@@ -3638,8 +3699,8 @@ def _self_test() -> None:
         1, "PF_XBTUSD", {"reason":"unavailable"}, [report_signal_test], None,
         include_signal_technical_details=False,
     )
-    assert "Technical Ratings (5m→1d)" in manual_style_text
-    assert "Impulse MACD (5m→1d)" in manual_style_text
+    assert "Technical Ratings (5m→1d)" not in manual_style_text
+    assert "Impulse MACD (5m→1d)" not in manual_style_text
     assert market_type_for_symbol("SPOT_XBTUSD") == "SPOT"
     assert market_type_for_symbol("PF_XBTUSD") == "FUTURES"
     assert normalize_market_scope("futures") == "futures"
