@@ -2557,7 +2557,7 @@ def run(manual_report: bool = False) -> int:
         "final15_waiting": 0, "final15_expired": 0, "final_impulse_confirmed": 0,
         "cooldown_blocked": 0, "technical_rating_rejected": 0,
         "technical_rating_waiting": 0, "technical_rating_expired": 0,
-        "final1m_waiting": 0, "final1m_confirmed": 0,
+        "final1m_waiting": 0, "final1m_confirmed": 0, "final_market_blocked": 0,
         "data_errors": errors, "symbols_scanned": len(symbols),
         "spot_symbols_scanned": len(spot_symbols), "futures_symbols_scanned": len(futures_symbols),
     }
@@ -2846,6 +2846,25 @@ def run(manual_report: bool = False) -> int:
             stage_counts["final1m_waiting"] += 1
             LOG.warning("Final signal has invalid timestamp/price; retaining pending entry: %s", symbol)
             continue
+        # Absolute last gate: re-evaluate the latest CLOSED 1h market phase
+        # after every confirmation stage, immediately before accepting the signal.
+        # Missing/stale market data is fail-closed; queued confirmations cannot bypass it.
+        latest_bundle = bundles.get(symbol)
+        latest_1h = (latest_bundle.get("c1h")
+                     if isinstance(latest_bundle, dict) and latest_bundle.get("reason") == "ok"
+                     else None)
+        latest_phase = analyze_hourly_market_phase(latest_1h) if latest_1h else {
+            "regime": "نامشخص", "phase": "داده کافی نیست"
+        }
+        if _market_phase_blocks_signal(latest_phase, direction):
+            stage_counts["final_market_blocked"] += 1
+            pending_final_1m.pop(symbol, None)
+            LOG.info(
+                "Final market-phase gate blocked confirmed signal: %s %s regime=%s phase=%s",
+                symbol, direction, latest_phase.get("regime"), latest_phase.get("phase"),
+            )
+            continue
+
         candidate["confirmed_at"] = confirmed_at
         candidate["signal_price"] = signal_price
         final_signals.append(candidate)
