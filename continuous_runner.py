@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import json
 import logging
+import fcntl
+import tempfile
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import os
 import signal
 import subprocess
@@ -22,6 +26,43 @@ SCANNER_PATH = Path(__file__).resolve().with_name("scanner.py")
 CONTROL_PATH = Path(os.getenv("SCAN_CONTROL_PATH", Path(__file__).resolve().with_name("scan_control.json")))
 STATE_PATH = Path(os.getenv("STATE_PATH", Path(__file__).resolve().with_name("state.json")))
 STATE_KEY = "scanner797_independent_pending_baskets_v1"
+
+
+def clear_daily_signal_history() -> int:
+    """Clear only daily signal history; generation protects against stale scan snapshots."""
+    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with STATE_PATH.with_suffix(".lock").open("a+", encoding="utf-8") as lock_handle:
+        fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
+        try:
+            try:
+                state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+                if not isinstance(state, dict):
+                    state = {}
+            except (FileNotFoundError, json.JSONDecodeError):
+                state = {}
+            data = state.setdefault(STATE_KEY, {})
+            if not isinstance(data, dict):
+                data = {}
+                state[STATE_KEY] = data
+            history = data.get("daily_signal_history", [])
+            deleted = len(history) if isinstance(history, list) else 0
+            today = datetime.now(ZoneInfo("Asia/Tehran")).date().isoformat()
+            data["daily_signal_history"] = []
+            data["daily_signal_history_date_tehran"] = today
+            data["daily_signal_history_reset_generation"] = int(
+                data.get("daily_signal_history_reset_generation", 0) or 0
+            ) + 1
+            data["daily_signal_count_tehran_date"] = today
+            data["daily_signal_count"] = 0
+            temporary = STATE_PATH.with_suffix(STATE_PATH.suffix + ".tmp")
+            temporary.write_text(
+                json.dumps(state, ensure_ascii=False, indent=2) + "\\n",
+                encoding="utf-8",
+            )
+            temporary.replace(STATE_PATH)
+            return deleted
+        finally:
+            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO"),
@@ -98,6 +139,8 @@ class TelegramScanControl:
                     {"text": "■ STOP SCAN", "callback_data": "scanner797_stop"},
                 ], [
                     {"text": "📋 MANUAL REPORT", "callback_data": "scanner797_manual_report"},
+                ], [
+                    {"text": "🗑 حذف سیگنال های روزانه", "callback_data": "scanner797_clear_daily_signals"},
                 ], [
                     {"text": "فیوچرز", "callback_data": "scanner797_market_futures"},
                     {"text": "فیوچرز اسپات", "callback_data": "scanner797_market_both"},
@@ -178,6 +221,14 @@ class TelegramScanControl:
             self.manual_report_requested.set()
             LOG.info("Manual daily report requested; it will run after the active scan exits without launching another market scan")
             answer = "گزارش دستی ثبت شد؛ پس از پایان چرخه فعال، فقط تاریخچه روزانه و آمار آخرین چرخه ارسال می‌شود و اسکن تازه‌ای اجرا نمی‌شود."
+        elif action == "scanner797_clear_daily_signals":
+            try:
+                deleted = clear_daily_signal_history()
+                LOG.warning("Daily signal history manually cleared; deleted=%d", deleted)
+                answer = f"تاریخچه سیگنال‌های روزانه پاک شد ({deleted} مورد). ذخیره سیگنال‌های جدید از صفر آغاز می‌شود."
+            except Exception:
+                LOG.exception("Could not clear daily signal history")
+                answer = "پاک‌کردن تاریخچه سیگنال‌های روزانه انجام نشد؛ گزارش اجرای اسکنر را بررسی کنید."
         elif action == "scanner797_market_futures":
             self.market_scope = "futures"
             self._save_state()
@@ -326,6 +377,26 @@ if __name__ == "__main__":
         assert SCANNER_PATH.name == "scanner.py"
         assert CONTROL_PATH.name == "scan_control.json"
         assert "scanner797_manual_report" in TelegramScanControl._handle_update.__code__.co_consts
+        assert "scanner797_clear_daily_signals" in TelegramScanControl._handle_update.__code__.co_consts
+        assert "scanner797_clear_daily_signals" in TelegramScanControl.send_panel.__code__.co_consts
+        original_state_path, original_lock_path = STATE_PATH, STATE_PATH.with_suffix(".lock")
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                STATE_PATH = Path(directory) / "state.json"
+                STATE_PATH.write_text(json.dumps({STATE_KEY: {
+                    "daily_signal_history": [{"symbol": "TEST", "direction": "BUY"}],
+                    "daily_signal_history_reset_generation": 2,
+                    "daily_signal_count": 1,
+                    "signal_cooldowns_until": {"keep": 123},
+                }}), encoding="utf-8")
+                assert clear_daily_signal_history() == 1
+                cleared = json.loads(STATE_PATH.read_text(encoding="utf-8"))[STATE_KEY]
+                assert cleared["daily_signal_history"] == []
+                assert cleared["daily_signal_history_reset_generation"] == 3
+                assert cleared["daily_signal_count"] == 0
+                assert cleared["signal_cooldowns_until"] == {"keep": 123}
+        finally:
+            STATE_PATH = original_state_path
         assert "scanner797_market_futures" in TelegramScanControl._handle_update.__code__.co_consts
         assert "scanner797_market_both" in TelegramScanControl._handle_update.__code__.co_consts
         # The next cycle must use the latest selection, not the session-start value.
