@@ -39,6 +39,7 @@ class TelegramScanControl:
         self.chat_id = str(chat_id)
         self.base_url = f"https://api.telegram.org/bot{token}"
         self.enabled = self._load_state()
+        self.market_scope = self._load_market_scope()
         self.lock = threading.Lock()
         self.stop_event = threading.Event()
         self.manual_report_requested = threading.Event()
@@ -55,12 +56,23 @@ class TelegramScanControl:
             LOG.exception("Could not read scan-control state; defaulting to enabled")
             return True
 
+    def _load_market_scope(self) -> str:
+        try:
+            data = json.loads(CONTROL_PATH.read_text(encoding="utf-8"))
+            return "futures" if str(data.get("market_scope", "futures_spot")).lower() == "futures" else "futures_spot"
+        except FileNotFoundError:
+            return "futures_spot"
+        except Exception:
+            LOG.exception("Could not read market scope; defaulting to Futures + Spot")
+            return "futures_spot"
+
     def _save_state(self) -> None:
         CONTROL_PATH.parent.mkdir(parents=True, exist_ok=True)
         temporary = CONTROL_PATH.with_suffix(CONTROL_PATH.suffix + ".tmp")
         with self.lock:
             temporary.write_text(
-                json.dumps({"scan_enabled": self.enabled}, ensure_ascii=False, indent=2) + "\n",
+                json.dumps({"scan_enabled": self.enabled, "market_scope": self.market_scope},
+                           ensure_ascii=False, indent=2) + "\n",
                 encoding="utf-8",
             )
             temporary.replace(CONTROL_PATH)
@@ -86,6 +98,9 @@ class TelegramScanControl:
                     {"text": "■ STOP SCAN", "callback_data": "scanner797_stop"},
                 ], [
                     {"text": "📋 MANUAL REPORT", "callback_data": "scanner797_manual_report"},
+                ], [
+                    {"text": "فیوچرز", "callback_data": "scanner797_market_futures"},
+                    {"text": "فیوچرز اسپات", "callback_data": "scanner797_market_both"},
                 ]]
             },
         })
@@ -163,6 +178,16 @@ class TelegramScanControl:
             self.manual_report_requested.set()
             LOG.info("Manual no-signal-capable report requested; queued for the next scan cycle")
             answer = "Manual report queued. It will be sent after the next scan cycle, even if there are no signals."
+        elif action == "scanner797_market_futures":
+            self.market_scope = "futures"
+            self._save_state()
+            LOG.info("Market scope changed to FUTURES ONLY; applies from the next scan cycle")
+            answer = "بازار مجاز ذخیره شد: فقط فیوچرز. از چرخه بعدی اعمال می‌شود."
+        elif action == "scanner797_market_both":
+            self.market_scope = "futures_spot"
+            self._save_state()
+            LOG.info("Market scope changed to FUTURES + SPOT; applies from the next scan cycle")
+            answer = "بازار مجاز ذخیره شد: فیوچرز و اسپات. از چرخه بعدی اعمال می‌شود."
         else:
             return
 
@@ -235,7 +260,10 @@ def run_session() -> int:
                 if manual_report:
                     command.append("--manual-report")
                     LOG.info("Explicit manual report requested: including daily history and this cycle's filter funnel.")
-                child = subprocess.Popen(command)
+                child_env = os.environ.copy()
+                child_env["SCAN_MARKET_SCOPE"] = self.market_scope
+                LOG.info("Launching scanner with market scope: %s", self.market_scope.upper())
+                child = subprocess.Popen(command, env=child_env)
                 return_code = child.wait()
                 if return_code == 0:
                     LOG.info("Scanner 7.97 cycle %d completed successfully", cycle)
@@ -284,6 +312,8 @@ if __name__ == "__main__":
         assert SCANNER_PATH.name == "scanner.py"
         assert CONTROL_PATH.name == "scan_control.json"
         assert "scanner797_manual_report" in TelegramScanControl._handle_update.__code__.co_consts
+        assert "scanner797_market_futures" in TelegramScanControl._handle_update.__code__.co_consts
+        assert "scanner797_market_both" in TelegramScanControl._handle_update.__code__.co_consts
         print("Scanner 7.97 Continuous Runner self-tests: OK")
         raise SystemExit(0)
     raise SystemExit(run_session())
