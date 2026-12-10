@@ -85,6 +85,7 @@ class TelegramScanControl:
         self.lock = threading.Lock()
         self.stop_event = threading.Event()
         self.manual_report_requested = threading.Event()
+        self.market_change_requested = threading.Event()
         self.offset = 0
         self.thread: threading.Thread | None = None
 
@@ -231,15 +232,25 @@ class TelegramScanControl:
                 LOG.exception("Could not clear daily signal history")
                 answer = "پاک‌کردن تاریخچه سیگنال‌های روزانه انجام نشد؛ گزارش اجرای اسکنر را بررسی کنید."
         elif action == "scanner797_market_futures":
+            changed = self.market_scope != "futures"
             self.market_scope = "futures"
             self._save_state()
-            LOG.info("Market scope changed to FUTURES ONLY; applies from the next scan cycle")
-            answer = "بازار مجاز ذخیره شد: فقط فیوچرز. از چرخه بعدی اعمال می‌شود."
+            if changed:
+                self.market_change_requested.set()
+                LOG.warning("Market scope changed to FUTURES ONLY; interrupting active cycle for a short restart")
+                answer = "بازار مجاز ذخیره شد: فقط فیوچرز. چرخه جاری متوقف و اسکن با انتخاب جدید فوراً از سر گرفته می‌شود."
+            else:
+                answer = "بازار مجاز هم‌اکنون فقط فیوچرز است."
         elif action == "scanner797_market_both":
+            changed = self.market_scope != "futures_spot"
             self.market_scope = "futures_spot"
             self._save_state()
-            LOG.info("Market scope changed to FUTURES + SPOT; applies from the next scan cycle")
-            answer = "بازار مجاز ذخیره شد: فیوچرز و اسپات. از چرخه بعدی اعمال می‌شود."
+            if changed:
+                self.market_change_requested.set()
+                LOG.warning("Market scope changed to FUTURES + SPOT; interrupting active cycle for a short restart")
+                answer = "بازار مجاز ذخیره شد: فیوچرز و اسپات. چرخه جاری متوقف و اسکن با انتخاب جدید فوراً از سر گرفته می‌شود."
+            else:
+                answer = "بازار مجاز هم‌اکنون فیوچرز و اسپات است."
         else:
             return
 
@@ -330,8 +341,34 @@ def run_session() -> int:
                 child_env["SCAN_MARKET_SCOPE"] = market_scope
                 LOG.info("Launching scanner with market scope: %s", market_scope.upper())
                 child = subprocess.Popen(command, env=child_env)
+                market_changed_during_cycle = False
+                while child.poll() is None:
+                    if control and control.market_change_requested.wait(timeout=1):
+                        control.market_change_requested.clear()
+                        if child.poll() is None:
+                            market_changed_during_cycle = True
+                            LOG.warning(
+                                "Market selection changed during cycle %d; interrupting this scan and restarting immediately with %s",
+                                cycle, control.market_scope.upper(),
+                            )
+                            # SIGINT lets the scanner unwind as a user-requested
+                            # interruption instead of waiting for a multi-hour cycle.
+                            child.send_signal(signal.SIGINT)
+                            try:
+                                child.wait(timeout=20)
+                            except subprocess.TimeoutExpired:
+                                LOG.error("Scanner did not stop after market change; terminating child")
+                                child.terminate()
+                                try:
+                                    child.wait(timeout=10)
+                                except subprocess.TimeoutExpired:
+                                    child.kill()
+                                    child.wait()
+                        break
                 return_code = child.wait()
-                if return_code == 0:
+                if market_changed_during_cycle:
+                    LOG.info("Scanner cycle %d stopped for market change; new selection will run in the next immediate cycle", cycle)
+                elif return_code == 0:
                     LOG.info("Scanner 7.97 cycle %d completed successfully", cycle)
                 else:
                     LOG.error("Scanner 7.97 cycle %d exited with code %d; continuing", cycle, return_code)
@@ -400,6 +437,8 @@ if __name__ == "__main__":
             STATE_PATH = original_state_path
         assert "scanner797_market_futures" in TelegramScanControl._handle_update.__code__.co_consts
         assert "scanner797_market_both" in TelegramScanControl._handle_update.__code__.co_consts
+        assert "market_change_requested" in TelegramScanControl._handle_update.__code__.co_consts
+        assert "market_change_requested" in run_session.__code__.co_consts
         # The next cycle must use the latest selection, not the session-start value.
         control = TelegramScanControl.__new__(TelegramScanControl)
         control.market_scope = "futures"
