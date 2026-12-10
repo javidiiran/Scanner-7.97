@@ -2258,11 +2258,13 @@ def fetch_signal_reporting_indicators(symbol: str, bundle: dict[str, Any]) -> tu
                 elif candles is None:
                     candles = []
                     bundle[bundle_key] = candles
-            if not candles or len(candles) < 260 or candle_is_stale(candles[-1], interval_ms):
+            if not candles or candle_is_stale(candles[-1], interval_ms):
                 ratings[timeframe] = "N/A"
                 macd[timeframe] = "N/A"
                 continue
             try:
+                # Technical Ratings needs 260 closed bars; Impulse MACD has a
+                # shorter warm-up and should remain reportable when fewer bars exist.
                 ratings[timeframe] = calculate_technical_rating(candles) if len(candles) >= 260 else "N/A"
             except Exception as exc:
                 ratings[timeframe] = "N/A"
