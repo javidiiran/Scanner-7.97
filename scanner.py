@@ -10,7 +10,7 @@ A final independent 60m confirmation queue waits for the closed 15m Impulse MACD
 to match; earlier filters are not repeated during this final wait.
 After both Impulse timeframes confirm, each signal symbol's own All Technical
 Ratings on 5m/15m/30m must match its direction within a 30-minute wait. Once
-aligned, the latest closed 1m Impulse-MACD histogram bar color confirms direction. Non-manual
+aligned, the latest closed 1m Impulse-MACD MD/Signal direction confirms the candidate. Non-manual
 signal reports include per-symbol Technical Ratings and Impulse MACD from 5m to 1d.
 BTC and XAUT are permanent
 independent signal symbols; BTC direction never gates or prioritizes other
@@ -978,7 +978,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
     digits = str(report_number).translate(str.maketrans("0123456789", "𝟬𝟭𝟮𝟯𝟰𝟱𝟲𝟳𝟴𝟵"))
     lines = [f"🔷 𝗥𝗘𝗣𝗢𝗥𝗧 #{digits} | Scanner 7.97 | Kraken Spot + Futures",
-             "SQZMOM 5m → SQZMOM 15m → Impulse MACD 1h → final 1m histogram-color confirmation"]
+             "SQZMOM 5m → SQZMOM 15m → Impulse MACD 1h → final 1m Impulse direction confirmation"]
     btc_direction = btc_data.get("macd_30m_direction") or "N/A"
     btc_has_final_signal = any(item.get("symbol") == btc_symbol for item in signals)
     btc_status = "FINAL SIGNAL" if btc_has_final_signal else "NO CONFIRMED SIGNAL"
