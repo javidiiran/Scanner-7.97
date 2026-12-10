@@ -926,7 +926,23 @@ def analyze_hourly_market_phase(candles: list[Candle]) -> dict[str, Any]:
     hist_falling = hist_tail[-1] < hist_tail[-2] < hist_tail[-3]
     macd_bull = float(md[-1]) > float(sig[-1])
     macd_bear = float(md[-1]) < float(sig[-1])
-    direction = "صعودی" if bull and macd_bull else "نزولی" if bear and macd_bear else None
+
+    # Early trend recognition: do not wait for EMA20/EMA50 alignment or a
+    # high 1h ADX reading. Require price/EMA20 structure, EMA20 slope,
+    # aligned Impulse MACD, a strengthening histogram, and minimum ER.
+    ema20_rising = float(e20[-1]) > float(e20[-4])
+    ema20_falling = float(e20[-1]) < float(e20[-4])
+    early_bull = (
+        not bull and closes[-1] > float(e20[-1]) and ema20_rising
+        and macd_bull and hist_rising and efficiency >= 0.25
+    )
+    early_bear = (
+        not bear and closes[-1] < float(e20[-1]) and ema20_falling
+        and macd_bear and hist_falling and efficiency >= 0.25
+    )
+    early_direction = "صعودی" if early_bull else "نزولی" if early_bear else None
+    direction = ("صعودی" if bull and macd_bull else
+                 "نزولی" if bear and macd_bear else early_direction)
     weakening = (hist_falling if direction == "صعودی" else
                  hist_rising if direction == "نزولی" else False)
     rsi_now = float(rsi[-1])
@@ -938,6 +954,8 @@ def analyze_hourly_market_phase(candles: list[Candle]) -> dict[str, Any]:
                                 and direction) else 0))
     if direction is None:
         phase = "گذار / نامشخص"
+    elif early_direction is not None:
+        phase = "ابتدای روند"
     elif cross_age is not None and cross_age <= 4 and adx_now < 25:
         phase = "ابتدای روند"
     elif adx_now >= 22 and not weakening and efficiency >= 0.30:
@@ -2297,7 +2315,7 @@ def _hourly_phase_blocks_signal(phase: dict[str, Any], direction: str) -> bool:
 
 
 def _market_phase_blocks_signal(phase: dict[str, Any], direction: str) -> bool:
-    """Require a clearly directional 1h market aligned with the signal; reject RANGE/transition."""
+    """Allow aligned early/forming/established trends; reject range, unknown and transition."""
     if direction not in ("BUY", "SELL"):
         return True
     expected_regime = "روند صعودی" if direction == "BUY" else "روند نزولی"
@@ -3280,7 +3298,10 @@ def _self_test() -> None:
     assert not _hourly_phase_blocks_signal(
         {"regime":"روند صعودی","phase":"میانه روند"}, "BUY"
     )
+    # Early directional trends are accepted; the opposite direction is not.
     assert not _market_phase_blocks_signal({"regime":"روند صعودی","phase":"ابتدای روند"}, "BUY")
+    assert _market_phase_blocks_signal({"regime":"روند صعودی","phase":"ابتدای روند"}, "SELL")
+    assert not _market_phase_blocks_signal({"regime":"روند نزولی","phase":"ابتدای روند"}, "SELL")
     assert not _market_phase_blocks_signal({"regime":"روند صعودی","phase":"میانه روند"}, "BUY")
     assert _market_phase_blocks_signal({"regime":"رنج","phase":"بازار خنثی"}, "BUY")
     assert _market_phase_blocks_signal({"regime":"گذار / بدون جهت معتبر","phase":"گذار / نامشخص"}, "SELL")
