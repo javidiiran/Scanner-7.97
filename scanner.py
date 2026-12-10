@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Scanner 7.97 — full Kraken Spot + Futures scanner.
 
-A closed 5m SQZMOM event enters an independent 30m pending basket for the
+A closed 5m SQZMOM event enters an independent 30m confirmation queue for the
 same symbol's closed 15m SQZMOM color confirmation. After confirmation, a
 direction-aligned 1h end-of-trend exhaustion gate runs before ADX 5m/15m,
 1h LazyBear Impulse MACD position, and 15m exhaustion filters. 1h RSI above 70 for BUY or below 30 for SELL
-rejects the candidate immediately; RSI never creates a waiting basket.
-A final independent 60m basket waits for the closed 15m Impulse MACD direction
+rejects the candidate immediately; RSI never creates a waiting queue.
+A final independent 60m confirmation queue waits for the closed 15m Impulse MACD direction
 to match; earlier filters are not repeated during this final wait.
 After both Impulse timeframes confirm, each signal symbol's own All Technical
 Ratings on 5m/15m/30m must match its direction within a 30-minute wait. Once
@@ -1242,7 +1242,7 @@ def stale_data_report(stale_symbols: list[str]) -> str:
 # State and Telegram
 # ---------------------------------------------------------------------------
 def load_state() -> dict:
-    """Load signal queues and history; legacy basket fields are intentionally ignored."""
+    """Load signal queues and history; legacy market-selection fields are intentionally ignored."""
     if not STATE_PATH.exists():
         return {"schema_version":797, STATE_KEY:{
             "signal_cooldowns_until":{}, "pending_sqzmom15":{}, "pending_rsi_fatigue":{},
@@ -1260,7 +1260,7 @@ def load_state() -> dict:
     if not isinstance(state,dict):
         raise RuntimeError("state.json must contain a JSON object")
     data=state.setdefault(STATE_KEY,{})
-    # Purge the former daily basket lists and permanent user exclusions.
+    # Purge the former daily symbol lists and permanent user exclusions.
     for legacy_key in (
         "basket_hour_utc", "daily_basket", "daily_basket_complete",
         "daily_trend_basket", "daily_trend_basket_complete",
@@ -1294,7 +1294,7 @@ def load_state() -> dict:
 
 
 def save_state(state: dict) -> None:
-    """Atomically persist state without any basket membership or exclusion logic."""
+    """Atomically persist state without any market-selection list or exclusion logic."""
     STATE_PATH.parent.mkdir(parents=True,exist_ok=True)
     with STATE_PATH.with_suffix(".lock").open("a+",encoding="utf-8") as lock_handle:
         fcntl.flock(lock_handle.fileno(),fcntl.LOCK_EX)
@@ -2226,8 +2226,8 @@ def _impulse_15m_confirms(impulse_direction: str | None, signal_direction: str) 
 def _has_live_pending_direction(pending15: dict[str, Any], pending_rsi: dict[str, Any],
                                 symbol: str, direction: str, now_ms: int) -> bool:
     """Prevent repeated same-direction 5m events from resetting a live wait timer."""
-    for basket in (pending15, pending_rsi):
-        entry = basket.get(symbol)
+    for queue in (pending15, pending_rsi):
+        entry = queue.get(symbol)
         if not isinstance(entry, dict) or entry.get("direction") != direction:
             continue
         try:
@@ -2434,7 +2434,7 @@ def run(manual_report: bool = False) -> int:
     signal_symbols = futures_symbols | spot_symbols | {btc_symbol, XAUT_SYMBOL}
     symbols = sorted(signal_symbols)
     market_types = {symbol:market_type_for_symbol(symbol) for symbol in symbols}
-    LOG.info("FULL MARKET SCAN: Spot=%d symbols | Futures=%d symbols | total=%d; no baskets or symbol caps",
+    LOG.info("FULL MARKET SCAN: Spot=%d symbols | Futures=%d symbols | total=%d; no selection lists or symbol caps",
              len(spot_symbols),len(futures_symbols),len(symbols))
 
     bundles: dict[str, dict[str, Any]] = {}
@@ -2512,7 +2512,7 @@ def run(manual_report: bool = False) -> int:
                     "range_score": phase.get("range_score"),
                 })
         except Exception as exc:
-            LOG.warning("1h market direction/strength unavailable for basket symbol %s: %s", symbol, exc)
+            LOG.warning("1h market direction/strength unavailable for symbol %s: %s", symbol, exc)
             hourly_market_metrics[symbol].update({
                 "market_regime": "نامشخص", "market_phase": "داده کافی نیست",
                 "trend_score": None, "range_score": None,
@@ -2548,7 +2548,7 @@ def run(manual_report: bool = False) -> int:
         previous_time = int(last_initial.get(symbol, 0) or 0)
         if direction in ("BUY", "SELL") and candle_time > previous_time:
             # Do not let a repeated same-direction 5m pattern reset an active
-            # pending basket's original expiry. A genuinely opposite event may
+            # pending confirmation's original expiry. A genuinely opposite event may
             # supersede the older pending direction.
             live_same_direction = _has_live_pending_direction(
                 pending15, pending_rsi, symbol, direction, now_ms
@@ -2563,7 +2563,7 @@ def run(manual_report: bool = False) -> int:
         last_initial[symbol] = candle_time
 
     final_candidates: dict[str, dict[str, Any]] = {}
-    # 2) Pending 15m basket: only 15m SQZMOM color is rechecked for up to 30 minutes.
+    # 2) Pending 15m confirmation queue: only 15m SQZMOM color is rechecked for up to 30 minutes.
     for symbol, entry in list(pending15.items()):
         data = bundles.get(symbol)
         if now_ms >= int(entry.get("expires_at", 0)):
@@ -2604,7 +2604,7 @@ def run(manual_report: bool = False) -> int:
             "rsi_1h":data.get("rsi_1h"), "change1h":change_1h(data["c15"]),
             "candle_time":entry.get("initial_5m_candle_time")}
 
-    # 4) Final independent basket: candidates that have passed every
+    # 4) Final independent 15m Impulse queue: candidates that have passed every
     #    earlier stage wait up to 60m for the closed 15m Impulse MACD direction
     #    to match the signal. No 5m or 1m Impulse filter is used here.
     for symbol, candidate in final_candidates.items():
@@ -2834,7 +2834,7 @@ def run(manual_report: bool = False) -> int:
     _append_confirmed_signals_to_daily_history(scanner_state, final_signals, today_tehran)
     save_state(state)
 
-    # BTC ADX/ER are informational only; BTC must not gate independent basket or XAUT signals.
+    # BTC ADX/ER are informational only; BTC must not gate independent market or XAUT signals.
     btc_bundle_for_gate = bundles.get(btc_symbol)
     btc_c15_for_gate = (btc_bundle_for_gate.get("c15")
                         if isinstance(btc_bundle_for_gate, dict)
@@ -2881,7 +2881,7 @@ def run(manual_report: bool = False) -> int:
         if manual_report:
             LOG.info("Manual report requested: preparing full status report without requiring BUY/SELL signals.")
         else:
-            LOG.info("First-run initialization: preparing one basket/status report without signal entries.")
+            LOG.info("First-run initialization: preparing one full-market status report without signal entries.")
     btc_data = bundles.get(btc_symbol)
     if not btc_data or btc_data.get("reason") != "ok":
         LOG.warning("BTC data unavailable: continuing all symbol signal processing without BTC priority")
@@ -3072,7 +3072,7 @@ def run(manual_report: bool = False) -> int:
         message = "🟦 INITIAL START / FULL MARKET STATUS REPORT — NO SIGNALS YET\n\n" + message
 
     # BTC and XAUT are permanent independent symbols; either chart may fail
-    # without preventing the other asset or any basket symbol from being scanned.
+    # without preventing the other asset or any market symbol from being scanned.
     try:
         with tempfile.TemporaryDirectory(prefix="scanner797_charts_") as chart_dir:
             images: list[tuple[str,str]] = []
@@ -3256,7 +3256,7 @@ def _self_test() -> None:
     ], "BUY")
     assert ordered_test == ordered_test_opposite_btc
     assert ordered_test[0]["direction"] == "BUY"
-    # 15m confirmation and RSI baskets have separate state namespaces and expiries.
+    # 15m confirmation and RSI queues have separate state namespaces and expiries.
     st = {"pending_sqzmom15":{"ETH":{"expires_at":test_now+PENDING_15M_MS}},
           "pending_rsi_fatigue":{"BTC":{"expires_at":test_now+PENDING_RSI_MS}}}
     assert st["pending_sqzmom15"]["ETH"]["expires_at"]-test_now == 30*60*1000
