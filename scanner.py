@@ -978,7 +978,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
     digits = str(report_number).translate(str.maketrans("0123456789", "𝟬𝟭𝟮𝟯𝟰𝟱𝟲𝟳𝟴𝟵"))
     lines = [f"🔷 𝗥𝗘𝗣𝗢𝗥𝗧 #{digits} | Scanner 7.97 | Kraken Spot + Futures",
-             "SQZMOM 5m → SQZMOM 15m → Impulse MACD 1h → final 1m Impulse direction confirmation"]
+             "SQZMOM 5m → SQZMOM 15m → market/ADX/1h Impulse gates → mandatory 15m Impulse → Technical Ratings 5m/15m/30m → final 1m Impulse"]
     btc_direction = btc_data.get("macd_30m_direction") or "N/A"
     btc_has_final_signal = any(item.get("symbol") == btc_symbol for item in signals)
     btc_status = "FINAL SIGNAL" if btc_has_final_signal else "NO CONFIRMED SIGNAL"
