@@ -320,20 +320,20 @@ def histogram_colors(histogram: list[float | None]) -> list[str | None]:
     return colors
 
 
-def sqzmom_direction_from_colors(last_three: list[str | None]) -> str | None:
-    """Scanner 7.3 rule: latest closed color + either of prior two colors."""
-    if len(last_three) != 3 or any(color is None for color in last_three):
+def sqzmom_direction_from_line(last_three: list[float | None]) -> str | None:
+    """Detect a three-closed-bar SQZMOM valley (BUY) or peak (SELL), independent of zero."""
+    if len(last_three) != 3 or any(value is None for value in last_three):
         return None
-    previous_two = last_three[:2]
-    latest = last_three[2]
-    if latest == "DARK_GREEN" and "LIGHT_GREEN" in previous_two:
-        return "SELL"
-    if latest == "LIGHT_RED" and "DARK_RED" in previous_two:
-        return "SELL"
-    if latest == "DARK_RED" and "LIGHT_RED" in previous_two:
+    try:
+        left, middle, right = (float(value) for value in last_three)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not all(math.isfinite(value) for value in (left, middle, right)):
+        return None
+    if left > middle < right:
         return "BUY"
-    if latest == "LIGHT_GREEN" and "DARK_GREEN" in previous_two:
-        return "BUY"
+    if left < middle > right:
+        return "SELL"
     return None
 
 
@@ -392,14 +392,16 @@ def adx_values(candles: list[Candle], length: int = ADX_LENGTH) -> list[float | 
 
 
 def detect_sqzmom_signal(candles: list[Candle]) -> tuple[str | None, list[str] | None, str | None]:
+    """Use the numeric LazyBear momentum line; zero-line position is irrelevant."""
     histogram = sqzmom_histogram(candles)
-    colors = histogram_colors(histogram)
-    latest_color = colors[-1] if colors else None
-    last_three = colors[-3:]
-    if len(last_three) != 3 or any(color is None for color in last_three):
-        return None, None, latest_color
-    pattern = [str(color) for color in last_three]
-    return sqzmom_direction_from_colors(last_three), pattern, latest_color
+    last_three = histogram[-3:]
+    direction = sqzmom_direction_from_line(last_three)
+    if len(last_three) != 3 or any(value is None for value in last_three):
+        return None, None, None
+    pattern = ["DOWN", "VALLEY", "UP"] if direction == "BUY" else (
+        ["UP", "PEAK", "DOWN"] if direction == "SELL" else ["NO_TURN"]
+    )
+    return direction, pattern, None
 
 
 
@@ -639,18 +641,27 @@ def _impulse_1m_direction_confirmation_time(
     since_ms: int,
     now_ms: int,
 ) -> int | None:
-    """Confirm on the first fully closed 1m Impulse MACD bar aligned with the signal."""
+    """Confirm by the MACD line's own slope on a fully closed 1m candle."""
     if direction not in ("BUY", "SELL"):
         return None
     first_open = ((int(since_ms) + INTERVAL_1M_MS - 1) // INTERVAL_1M_MS) * INTERVAL_1M_MS
-    for index, bar_direction in impulse_macd_valid_positions(md, signal_line):
-        if index >= len(candles):
+    for index in range(1, min(len(candles), len(md))):
+        current, previous = md[index], md[index - 1]
+        if current is None or previous is None:
+            continue
+        try:
+            current_value, previous_value = float(current), float(previous)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if not math.isfinite(current_value) or not math.isfinite(previous_value):
             continue
         candle = candles[index]
         close_time = int(candle.time) + INTERVAL_1M_MS
         if int(candle.time) < first_open or close_time > int(now_ms):
             continue
-        if bar_direction == direction:
+        if (direction == "BUY" and current_value > previous_value) or (
+            direction == "SELL" and current_value < previous_value
+        ):
             return close_time
     return None
 
@@ -978,7 +989,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
     digits = str(report_number).translate(str.maketrans("0123456789", "𝟬𝟭𝟮𝟯𝟰𝟱𝟲𝟳𝟴𝟵"))
     lines = [f"🔷 𝗥𝗘𝗣𝗢𝗥𝗧 #{digits} | Scanner 7.97 | Kraken Spot + Futures",
-             "SQZMOM 5m → SQZMOM 15m → market/ADX/1h Impulse gates → mandatory 15m Impulse → Technical Ratings 5m/15m/30m → final 1m Impulse"]
+             "SQZMOM 5m line valley/peak → SQZMOM 15m line slope → market/ADX/1h Impulse gates → mandatory 15m Impulse → Technical Ratings 5m/15m/30m → final 1m Impulse"]
     btc_direction = btc_data.get("macd_30m_direction") or "N/A"
     btc_has_final_signal = any(item.get("symbol") == btc_symbol for item in signals)
     btc_status = "FINAL SIGNAL" if btc_has_final_signal else "NO CONFIRMED SIGNAL"
@@ -1279,10 +1290,10 @@ def load_state() -> dict:
         "initial_status_report_visible_sent":False, "daily_signal_count_tehran_date":None,
         "daily_signal_count":0}
     for key,value in defaults.items(): data.setdefault(key,value)
-    if int(data.get("final_confirmation_pipeline_version",0) or 0) < 2:
+    if int(data.get("final_confirmation_pipeline_version",0) or 0) < 3:
         data["pending_technical_ratings"] = {}
         data["pending_final_impulse1m"] = {}
-        data["final_confirmation_pipeline_version"] = 2
+        data["final_confirmation_pipeline_version"] = 3
     for key in ("signal_cooldowns_until","pending_sqzmom15","pending_rsi_fatigue",
         "pending_final_impulse5","pending_final_impulse1m","pending_technical_ratings",
         "last_initial_sqzmom5_candle"):
@@ -2197,11 +2208,12 @@ def fetch_symbol_bundle(symbol: str) -> tuple[str, dict[str, Any]]:
                 return symbol, {"reason":"stale_candles", "timeframe":tf}
         h1 = rsi_values([c.close for c in c1h], 14)
         rsi1h = float(h1[-1]) if h1 and h1[-1] is not None else None
-        colors15 = histogram_colors(sqzmom_histogram(c15))
+        histogram15 = sqzmom_histogram(c15)
         impulse1h = impulse_macd_direction(c1h)
         return symbol, {"reason":"ok", "c5":c5, "c15":c15, "c30":c30, "c1h":c1h,
                         "rsi_1h":rsi1h, "sqz5":detect_sqzmom_signal(c5),
-                        "sqz15_color": colors15[-1] if colors15 else None,
+                        "sqz15_previous": histogram15[-2] if len(histogram15) >= 2 else None,
+                        "sqz15_latest": histogram15[-1] if histogram15 else None,
                         "macd_1h_direction": impulse1h,
                         "macd_15m_direction":impulse_macd_direction(c15) or "N/A",
                         "macd_5m_direction":impulse_macd_direction(c5) or "N/A"}
@@ -2210,12 +2222,17 @@ def fetch_symbol_bundle(symbol: str) -> tuple[str, dict[str, Any]]:
         return symbol, {"reason":"fetch_or_analysis_error", "error":str(exc)}
 
 
-def _sqzmom_15m_confirms(color: str | None, direction: str) -> bool:
-    if direction == "BUY":
-        return color in ("LIGHT_GREEN", "DARK_RED")
-    if direction == "SELL":
-        return color in ("DARK_GREEN", "LIGHT_RED")
-    return False
+def _sqzmom_15m_confirms(previous: float | None, latest: float | None, direction: str) -> bool:
+    """15m confirmation requires the closed SQZMOM line to slope with the candidate."""
+    if direction not in ("BUY", "SELL") or previous is None or latest is None:
+        return False
+    try:
+        previous_value, latest_value = float(previous), float(latest)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    if not math.isfinite(previous_value) or not math.isfinite(latest_value):
+        return False
+    return latest_value > previous_value if direction == "BUY" else latest_value < previous_value
 
 
 def _impulse_15m_confirms(impulse_direction: str | None, signal_direction: str) -> bool:
@@ -2575,7 +2592,7 @@ def run(manual_report: bool = False) -> int:
         if not data or data.get("reason") != "ok":
             continue
         direction = entry.get("direction")
-        if not _sqzmom_15m_confirms(data.get("sqz15_color"), direction):
+        if not _sqzmom_15m_confirms(data.get("sqz15_previous"), data.get("sqz15_latest"), direction):
             stage_counts["sqzmom15_rejected"] += 1
             continue
         stage_counts["sqzmom15_confirmed"] += 1
@@ -2887,7 +2904,7 @@ def run(manual_report: bool = False) -> int:
         LOG.warning("BTC data unavailable: continuing all symbol signal processing without BTC priority")
         btc_data = {"reason":"unavailable", "macd_30m_direction":None,
                     "macd_5m_direction":"N/A", "rsi_1h":None,
-                    "sqz15_color":"N/A"}
+                    "sqz15_previous":None, "sqz15_latest":None}
     btc_data["adx_15m"] = btc_adx_15m
     btc_data["er_15m"] = btc_er_15m
     btc_macd_direction = btc_data.get("macd_30m_direction")
@@ -3149,12 +3166,16 @@ def run(manual_report: bool = False) -> int:
 # Small self-tests: run with `python scanner.py --self-test`.
 # ---------------------------------------------------------------------------
 def _self_test() -> None:
-    assert _sqzmom_15m_confirms("LIGHT_GREEN", "BUY")
-    assert _sqzmom_15m_confirms("DARK_RED", "BUY")
-    assert not _sqzmom_15m_confirms("DARK_GREEN", "BUY")
-    assert _sqzmom_15m_confirms("DARK_GREEN", "SELL")
-    assert _sqzmom_15m_confirms("LIGHT_RED", "SELL")
-    assert not _sqzmom_15m_confirms("LIGHT_GREEN", "SELL")
+    assert _sqzmom_15m_confirms(1.0, 1.5, "BUY")
+    assert not _sqzmom_15m_confirms(1.5, 1.0, "BUY")
+    assert _sqzmom_15m_confirms(-1.0, -1.5, "SELL")
+    assert not _sqzmom_15m_confirms(-1.5, -1.0, "SELL")
+    assert not _sqzmom_15m_confirms(1.0, 1.0, "BUY")
+    assert not _sqzmom_15m_confirms(None, 1.0, "BUY")
+    assert sqzmom_direction_from_line([2.0, 1.0, 2.0]) == "BUY"
+    assert sqzmom_direction_from_line([-2.0, -1.0, -2.0]) == "SELL"
+    assert sqzmom_direction_from_line([2.0, 1.0, 0.5]) is None
+    assert sqzmom_direction_from_line([-2.0, -1.0, -0.5]) is None
     assert _impulse_15m_confirms("BUY", "BUY")
     assert _impulse_15m_confirms("SELL", "SELL")
     assert not _impulse_15m_confirms("N/A", "BUY")
@@ -3277,25 +3298,25 @@ def _self_test() -> None:
     test_candles = [Candle(i*INTERVAL_1M_MS, 1, 1, 1, 1) for i in range(6)]
     test_md = [2.0, 2.0, -2.0, 2.0, 2.0, 2.0]
     test_signal = [1.0, 1.0, -1.0, 1.0, 1.0, 1.0]
-    # Final 1m gate requires actual MD-vs-Signal direction, not merely MD slope.
+    # Final 1m gate uses the MACD line slope itself, regardless of Signal-line position.
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [2,2,2,2,2,2], [1,1,1,1,1,1], "BUY",
+        test_candles, [2,2,3,4,4,5], [9,9,9,9,9,9], "BUY",
         2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) == 3 * INTERVAL_1M_MS
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [2,2,2,2,2,2], [3,3,3,3,3,3], "SELL",
+        test_candles, [5,4,3,2,2,1], [0,0,0,0,0,0], "SELL",
         2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) == 3 * INTERVAL_1M_MS
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [2,2,2,2,2,2], [3,3,3,3,3,3], "BUY",
+        test_candles, [2,2,2,2,2,2], [0,0,0,0,0,0], "BUY",
         2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) is None
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [2,2,2,2,2,2], [1,1,1,1,1,1], "BUY",
+        test_candles, [2,2,3,4,5,6], [0,0,0,0,0,0], "BUY",
         6 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) is None
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [2,2,2,2,2,2], [1,1,1,1,1,1], "BUY",
+        test_candles, [2,2,3,4,5,6], [0,0,0,0,0,0], "BUY",
         2 * INTERVAL_1M_MS, 2 * INTERVAL_1M_MS,
     ) is None
     # Pre-entry bars are ignored; aligned-first requires opposite then aligned.
