@@ -54,9 +54,10 @@ def clear_daily_signal_history() -> int:
             ) + 1
             data["daily_signal_count_tehran_date"] = today
             data["daily_signal_count"] = 0
+            data["daily_signal_history_reset_at_ms"] = int(time.time() * 1000)
             temporary = STATE_PATH.with_suffix(STATE_PATH.suffix + ".tmp")
             temporary.write_text(
-                json.dumps(state, ensure_ascii=False, indent=2) + "\\n",
+                json.dumps(state, ensure_ascii=False, indent=2) + "\n",
                 encoding="utf-8",
             )
             temporary.replace(STATE_PATH)
