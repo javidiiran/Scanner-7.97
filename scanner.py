@@ -1382,7 +1382,7 @@ def load_state() -> dict:
             "signal_cooldowns_until":{}, "pending_sqzmom15":{}, "pending_rsi_fatigue":{},
             "pending_final_impulse5":{}, "pending_final_impulse1m":{}, "pending_technical_ratings":{},
             "final_confirmation_pipeline_version":5, "last_initial_sqzmom5_candle":{}, "daily_signal_history_date_tehran":None,
-            "daily_signal_history":[], "last_cycle_filter_rejections":{},
+            "daily_signal_history":[], "daily_signal_history_reset_generation":0, "last_cycle_filter_rejections":{},
             "last_cycle_filter_rejections_at_ms":None, "report_date_tehran":None,
             "report_counter_tehran":0, "initial_status_report_sent":False,
             "initial_status_report_visible_sent":False, "daily_signal_count_tehran_date":None,
@@ -1407,7 +1407,7 @@ def load_state() -> dict:
     defaults={"signal_cooldowns_until":{}, "pending_sqzmom15":{}, "pending_rsi_fatigue":{},
         "pending_final_impulse5":{}, "pending_final_impulse1m":{}, "pending_technical_ratings":{},
         "final_confirmation_pipeline_version":0, "last_initial_sqzmom5_candle":{}, "daily_signal_history_date_tehran":None,
-        "daily_signal_history":[], "last_cycle_filter_rejections":{},
+        "daily_signal_history":[], "daily_signal_history_reset_generation":0, "last_cycle_filter_rejections":{},
         "last_cycle_filter_rejections_at_ms":None, "report_date_tehran":None,
         "report_counter_tehran":0, "initial_status_report_sent":False,
         "initial_status_report_visible_sent":False, "daily_signal_count_tehran_date":None,
@@ -1437,11 +1437,26 @@ def load_state() -> dict:
 
 
 def save_state(state: dict) -> None:
-    """Atomically persist state without any market-selection list or exclusion logic."""
+    """Atomically persist state while honoring a daily-history reset during an active scan."""
     STATE_PATH.parent.mkdir(parents=True,exist_ok=True)
     with STATE_PATH.with_suffix(".lock").open("a+",encoding="utf-8") as lock_handle:
         fcntl.flock(lock_handle.fileno(),fcntl.LOCK_EX)
         try:
+            current=state.setdefault(STATE_KEY,{})
+            try:
+                persisted=json.loads(STATE_PATH.read_text(encoding="utf-8"))
+                persisted_data=persisted.get(STATE_KEY,{}) if isinstance(persisted,dict) else {}
+            except (OSError,json.JSONDecodeError):
+                persisted_data={}
+            persisted_generation=int(persisted_data.get("daily_signal_history_reset_generation",0) or 0)
+            local_generation=int(current.get("daily_signal_history_reset_generation",0) or 0)
+            if persisted_generation>local_generation:
+                today=datetime.now(REPORT_TIMEZONE).date().isoformat()
+                current["daily_signal_history_reset_generation"]=persisted_generation
+                current["daily_signal_history"]=[]
+                current["daily_signal_history_date_tehran"]=today
+                current["daily_signal_count_tehran_date"]=today
+                current["daily_signal_count"]=0
             tmp=STATE_PATH.with_suffix(STATE_PATH.suffix+".tmp")
             tmp.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8")
             tmp.replace(STATE_PATH)
@@ -1476,6 +1491,7 @@ def send_telegram(message: str) -> bool:
             {"text": "■ STOP SCAN", "callback_data": "scanner797_stop"},
         ],
         [{"text": "📋 MANUAL REPORT", "callback_data": "scanner797_manual_report"}],
+        [{"text": "🗑 حذف سیگنال های روزانه", "callback_data": "scanner797_clear_daily_signals"}],
         [
             {"text": "فیوچرز", "callback_data": "scanner797_market_futures"},
             {"text": "فیوچرز اسپات", "callback_data": "scanner797_market_both"},
