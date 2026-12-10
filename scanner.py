@@ -940,7 +940,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                   xaut_symbol: str = XAUT_SYMBOL,
                   xaut_data: dict[str, Any] | None = None,
                   include_signal_technical_details: bool = True,
-                  include_hourly_adx_details: bool = True) -> str:
+                  include_hourly_adx_details: bool = False) -> str:
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
     digits = str(report_number).translate(str.maketrans("0123456789", "𝟬𝟭𝟮𝟯𝟰𝟱𝟲𝟳𝟴𝟵"))
     lines = [f"🔷 𝗥𝗘𝗣𝗢𝗥𝗧 #{digits} | Scanner 7.97 | Kraken Futures",
@@ -984,25 +984,36 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                 " | 24h:", f" | Hourly ADX+ER cumulative: {fmt_num(item.get('hourly_score'))} | 24h:"
             )
         lines.append(signal_line)
-        if include_signal_technical_details:
-            rating_values = item.get("report_technical_ratings", {})
-            macd_values = item.get("report_impulse_macd", {})
-            timeframe_order = ("5m", "15m", "30m", "1h", "4h", "1d")
-            indicator_icons = {
-                "BUY": "🟢", "STRONG_BUY": "🟢",
-                "SELL": "🔴", "STRONG_SELL": "🔴",
-                "NEUTRAL": "⚪", "N/A": "⚪", "NONE": "⚪",
-            }
-            lines.append("   Technical Ratings (5m→1d): " + " | ".join(
-                f"{tf}: {indicator_icons.get(str(rating_values.get(tf, 'N/A')).upper(), '⚪')}"
-                for tf in timeframe_order))
-            lines.append("   Impulse MACD (5m→1d): " + " | ".join(
-                f"{tf}: {indicator_icons.get(str(macd_values.get(tf, 'N/A')).upper(), '⚪')}"
-                for tf in timeframe_order))
-            phase = item.get("report_hourly_phase", {})
-            if phase:
-                lines.append("   وضعیت حرکتی همین ارز (1H): جهت %s | مرحله: %s" % (phase.get("regime", "نامشخص"), phase.get("phase", "نامشخص")))
-                lines.append("   Trend %s/100 | Range %s/100 | MACD: %s | %s" % (phase.get("trend_score", "N/A"), phase.get("range_score", "N/A"), phase.get("macd_event", "نامشخص"), phase.get("detail", "")))
+        # Signal diagnostics are mandatory report content, never hidden behind a
+        # presentation flag. Missing source data is shown explicitly as N/A.
+        rating_values = item.get("report_technical_ratings", {})
+        macd_values = item.get("report_impulse_macd", {})
+        if not isinstance(rating_values, dict):
+            rating_values = {}
+        if not isinstance(macd_values, dict):
+            macd_values = {}
+        timeframe_order = ("5m", "15m", "30m", "1h", "4h", "1d")
+        indicator_icons = {
+            "BUY": "🟢", "STRONG_BUY": "🟢",
+            "SELL": "🔴", "STRONG_SELL": "🔴",
+            "NEUTRAL": "⚪", "N/A": "⚪", "NONE": "⚪",
+        }
+        lines.append("   Technical Ratings (5m→1d): " + " | ".join(
+            f"{tf}: {indicator_icons.get(str(rating_values.get(tf, 'N/A')).upper(), '⚪')}"
+            for tf in timeframe_order))
+        lines.append("   Impulse MACD (5m→1d): " + " | ".join(
+            f"{tf}: {indicator_icons.get(str(macd_values.get(tf, 'N/A')).upper(), '⚪')}"
+            for tf in timeframe_order))
+        phase = item.get("report_hourly_phase")
+        if not isinstance(phase, dict):
+            phase = {}
+        lines.append("   وضعیت حرکتی همین ارز (1H): جهت %s | مرحله: %s" % (
+            phase.get("regime") or "نامشخص", phase.get("phase") or "نامشخص"))
+        lines.append("   قدرت روند: Trend %s/100 | Range %s/100 | MACD: %s | %s" % (
+            phase.get("trend_score") if phase.get("trend_score") is not None else "N/A",
+            phase.get("range_score") if phase.get("range_score") is not None else "N/A",
+            phase.get("macd_event") or "نامشخص",
+            phase.get("detail") or "داده کافی نیست"))
     weekly_basket = [str(x).upper() for x in (weekly_basket or [])]
     strength_basket = [str(x).upper() for x in (strength_basket or [])]
     weekly_changes = weekly_changes or {}
@@ -1259,26 +1270,32 @@ def _daily_signal_history_text(history: list[dict[str, Any]], current_prices: di
         lines.append(f"{index}. {clock} | {symbol} | {signal_marker} | قیمت صدور: {issued} | قیمت فعلی: {current}")
         rating_values = item.get("report_technical_ratings", {})
         macd_values = item.get("report_impulse_macd", {})
+        if not isinstance(rating_values, dict):
+            rating_values = {}
+        if not isinstance(macd_values, dict):
+            macd_values = {}
         timeframe_order = ("5m", "15m", "30m", "1h", "4h", "1d")
         indicator_icons = {
             "BUY": "🟢", "STRONG_BUY": "🟢",
             "SELL": "🔴", "STRONG_SELL": "🔴",
             "NEUTRAL": "⚪", "N/A": "⚪", "NONE": "⚪",
         }
-        if isinstance(rating_values, dict) or isinstance(macd_values, dict):
-            lines.append("   Technical Ratings: " + " | ".join(
-                f"{tf}: {indicator_icons.get(str((rating_values or {}).get(tf, 'N/A')).upper(), '⚪')}"
-                for tf in timeframe_order))
-            lines.append("   Impulse MACD: " + " | ".join(
-                f"{tf}: {indicator_icons.get(str((macd_values or {}).get(tf, 'N/A')).upper(), '⚪')}"
-                for tf in timeframe_order))
+        lines.append("   Technical Ratings: " + " | ".join(
+            f"{tf}: {indicator_icons.get(str(rating_values.get(tf, 'N/A')).upper(), '⚪')}"
+            for tf in timeframe_order))
+        lines.append("   Impulse MACD: " + " | ".join(
+            f"{tf}: {indicator_icons.get(str(macd_values.get(tf, 'N/A')).upper(), '⚪')}"
+            for tf in timeframe_order))
         phase = item.get("report_hourly_phase")
-        if isinstance(phase, dict):
-            lines.append("   وضعیت حرکتی همین ارز (1H): جهت %s | مرحله: %s" % (
-                phase.get("regime", "نامشخص"), phase.get("phase", "نامشخص")))
-            lines.append("   Trend %s/100 | Range %s/100 | MACD: %s | %s" % (
-                phase.get("trend_score", "N/A"), phase.get("range_score", "N/A"),
-                phase.get("macd_event", "نامشخص"), phase.get("detail", "")))
+        if not isinstance(phase, dict):
+            phase = {}
+        lines.append("   وضعیت حرکتی همین ارز (1H): جهت %s | مرحله: %s" % (
+            phase.get("regime") or "نامشخص", phase.get("phase") or "نامشخص"))
+        lines.append("   قدرت روند: Trend %s/100 | Range %s/100 | MACD: %s | %s" % (
+            phase.get("trend_score") if phase.get("trend_score") is not None else "N/A",
+            phase.get("range_score") if phase.get("range_score") is not None else "N/A",
+            phase.get("macd_event") or "نامشخص",
+            phase.get("detail") or "داده کافی نیست"))
     return "\n".join(lines)
 
 
@@ -2228,10 +2245,20 @@ def fetch_signal_reporting_indicators(symbol: str, bundle: dict[str, Any]) -> tu
     for timeframe, bundle_key, interval_ms in timeframe_specs:
         try:
             candles = bundle.get(bundle_key)
-            if candles is None:
-                candles = fetch_candles(symbol, timeframe, interval_ms)
-                bundle[bundle_key] = candles
-            if not candles or candle_is_stale(candles[-1], interval_ms):
+            needs_refresh = (
+                not candles
+                or len(candles) < 260
+                or candle_is_stale(candles[-1], interval_ms)
+            )
+            if needs_refresh:
+                refreshed = fetch_candles(symbol, timeframe, interval_ms)
+                if refreshed and (not candles or len(refreshed) >= len(candles)):
+                    candles = refreshed
+                    bundle[bundle_key] = candles
+                elif candles is None:
+                    candles = []
+                    bundle[bundle_key] = candles
+            if not candles or len(candles) < 260 or candle_is_stale(candles[-1], interval_ms):
                 ratings[timeframe] = "N/A"
                 macd[timeframe] = "N/A"
                 continue
@@ -3403,10 +3430,21 @@ def run(manual_report: bool = False) -> int:
         item["report_technical_ratings"] = signal_ratings
         item["report_impulse_macd"] = signal_macd
         try:
-            item["report_hourly_phase"] = analyze_hourly_market_phase(symbol_bundle.get("c1h", []))
+            hourly_candles = symbol_bundle.get("c1h")
+            if (not hourly_candles or len(hourly_candles) < 80
+                    or candle_is_stale(hourly_candles[-1], INTERVAL_1H_MS)):
+                refreshed_hourly = fetch_candles(symbol, "1h", INTERVAL_1H_MS)
+                if refreshed_hourly:
+                    hourly_candles = refreshed_hourly
+                    symbol_bundle["c1h"] = refreshed_hourly
+            item["report_hourly_phase"] = analyze_hourly_market_phase(hourly_candles or [])
         except Exception as exc:
             LOG.warning("1H market phase analysis failed for %s: %s", symbol, exc)
-            item["report_hourly_phase"] = {"regime": "نامشخص", "phase": "نامشخص", "trend_score": None, "range_score": None, "detail": "خطا در تحلیل"}
+            item["report_hourly_phase"] = {
+                "regime": "نامشخص", "phase": "نامشخص",
+                "trend_score": None, "range_score": None,
+                "macd_event": "بدون داده کافی", "detail": "خطا در تحلیل",
+            }
     # Higher-timeframe BTC Technical Ratings are report-only; the existing
     # 5m/15m/30m signal gate remains unchanged.
     btc_report_ratings = fetch_btc_reporting_technical_ratings(
@@ -3908,10 +3946,19 @@ def _self_test() -> None:
         },
         weekly_basket=["PF_TEST1USD"], strength_basket=["PF_TEST1USD"],
         daily_mover_basket=["PF_TEST2USD"],
+        include_hourly_adx_details=True,
     )
     assert "HOURLY ADX+ER — ALL BASKET MEMBERS RANKED BY SCORE (INFO ONLY)" in hourly_test_report
     assert "ADX 1h 31.25 | ER 1h 72.50% | ADX+ER score 51.88" in hourly_test_report
     assert "ADX 1h N/A | ER 1h N/A" in hourly_test_report
+    auto_hourly_test_report = build_report(
+        14, "PF_XBTUSD", {"macd_30m_direction":"N/A"}, [],
+        None, hourly_basket_metrics={
+            "PF_TEST1USD": {"adx": 31.25, "er": 72.5, "hourly_score": 51.875},
+        }, weekly_basket=["PF_TEST1USD"],
+    )
+    assert "HOURLY ADX+ER — ALL BASKET MEMBERS RANKED BY SCORE (INFO ONLY)" not in auto_hourly_test_report
+    assert "ADX 1h 31.25" not in auto_hourly_test_report
     assert report.index("DAILY ADX+ER — TOP 10 (INDEPENDENT)") < report.index("24H +5 — TOP DAILY GAINERS")
     assert report.index("24H +5 — TOP DAILY GAINERS") < report.index("24H -5 — TOP DAILY LOSERS")
     history_test = [{"symbol":"PF_TESTUSD", "direction":"BUY",
@@ -3960,11 +4007,21 @@ def _self_test() -> None:
     assert "Technical Ratings (5m→1d)" in report_text and "1d: ⚪" in report_text
     assert "Impulse MACD (5m→1d)" in report_text and "4h: 🔴" in report_text
     assert "وضعیت حرکتی همین ارز (1H): جهت روند صعودی | مرحله: ابتدای روند" in report_text
+    assert "قدرت روند: Trend 72/100 | Range 20/100" in report_text
     assert "تقاطع نزولی نزدیک سقف" in report_text
-    manual_style_text = build_report(1, "PF_XBTUSD", {"reason":"unavailable"}, [report_signal_test], None,
-                                     include_signal_technical_details=False)
-    assert "Technical Ratings (5m→1d)" not in manual_style_text
-    assert "Impulse MACD (5m→1d)" not in manual_style_text
+    missing_detail_signal = {"symbol":"PF_NODATAUSD","direction":"SELL"}
+    missing_detail_report = build_report(
+        2, "PF_XBTUSD", {"reason":"unavailable"}, [missing_detail_signal], None,
+    )
+    assert "Technical Ratings (5m→1d): 5m: ⚪ | 15m: ⚪ | 30m: ⚪ | 1h: ⚪ | 4h: ⚪ | 1d: ⚪" in missing_detail_report
+    assert "Impulse MACD (5m→1d): 5m: ⚪ | 15m: ⚪ | 30m: ⚪ | 1h: ⚪ | 4h: ⚪ | 1d: ⚪" in missing_detail_report
+    assert "وضعیت حرکتی همین ارز (1H): جهت نامشخص | مرحله: نامشخص" in missing_detail_report
+    manual_style_text = build_report(
+        1, "PF_XBTUSD", {"reason":"unavailable"}, [report_signal_test], None,
+        include_signal_technical_details=False,
+    )
+    assert "Technical Ratings (5m→1d)" in manual_style_text
+    assert "Impulse MACD (5m→1d)" in manual_style_text
     assert _format_price(0.000000123456) == "1.23456e-07"
     print("Scanner 7.97 self-tests: OK")
 
