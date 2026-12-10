@@ -766,17 +766,22 @@ def ticker_change_24h(ticker: dict | None) -> float | None:
     return None
 
 
-def change_1h(candles: list[Candle]) -> float | None:
-    """Last closed 15m close versus the close exactly four candles earlier."""
-    if len(candles) < 5:
+def _change_over_closed_bars(candles: list[Candle], periods: int, interval_ms: int) -> float | None:
+    """Percent change over an exact number of contiguous, closed candles."""
+    if periods < 1 or len(candles) < periods + 1:
         return None
-    last_five = candles[-5:]
-    if any(last_five[i].time - last_five[i - 1].time != INTERVAL_15M_MS for i in range(1, 5)):
+    window = candles[-(periods + 1):]
+    if any(window[i].time - window[i-1].time != interval_ms for i in range(1, len(window))):
         return None
-    reference, latest = last_five[0].close, last_five[-1].close
-    if reference == 0:
+    reference, latest = window[0].close, window[-1].close
+    if not math.isfinite(reference) or not math.isfinite(latest) or reference <= 0:
         return None
     return (latest / reference - 1.0) * 100.0
+
+
+def change_1h(candles: list[Candle]) -> float | None:
+    """One-hour change from two contiguous closed 1h candles."""
+    return _change_over_closed_bars(candles, 1, INTERVAL_1H_MS)
 
 
 def fmt_pct(value: float | None) -> str:
@@ -1265,7 +1270,7 @@ def load_state() -> dict:
         data.pop(legacy_key, None)
     defaults={"signal_cooldowns_until":{}, "pending_sqzmom15":{}, "pending_rsi_fatigue":{},
         "pending_final_impulse5":{}, "pending_final_impulse1m":{}, "pending_technical_ratings":{},
-        "final_confirmation_pipeline_version":2, "last_initial_sqzmom5_candle":{}, "daily_signal_history_date_tehran":None,
+        "final_confirmation_pipeline_version":0, "last_initial_sqzmom5_candle":{}, "daily_signal_history_date_tehran":None,
         "daily_signal_history":[], "last_cycle_filter_rejections":{},
         "last_cycle_filter_rejections_at_ms":None, "report_date_tehran":None,
         "report_counter_tehran":0, "initial_status_report_sent":False,
@@ -2897,6 +2902,9 @@ def run(manual_report: bool = False) -> int:
             signal_macd = dict(signal_ratings)
         item["report_technical_ratings"] = signal_ratings
         item["report_impulse_macd"] = signal_macd
+        item["change1h"] = _change_over_closed_bars(symbol_bundle.get("c1h", []), 1, INTERVAL_1H_MS)
+        item["change24h"] = _change_over_closed_bars(symbol_bundle.get("c1h", []), 24, INTERVAL_1H_MS)
+        item["change7d"] = _change_over_closed_bars(symbol_bundle.get("c1d", []), 7, DAILY_INTERVAL_MS)
         try:
             hourly_candles = symbol_bundle.get("c1h")
             if (not hourly_candles or len(hourly_candles) < 80
@@ -2979,9 +2987,21 @@ def run(manual_report: bool = False) -> int:
             signal_day = datetime.fromtimestamp(key[2] / 1000, tz=timezone.utc).astimezone(REPORT_TIMEZONE).date().isoformat()
         except (ValueError, OverflowError, OSError):
             signal_day = None
-        if key[0] and key[2] > 0 and signal_day == today_tehran and key not in history_keys:
-            projected_history.append(record)
-            history_keys.add(key)
+        if key[0] and key[2] > 0 and signal_day == today_tehran:
+            existing_record = next(
+                (row for row in projected_history
+                 if isinstance(row, dict) and _signal_history_key(row) == key),
+                None,
+            )
+            if existing_record is None:
+                projected_history.append(record)
+                history_keys.add(key)
+            else:
+                existing_record.update({
+                    "report_technical_ratings": record["report_technical_ratings"],
+                    "report_impulse_macd": record["report_impulse_macd"],
+                    "report_hourly_phase": record["report_hourly_phase"],
+                })
 
     if manual_report:
         current_prices: dict[str, float | None] = {}
