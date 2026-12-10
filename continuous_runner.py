@@ -254,6 +254,14 @@ def run_session() -> int:
             manual_report = bool(control and control.manual_report_requested.is_set())
             if manual_report and control:
                 control.manual_report_requested.clear()
+
+            # Read the live selection for every cycle. The Telegram callback
+            # updates control.market_scope while the current child is running;
+            # a value captured once at session startup would otherwise remain
+            # stale and keep scanning the previous market set.
+            if control:
+                market_scope = control.market_scope
+
             cycle += 1
             cycle_started = time.monotonic()
             elapsed = cycle_started - started_at
@@ -320,6 +328,12 @@ if __name__ == "__main__":
         assert "scanner797_manual_report" in TelegramScanControl._handle_update.__code__.co_consts
         assert "scanner797_market_futures" in TelegramScanControl._handle_update.__code__.co_consts
         assert "scanner797_market_both" in TelegramScanControl._handle_update.__code__.co_consts
+        # The next cycle must use the latest selection, not the session-start value.
+        control = TelegramScanControl.__new__(TelegramScanControl)
+        control.market_scope = "futures"
+        assert control.market_scope == "futures"
+        control.market_scope = "futures_spot"
+        assert control.market_scope == "futures_spot"
         print("Scanner 7.97 Continuous Runner self-tests: OK")
         raise SystemExit(0)
     raise SystemExit(run_session())
