@@ -2511,6 +2511,7 @@ def run(manual_report: bool = False) -> int:
         "technical_rating_waiting": 0, "technical_rating_expired": 0,
         "final1m_waiting": 0, "final1m_confirmed": 0,
         "data_errors": errors, "symbols_scanned": len(symbols),
+        "spot_symbols_scanned": len(spot_symbols), "futures_symbols_scanned": len(futures_symbols),
     }
 
     # 1) A 5m SQZMOM event is admitted only once per newly closed 5m candle.
