@@ -9,7 +9,7 @@ rejects the candidate immediately; RSI never creates a waiting queue.
 A final independent 60m confirmation queue waits for the closed 15m Impulse MACD direction
 to match; earlier filters are not repeated during this final wait.
 After both Impulse timeframes confirm, each signal symbol's own All Technical
-Ratings on 5m/15m/30m must match its direction within a 30-minute wait. Once
+Ratings on 5m/15m/30m/1h must match its direction within a 30-minute wait. Once
 aligned, the latest closed 1m Impulse-MACD MD/Signal direction confirms the candidate. Non-manual
 signal reports include per-symbol Technical Ratings and Impulse MACD from 5m to 1d.
 BTC and XAUT are permanent
@@ -992,7 +992,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
     digits = str(report_number).translate(str.maketrans("0123456789", "𝟬𝟭𝟮𝟯𝟰𝟱𝟲𝟳𝟴𝟵"))
     lines = [f"🔷 𝗥𝗘𝗣𝗢𝗥𝗧 #{digits} | Scanner 7.97 | Kraken Spot + Futures",
-             "SQZMOM 5m valley/peak → SQZMOM 15m slope → market/ADX/Impulse gates → Technical Ratings 5m/15m/30m (independent 30m window per symbol) → final 1m MACD line rising/falling on two consecutive closed candles (no expiry)"]
+             "SQZMOM 5m valley/peak → SQZMOM 15m slope → market/ADX/Impulse gates → Technical Ratings 5m/15m/30m/1h (independent 30m window per symbol) → final 1m MACD line rising/falling on two consecutive closed candles (no expiry)"]
     btc_direction = btc_data.get("macd_30m_direction") or "N/A"
     btc_has_final_signal = any(item.get("symbol") == btc_symbol for item in signals)
     btc_status = "FINAL SIGNAL" if btc_has_final_signal else "NO CONFIRMED SIGNAL"
@@ -1261,7 +1261,7 @@ def load_state() -> dict:
         return {"schema_version":797, STATE_KEY:{
             "signal_cooldowns_until":{}, "pending_sqzmom15":{}, "pending_rsi_fatigue":{},
             "pending_final_impulse5":{}, "pending_final_impulse1m":{}, "pending_technical_ratings":{},
-            "final_confirmation_pipeline_version":2, "last_initial_sqzmom5_candle":{}, "daily_signal_history_date_tehran":None,
+            "final_confirmation_pipeline_version":5, "last_initial_sqzmom5_candle":{}, "daily_signal_history_date_tehran":None,
             "daily_signal_history":[], "last_cycle_filter_rejections":{},
             "last_cycle_filter_rejections_at_ms":None, "report_date_tehran":None,
             "report_counter_tehran":0, "initial_status_report_sent":False,
@@ -1293,10 +1293,10 @@ def load_state() -> dict:
         "initial_status_report_visible_sent":False, "daily_signal_count_tehran_date":None,
         "daily_signal_count":0}
     for key,value in defaults.items(): data.setdefault(key,value)
-    if int(data.get("final_confirmation_pipeline_version",0) or 0) < 4:
+    if int(data.get("final_confirmation_pipeline_version",0) or 0) < 5:
         data["pending_technical_ratings"] = {}
         data["pending_final_impulse1m"] = {}
-        data["final_confirmation_pipeline_version"] = 4
+        data["final_confirmation_pipeline_version"] = 5
     for key in ("signal_cooldowns_until","pending_sqzmom15","pending_rsi_fatigue",
         "pending_final_impulse5","pending_final_impulse1m","pending_technical_ratings",
         "last_initial_sqzmom5_candle"):
@@ -2077,7 +2077,7 @@ def calculate_technical_rating(candles: list[Candle]) -> str:
 def fetch_technical_ratings(symbols: list[str], bundles: dict[str, dict[str, Any]]) -> dict[str, dict[str, str]]:
     """Calculate Overall Technical Ratings locally from each symbol's closed Kraken candles."""
     result: dict[str, dict[str, str]] = {}
-    timeframe_keys = {"5m":"c5", "15m":"c15", "30m":"c30"}
+    timeframe_keys = {"5m":"c5", "15m":"c15", "30m":"c30", "1h":"c1h"}
     for raw_symbol in dict.fromkeys(str(s).upper() for s in symbols):
         bundle = bundles.get(raw_symbol, {})
         ratings: dict[str, str] = {}
@@ -2092,7 +2092,7 @@ def fetch_technical_ratings(symbols: list[str], bundles: dict[str, dict[str, Any
         result[raw_symbol] = ratings
         if any(value == "N/A" for value in ratings.values()):
             LOG.warning("Native Technical Ratings incomplete for %s: %s", raw_symbol,
-                        "/".join(ratings.get(tf,"N/A") for tf in ("5m","15m","30m")))
+                        "/".join(ratings.get(tf,"N/A") for tf in ("5m","15m","30m","1h")))
     return result
 
 
@@ -2182,9 +2182,9 @@ def fetch_btc_reporting_technical_ratings(
 
 
 def _ratings_conflict(direction: str, ratings: dict[str, str]) -> list[str]:
-    """Strict alignment gate: 5m/15m/30m ratings must equal the signal direction."""
+    """Strict alignment gate: 5m/15m/30m/1h ratings must all equal the signal direction."""
     expected = str(direction).upper()
-    return [tf for tf in ("5m", "15m", "30m")
+    return [tf for tf in ("5m", "15m", "30m", "1h")
             if str(ratings.get(tf, "N/A")).upper() != expected]
 
 
@@ -2697,7 +2697,7 @@ def run(manual_report: bool = False) -> int:
             final_candidates[symbol] = candidate
 
     # 5) Final Technical Ratings gate: each symbol gets its own 30-minute window.
-    #    Recheck 5m/15m/30m closed ratings each cycle; symbols never share a timer.
+    #    Recheck 5m/15m/30m/1h closed ratings each cycle; symbols never share a timer.
     candidates_before_cooldown = list(final_candidates.values())
     eligible_candidates = _filter_signals_by_cooldown(candidates_before_cooldown, cooldowns)
     stage_counts["cooldown_blocked"] = len(candidates_before_cooldown) - len(eligible_candidates)
@@ -2752,7 +2752,7 @@ def run(manual_report: bool = False) -> int:
             LOG.info(
                 "Technical Ratings still waiting: %s %s; conflicts=%s ratings=%s; expires_in_ms=%d",
                 symbol, direction, symbol_conflicts,
-                "/".join(str(symbol_ratings.get(tf, "N/A")) for tf in ("5m", "15m", "30m")),
+                "/".join(str(symbol_ratings.get(tf, "N/A")) for tf in ("5m", "15m", "30m", "1h")),
                 max(0, expires_at - now_ms),
             )
             continue
@@ -3246,10 +3246,10 @@ def _self_test() -> None:
     assert _rsi_is_fatigued(29.99, "SELL")
     assert not _rsi_is_fatigued(30.0, "SELL")
     assert _ratings_conflict("BUY", {"5m":"SELL", "15m":"BUY", "30m":"BUY", "1h":"BUY"}) == ["5m"]
-    assert _ratings_conflict("BUY", {"5m":"BUY", "15m":"BUY", "30m":"BUY", "1h":"SELL", "4h":"N/A", "1d":"NEUTRAL"}) == []
+    assert _ratings_conflict("BUY", {"5m":"BUY", "15m":"BUY", "30m":"BUY", "1h":"SELL", "4h":"N/A", "1d":"NEUTRAL"}) == ["1h"]
     assert _ratings_conflict("BUY", {"5m":"SELL", "15m":"NEUTRAL", "30m":"BUY", "1h":"BUY"}) == ["5m", "15m"]
-    assert _ratings_conflict("SELL", {"5m":"BUY", "15m":"SELL", "30m":"SELL", "1h":"BUY"}) == ["5m"]
-    assert _ratings_conflict("BUY", {"5m":"SELL", "15m":"BUY", "30m":"BUY", "1h":"N/A"}) == ["5m"]
+    assert _ratings_conflict("SELL", {"5m":"BUY", "15m":"SELL", "30m":"SELL", "1h":"BUY"}) == ["5m", "1h"]
+    assert _ratings_conflict("BUY", {"5m":"SELL", "15m":"BUY", "30m":"BUY", "1h":"N/A"}) == ["5m", "1h"]
     assert _btc_ratings_consensus({"5m":"SELL","15m":"BUY","30m":"BUY","1h":"BUY"}) == "BUY"
     assert _btc_ratings_consensus({"5m":"BUY","15m":"SELL","30m":"SELL","1h":"SELL"}) == "SELL"
     assert _btc_ratings_consensus({"5m":"SELL","15m":"BUY","30m":"SELL","1h":"BUY"}) is None
