@@ -437,8 +437,8 @@ if __name__ == "__main__":
             STATE_PATH = original_state_path
         assert "scanner797_market_futures" in TelegramScanControl._handle_update.__code__.co_consts
         assert "scanner797_market_both" in TelegramScanControl._handle_update.__code__.co_consts
-        assert "market_change_requested" in TelegramScanControl._handle_update.__code__.co_consts
-        assert "market_change_requested" in run_session.__code__.co_consts
+        assert "market_change_requested" in TelegramScanControl._handle_update.__code__.co_names
+        assert "market_change_requested" in run_session.__code__.co_names
         # The next cycle must use the latest selection, not the session-start value.
         control = TelegramScanControl.__new__(TelegramScanControl)
         control.market_scope = "futures"
