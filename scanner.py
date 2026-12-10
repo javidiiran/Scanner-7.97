@@ -1236,6 +1236,26 @@ def _daily_signal_history_text(history: list[dict[str, Any]], current_prices: di
             phase.get("range_score") if phase.get("range_score") is not None else "N/A",
             phase.get("macd_event") or "نامشخص",
             phase.get("detail") or "داده کافی نیست"))
+        # Render the indicator snapshot saved when this signal was issued;
+        # never recalculate historical indicators using current market data.
+        rating_values = item.get("report_technical_ratings", {})
+        macd_values = item.get("report_impulse_macd", {})
+        if not isinstance(rating_values, dict):
+            rating_values = {}
+        if not isinstance(macd_values, dict):
+            macd_values = {}
+        timeframe_order = ("5m", "15m", "30m", "1h", "4h", "1d")
+        indicator_icons = {
+            "BUY": "🟢", "STRONG_BUY": "🟢",
+            "SELL": "🔴", "STRONG_SELL": "🔴",
+            "NEUTRAL": "⚪", "N/A": "⚪", "NONE": "⚪",
+        }
+        lines.append("   Technical Ratings (5m→1d): " + " | ".join(
+            f"{tf}: {indicator_icons.get(str(rating_values.get(tf, 'N/A')).upper(), '⚪')}"
+            for tf in timeframe_order))
+        lines.append("   Impulse MACD (5m→1d): " + " | ".join(
+            f"{tf}: {indicator_icons.get(str(macd_values.get(tf, 'N/A')).upper(), '⚪')}"
+            for tf in timeframe_order))
     return "\n".join(lines)
 
 
@@ -3474,7 +3494,9 @@ def _self_test() -> None:
 
     history_test = [{"symbol":"PF_TESTUSD", "direction":"BUY",
                      "signal_time_ms":int(datetime(2026,12,9,8,15,tzinfo=timezone.utc).timestamp()*1000),
-                     "signal_price":0.00012345}]
+                     "signal_price":0.00012345,
+                     "report_technical_ratings":{"5m":"BUY","15m":"SELL","30m":"NEUTRAL","1h":"BUY","4h":"SELL","1d":"N/A"},
+                     "report_impulse_macd":{"5m":"SELL","15m":"BUY","30m":"BUY","1h":"NEUTRAL","4h":"SELL","1d":"BUY"}}]
     history_state = {"daily_signal_history": []}
     history_added = _append_confirmed_signals_to_daily_history(
         history_state,
@@ -3499,8 +3521,10 @@ def _self_test() -> None:
     assert "قیمت فعلی: 0.00023456" in history_text
     assert "PF_TESTUSD" in history_text and "11:45:00" in history_text
     assert "🟢❌" not in history_text  # BUY moved in the favorable direction
-    assert "Technical Ratings" not in history_text
-    assert "Impulse MACD" not in history_text
+    assert "Technical Ratings (5m→1d)" in history_text
+    assert "Impulse MACD (5m→1d)" in history_text
+    assert "5m: 🟢 | 15m: 🔴 | 30m: ⚪ | 1h: 🟢 | 4h: 🔴 | 1d: ⚪" in history_text
+    assert "5m: 🔴 | 15m: 🟢 | 30m: 🟢 | 1h: ⚪ | 4h: 🔴 | 1d: 🟢" in history_text
     adverse_buy_text = _daily_signal_history_text(
         [{"symbol":"PF_BUYUSD","direction":"BUY","signal_time_ms":1796804100000,"signal_price":100.0}],
         {"PF_BUYUSD":99.0},
