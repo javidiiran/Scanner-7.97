@@ -1155,15 +1155,21 @@ def _append_confirmed_signals_to_daily_history(
 
 def _daily_signal_history_text(history: list[dict[str, Any]], current_prices: dict[str, float | None]) -> str:
     """Render every stored signal for today in strict chronological order."""
+    today_tehran = datetime.now(REPORT_TIMEZONE).date()
     valid: list[dict[str, Any]] = []
     for item in history:
         if not isinstance(item, dict):
             continue
         try:
             stamp = int(item.get("signal_time_ms", item.get("confirmed_at", 0)) or 0)
-            if stamp > 0:
+            if stamp <= 0:
+                continue
+            signal_day = datetime.fromtimestamp(
+                stamp / 1000, tz=timezone.utc
+            ).astimezone(REPORT_TIMEZONE).date()
+            if signal_day == today_tehran:
                 valid.append(item)
-        except (TypeError, ValueError, OverflowError):
+        except (TypeError, ValueError, OverflowError, OSError):
             continue
     valid.sort(key=lambda row: int(row.get("signal_time_ms", row.get("confirmed_at", 0)) or 0))
     if not valid:
@@ -1228,14 +1234,31 @@ def _daily_signal_history_text(history: list[dict[str, Any]], current_prices: di
     return "\n".join(lines)
 
 
-def _fetch_latest_closed_1m_price(symbol: str) -> tuple[str, float | None]:
+def _fetch_latest_market_price(symbol: str) -> tuple[str, float | None]:
+    """Fetch the current market ticker price (not the previous closed 1m candle)."""
     try:
-        candles = fetch_candles(symbol, "1m", INTERVAL_1M_MS)
-        if not candles or candle_is_stale(candles[-1], INTERVAL_1M_MS):
-            return symbol, None
-        return symbol, float(candles[-1].close)
+        if market_type_for_symbol(symbol) == "SPOT":
+            pair = str(symbol).upper()[5:]
+            payload = request_json(f"{SPOT_BASE_URL}/0/public/Ticker", params={"pair": pair})
+            if payload.get("error"):
+                raise RuntimeError(f"Kraken Spot Ticker error: {payload['error']}")
+            result = payload.get("result", {})
+            ticker = next((row for row in result.values() if isinstance(row, dict)), None)
+            raw_price = ticker.get("c", [None])[0] if ticker else None
+        else:
+            payload = request_json(TICKERS_URL)
+            ticker = next(
+                (row for row in payload.get("tickers", [])
+                 if str(row.get("symbol", "")).upper() == str(symbol).upper()),
+                None,
+            )
+            raw_price = ticker.get("last") if ticker else None
+        price = float(raw_price)
+        if not math.isfinite(price) or price <= 0:
+            raise ValueError(f"Invalid ticker price: {raw_price}")
+        return symbol, price
     except Exception as exc:
-        LOG.warning("Current 1m price unavailable for manual report %s: %s", symbol, exc)
+        LOG.warning("Live ticker price unavailable for manual report %s: %s", symbol, exc)
         return symbol, None
 
 def stale_data_report(stale_symbols: list[str]) -> str:
@@ -3021,7 +3044,7 @@ def run(manual_report: bool = False) -> int:
     today_tehran = datetime.now(REPORT_TIMEZONE).date().isoformat()
     previous_daily_count = (int(scanner_state.get("daily_signal_count", 0) or 0)
                             if scanner_state.get("daily_signal_count_tehran_date") == today_tehran else 0)
-    projected_daily_count = max(previous_daily_count, len(scanner_state.get("daily_signal_history", [])))
+    projected_daily_count = len([item for item in scanner_state.get("daily_signal_history", []) if isinstance(item, dict) and _signal_history_key(item)[2] > 0 and datetime.fromtimestamp(_signal_history_key(item)[2] / 1000, tz=timezone.utc).astimezone(REPORT_TIMEZONE).date().isoformat() == today_tehran])
     if manual_report:
         message += "\n\nSignals recorded today (Tehran): " + str(projected_daily_count)
     # Build a non-duplicated projected daily history. Persist it before Telegram
@@ -3029,7 +3052,20 @@ def run(manual_report: bool = False) -> int:
     daily_history = scanner_state.get("daily_signal_history", [])
     if not isinstance(daily_history, list):
         daily_history = []
-    projected_history = list(daily_history)
+    # Keep only entries whose original issue timestamp belongs to today's Tehran date.
+    projected_history = []
+    for history_item in daily_history:
+        if not isinstance(history_item, dict):
+            continue
+        try:
+            history_stamp = int(history_item.get("signal_time_ms", history_item.get("confirmed_at", 0)) or 0)
+            history_day = datetime.fromtimestamp(
+                history_stamp / 1000, tz=timezone.utc
+            ).astimezone(REPORT_TIMEZONE).date().isoformat() if history_stamp > 0 else None
+            if history_day == today_tehran:
+                projected_history.append(history_item)
+        except (TypeError, ValueError, OverflowError, OSError):
+            continue
     history_keys = {_signal_history_key(item) for item in projected_history if isinstance(item, dict)}
     for item in ordered:
         record = {
@@ -3068,7 +3104,7 @@ def run(manual_report: bool = False) -> int:
         history_symbols = sorted({str(item.get("symbol", "")).upper()
                                   for item in projected_history if isinstance(item, dict) and item.get("symbol")})
         with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-            price_futures = {pool.submit(_fetch_latest_closed_1m_price, symbol): symbol
+            price_futures = {pool.submit(_fetch_latest_market_price, symbol): symbol
                              for symbol in history_symbols}
             for future in as_completed(price_futures):
                 symbol = price_futures[future]
