@@ -3443,6 +3443,7 @@ def run(manual_report: bool = False) -> int:
 # Small self-tests: run with `python scanner.py --self-test`.
 # ---------------------------------------------------------------------------
 def _self_test() -> None:
+    global STATE_PATH
     assert _sqzmom_15m_confirms(1.0, 1.5, "BUY")
     assert not _sqzmom_15m_confirms(1.5, 1.0, "BUY")
     assert _sqzmom_15m_confirms(-1.0, -1.5, "SELL")
