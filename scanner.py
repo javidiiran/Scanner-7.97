@@ -641,29 +641,32 @@ def _impulse_1m_direction_confirmation_time(
     since_ms: int,
     now_ms: int,
 ) -> int | None:
-    """Confirm by the MACD line's own slope on a fully closed 1m candle."""
+    """Confirm only when the two latest CLOSED 1m MACD-line moves both match direction."""
     if direction not in ("BUY", "SELL"):
         return None
     first_open = ((int(since_ms) + INTERVAL_1M_MS - 1) // INTERVAL_1M_MS) * INTERVAL_1M_MS
-    for index in range(1, min(len(candles), len(md))):
-        current, previous = md[index], md[index - 1]
-        if current is None or previous is None:
-            continue
+    limit = min(len(candles), len(md))
+    latest = next((i for i in range(limit - 1, -1, -1)
+                   if int(candles[i].time) + INTERVAL_1M_MS <= int(now_ms)), None)
+    if latest is None or latest < 2:
+        return None
+    indices = (latest - 2, latest - 1, latest)
+    if any(int(candles[i].time) < first_open for i in indices):
+        return None
+    values: list[float] = []
+    for i in indices:
+        if md[i] is None:
+            return None
         try:
-            current_value, previous_value = float(current), float(previous)
+            value = float(md[i])
         except (TypeError, ValueError, OverflowError):
-            continue
-        if not math.isfinite(current_value) or not math.isfinite(previous_value):
-            continue
-        candle = candles[index]
-        close_time = int(candle.time) + INTERVAL_1M_MS
-        if int(candle.time) < first_open or close_time > int(now_ms):
-            continue
-        if (direction == "BUY" and current_value > previous_value) or (
-            direction == "SELL" and current_value < previous_value
-        ):
-            return close_time
-    return None
+            return None
+        if not math.isfinite(value):
+            return None
+        values.append(value)
+    a, b, c = values
+    aligned_twice = (a < b < c) if direction == "BUY" else (a > b > c)
+    return int(candles[latest].time) + INTERVAL_1M_MS if aligned_twice else None
 
 
 def impulse_macd_neutral_positions(
@@ -989,7 +992,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
     digits = str(report_number).translate(str.maketrans("0123456789", "𝟬𝟭𝟮𝟯𝟰𝟱𝟲𝟳𝟴𝟵"))
     lines = [f"🔷 𝗥𝗘𝗣𝗢𝗥𝗧 #{digits} | Scanner 7.97 | Kraken Spot + Futures",
-             "SQZMOM 5m line valley/peak → SQZMOM 15m line slope → market/ADX/1h Impulse gates → mandatory 15m Impulse → Technical Ratings 5m/15m/30m → final 1m MACD-line slope"]
+             "SQZMOM 5m valley/peak → SQZMOM 15m slope → market/ADX/Impulse gates → Technical Ratings 5m/15m/30m (independent 30m window per symbol) → final 1m MACD line rising/falling on two consecutive closed candles (no expiry)"]
     btc_direction = btc_data.get("macd_30m_direction") or "N/A"
     btc_has_final_signal = any(item.get("symbol") == btc_symbol for item in signals)
     btc_status = "FINAL SIGNAL" if btc_has_final_signal else "NO CONFIRMED SIGNAL"
@@ -1290,10 +1293,10 @@ def load_state() -> dict:
         "initial_status_report_visible_sent":False, "daily_signal_count_tehran_date":None,
         "daily_signal_count":0}
     for key,value in defaults.items(): data.setdefault(key,value)
-    if int(data.get("final_confirmation_pipeline_version",0) or 0) < 3:
+    if int(data.get("final_confirmation_pipeline_version",0) or 0) < 4:
         data["pending_technical_ratings"] = {}
         data["pending_final_impulse1m"] = {}
-        data["final_confirmation_pipeline_version"] = 3
+        data["final_confirmation_pipeline_version"] = 4
     for key in ("signal_cooldowns_until","pending_sqzmom15","pending_rsi_fatigue",
         "pending_final_impulse5","pending_final_impulse1m","pending_technical_ratings",
         "last_initial_sqzmom5_candle"):
@@ -2693,8 +2696,8 @@ def run(manual_report: bool = False) -> int:
         if isinstance(candidate, dict):
             final_candidates[symbol] = candidate
 
-    # 5) Final Technical Ratings gate: wait up to 30 minutes and recheck
-    #    all three closed timeframes on every scan cycle. Each symbol is independent.
+    # 5) Final Technical Ratings gate: each symbol gets its own 30-minute window.
+    #    Recheck 5m/15m/30m closed ratings each cycle; symbols never share a timer.
     candidates_before_cooldown = list(final_candidates.values())
     eligible_candidates = _filter_signals_by_cooldown(candidates_before_cooldown, cooldowns)
     stage_counts["cooldown_blocked"] = len(candidates_before_cooldown) - len(eligible_candidates)
@@ -2756,9 +2759,9 @@ def run(manual_report: bool = False) -> int:
         aligned_signals.append(candidate)
         pending_technical_ratings.pop(symbol, None)
         LOG.info("Technical Ratings aligned; signal released: %s %s", symbol, direction)
-    # Final gate: wait without expiry until the latest CLOSED 1m Impulse MACD
-    # histogram bar has the direction-confirming LazyBear color. This gate runs
-    # after every existing filter and does not re-run or alter earlier filters.
+    # Final gate: wait without expiry until the two latest CLOSED 1m candles show
+    # two consecutive rises/falls in the MACD LINE itself. No histogram color,
+    # Signal-line position, or earlier filter is rechecked here.
     for candidate in aligned_signals:
         symbol = str(candidate.get("symbol", "")).upper()
         direction = str(candidate.get("direction", "")).upper()
@@ -3303,23 +3306,28 @@ def _self_test() -> None:
     test_candles = [Candle(i*INTERVAL_1M_MS, 1, 1, 1, 1) for i in range(6)]
     test_md = [2.0, 2.0, -2.0, 2.0, 2.0, 2.0]
     test_signal = [1.0, 1.0, -1.0, 1.0, 1.0, 1.0]
-    # Final 1m gate uses the MACD line slope itself, regardless of Signal-line position.
+    # Final 1m gate requires two consecutive MACD-line moves on the latest
+    # closed bars; Signal-line position is irrelevant and the wait has no expiry.
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [2,2,3,4,4,5], [9,9,9,9,9,9], "BUY",
+        test_candles, [2,2,3,4,5,6], [9,9,9,9,9,9], "BUY",
         2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
-    ) == 3 * INTERVAL_1M_MS
+    ) == 6 * INTERVAL_1M_MS
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [5,4,3,2,2,1], [0,0,0,0,0,0], "SELL",
+        test_candles, [6,5,4,3,2,1], [0,0,0,0,0,0], "SELL",
         2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
-    ) == 3 * INTERVAL_1M_MS
+    ) == 6 * INTERVAL_1M_MS
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [2,2,2,2,2,2], [0,0,0,0,0,0], "BUY",
+        test_candles, [2,3,4,5,4,6], [0,0,0,0,0,0], "BUY",
         2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) is None
     assert _impulse_1m_direction_confirmation_time(
         test_candles, [2,2,3,4,5,6], [0,0,0,0,0,0], "BUY",
-        6 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
+        4 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) is None
+    assert _impulse_1m_direction_confirmation_time(
+        test_candles, [1,2,3,4,5,100], [0,0,0,0,0,0], "BUY",
+        2 * INTERVAL_1M_MS, 5 * INTERVAL_1M_MS,
+    ) == 5 * INTERVAL_1M_MS
     assert _impulse_1m_direction_confirmation_time(
         test_candles, [2,2,3,4,5,6], [0,0,0,0,0,0], "BUY",
         2 * INTERVAL_1M_MS, 2 * INTERVAL_1M_MS,
