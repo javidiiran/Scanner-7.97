@@ -1265,6 +1265,16 @@ def load_state() -> dict:
     if not isinstance(state,dict):
         raise RuntimeError("state.json must contain a JSON object")
     data=state.setdefault(STATE_KEY,{})
+    # Purge the former daily basket lists and permanent user exclusions.
+    for legacy_key in (
+        "basket_hour_utc", "daily_basket", "daily_basket_complete",
+        "daily_trend_basket", "daily_trend_basket_complete",
+        "daily_trend_basket_selection_version", "daily_mover_basket",
+        "daily_mover_basket_complete", "daily_mover_basket_hour_utc",
+        "daily_mover_changes", "daily_strength_metrics",
+        "permanently_excluded_symbols",
+    ):
+        data.pop(legacy_key, None)
     defaults={"signal_cooldowns_until":{}, "pending_sqzmom15":{}, "pending_rsi_fatigue":{},
         "pending_final_impulse5":{}, "pending_final_impulse1m":{}, "pending_technical_ratings":{},
         "last_initial_sqzmom5_candle":{}, "daily_signal_history_date_tehran":None,
