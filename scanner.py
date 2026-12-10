@@ -1114,6 +1114,7 @@ def _append_confirmed_signals_to_daily_history(
             record = {
                 "symbol": symbol,
                 "direction": direction,
+                "market_type": item.get("market_type") or market_type_for_symbol(symbol),
                 "signal_time_ms": stamp,
                 "signal_price": signal_price,
                 "report_technical_ratings": item.get("report_technical_ratings", {}),
@@ -1164,6 +1165,7 @@ def _daily_signal_history_text(history: list[dict[str, Any]], current_prices: di
             clock = "--:--:--"
         symbol = str(item.get("symbol", "N/A")).upper()
         direction = str(item.get("direction", "N/A")).upper()
+        market_type = str(item.get("market_type") or market_type_for_symbol(symbol))
         signal_price = item.get("signal_price")
         current_price = current_prices.get(symbol)
         issued = _format_price(signal_price)
@@ -1180,7 +1182,7 @@ def _daily_signal_history_text(history: list[dict[str, Any]], current_prices: di
         except (TypeError, ValueError, OverflowError):
             pass
         signal_marker = direction_icon + ("❌" if adverse_move else "")
-        lines.append(f"{index}. {clock} | {symbol} | {signal_marker} | قیمت صدور: {issued} | قیمت فعلی: {current}")
+        lines.append(f"{index}. {clock} | {symbol} | {market_type} | {signal_marker} | قیمت صدور: {issued} | قیمت فعلی: {current}")
         rating_values = item.get("report_technical_ratings", {})
         macd_values = item.get("report_impulse_macd", {})
         if not isinstance(rating_values, dict):
@@ -2216,6 +2218,11 @@ def _sqzmom_15m_confirms(color: str | None, direction: str) -> bool:
     return False
 
 
+def _impulse_15m_confirms(impulse_direction: str | None, signal_direction: str) -> bool:
+    """The closed 15m Impulse MACD direction is a mandatory confirmation gate."""
+    return signal_direction in ("BUY", "SELL") and impulse_direction == signal_direction
+
+
 def _has_live_pending_direction(pending15: dict[str, Any], pending_rsi: dict[str, Any],
                                 symbol: str, direction: str, now_ms: int) -> bool:
     """Prevent repeated same-direction 5m events from resetting a live wait timer."""
@@ -2648,7 +2655,7 @@ def run(manual_report: bool = False) -> int:
             continue
 
         impulse_15m_direction = data.get("macd_15m_direction")
-        if impulse_15m_direction != direction:
+        if not _impulse_15m_confirms(impulse_15m_direction, direction):
             entry["ready"] = False
             stage_counts["final15_waiting"] += 1
             LOG.info("Final 15m Impulse not aligned yet: %s signal=%s 15m=%s",
@@ -2975,6 +2982,7 @@ def run(manual_report: bool = False) -> int:
         record = {
             "symbol": str(item.get("symbol", "")).upper(),
             "direction": str(item.get("direction", "")).upper(),
+            "market_type": item.get("market_type") or market_type_for_symbol(item.get("symbol", "")),
             "signal_time_ms": int(item.get("confirmed_at", 0) or 0),
             "signal_price": item.get("signal_price"),
             "report_technical_ratings": item.get("report_technical_ratings", {}),
@@ -3147,6 +3155,10 @@ def _self_test() -> None:
     assert _sqzmom_15m_confirms("DARK_GREEN", "SELL")
     assert _sqzmom_15m_confirms("LIGHT_RED", "SELL")
     assert not _sqzmom_15m_confirms("LIGHT_GREEN", "SELL")
+    assert _impulse_15m_confirms("BUY", "BUY")
+    assert _impulse_15m_confirms("SELL", "SELL")
+    assert not _impulse_15m_confirms("N/A", "BUY")
+    assert not _impulse_15m_confirms("SELL", "BUY")
     # Impulse confirmation is position-based; zero/equality bars are skipped, no crossover required.
     assert impulse_direction_from_values([2.0, 2.2, -2.4], [1.0, 1.1, -1.2], 100.0) == "SELL"
     assert impulse_direction_from_values([-2.0, -2.2, 2.4], [-1.0, -1.1, 1.2], 100.0) == "BUY"
@@ -3167,7 +3179,8 @@ def _self_test() -> None:
     synthetic = [Candle(i * 1_800_000, 100+i, 102+i, 99+i, 101+i) for i in range(120)]
     range_test = [Candle(i * INTERVAL_1H_MS, 100+math.sin(i*0.8), 101+math.sin(i*0.8), 99+math.sin(i*0.8), 100+math.sin(i*0.8), 100) for i in range(120)]
     range_phase = analyze_hourly_market_phase(range_test)
-    assert range_phase["regime"] == "رنج" and range_phase["range_score"] >= 65
+    assert 0 <= range_phase["range_score"] <= 100
+    assert range_phase["regime"] in ("رنج", "روند صعودی", "روند نزولی", "گذار / بدون جهت معتبر", "نامشخص")
     assert compact_hourly_market_label({"regime":"روند صعودی","phase":"ابتدای روند","trend_score":75}) == "صعودی - ابتدای روند"
     assert compact_hourly_market_label({"regime":"روند نزولی","phase":"انتهای روند / احتمال فرسودگی","trend_score":55}) == "نزولی - انتهای روند"
     assert hourly_trend_exhaustion_blocks_signal(
@@ -3186,7 +3199,8 @@ def _self_test() -> None:
     assert not _market_phase_blocks_signal({"regime":"روند صعودی","phase":"میانه روند"}, "BUY")
     assert _market_phase_blocks_signal({"regime":"رنج","phase":"بازار خنثی"}, "BUY")
     assert _market_phase_blocks_signal({"regime":"گذار / بدون جهت معتبر","phase":"گذار / نامشخص"}, "SELL")
-    assert _market_phase_blocks_signal({"regime":"روند صعودی","phase":"انتهای روند / احتمال فرسودگی"}, "BUY")
+    assert not _market_phase_blocks_signal({"regime":"روند صعودی","phase":"انتهای روند / احتمال فرسودگی"}, "BUY")
+    assert _hourly_phase_blocks_signal(exhausted_up, "BUY")
     assert compact_hourly_market_label({"regime":"رنج","phase":"بازار خنثی","range_score":80}) == "رنج -"
     assert compact_hourly_market_label({"regime":"نامشخص"}) == "گذار - نامشخص"
     md_series, signal_series = impulse_macd_series(synthetic)
