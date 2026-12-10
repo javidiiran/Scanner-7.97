@@ -946,11 +946,15 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
     btc_direction = btc_data.get("macd_30m_direction") or "N/A"
     btc_has_final_signal = any(item.get("symbol") == btc_symbol for item in signals)
     btc_status = "FINAL SIGNAL" if btc_has_final_signal else "NO CONFIRMED SIGNAL"
+    btc_market = (daily_strength_metrics or {}).get(str(btc_symbol).upper(), {})
+    if not isinstance(btc_market, dict):
+        btc_market = {}
     lines.extend(["", "━━ BTC STATUS ━━",
                   f"BTC: {btc_symbol} | {btc_status} | SQZMOM 15m latest histogram color: {btc_data.get('sqz15_color','N/A')}",
                   f"BTC Impulse MACD 1h (own signal filter): {btc_data.get('macd_1h_direction','N/A')}",
                   f"BTC Impulse MACD 30m (report-only): {btc_direction}",
                   f"BTC ADX 15m: {fmt_num(btc_data.get('adx_15m'))} | ER 15m: {fmt_num(btc_data.get('er_15m'))}",
+                  f"BTC وضعیت بازار 1H: {compact_hourly_market_label(btc_market)} | Trend {fmt_num(btc_market.get('trend_score'))}/100 | Range {fmt_num(btc_market.get('range_score'))}/100",
                   f"RSI 1h: {btc_rsi:.2f}" if btc_rsi is not None else "RSI 1h: N/A"])
     rating_icons = {"BUY": "🟢", "SELL": "🔴", "NEUTRAL": "⚪", "N/A": "⚪"}
     lines.append("BTC Technical Ratings — " + " | ".join(
@@ -964,9 +968,13 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         str(btc_data.get(f"macd_{tf}_direction", "N/A")) for tf in ("1d", "4h", "1h", "30m", "5m")))
     xaut_data = xaut_data or {}
     xaut_signal = any(str(item.get("symbol","")).upper() == xaut_symbol.upper() for item in signals)
+    xaut_market = (daily_strength_metrics or {}).get(str(xaut_symbol).upper(), {})
+    if not isinstance(xaut_market, dict):
+        xaut_market = {}
     lines.extend(["", "━━ XAUT / GOLD STATUS ━━",
                   f"XAUT: {xaut_symbol} | {'FINAL SIGNAL' if xaut_signal else 'MONITORED — NO CONFIRMED SIGNAL'}",
                   f"Impulse MACD 1h: {xaut_data.get('macd_1h_direction','N/A')} | RSI 1h: {fmt_num(xaut_data.get('rsi_1h'))}",
+                  f"XAUT وضعیت بازار 1H: {compact_hourly_market_label(xaut_market)} | Trend {fmt_num(xaut_market.get('trend_score'))}/100 | Range {fmt_num(xaut_market.get('range_score'))}/100",
                   f"SQZMOM 15m color: {xaut_data.get('sqz15_color','N/A')}"])
     lines.extend(["", "━━ FINAL SIGNALS ━━"])
     if not signals:
@@ -2977,7 +2985,9 @@ def run(manual_report: bool = False) -> int:
                 LOG.warning("Basket display metrics skipped for %s only: %s", symbol, exc)
 
     hourly_basket_metrics: dict[str, dict[str, float | None]] = {}
-    for symbol in sorted(basket_symbols):
+    # Calculate and expose the same 1h market regime/strength for every scanned
+    # instrument, including the permanently monitored BTC and XAUT references.
+    for symbol in sorted(signal_symbols):
         data = bundles.get(symbol, {})
         candles_1h = data.get("c1h") if data.get("reason") == "ok" else None
         if not candles_1h:
@@ -3928,6 +3938,10 @@ def _self_test() -> None:
                            "trend_score":77,"range_score":18},
             "PF_TEST2USD":{"market_regime":"رنج","market_phase":"بازار خنثی",
                            "trend_score":15,"range_score":85},
+            "PF_XBTUSD":{"market_regime":"روند نزولی","market_phase":"میانه روند",
+                         "trend_score":68,"range_score":12},
+            "PF_XAUTUSD":{"market_regime":"رنج","market_phase":"بازار خنثی",
+                          "trend_score":10,"range_score":90},
         },
     )
     assert "DAILY ADX+ER — TOP 10 (INDEPENDENT)" in hourly_test_report
@@ -3936,6 +3950,8 @@ def _self_test() -> None:
     assert "WEEKLY — CHANGE UNAVAILABLE / FLAT (MARKET STATUS)" in hourly_test_report
     assert "PF_TEST1USD (صعودی - ابتدای روند; Trend 77.00/100; Range 18.00/100)" in hourly_test_report
     assert "PF_TEST2USD (رنج -; Trend 15.00/100; Range 85.00/100)" in hourly_test_report
+    assert "BTC وضعیت بازار 1H: نزولی - میانه روند | Trend 68.00/100 | Range 12.00/100" in hourly_test_report
+    assert "XAUT وضعیت بازار 1H: رنج - | Trend 10.00/100 | Range 90.00/100" in hourly_test_report
     auto_hourly_test_report = build_report(
         14, "PF_XBTUSD", {"macd_30m_direction":"N/A"}, [],
         None, weekly_basket=["PF_TEST1USD"],
