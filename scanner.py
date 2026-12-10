@@ -1009,6 +1009,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                  signals: list[dict[str, Any]], btc_rsi: float | None,
                  btc_ratings: dict[str, str] | None = None,
                  daily_strength_metrics: dict[str, dict[str, Any]] | None = None,
+                 daily_adx_er_ranks: dict[str, dict[str, Any]] | None = None,
                   xaut_symbol: str = XAUT_SYMBOL,
                   xaut_data: dict[str, Any] | None = None,
                   include_signal_technical_details: bool = True) -> str:
@@ -1057,7 +1058,18 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         # Telegram does not support colored font; the blue marker identifies the signal symbol.
         signal_line = (f"🔵 {item['symbol']} {icon} | MARKET: {item.get('market_type') or market_type_for_symbol(item['symbol'])} | "
                        f"1h: {fmt_pct(item.get('change1h'))} | 24h: {fmt_pct(item.get('change24h'))} | 7d: {fmt_pct(item.get('change7d'))}")
-        lines.append(signal_line)
+        daily_rank = (daily_adx_er_ranks or {}).get(str(item["symbol"]).upper(), {})
+        if isinstance(daily_rank, dict) and daily_rank.get("rank") and daily_rank.get("total"):
+            daily_rank_text = (
+                f"رتبه ADX/ER روزانه در بازار {item.get('market_type') or market_type_for_symbol(item['symbol'])}: "
+                f"{daily_rank['rank']}/{daily_rank['total']} | ADX: {fmt_num(daily_rank.get('adx_1d'))} "
+                f"| ER: {fmt_num(daily_rank.get('er_1d'))} | امتیاز: {fmt_num(daily_rank.get('daily_score'))}"
+            )
+        else:
+            daily_rank_text = (
+                f"رتبه ADX/ER روزانه در بازار {item.get('market_type') or market_type_for_symbol(item['symbol'])}: N/A"
+            )
+        lines.append(signal_line + " | " + daily_rank_text)
         # Signal diagnostics are mandatory report content, never hidden behind a
         # presentation flag. Missing source data is shown explicitly as N/A.
         rating_values = item.get("report_technical_ratings", {})
@@ -2500,6 +2512,35 @@ def _fetch_weekly_and_daily_strength(symbol: str, ticker: dict) -> tuple[str, fl
         return symbol, None, None
 
 
+def _rank_daily_strength_by_market(
+    metrics_by_symbol: dict[str, dict[str, float] | None]
+) -> dict[str, dict[str, Any]]:
+    """Rank symbols by daily ADX+ER score independently inside Spot and Futures."""
+    grouped: dict[str, list[tuple[str, dict[str, float]]]] = {"SPOT": [], "FUTURES": []}
+    for raw_symbol, metrics in metrics_by_symbol.items():
+        if not isinstance(metrics, dict):
+            continue
+        try:
+            score = float(metrics["daily_score"])
+            adx = float(metrics["adx_1d"])
+            er = float(metrics["er_1d"])
+            if not all(math.isfinite(value) for value in (score, adx, er)):
+                continue
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        symbol = str(raw_symbol).upper()
+        grouped[market_type_for_symbol(symbol)].append((symbol, {
+            "daily_score": score, "adx_1d": adx, "er_1d": er,
+        }))
+    ranked: dict[str, dict[str, Any]] = {}
+    for market, members in grouped.items():
+        members.sort(key=lambda pair: (-pair[1]["daily_score"], pair[0]))
+        total = len(members)
+        for position, (symbol, metrics) in enumerate(members, 1):
+            ranked[symbol] = {"rank": position, "total": total, **metrics, "market_type": market}
+    return ranked
+
+
 def _should_send_report(final_signals: list[dict[str, Any]], initial_status_report_sent: bool,
                         manual_report: bool = False) -> bool:
     """Send every real signal report, the initial status, or an explicitly requested manual report."""
@@ -2557,6 +2598,27 @@ def run(manual_report: bool = False) -> int:
             bundles[symbol] = data
             if data.get("reason") != "ok":
                 errors += 1
+
+    # Rank the complete active scan universe by closed daily ADX+ER, separately
+    # inside Spot and Futures. Symbols without valid daily history remain N/A.
+    daily_metrics_by_symbol: dict[str, dict[str, float] | None] = {}
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        daily_jobs = {
+            pool.submit(_fetch_weekly_and_daily_strength, symbol, {}): symbol
+            for symbol in symbols
+        }
+        for future in as_completed(daily_jobs):
+            symbol = daily_jobs[future]
+            try:
+                returned_symbol, _weekly_change, metrics = future.result()
+                daily_metrics_by_symbol[returned_symbol] = metrics
+            except Exception as exc:
+                daily_metrics_by_symbol[symbol] = None
+                LOG.warning("Daily ADX/ER rank unavailable for %s: %s", symbol, exc)
+    daily_adx_er_ranks = _rank_daily_strength_by_market(daily_metrics_by_symbol)
+    LOG.info("Daily ADX/ER ranking ready: Spot=%d Futures=%d",
+             sum(1 for row in daily_adx_er_ranks.values() if row.get("market_type") == "SPOT"),
+             sum(1 for row in daily_adx_er_ranks.values() if row.get("market_type") == "FUTURES"))
 
     failed_symbols = {
         symbol: str(bundles.get(symbol, {}).get("reason") or "missing_bundle")
@@ -3076,6 +3138,7 @@ def run(manual_report: bool = False) -> int:
         report_number, btc_symbol, btc_data, ordered,
         btc_data.get("rsi_1h"), btc_report_ratings,
         daily_strength_metrics=daily_strength_metrics,
+        daily_adx_er_ranks=daily_adx_er_ranks,
         xaut_symbol=XAUT_SYMBOL,
         xaut_data=bundles.get(XAUT_SYMBOL, {}),
         include_signal_technical_details=True,
@@ -3395,6 +3458,14 @@ def _self_test() -> None:
     assert abs(_daily_efficiency_ratio(er_test, 14) - 1.0) < 1e-12
     assert _daily_strength_score(40.0, 0.8) == 60.0
     assert _daily_strength_score(20.0, 0.2) == 20.0
+    rank_test = _rank_daily_strength_by_market({
+        "PF_AUSD":{"daily_score":80.0,"adx_1d":70.0,"er_1d":0.9},
+        "PF_BUSD":{"daily_score":40.0,"adx_1d":30.0,"er_1d":0.5},
+        "SPOT_AUSD":{"daily_score":60.0,"adx_1d":50.0,"er_1d":0.7},
+    })
+    assert rank_test["PF_AUSD"]["rank"] == 1 and rank_test["PF_AUSD"]["total"] == 2
+    assert rank_test["PF_BUSD"]["rank"] == 2 and rank_test["PF_BUSD"]["total"] == 2
+    assert rank_test["SPOT_AUSD"]["rank"] == 1 and rank_test["SPOT_AUSD"]["total"] == 1
     test_now = 1_000_000
     active = _active_signal_cooldowns({"BTC":test_now+SIGNAL_COOLDOWN_MS,"OLD":test_now},test_now)
     assert list(active) == ["BTC"]
@@ -3489,11 +3560,21 @@ def _self_test() -> None:
         [{"symbol":"SPOT_XBTUSD","direction":"BUY","market_type":"SPOT"}], None,
     )
     assert "MARKET: SPOT" in market_report
+    ranked_market_report = build_report(
+        13, "PF_XBTUSD", {"macd_30m_direction":"N/A"},
+        [{"symbol":"PF_AUSD","direction":"BUY","market_type":"FUTURES"}], None,
+        daily_adx_er_ranks={"PF_AUSD":{"rank":2,"total":15,"adx_1d":42.0,"er_1d":0.7,"daily_score":56.0,"market_type":"FUTURES"}},
+    )
+    assert "رتبه ADX/ER روزانه در بازار FUTURES: 2/15" in ranked_market_report
     assert "DAILY BASKETS" not in market_report
     assert "24H +5 — TOP DAILY GAINERS" not in market_report
 
+    history_test_time = datetime.now(REPORT_TIMEZONE).replace(
+        hour=11, minute=45, second=0, microsecond=0
+    )
+    history_test_stamp = int(history_test_time.timestamp() * 1000)
     history_test = [{"symbol":"PF_TESTUSD", "direction":"BUY",
-                     "signal_time_ms":int(datetime(2026,12,9,8,15,tzinfo=timezone.utc).timestamp()*1000),
+                     "signal_time_ms":history_test_stamp,
                      "signal_price":0.00012345,
                      "report_technical_ratings":{"5m":"BUY","15m":"SELL","30m":"NEUTRAL","1h":"BUY","4h":"SELL","1d":"N/A"},
                      "report_impulse_macd":{"5m":"SELL","15m":"BUY","30m":"BUY","1h":"NEUTRAL","4h":"SELL","1d":"BUY"}}]
@@ -3526,11 +3607,11 @@ def _self_test() -> None:
     assert "5m: 🟢 | 15m: 🔴 | 30m: ⚪ | 1h: 🟢 | 4h: 🔴 | 1d: ⚪" in history_text
     assert "5m: 🔴 | 15m: 🟢 | 30m: 🟢 | 1h: ⚪ | 4h: 🔴 | 1d: 🟢" in history_text
     adverse_buy_text = _daily_signal_history_text(
-        [{"symbol":"PF_BUYUSD","direction":"BUY","signal_time_ms":1796804100000,"signal_price":100.0}],
+        [{"symbol":"PF_BUYUSD","direction":"BUY","signal_time_ms":history_test_stamp,"signal_price":100.0}],
         {"PF_BUYUSD":99.0},
     )
     adverse_sell_text = _daily_signal_history_text(
-        [{"symbol":"PF_SELLUSD","direction":"SELL","signal_time_ms":1796804100000,"signal_price":100.0}],
+        [{"symbol":"PF_SELLUSD","direction":"SELL","signal_time_ms":history_test_stamp,"signal_price":100.0}],
         {"PF_SELLUSD":101.0},
     )
     assert "🟢❌" in adverse_buy_text

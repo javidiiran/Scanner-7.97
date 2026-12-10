@@ -225,8 +225,14 @@ def run_session() -> int:
     control = TelegramScanControl(token, chat_id) if token and chat_id else None
     if control:
         control.start()
+        market_scope = control.market_scope
     else:
         LOG.warning("Telegram scan controls disabled: TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID missing")
+        try:
+            control_data = json.loads(CONTROL_PATH.read_text(encoding="utf-8"))
+            market_scope = "futures" if str(control_data.get("market_scope", "futures_spot")).lower() == "futures" else "futures_spot"
+        except Exception:
+            market_scope = "futures_spot"
 
     started_at = time.monotonic()
     deadline = started_at + SESSION_SECONDS
@@ -261,8 +267,8 @@ def run_session() -> int:
                     command.append("--manual-report")
                     LOG.info("Explicit manual report requested: including daily history and this cycle's filter funnel.")
                 child_env = os.environ.copy()
-                child_env["SCAN_MARKET_SCOPE"] = self.market_scope
-                LOG.info("Launching scanner with market scope: %s", self.market_scope.upper())
+                child_env["SCAN_MARKET_SCOPE"] = market_scope
+                LOG.info("Launching scanner with market scope: %s", market_scope.upper())
                 child = subprocess.Popen(command, env=child_env)
                 return_code = child.wait()
                 if return_code == 0:
