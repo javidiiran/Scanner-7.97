@@ -3068,7 +3068,6 @@ def run(manual_report: bool = False) -> int:
                     LOG.warning("Signal chart skipped for %s; continuing report: %s",
                                 item["symbol"], exc)
             delivered = send_telegram_report_with_images(message, images)
-                message, images, basket_button_symbols)
     except Exception as exc:
         LOG.exception("Scanner 7.97 report/chart pipeline failed: %s", exc)
         delivered = False
