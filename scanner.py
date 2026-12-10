@@ -3948,8 +3948,8 @@ def _self_test() -> None:
     assert "HOURLY ADX+ER" not in hourly_test_report
     assert "ADX 1h" not in hourly_test_report and "ER 1h" not in hourly_test_report
     assert "WEEKLY — CHANGE UNAVAILABLE / FLAT (MARKET STATUS)" in hourly_test_report
-    assert "PF_TEST1USD (صعودی - ابتدای روند; Trend 77.00/100; Range 18.00/100)" in hourly_test_report
-    assert "PF_TEST2USD (رنج -; Trend 15.00/100; Range 85.00/100)" in hourly_test_report
+    assert "𝗣𝗙_𝗧𝗘𝗦𝗧𝟭𝗨𝗦𝗗 (صعودی - ابتدای روند; Trend 77.00/100; Range 18.00/100)" in hourly_test_report
+    assert "𝗣𝗙_𝗧𝗘𝗦𝗧𝟮𝗨𝗦𝗗 (رنج -; Trend 15.00/100; Range 85.00/100)" in hourly_test_report
     assert "BTC وضعیت بازار 1H: نزولی - میانه روند | Trend 68.00/100 | Range 12.00/100" in hourly_test_report
     assert "XAUT وضعیت بازار 1H: رنج - | Trend 10.00/100 | Range 90.00/100" in hourly_test_report
     auto_hourly_test_report = build_report(
