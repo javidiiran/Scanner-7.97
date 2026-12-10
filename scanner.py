@@ -3742,6 +3742,37 @@ def _self_test() -> None:
     assert normalize_market_scope("invalid") == "futures_spot"
     assert SPOT_TIMEFRAME_MINUTES["4h"] == 240
     assert _format_price(0.000000123456) == "1.23456e-07"
+
+    # A reset clicked during an active scan must not allow its stale snapshot
+    # to restore old daily signals; signals issued after the reset remain valid.
+    original_state_path = STATE_PATH
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            STATE_PATH = Path(directory) / "state.json"
+            state = load_state()
+            today = datetime.now(REPORT_TIMEZONE).date().isoformat()
+            old_stamp = int(time.time() * 1000) - 10_000
+            new_stamp = int(time.time() * 1000) + 10_000
+            old_signal = {"symbol": "PF_OLDUSD", "direction": "BUY", "signal_time_ms": old_stamp}
+            new_signal = {"symbol": "PF_NEWUSD", "direction": "SELL", "signal_time_ms": new_stamp}
+            state[STATE_KEY]["daily_signal_history"] = [old_signal]
+            state[STATE_KEY]["daily_signal_history_date_tehran"] = today
+            save_state(state)
+            persisted = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+            persisted_data = persisted[STATE_KEY]
+            persisted_data["daily_signal_history"] = []
+            persisted_data["daily_signal_history_reset_generation"] = 1
+            persisted_data["daily_signal_history_reset_at_ms"] = int(time.time() * 1000)
+            persisted_data["daily_signal_count"] = 0
+            STATE_PATH.write_text(json.dumps(persisted), encoding="utf-8")
+            state[STATE_KEY]["daily_signal_history"] = [old_signal, new_signal]
+            save_state(state)
+            after_reset = json.loads(STATE_PATH.read_text(encoding="utf-8"))[STATE_KEY]
+            assert [item["symbol"] for item in after_reset["daily_signal_history"]] == ["PF_NEWUSD"]
+            assert after_reset["daily_signal_history_reset_generation"] == 1
+            assert after_reset["daily_signal_count"] == 1
+    finally:
+        STATE_PATH = original_state_path
     print("Scanner 7.97 self-tests: OK")
 
 
