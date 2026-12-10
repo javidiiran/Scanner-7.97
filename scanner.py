@@ -1303,6 +1303,15 @@ def load_state() -> dict:
         if not isinstance(data.get(key),dict): data[key]={}
     if not isinstance(data.get("daily_signal_history"),list): data["daily_signal_history"]=[]
     if not isinstance(data.get("last_cycle_filter_rejections"),dict): data["last_cycle_filter_rejections"]={}
+    # Daily signal history is scoped to the Tehran calendar day. The first
+    # state load after midnight starts a fresh daily report/history automatically.
+    today_tehran = datetime.now(REPORT_TIMEZONE).date().isoformat()
+    if data.get("daily_signal_history_date_tehran") != today_tehran:
+        data["daily_signal_history"] = []
+        data["daily_signal_history_date_tehran"] = today_tehran
+    if data.get("daily_signal_count_tehran_date") != today_tehran:
+        data["daily_signal_count"] = 0
+        data["daily_signal_count_tehran_date"] = today_tehran
     state["schema_version"]=797
     return state
 
