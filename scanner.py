@@ -935,11 +935,10 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                  weekly_changes: dict[str, float | None] | None = None,
                  daily_strength_metrics: dict[str, dict[str, float]] | None = None,
                  daily_mover_basket: list[str] | None = None,
-                 daily_mover_changes: dict[str, float | None] | None = None
+                 daily_mover_changes: dict[str, float | None] | None = None,
                   xaut_symbol: str = XAUT_SYMBOL,
                   xaut_data: dict[str, Any] | None = None,
-                  include_signal_technical_details: bool = True,
-                  include_hourly_adx_details: bool = False) -> str:
+                  include_signal_technical_details: bool = True) -> str:
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
     digits = str(report_number).translate(str.maketrans("0123456789", "𝟬𝟭𝟮𝟯𝟰𝟱𝟲𝟳𝟴𝟵"))
     lines = [f"🔷 𝗥𝗘𝗣𝗢𝗥𝗧 #{digits} | Scanner 7.97 | Kraken Futures",
