@@ -86,86 +86,10 @@ class TelegramScanControl:
                     {"text": "■ STOP SCAN", "callback_data": "scanner797_stop"},
                 ], [
                     {"text": "📋 MANUAL REPORT", "callback_data": "scanner797_manual_report"},
-                ], [
-                    {"text": "🧰 FILTER REPORT", "callback_data": "scanner797_filter_report"},
                 ]]
             },
         })
         LOG.info("Telegram START/STOP control panel sent (status=%s)", status)
-
-    def send_filter_report(self) -> None:
-        """Send live statistics from the most recently completed scanner cycle."""
-        try:
-            state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
-            data = state.get(STATE_KEY, {}) if isinstance(state, dict) else {}
-            counts = data.get("last_cycle_filter_rejections", {})
-            if not isinstance(counts, dict) or not counts:
-                counts = {}
-        except FileNotFoundError:
-            data, counts = {}, {}
-        except Exception:
-            LOG.exception("Could not read Scanner 7.97 filter-report state")
-            raise
-
-        def count(key: str) -> int:
-            try:
-                return max(0, int(counts.get(key, 0) or 0))
-            except (TypeError, ValueError, OverflowError):
-                return 0
-
-        checked_at = data.get("last_cycle_filter_rejections_at_ms")
-        if checked_at:
-            try:
-                checked_label = time.strftime(
-                    "%Y-%m-%d %H:%M:%S UTC", time.gmtime(float(checked_at) / 1000)
-                )
-            except (TypeError, ValueError, OverflowError, OSError):
-                checked_label = "نامشخص"
-        else:
-            checked_label = "هنوز چرخه‌ای ثبت نشده"
-
-        if counts:
-            pipeline = (
-                f"زمان آخرین چرخه: {checked_label}\n"
-                f"کل نمادهای اسکن‌شده: {count('symbols_scanned')} | Spot: {count('spot_symbols_scanned')} | Futures: {count('futures_symbols_scanned')} | خطای دریافت/تحلیل: {count('data_errors')}\n\n"
-                "نتیجه مراحل در آخرین چرخه (تعداد رخدادهای همین چرخه، نه مجموع روز):\n"
-                f"• رویداد اولیه SQZMOM پنج‌دقیقه: {count('sqzmom5_events')}\n"
-                f"• تأیید SQZMOM پانزده‌دقیقه: {count('sqzmom15_confirmed')} | هنوز تأیید نشده در این چرخه: {count('sqzmom15_rejected')}\n"
-                f"• رد به‌علت ADX: {count('adx_rejected')}\n"
-                f"• رد به‌علت Impulse یک‌ساعته: {count('impulse1h_rejected')}\n"
-                f"• رد به‌علت نبود روند جهت‌دار یا بازار رنج/گذار: {count('market_direction_rejected')}\n"
-                f"• رد به‌علت فرسودگی روند ۱۵دقیقه: {count('exhaustion_rejected')}\n"
-                f"• عبور از فیلترهای میانی: {count('downstream_passed')}\n"
-                f"• حذف دائمی به‌علت RSI یک‌ساعته: {count('rsi_rejected')}\n"
-                f"• انتظار/انقضای Impulse پانزده‌دقیقه: {count('final15_waiting')} / {count('final15_expired')}\n"
-                f"• عبور از Impulse پانزده‌دقیقه: {count('final_impulse_confirmed')}\n"
-                f"• مسدودشده با Cooldown: {count('cooldown_blocked')}\n"
-                f"• انتظار/انقضای Technical Ratings: {count('technical_rating_waiting')} / {count('technical_rating_expired')}\n"
-                f"• انتظار/تأیید Impulse یک‌دقیقه: {count('final1m_waiting')} / {count('final1m_confirmed')}\n\n"
-                "موارد در انتظار در پایان چرخه:\n"
-                f"• SQZMOM پانزده‌دقیقه: {count('pending_15m')}\n"
-                f"• Impulse پانزده‌دقیقه: {count('pending_final15')}\n"
-                f"• Technical Ratings: {count('pending_technical_ratings')}\n"
-                f"• Impulse یک‌دقیقه: {count('pending_final1m')}"
-            )
-        else:
-            pipeline = "هنوز آمار هیچ چرخه اسکن معتبری در state.json ثبت نشده است."
-
-        message = (
-            "🧰 گزارش عملکرد فیلترها — Scanner 7.97\n\n"
-            "تمام نمادهای فعال Spot و Futures اسکن می‌شوند؛ هیچ محدودیت انتخاب ارزی وجود ندارد.\n\n"
-            f"{pipeline}\n\n"
-            "ترتیب فیلترها: SQZMOM 5m → SQZMOM 15m → ADX 5m/15m → Impulse 1h "
-            "→ فرسودگی 15m → RSI 1h (حذف، بدون انتظار) → Impulse 15m "
-            "→ Technical Ratings 5m/15m/30m (حداکثر 30 دقیقه) "
-            "→ رنگ هیستوگرام Impulse 1m (بدون مهلت).\n"
-            "این گزارش آمار آخرین چرخه ثبت‌شده را نشان می‌دهد؛ شمارش‌ها تجمعی روزانه نیستند."
-        )
-        self._api("sendMessage", {
-            "chat_id": self.chat_id,
-            "text": message,
-            "disable_web_page_preview": True,
-        })
 
     def start(self) -> None:
         # Telegram can transiently reject or time out the first sendMessage call.
@@ -239,13 +163,6 @@ class TelegramScanControl:
             self.manual_report_requested.set()
             LOG.info("Manual no-signal-capable report requested; queued for the next scan cycle")
             answer = "Manual report queued. It will be sent after the next scan cycle, even if there are no signals."
-        elif action == "scanner797_filter_report":
-            try:
-                self.send_filter_report()
-                answer = "Filter report sent."
-            except Exception:
-                LOG.exception("Could not send Scanner 7.97 filter report")
-                answer = "Could not send the filter report; check Telegram delivery."
         else:
             return
 
@@ -315,10 +232,9 @@ def run_session() -> int:
             )
             try:
                 command = [sys.executable, "-u", str(SCANNER_PATH)]
-                if manual_report or cycle == 1:
+                if manual_report:
                     command.append("--manual-report")
-                    if cycle == 1 and not manual_report:
-                        LOG.info("First cycle of this Actions session: forcing the initial full-market status report.")
+                    LOG.info("Explicit manual report requested: including daily history and this cycle's filter funnel.")
                 child = subprocess.Popen(command)
                 return_code = child.wait()
                 if return_code == 0:
