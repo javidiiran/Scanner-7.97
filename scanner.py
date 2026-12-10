@@ -3002,11 +3002,14 @@ def run(manual_report: bool = False) -> int:
         message += "\n\n" + _daily_signal_history_text(projected_history, current_prices)
         message += "\n\n📊 آمار کامل فیلترهای آخرین چرخه اسکن"
         filter_labels = (
-            ("symbols_scanned", "تعداد نمادهای بررسی‌شده"),
+            ("symbols_scanned", "مجموع نمادهای بررسی‌شده"),
+            ("spot_symbols_scanned", "نمادهای بازار Spot"),
+            ("futures_symbols_scanned", "نمادهای بازار Futures"),
             ("data_errors", "خطای دریافت داده / نمادهای ردشده به‌علت داده"),
             ("sqzmom5_events", "نامزدهای اولیه SQZMOM در ۵ دقیقه"),
             ("sqzmom15_confirmed", "تأیید SQZMOM در ۱۵ دقیقه"),
             ("sqzmom15_rejected", "ردشده در SQZMOM پانزده‌دقیقه"),
+            ("market_direction_rejected", "ردشده به‌علت نبود روند جهت‌دار یا بازار رنج/گذار"),
             ("hourly_exhaustion_rejected", "ردشده در فیلتر انتهای روند یک‌ساعته"),
             ("adx_rejected", "ردشده در ADX پنج و پانزده‌دقیقه"),
             ("impulse1h_rejected", "ردشده در Impulse MACD یک‌ساعته"),
