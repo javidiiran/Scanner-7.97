@@ -631,40 +631,28 @@ def _impulse_1m_reversal_confirmation_time(
     return None
 
 
-def _impulse_1m_macd_slope_confirmation_time(
+def _impulse_1m_direction_confirmation_time(
     candles: list[Candle],
     md: list[float | None],
+    signal_line: list[float | None],
     direction: str,
     since_ms: int,
     now_ms: int,
 ) -> int | None:
-    """Confirm from the slope of the Impulse MACD line on a CLOSED 1m bar.
-
-    BUY requires MD to rise versus the preceding closed bar; SELL requires it
-    to fall. This comparison is independent of whether MD is above or below
-    zero, so a rising negative MD confirms BUY and a falling positive MD
-    confirms SELL. Only a post-candidate closed bar is eligible.
-    """
-    if direction not in ("BUY", "SELL") or len(candles) < 2:
+    """Confirm on the first fully closed 1m Impulse MACD bar aligned with the signal."""
+    if direction not in ("BUY", "SELL"):
         return None
-    limit = min(len(candles), len(md))
-    if limit < 2:
-        return None
-    try:
-        previous_value = float(md[limit - 2])
-        current_value = float(md[limit - 1])
-    except (TypeError, ValueError, OverflowError):
-        return None
-    if not math.isfinite(previous_value) or not math.isfinite(current_value):
-        return None
-    slope = current_value - previous_value
-    candle = candles[limit - 1]
-    close_time = int(candle.time) + INTERVAL_1M_MS
     first_open = ((int(since_ms) + INTERVAL_1M_MS - 1) // INTERVAL_1M_MS) * INTERVAL_1M_MS
-    if int(candle.time) < first_open or close_time > int(now_ms):
-        return None
-    confirmed = slope > 0.0 if direction == "BUY" else slope < 0.0
-    return close_time if confirmed else None
+    for index, bar_direction in impulse_macd_valid_positions(md, signal_line):
+        if index >= len(candles):
+            continue
+        candle = candles[index]
+        close_time = int(candle.time) + INTERVAL_1M_MS
+        if int(candle.time) < first_open or close_time > int(now_ms):
+            continue
+        if bar_direction == direction:
+            return close_time
+    return None
 
 
 def impulse_macd_neutral_positions(
@@ -1026,7 +1014,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         icon = "🟢" if item["direction"] == "BUY" else "🔴"
         # Telegram does not support colored font; the blue marker identifies the signal symbol.
         signal_line = (f"🔵 {item['symbol']} {icon} | MARKET: {item.get('market_type') or market_type_for_symbol(item['symbol'])} | "
-                       f"1h change: {fmt_pct(item.get('change1h'))}")
+                       f"1h: {fmt_pct(item.get('change1h'))} | 24h: {fmt_pct(item.get('change24h'))} | 7d: {fmt_pct(item.get('change7d'))}")
         lines.append(signal_line)
         # Signal diagnostics are mandatory report content, never hidden behind a
         # presentation flag. Missing source data is shown explicitly as N/A.
@@ -1252,7 +1240,7 @@ def load_state() -> dict:
         return {"schema_version":797, STATE_KEY:{
             "signal_cooldowns_until":{}, "pending_sqzmom15":{}, "pending_rsi_fatigue":{},
             "pending_final_impulse5":{}, "pending_final_impulse1m":{}, "pending_technical_ratings":{},
-            "last_initial_sqzmom5_candle":{}, "daily_signal_history_date_tehran":None,
+            "final_confirmation_pipeline_version":2, "last_initial_sqzmom5_candle":{}, "daily_signal_history_date_tehran":None,
             "daily_signal_history":[], "last_cycle_filter_rejections":{},
             "last_cycle_filter_rejections_at_ms":None, "report_date_tehran":None,
             "report_counter_tehran":0, "initial_status_report_sent":False,
@@ -1277,13 +1265,17 @@ def load_state() -> dict:
         data.pop(legacy_key, None)
     defaults={"signal_cooldowns_until":{}, "pending_sqzmom15":{}, "pending_rsi_fatigue":{},
         "pending_final_impulse5":{}, "pending_final_impulse1m":{}, "pending_technical_ratings":{},
-        "last_initial_sqzmom5_candle":{}, "daily_signal_history_date_tehran":None,
+        "final_confirmation_pipeline_version":2, "last_initial_sqzmom5_candle":{}, "daily_signal_history_date_tehran":None,
         "daily_signal_history":[], "last_cycle_filter_rejections":{},
         "last_cycle_filter_rejections_at_ms":None, "report_date_tehran":None,
         "report_counter_tehran":0, "initial_status_report_sent":False,
         "initial_status_report_visible_sent":False, "daily_signal_count_tehran_date":None,
         "daily_signal_count":0}
     for key,value in defaults.items(): data.setdefault(key,value)
+    if int(data.get("final_confirmation_pipeline_version",0) or 0) < 2:
+        data["pending_technical_ratings"] = {}
+        data["pending_final_impulse1m"] = {}
+        data["final_confirmation_pipeline_version"] = 2
     for key in ("signal_cooldowns_until","pending_sqzmom15","pending_rsi_fatigue",
         "pending_final_impulse5","pending_final_impulse1m","pending_technical_ratings",
         "last_initial_sqzmom5_candle"):
@@ -2253,7 +2245,7 @@ def _market_phase_blocks_signal(phase: dict[str, Any], direction: str) -> bool:
     if phase.get("regime") != expected_regime:
         return True
     return str(phase.get("phase", "")) in (
-        "انتهای روند / احتمال فرسودگی", "گذار / نامشخص", "بازار خنثی", "نامشخص", "داده کافی نیست"
+        "گذار / نامشخص", "بازار خنثی", "نامشخص", "داده کافی نیست"
     )
 
 
@@ -2269,28 +2261,38 @@ def hourly_trend_exhaustion_blocks_signal(candles: list[Candle], direction: str)
 
 
 def _downstream_filters(bundle: dict[str, Any], direction: str) -> tuple[bool, dict[str, Any]]:
-    """Run the 1H end-phase gate immediately after 15m SQZMOM confirmation, then existing filters."""
+    """Apply sequential, mutually exclusive rejection gates after 15m SQZMOM confirmation."""
     c5, c15, c1h = bundle["c5"], bundle["c15"], bundle["c1h"]
-    hourly_phase = analyze_hourly_market_phase(c1h)
-    market_direction_blocked = _market_phase_blocks_signal(hourly_phase, direction)
-    hourly_exhaustion = hourly_trend_exhaustion_blocks_signal(c1h, direction)
+    phase = analyze_hourly_market_phase(c1h)
     a5s, a15s = adx_values(c5), adx_values(c15)
     a5 = a5s[-1] if a5s else None
     a15 = a15s[-1] if a15s else None
     impulse = impulse_macd_direction(c1h)
-    adx_ok = a5 is not None and a15 is not None and a5 > ADX_MINIMUM and a15 > ADX_MINIMUM
-    macd_ok = impulse == direction
-    exhaustion = exhaustion_blocks_signal(c15, direction)
-    ok = not market_direction_blocked and not hourly_exhaustion and adx_ok and macd_ok and not exhaustion
-    return ok, {"adx_5m":round(a5,4) if a5 is not None else None,
-                "market_direction_blocked":market_direction_blocked,
-                "market_regime":hourly_phase.get("regime"), "market_phase":hourly_phase.get("phase"),
-                "adx_blocked":not adx_ok, "impulse_1h_blocked":not macd_ok,
-                "adx_15m":round(a15,4) if a15 is not None else None,
-                "macd_1h_direction":impulse or "N/A",
-                "macd_15m_direction":impulse_macd_direction(c15) or "N/A",
-                "hourly_exhaustion_blocked":hourly_exhaustion,
-                "exhaustion_blocked":exhaustion}
+    metrics = {
+        "adx_5m": round(a5,4) if a5 is not None else None,
+        "adx_15m": round(a15,4) if a15 is not None else None,
+        "market_regime": phase.get("regime"), "market_phase": phase.get("phase"),
+        "macd_1h_direction": impulse or "N/A",
+        "macd_15m_direction": impulse_macd_direction(c15) or "N/A",
+        "market_direction_blocked": False, "hourly_exhaustion_blocked": False,
+        "adx_blocked": False, "impulse_1h_blocked": False, "exhaustion_blocked": False,
+    }
+    if _market_phase_blocks_signal(phase, direction):
+        metrics["market_direction_blocked"] = True
+        return False, metrics
+    if hourly_trend_exhaustion_blocks_signal(c1h, direction):
+        metrics["hourly_exhaustion_blocked"] = True
+        return False, metrics
+    if a5 is None or a15 is None or a5 <= ADX_MINIMUM or a15 <= ADX_MINIMUM:
+        metrics["adx_blocked"] = True
+        return False, metrics
+    if impulse != direction:
+        metrics["impulse_1h_blocked"] = True
+        return False, metrics
+    if exhaustion_blocks_signal(c15, direction):
+        metrics["exhaustion_blocked"] = True
+        return False, metrics
+    return True, metrics
 
 
 
@@ -2512,7 +2514,7 @@ def run(manual_report: bool = False) -> int:
                 })
 
     stage_counts = {
-        "sqzmom5_events": 0, "sqzmom15_confirmed": 0, "sqzmom15_rejected": 0,
+        "sqzmom5_events": 0, "sqzmom15_confirmed": 0, "sqzmom15_rejected": 0, "sqzmom15_expired": 0,
         "hourly_exhaustion_rejected": 0, "market_direction_rejected": 0, "adx_rejected": 0,
         "impulse1h_rejected": 0, "exhaustion_rejected": 0,
         "downstream_passed": 0, "rsi_rejected": 0,
@@ -2555,6 +2557,7 @@ def run(manual_report: bool = False) -> int:
         data = bundles.get(symbol)
         if now_ms >= int(entry.get("expires_at", 0)):
             pending15.pop(symbol, None)
+            stage_counts["sqzmom15_expired"] += 1
             continue
         if symbol not in signal_symbols:
             continue
@@ -2762,19 +2765,15 @@ def run(manual_report: bool = False) -> int:
                     continue
                 md_1m, signal_1m = impulse_macd_series(candles_1m)
                 if confirmed_at is None:
-                    confirmed_at = _impulse_1m_macd_slope_confirmation_time(
-                        candles_1m, md_1m, direction,
+                    confirmed_at = _impulse_1m_direction_confirmation_time(
+                        candles_1m, md_1m, signal_1m, direction,
                         int(entry.get("created_at", now_ms) or now_ms), int(time.time() * 1000),
                     )
                     if confirmed_at is None:
                         stage_counts["final1m_waiting"] += 1
-                        latest_slope = (
-                            float(md_1m[-1]) - float(md_1m[-2])
-                            if len(md_1m) >= 2 and md_1m[-1] is not None and md_1m[-2] is not None
-                            else None
-                        )
-                        LOG.info("Final 1m Impulse MACD slope still pending: %s %s slope=%s",
-                                 symbol, direction, latest_slope)
+                        latest_direction = impulse_direction_from_values(md_1m, signal_1m, candles_1m[-1].close)
+                        LOG.info("Final 1m Impulse MACD direction still pending: %s %s latest=%s",
+                                 symbol, direction, latest_direction or "NEUTRAL")
                         continue
                 confirmed_at = int(confirmed_at)
                 if 0 < confirmed_at < 100_000_000_000:
@@ -3008,7 +3007,8 @@ def run(manual_report: bool = False) -> int:
             ("data_errors", "خطای دریافت داده / نمادهای ردشده به‌علت داده"),
             ("sqzmom5_events", "نامزدهای اولیه SQZMOM در ۵ دقیقه"),
             ("sqzmom15_confirmed", "تأیید SQZMOM در ۱۵ دقیقه"),
-            ("sqzmom15_rejected", "ردشده در SQZMOM پانزده‌دقیقه"),
+            ("sqzmom15_rejected", "تأییدنشده در SQZMOM پانزده‌دقیقه در این چرخه"),
+            ("sqzmom15_expired", "منقضی‌شده در انتظار SQZMOM پانزده‌دقیقه"),
             ("market_direction_rejected", "ردشده به‌علت نبود روند جهت‌دار یا بازار رنج/گذار"),
             ("hourly_exhaustion_rejected", "ردشده در فیلتر انتهای روند یک‌ساعته"),
             ("adx_rejected", "ردشده در ADX پنج و پانزده‌دقیقه"),
@@ -3016,14 +3016,14 @@ def run(manual_report: bool = False) -> int:
             ("exhaustion_rejected", "ردشده در فیلتر فرسودگی روند"),
             ("downstream_passed", "عبورکرده از فیلترهای اولیه"),
             ("rsi_rejected", "حذف‌شده به‌علت RSI یک‌ساعته"),
-            ("final15_waiting", "در انتظار Impulse MACD پانزده‌دقیقه"),
+            ("final15_waiting", "در انتظار تأیید اجباری Impulse MACD پانزده‌دقیقه"),
             ("final15_expired", "منقضی‌شده در انتظار Impulse پانزده‌دقیقه"),
             ("final_impulse_confirmed", "تأییدشده در Impulse پانزده‌دقیقه"),
             ("technical_rating_waiting", "در انتظار هم‌جهتی Technical Ratings"),
             ("technical_rating_expired", "منقضی‌شده در مهلت Technical Ratings"),
             ("technical_rating_rejected", "ردشده در Technical Ratings"),
             ("cooldown_blocked", "مسدودشده با محدودیت ۶۰ دقیقه‌ای"),
-            ("final1m_waiting", "در انتظار رنگ تأییدکننده هیستوگرام Impulse یک‌دقیقه"),
+            ("final1m_waiting", "در انتظار هم‌جهتی Impulse MACD یک‌دقیقه"),
             ("final1m_confirmed", "تأییدشده با رنگ هیستوگرام نهایی یک‌دقیقه"),
             ("pending_15m", "در صف انتظار SQZMOM پانزده‌دقیقه"),
             ("pending_final15", "در صف انتظار Impulse پانزده‌دقیقه"),
@@ -3244,32 +3244,27 @@ def _self_test() -> None:
     test_candles = [Candle(i*INTERVAL_1M_MS, 1, 1, 1, 1) for i in range(6)]
     test_md = [2.0, 2.0, -2.0, 2.0, 2.0, 2.0]
     test_signal = [1.0, 1.0, -1.0, 1.0, 1.0, 1.0]
-    # Final 1m gate is the latest CLOSED Impulse MACD line slope.
-    # It is direction-based and independent of whether MD is above/below zero.
-    assert _impulse_1m_macd_slope_confirmation_time(
-        test_candles, [2.0, 2.0, 1.0, 1.0, 2.0, 3.0], "BUY",
+    # Final 1m gate requires actual MD-vs-Signal direction, not merely MD slope.
+    assert _impulse_1m_direction_confirmation_time(
+        test_candles, [2,2,2,2,2,2], [1,1,1,1,1,1], "BUY",
         2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
-    ) == 6 * INTERVAL_1M_MS
-    assert _impulse_1m_macd_slope_confirmation_time(
-        test_candles, [2.0, 2.0, 3.0, 3.0, 2.0, 1.0], "SELL",
+    ) == 3 * INTERVAL_1M_MS
+    assert _impulse_1m_direction_confirmation_time(
+        test_candles, [2,2,2,2,2,2], [3,3,3,3,3,3], "SELL",
         2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
-    ) == 6 * INTERVAL_1M_MS
-    assert _impulse_1m_macd_slope_confirmation_time(
-        test_candles, [2.0, 2.0, 1.0, 1.0, 2.0, 3.0], "SELL",
-        2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
-    ) is None
-    assert _impulse_1m_macd_slope_confirmation_time(
-        test_candles, [2.0, 2.0, 3.0, 3.0, 2.0, 1.0], "BUY",
+    ) == 3 * INTERVAL_1M_MS
+    assert _impulse_1m_direction_confirmation_time(
+        test_candles, [2,2,2,2,2,2], [3,3,3,3,3,3], "BUY",
         2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) is None
-    assert _impulse_1m_macd_slope_confirmation_time(
-        test_candles, [2.0, 2.0, 1.0, 1.0, 2.0, 3.0], "BUY",
+    assert _impulse_1m_direction_confirmation_time(
+        test_candles, [2,2,2,2,2,2], [1,1,1,1,1,1], "BUY",
         6 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
-    ) is None  # the final candle opened before the pending candidate
-    assert _impulse_1m_macd_slope_confirmation_time(
-        test_candles, [2.0, 2.0, 1.0, 1.0, 2.0, 3.0], "BUY",
-        2 * INTERVAL_1M_MS, 5 * INTERVAL_1M_MS,
-    ) is None  # the final candle has not closed yet
+    ) is None
+    assert _impulse_1m_direction_confirmation_time(
+        test_candles, [2,2,2,2,2,2], [1,1,1,1,1,1], "BUY",
+        2 * INTERVAL_1M_MS, 2 * INTERVAL_1M_MS,
+    ) is None
     # Pre-entry bars are ignored; aligned-first requires opposite then aligned.
     assert _impulse_1m_reversal_confirmation_time(
         test_candles, test_md, test_signal, "BUY",
