@@ -2337,6 +2337,21 @@ def hourly_trend_exhaustion_blocks_signal(candles: list[Candle], direction: str)
     return _hourly_phase_blocks_signal(analyze_hourly_market_phase(candles), direction)
 
 
+def _adx_gate_blocks_signal(a5s: list[float | None], a15s: list[float | None],
+                            phase: dict[str, Any]) -> bool:
+    """Keep the normal >20 ADX gate; allow earlier trend entries with rising ADX >=15."""
+    if not a5s or not a15s or a5s[-1] is None or a15s[-1] is None:
+        return True
+    a5, a15 = float(a5s[-1]), float(a15s[-1])
+    if phase.get("phase") == "ابتدای روند":
+        prior5 = float(a5s[-4]) if len(a5s) >= 4 and a5s[-4] is not None else None
+        prior15 = float(a15s[-4]) if len(a15s) >= 4 and a15s[-4] is not None else None
+        rising = ((prior5 is not None and a5 > prior5)
+                  or (prior15 is not None and a15 > prior15))
+        return a5 < 15.0 or a15 < 15.0 or not rising
+    return a5 <= ADX_MINIMUM or a15 <= ADX_MINIMUM
+
+
 def _downstream_filters(bundle: dict[str, Any], direction: str) -> tuple[bool, dict[str, Any]]:
     """Apply sequential, mutually exclusive rejection gates after 15m SQZMOM confirmation."""
     c5, c15, c1h = bundle["c5"], bundle["c15"], bundle["c1h"]
@@ -2360,7 +2375,7 @@ def _downstream_filters(bundle: dict[str, Any], direction: str) -> tuple[bool, d
     if hourly_trend_exhaustion_blocks_signal(c1h, direction):
         metrics["hourly_exhaustion_blocked"] = True
         return False, metrics
-    if a5 is None or a15 is None or a5 <= ADX_MINIMUM or a15 <= ADX_MINIMUM:
+    if _adx_gate_blocks_signal(a5s, a15s, phase):
         metrics["adx_blocked"] = True
         return False, metrics
     if impulse != direction:
@@ -3305,6 +3320,18 @@ def _self_test() -> None:
     assert not _market_phase_blocks_signal({"regime":"روند صعودی","phase":"میانه روند"}, "BUY")
     assert _market_phase_blocks_signal({"regime":"رنج","phase":"بازار خنثی"}, "BUY")
     assert _market_phase_blocks_signal({"regime":"گذار / بدون جهت معتبر","phase":"گذار / نامشخص"}, "SELL")
+    # Early trend: lower ADX is acceptable only when both timeframes clear 15
+    # and at least one is rising; established trends keep the original >20 gate.
+    assert not _adx_gate_blocks_signal(
+        [14.0, 15.0, 16.0, 17.0], [15.0, 15.2, 15.4, 15.5],
+        {"phase":"ابتدای روند"})
+    assert _adx_gate_blocks_signal(
+        [14.0, 14.5, 14.8, 14.9], [16.0, 16.0, 16.0, 16.0],
+        {"phase":"ابتدای روند"})
+    assert not _adx_gate_blocks_signal(
+        [20.5], [21.0], {"phase":"میانه روند"})
+    assert _adx_gate_blocks_signal(
+        [20.5], [20.0], {"phase":"میانه روند"})
     assert not _market_phase_blocks_signal({"regime":"روند صعودی","phase":"انتهای روند / احتمال فرسودگی"}, "BUY")
     assert _hourly_phase_blocks_signal(exhausted_up, "BUY")
     assert compact_hourly_market_label({"regime":"رنج","phase":"بازار خنثی","range_score":80}) == "رنج -"
