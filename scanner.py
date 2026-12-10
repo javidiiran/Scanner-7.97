@@ -181,6 +181,11 @@ def market_type_for_symbol(symbol: str) -> str:
     return "SPOT" if str(symbol).upper().startswith("SPOT_") else "FUTURES"
 
 
+def normalize_market_scope(value: str | None) -> str:
+    """Only the two user-selectable scopes are accepted; default keeps both markets."""
+    return "futures" if str(value or "").strip().lower() == "futures" else "futures_spot"
+
+
 def pick_btc_symbol(instruments: list[dict]) -> str:
     symbols = {str(row.get("symbol", "")).upper() for row in instruments}
     for candidate in ("PF_XBTUSD", "PI_XBTUSD", "FI_XBTUSD", "FF_XBTUSD", "PF_BTCUSD", "PI_BTCUSD"):
@@ -2461,8 +2466,9 @@ def run(manual_report: bool = False) -> int:
     pending_technical_ratings = scanner_state.setdefault("pending_technical_ratings", {})
     last_initial = scanner_state.setdefault("last_initial_sqzmom5_candle", {})
 
+    market_scope = normalize_market_scope(os.getenv("SCAN_MARKET_SCOPE", "futures_spot"))
     futures_instruments = get_instruments()
-    spot_instruments = get_spot_instruments()
+    spot_instruments = get_spot_instruments() if market_scope == "futures_spot" else []
     try:
         btc_symbol = pick_btc_symbol(futures_instruments)
     except Exception as exc:
@@ -2473,8 +2479,8 @@ def run(manual_report: bool = False) -> int:
     signal_symbols = futures_symbols | spot_symbols | {btc_symbol, XAUT_SYMBOL}
     symbols = sorted(signal_symbols)
     market_types = {symbol:market_type_for_symbol(symbol) for symbol in symbols}
-    LOG.info("FULL MARKET SCAN: Spot=%d symbols | Futures=%d symbols | total=%d; no selection lists or symbol caps",
-             len(spot_symbols),len(futures_symbols),len(symbols))
+    LOG.info("MARKET SCOPE=%s | Spot=%d symbols | Futures=%d symbols | total=%d; no selection lists or symbol caps",
+             market_scope, len(spot_symbols),len(futures_symbols),len(symbols))
 
     bundles: dict[str, dict[str, Any]] = {}
     errors = 0
@@ -3479,6 +3485,9 @@ def _self_test() -> None:
     assert "Impulse MACD (5m→1d)" in manual_style_text
     assert market_type_for_symbol("SPOT_XBTUSD") == "SPOT"
     assert market_type_for_symbol("PF_XBTUSD") == "FUTURES"
+    assert normalize_market_scope("futures") == "futures"
+    assert normalize_market_scope("futures_spot") == "futures_spot"
+    assert normalize_market_scope("invalid") == "futures_spot"
     assert SPOT_TIMEFRAME_MINUTES["4h"] == 240
     assert _format_price(0.000000123456) == "1.23456e-07"
     print("Scanner 7.97 self-tests: OK")
