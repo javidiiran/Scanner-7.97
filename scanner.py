@@ -954,7 +954,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                   f"BTC Impulse MACD 1h (own signal filter): {btc_data.get('macd_1h_direction','N/A')}",
                   f"BTC Impulse MACD 30m (report-only): {btc_direction}",
                   f"BTC ADX 15m: {fmt_num(btc_data.get('adx_15m'))} | ER 15m: {fmt_num(btc_data.get('er_15m'))}",
-                  f"BTC وضعیت بازار 1H: {compact_hourly_market_label(btc_market)} | Trend {fmt_num(btc_market.get('trend_score'))}/100 | Range {fmt_num(btc_market.get('range_score'))}/100",
+                  f"BTC وضعیت بازار 1H: {compact_hourly_market_label({'regime': btc_market.get('market_regime'), 'phase': btc_market.get('market_phase')})} | Trend {fmt_num(btc_market.get('trend_score'))}/100 | Range {fmt_num(btc_market.get('range_score'))}/100",
                   f"RSI 1h: {btc_rsi:.2f}" if btc_rsi is not None else "RSI 1h: N/A"])
     rating_icons = {"BUY": "🟢", "SELL": "🔴", "NEUTRAL": "⚪", "N/A": "⚪"}
     lines.append("BTC Technical Ratings — " + " | ".join(
@@ -974,7 +974,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
     lines.extend(["", "━━ XAUT / GOLD STATUS ━━",
                   f"XAUT: {xaut_symbol} | {'FINAL SIGNAL' if xaut_signal else 'MONITORED — NO CONFIRMED SIGNAL'}",
                   f"Impulse MACD 1h: {xaut_data.get('macd_1h_direction','N/A')} | RSI 1h: {fmt_num(xaut_data.get('rsi_1h'))}",
-                  f"XAUT وضعیت بازار 1H: {compact_hourly_market_label(xaut_market)} | Trend {fmt_num(xaut_market.get('trend_score'))}/100 | Range {fmt_num(xaut_market.get('range_score'))}/100",
+                  f"XAUT وضعیت بازار 1H: {compact_hourly_market_label({'regime': xaut_market.get('market_regime'), 'phase': xaut_market.get('market_phase')})} | Trend {fmt_num(xaut_market.get('trend_score'))}/100 | Range {fmt_num(xaut_market.get('range_score'))}/100",
                   f"SQZMOM 15m color: {xaut_data.get('sqz15_color','N/A')}"])
     lines.extend(["", "━━ FINAL SIGNALS ━━"])
     if not signals:
