@@ -176,8 +176,8 @@ class TelegramScanControl:
                 answer = "Scanning is already enabled."
         elif action == "scanner797_manual_report":
             self.manual_report_requested.set()
-            LOG.info("Manual no-signal-capable report requested; queued for the next scan cycle")
-            answer = "Manual report queued. It will be sent after the next scan cycle, even if there are no signals."
+            LOG.info("Manual daily report requested; it will run after the active scan exits without launching another market scan")
+            answer = "گزارش دستی ثبت شد؛ پس از پایان چرخه فعال، فقط تاریخچه روزانه و آمار آخرین چرخه ارسال می‌شود و اسکن تازه‌ای اجرا نمی‌شود."
         elif action == "scanner797_market_futures":
             self.market_scope = "futures"
             self._save_state()
@@ -265,7 +265,7 @@ def run_session() -> int:
                 command = [sys.executable, "-u", str(SCANNER_PATH)]
                 if manual_report:
                     command.append("--manual-report")
-                    LOG.info("Explicit manual report requested: including daily history and this cycle's filter funnel.")
+                    LOG.info("Launching report-only manual mode: persisted daily history and last completed filter funnel; no market scan.")
                 child_env = os.environ.copy()
                 child_env["SCAN_MARKET_SCOPE"] = market_scope
                 LOG.info("Launching scanner with market scope: %s", market_scope.upper())
