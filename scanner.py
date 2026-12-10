@@ -1378,7 +1378,7 @@ def stale_data_report(stale_symbols: list[str]) -> str:
 def load_state() -> dict:
     """Load signal queues and history; legacy market-selection fields are intentionally ignored."""
     if not STATE_PATH.exists():
-        return {"schema_version":797, STATE_KEY:{
+        state = {"schema_version":797, STATE_KEY:{
             "signal_cooldowns_until":{}, "pending_sqzmom15":{}, "pending_rsi_fatigue":{},
             "pending_final_impulse5":{}, "pending_final_impulse1m":{}, "pending_technical_ratings":{},
             "final_confirmation_pipeline_version":5, "last_initial_sqzmom5_candle":{}, "daily_signal_history_date_tehran":None,
@@ -1387,6 +1387,8 @@ def load_state() -> dict:
             "report_counter_tehran":0, "initial_status_report_sent":False,
             "initial_status_report_visible_sent":False, "daily_signal_count_tehran_date":None,
             "daily_signal_count":0}}
+        state["_daily_signal_history_reset_generation_at_load"] = 0
+        return state
     try:
         state=json.loads(STATE_PATH.read_text(encoding="utf-8"))
     except (OSError,json.JSONDecodeError) as exc:
@@ -1433,6 +1435,9 @@ def load_state() -> dict:
         data["daily_signal_count"] = 0
         data["daily_signal_count_tehran_date"] = today_tehran
     state["schema_version"]=797
+    state["_daily_signal_history_reset_generation_at_load"] = int(
+        data.get("daily_signal_history_reset_generation", 0) or 0
+    )
     return state
 
 
@@ -1449,16 +1454,29 @@ def save_state(state: dict) -> None:
             except (OSError,json.JSONDecodeError):
                 persisted_data={}
             persisted_generation=int(persisted_data.get("daily_signal_history_reset_generation",0) or 0)
-            local_generation=int(current.get("daily_signal_history_reset_generation",0) or 0)
-            if persisted_generation>local_generation:
+            loaded_generation=int(state.get("_daily_signal_history_reset_generation_at_load",
+                                            current.get("daily_signal_history_reset_generation",0)) or 0)
+            if persisted_generation>loaded_generation:
                 today=datetime.now(REPORT_TIMEZONE).date().isoformat()
+                reset_at_ms=int(persisted_data.get("daily_signal_history_reset_at_ms",0) or 0)
+                history=current.get("daily_signal_history",[])
+                if not isinstance(history,list):
+                    history=[]
+                # Keep only signals confirmed after the user's reset click. This
+                # also prevents later saves in the same scan cycle from restoring
+                # the pre-reset snapshot.
+                history=[item for item in history if isinstance(item,dict)
+                         and _signal_history_key(item)[2] >= reset_at_ms > 0]
                 current["daily_signal_history_reset_generation"]=persisted_generation
-                current["daily_signal_history"]=[]
+                current["daily_signal_history_reset_at_ms"]=reset_at_ms
+                current["daily_signal_history"]=history
                 current["daily_signal_history_date_tehran"]=today
                 current["daily_signal_count_tehran_date"]=today
-                current["daily_signal_count"]=0
+                current["daily_signal_count"]=len(history)
+            state_to_write=dict(state)
+            state_to_write.pop("_daily_signal_history_reset_generation_at_load",None)
             tmp=STATE_PATH.with_suffix(STATE_PATH.suffix+".tmp")
-            tmp.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8")
+            tmp.write_text(json.dumps(state_to_write,ensure_ascii=False,indent=2),encoding="utf-8")
             tmp.replace(STATE_PATH)
         finally:
             fcntl.flock(lock_handle.fileno(),fcntl.LOCK_UN)
