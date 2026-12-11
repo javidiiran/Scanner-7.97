@@ -327,19 +327,25 @@ def histogram_colors(histogram: list[float | None]) -> list[str | None]:
     return colors
 
 
-def sqzmom_direction_from_line(last_three: list[float | None]) -> str | None:
-    """Detect a three-closed-bar SQZMOM valley (BUY) or peak (SELL), independent of zero."""
-    if len(last_three) != 3 or any(value is None for value in last_three):
+def sqzmom_direction_from_line(last_bars: list[float | None]) -> str | None:
+    """Detect a fresh slope reversal over three or four CLOSED SQZMOM bars.
+
+    BUY requires a prior falling segment followed by a rising latest segment;
+    SELL requires a prior rising segment followed by a falling latest segment.
+    The histogram's position relative to zero is irrelevant.
+    """
+    if len(last_bars) not in (3, 4) or any(value is None for value in last_bars):
         return None
     try:
-        left, middle, right = (float(value) for value in last_three)
+        values = [float(value) for value in last_bars]
     except (TypeError, ValueError, OverflowError):
         return None
-    if not all(math.isfinite(value) for value in (left, middle, right)):
+    if not all(math.isfinite(value) for value in values):
         return None
-    if left > middle < right:
+    slopes = [right-left for left,right in zip(values,values[1:])]
+    if slopes[-1] > 0 and any(slope < 0 for slope in slopes[:-1]):
         return "BUY"
-    if left < middle > right:
+    if slopes[-1] < 0 and any(slope > 0 for slope in slopes[:-1]):
         return "SELL"
     return None
 
@@ -399,15 +405,15 @@ def adx_values(candles: list[Candle], length: int = ADX_LENGTH) -> list[float | 
 
 
 def detect_sqzmom_signal(candles: list[Candle]) -> tuple[str | None, list[str] | None, str | None]:
-    """Use the numeric LazyBear momentum line; zero-line position is irrelevant."""
+    """Use a fresh three/four-bar LazyBear slope reversal; zero-line position is irrelevant."""
     histogram = sqzmom_histogram(candles)
-    last_three = histogram[-3:]
-    direction = sqzmom_direction_from_line(last_three)
-    if len(last_three) != 3 or any(value is None for value in last_three):
+    sample = histogram[-4:] if len(histogram) >= 4 else histogram[-3:]
+    direction = sqzmom_direction_from_line(sample)
+    if direction is None and len(sample) == 4:
+        direction = sqzmom_direction_from_line(sample[-3:])
+    if direction is None:
         return None, None, None
-    pattern = ["DOWN", "VALLEY", "UP"] if direction == "BUY" else (
-        ["UP", "PEAK", "DOWN"] if direction == "SELL" else ["NO_TURN"]
-    )
+    pattern = ["DOWN", "VALLEY", "UP"] if direction == "BUY" else ["UP", "PEAK", "DOWN"]
     return direction, pattern, None
 
 
@@ -2869,7 +2875,12 @@ def _find_recent_sqzmom_turn(
     for index in reversed(eligible[-lookback:]):
         if index < 2:
             continue
-        direction=sqzmom_direction_from_line(histogram[index-2:index+1])
+        direction = (
+            sqzmom_direction_from_line(histogram[index-3:index+1])
+            if index >= 3 else None
+        )
+        if direction is None:
+            direction=sqzmom_direction_from_line(histogram[index-2:index+1])
         if direction != allowed_direction:
             continue
         pattern=["DOWN","VALLEY","UP"] if direction=="BUY" else ["UP","PEAK","DOWN"]
@@ -3840,8 +3851,11 @@ def _self_test() -> None:
     assert not _sqzmom_15m_confirms(None, 1.0, "BUY")
     assert sqzmom_direction_from_line([2.0, 1.0, 2.0]) == "BUY"
     assert sqzmom_direction_from_line([-2.0, -1.0, -2.0]) == "SELL"
+    assert sqzmom_direction_from_line([4.0, 3.0, 3.0, 3.5]) == "BUY"
+    assert sqzmom_direction_from_line([1.0, 2.0, 2.0, 1.5]) == "SELL"
     assert sqzmom_direction_from_line([2.0, 1.0, 0.5]) is None
     assert sqzmom_direction_from_line([-2.0, -1.0, -0.5]) is None
+    assert sqzmom_direction_from_line([4.0, 3.0, 2.0, 1.0]) is None
     assert _impulse_15m_confirms("BUY", "BUY")
     assert _impulse_15m_confirms("SELL", "SELL")
     assert not _impulse_15m_confirms("N/A", "BUY")
