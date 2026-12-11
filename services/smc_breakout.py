@@ -872,10 +872,54 @@ def _format_percent(value: Optional[float]) -> str:
     return f"{value:+.2f}%"
 
 
+def _format_smc_rating_lines(results: dict[tuple[str, str], Optional[dict]], symbol: str) -> list[str]:
+    return [
+        f"  {timeframe}: {_format_smc_rating(results.get((symbol, timeframe)))}"
+        for timeframe in RATINGS_TIMEFRAMES
+    ]
+
+
+def _build_smc_technical_ratings(symbols: list[str]) -> dict[str, list[str]]:
+    """Calculate informational six-timeframe ratings, grouped by symbol for inline display."""
+    ordered_symbols = list(dict.fromkeys(symbol for symbol in symbols if symbol))
+    results: dict[tuple[str, str], Optional[dict]] = {}
+
+    def calculate_one(symbol: str, timeframe: str):
+        candles = get_rating_candles(symbol, timeframe)
+        return calculate_technical_ratings(candles)
+
+    tasks = [(symbol, timeframe) for symbol in ordered_symbols for timeframe in RATINGS_TIMEFRAMES]
+    with ThreadPoolExecutor(
+        max_workers=min(8, max(1, len(tasks))),
+        thread_name_prefix="scanner1-smc-ratings",
+    ) as executor:
+        futures = {
+            executor.submit(calculate_one, symbol, timeframe): (symbol, timeframe)
+            for symbol, timeframe in tasks
+        }
+        for future in as_completed(futures):
+            symbol, timeframe = futures[future]
+            try:
+                results[(symbol, timeframe)] = future.result()
+            except Exception as exc:
+                LOG.warning(
+                    "%s informational Technical Rating unavailable for %s: %s",
+                    symbol, timeframe, exc,
+                )
+                results[(symbol, timeframe)] = None
+
+    return {
+        symbol: _format_smc_rating_lines(results, symbol)
+        for symbol in ordered_symbols
+    }
+
+
 def _build_alert_message(
     btc_event: dict,
     altcoin_events: list[dict],
+    ratings_by_symbol: Optional[dict[str, list[str]]] = None,
 ) -> str:
+    ratings_by_symbol = ratings_by_symbol or {}
     is_buy = btc_event["direction"] == "BUY"
     marker = "🟢" if is_buy else "🔴"
     box_color = "آبی / صعودی" if is_buy else "قرمز / نزولی"
@@ -896,20 +940,38 @@ def _build_alert_message(
         f"قیمت بسته‌شدن کندل شکست: {btc_event['close']:.10g}",
         f"زمان تشکیل باکس: {_format_utc(btc_event['creation_time'])}",
         f"زمان کندل شکست: {_format_utc(btc_event['candle_time'])}",
+    ]
+    if btc_event["symbol"] in ratings_by_symbol:
+        lines.append("تکنیکال ریت اطلاعاتی:")
+        lines.extend(ratings_by_symbol[btc_event["symbol"]])
+
+    # XAUT remains an independently monitored reference, not an SMC trigger.
+    if "PF_XAUTUSD" in ratings_by_symbol and btc_event["symbol"] != "PF_XAUTUSD":
+        lines.extend(["", "🟡 PF_XAUTUSD | طلا (اطلاعاتی، بدون نقش در محرک SMC)",
+                      "تکنیکال ریت اطلاعاتی:", *ratings_by_symbol["PF_XAUTUSD"]])
+
+    lines.extend([
         "",
         f"📋 همه ارزهای دارای شکست SMC هم‌جهت با BTC در سه کندل بسته‌شده اخیر ({len(altcoin_events)} نماد)",
         "فیلتر تغییر روزانه مثبت/منفی وجود ندارد؛ همه شکست‌های معتبر SMC گزارش می‌شوند.",
         "ترتیب فهرست: تغییر روزانه هم‌جهت با سیگنال از بیشترین تا صفر؛ سپس تغییر خلاف جهت از نزدیک صفر تا بیشترین مقدار خلاف جهت.",
-    ]
+    ])
 
     for index, event in enumerate(altcoin_events, start=1):
         event_marker = "🟢" if event["direction"] == "BUY" else "🔴"
-        lines.append(
-            f"{index}. {event_marker} {event['symbol']} | "
-            f"روزانه: {_format_percent(event.get('change24h'))} | "
-            f"ساعتی: {_format_percent(event.get('change1h'))} | "
-            f"کندل شکست: {_format_utc(event['candle_time'])}"
-        )
+        lines.extend([
+            f"\n{index}. {event_marker} {event['symbol']}",
+            f"تغییر روزانه: {_format_percent(event.get('change24h'))} | "
+            f"ساعتی: {_format_percent(event.get('change1h'))}",
+            f"نوع باکس: {'Internal Order Block' if event['kind'] == 'internal' else 'Swing Order Block'} | "
+            f"محدوده: {event['low']:.10g} تا {event['high']:.10g}",
+            f"قیمت بسته‌شدن شکست: {event['close']:.10g}",
+            f"زمان تشکیل باکس: {_format_utc(event['creation_time'])}",
+            f"زمان کندل شکست: {_format_utc(event['candle_time'])}",
+        ])
+        if event["symbol"] in ratings_by_symbol:
+            lines.append("تکنیکال ریت اطلاعاتی:")
+            lines.extend(ratings_by_symbol[event["symbol"]])
 
     if not altcoin_events:
         lines.append("در سه کندل اخیر، ارز دیگری با شکست SMC هم‌جهت با BTC پیدا نشد.")
@@ -917,80 +979,10 @@ def _build_alert_message(
     lines.extend([
         "",
         "فهرست شامل تمام نمادهای واجد شرایط است؛ تعداد محدودیتی ندارد.",
-        "فقط BTC مجوز ارسال گزارش و شروع کول‌داون ۶۰ دقیقه‌ای را دارد.",
+        "تکنیکال ریت صرفاً اطلاعاتی است و هیچ نقشی در تأیید یا رد شکست SMC ندارد.",
+        "فقط BTC مجوز ارسال گزارش و شروع پنجره یک‌ساعته Scanner 7.97 را دارد.",
     ])
     return "\n".join(lines).strip()
-
-
-
-RATINGS_TIMEFRAMES = ("5m", "15m", "30m", "1h", "4h", "1d")
-
-
-def _format_smc_rating(result: Optional[dict]) -> str:
-    """Format one informational Technical Rating; never used as a filter."""
-    if not result:
-        return "ناموجود"
-    rating = str(result.get("all_rating", "UNAVAILABLE")).upper()
-    labels = {
-        "STRONG_BUY": "🟢 خرید قوی",
-        "BUY": "🟢 خرید",
-        "NEUTRAL": "⚪ خنثی",
-        "SELL": "🔴 فروش",
-        "STRONG_SELL": "🔴 فروش قوی",
-    }
-    label = labels.get(rating, "ناموجود")
-    score = result.get("overall_score")
-    try:
-        return f"{label} ({float(score):+.3f})" if score is not None else label
-    except (TypeError, ValueError):
-        return label
-
-
-def _build_smc_technical_ratings_section(symbols: list[str]) -> str:
-    """Build informational six-timeframe ratings; never gates or alters SMC."""
-    ordered_symbols = list(dict.fromkeys(symbol for symbol in symbols if symbol))
-    results: dict[tuple[str, str], Optional[dict]] = {}
-
-    def calculate_one(symbol: str, timeframe: str):
-        candles = get_rating_candles(symbol, timeframe)
-        return calculate_technical_ratings(candles)
-
-    tasks = [
-        (symbol, timeframe)
-        for symbol in ordered_symbols
-        for timeframe in RATINGS_TIMEFRAMES
-    ]
-    with ThreadPoolExecutor(
-        max_workers=min(8, max(1, len(tasks))),
-        thread_name_prefix="scanner1-smc-ratings",
-    ) as executor:
-        futures = {
-            executor.submit(calculate_one, symbol, timeframe): (symbol, timeframe)
-            for symbol, timeframe in tasks
-        }
-        for future in as_completed(futures):
-            symbol, timeframe = futures[future]
-            try:
-                results[(symbol, timeframe)] = future.result()
-            except Exception as exc:
-                LOG.warning(
-                    "%s informational Technical Rating unavailable for %s: %s",
-                    symbol, timeframe, exc,
-                )
-                results[(symbol, timeframe)] = None
-
-    lines = [
-        "━━━━━━━━━━━━━━━━━━",
-        "📊 وضعیت اطلاعاتی تکنیکال ریت | شش تایم‌فریم",
-        "این بخش صرفاً نمایشی است و هیچ نقشی در تأیید یا رد سیگنال SMC ندارد.",
-    ]
-    for symbol in ordered_symbols:
-        lines.append(f"\n{symbol}")
-        for timeframe in RATINGS_TIMEFRAMES:
-            lines.append(
-                f"{timeframe}: {_format_smc_rating(results.get((symbol, timeframe)))}"
-            )
-    return "\n".join(lines)
 
 
 def _attach_market_changes(events: list[dict]) -> None:
@@ -1185,21 +1177,18 @@ def _run_btc_smc_breakout_engine(
             )
             event["chart_path"] = None
 
-    message = _build_alert_message(btc_event, altcoin_events)
-    # Display-only ratings for BTC, gold, and the ten highest-ranked SMC-listed altcoins.
+    # Keep each symbol's complete SMC details and its report-only ratings together.
     ratings_symbols = [
         BTC_SYMBOL,
         XAUT_SYMBOL,
         *[event["symbol"] for event in altcoin_events[:10]],
     ]
     try:
-        message += "\n\n" + _build_smc_technical_ratings_section(ratings_symbols)
+        ratings_by_symbol = _build_smc_technical_ratings(ratings_symbols)
     except Exception:
-        LOG.exception("Could not build informational Technical Ratings section")
-        message += (
-            "\n\n📊 وضعیت اطلاعاتی تکنیکال ریت: "
-            "به‌دلیل خطای دریافت داده در این چرخه ناموجود است."
-        )
+        LOG.exception("Could not build informational Technical Ratings")
+        ratings_by_symbol = {}
+    message = _build_alert_message(btc_event, altcoin_events, ratings_by_symbol)
 
     image_items = [
         {
