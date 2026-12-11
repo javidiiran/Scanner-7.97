@@ -1119,6 +1119,16 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
             lines.append("   Impulse MACD (5m→1d): " + " | ".join(
                 f"{tf}: {indicator_icons.get(str(macd_values.get(tf, 'N/A')).upper(), '⚪')}"
                 for tf in timeframe_order))
+            phase = item.get("report_hourly_phase")
+            if not isinstance(phase, dict):
+                phase = {}
+            lines.append("   وضعیت حرکتی همین ارز (1H): جهت %s | مرحله: %s" % (
+                phase.get("regime") or "نامشخص", phase.get("phase") or "نامشخص"))
+            lines.append("   قدرت روند: Trend %s/100 | Range %s/100 | MACD: %s | %s" % (
+                phase.get("trend_score") if phase.get("trend_score") is not None else "N/A",
+                phase.get("range_score") if phase.get("range_score") is not None else "N/A",
+                phase.get("macd_event") or "نامشخص",
+                phase.get("detail") or "داده کافی نیست"))
         return "\n".join(lines)
 
 
@@ -1271,16 +1281,6 @@ def _daily_signal_history_text(history: list[dict[str, Any]], current_prices: di
             f"{index}. {clock} | {symbol} | {market_type} | {signal_marker} {direction} | "
             f"موفقیت لحظه‌ای سیگنال: {success_text} | قیمت صدور: {issued} | قیمت فعلی: {current}"
         )
-        phase = item.get("report_hourly_phase")
-        if not isinstance(phase, dict):
-            phase = {}
-        lines.append("   وضعیت حرکتی همین ارز (1H): جهت %s | مرحله: %s" % (
-            phase.get("regime") or "نامشخص", phase.get("phase") or "نامشخص"))
-        lines.append("   قدرت روند: Trend %s/100 | Range %s/100 | MACD: %s | %s" % (
-            phase.get("trend_score") if phase.get("trend_score") is not None else "N/A",
-            phase.get("range_score") if phase.get("range_score") is not None else "N/A",
-            phase.get("macd_event") or "نامشخص",
-            phase.get("detail") or "داده کافی نیست"))
     return "\n".join(lines)
 
 
