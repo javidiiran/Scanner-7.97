@@ -1898,56 +1898,149 @@ def create_btc_chart_images(btc_symbol: str, output_dir: str) -> tuple[str, str]
     return path_30m, path_1h
 
 
-def create_symbol_1h_chart(symbol: str, output_dir: str, filename: str) -> str:
-    """Create the required 50-closed-candle 1h price + Impulse MACD chart."""
+def _draw_15m_smc_boxes_on_1h(ax, candles_15m_all: list[Candle],
+                                candles_1h_visible: list[Candle]) -> int:
+    """Project active 15m Internal/Swing order blocks onto the visible 1h price chart."""
+    from matplotlib.patches import Rectangle
+
+    if not candles_15m_all or not candles_1h_visible:
+        return 0
+    boxes = _smc_build_all_boxes(candles_15m_all)
+    if not boxes:
+        return 0
+    first_visible_ms = candles_1h_visible[0].time
+    visible_lows = [bar.low for bar in candles_1h_visible]
+    visible_highs = [bar.high for bar in candles_1h_visible]
+    span = max(max(visible_highs) - min(visible_lows), max(visible_highs) * 0.001)
+    y_min = min(visible_lows) - span * 0.08
+    y_max = max(visible_highs) + span * 0.08
+    times_1h = [bar.time for bar in candles_1h_visible]
+    drawn = 0
+    for kind, ob in boxes:
+        lo, hi = _smc_price_bounds(ob)
+        if not (math.isfinite(lo) and math.isfinite(hi)) or hi <= y_min or lo >= y_max:
+            continue
+        if ob.source_index < 0 or ob.source_index >= len(candles_15m_all):
+            continue
+        source_time = candles_15m_all[ob.source_index].time
+        # Find the 1h candle containing the source 15m candle; older active
+        # blocks remain visible from the left edge of the displayed window.
+        left = 0
+        for index, candle_time in enumerate(times_1h):
+            if candle_time <= source_time:
+                left = index
+            else:
+                break
+        color = SMC_COLORS.get((kind, ob.bias), "#9CA3AF")
+        ax.add_patch(Rectangle((left - 0.42, lo), 49.8 - (left - 0.42), hi - lo,
+                               facecolor=color, edgecolor=color, alpha=0.25,
+                               linewidth=1.1, zorder=1))
+        label = f"15m {kind.upper()} {'BULL' if ob.bias == 1 else 'BEAR'}"
+        ax.text(49.0, (lo + hi) / 2, label, color=color, fontsize=7,
+                ha="right", va="center",
+                bbox={"facecolor": "#111827", "edgecolor": "none",
+                      "alpha": 0.72, "pad": 1.1}, zorder=5)
+        drawn += 1
+    return drawn
+
+
+def create_composite_symbol_chart(symbol: str, output_dir: str, filename: str,
+                                  signal_direction: str | None = None) -> str:
+    """Create one five-panel image: 1h price+15m SMC, 1h RSI, and 1h/30m/15m Impulse MACD."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    candles_all = fetch_candles(symbol, MACD_TIMEFRAME, MACD_INTERVAL_MS)
-    warmup = IMPULSE_LENGTH + IMPULSE_SIGNAL_LENGTH + 20
-    if len(candles_all) < max(50, warmup):
-        raise RuntimeError(f"Insufficient 1h history for {symbol}: {len(candles_all)} candles")
-    md_all, sig_all = impulse_macd_series(candles_all)
-    candles = candles_all[-50:]
-    md = md_all[-50:]
-    sig = sig_all[-50:]
-    if len(candles) != 50 or any(v is None for v in md) or any(v is None for v in sig):
-        raise RuntimeError(f"Could not calculate 50 complete Impulse MACD points for {symbol}")
+
+    specs = (
+        ("1h", INTERVAL_1H_MS),
+        ("30m", 30 * 60 * 1000),
+        ("15m", INTERVAL_15M_MS),
+    )
+    histories: dict[str, list[Candle]] = {}
+    for timeframe, interval_ms in specs:
+        candles = fetch_candles(symbol, timeframe, interval_ms)
+        warmup = max(50, IMPULSE_LENGTH + IMPULSE_SIGNAL_LENGTH + 20,
+                     EXHAUSTION_RSI_LENGTH + 20)
+        if len(candles) < warmup:
+            raise RuntimeError(f"Insufficient {timeframe} chart history for {symbol}: {len(candles)} candles")
+        if candle_is_stale(candles[-1], interval_ms):
+            raise RuntimeError(f"Latest closed {timeframe} chart candle is stale for {symbol}")
+        histories[timeframe] = candles
+
+    candles_1h_all = histories["1h"]
+    candles_30m_all = histories["30m"]
+    candles_15m_all = histories["15m"]
+    visible_1h = candles_1h_all[-50:]
+    visible_30m = candles_30m_all[-50:]
+    visible_15m = candles_15m_all[-50:]
+
+    impulse_series = {}
+    for timeframe, candles in (("1h", candles_1h_all),
+                               ("30m", candles_30m_all),
+                               ("15m", candles_15m_all)):
+        md_all, signal_all = impulse_macd_series(candles)
+        md, signal = md_all[-50:], signal_all[-50:]
+        if len(md) != 50 or len(signal) != 50 or any(v is None for v in md) or any(v is None for v in signal):
+            raise RuntimeError(f"Could not calculate 50 complete {timeframe} Impulse MACD points for {symbol}")
+        impulse_series[timeframe] = (md, signal)
+
+    rsi_all = rsi_values([c.close for c in candles_1h_all], EXHAUSTION_RSI_LENGTH)
+    valid_rsi = [float(value) for value in rsi_all if value is not None]
+    rsi_ema_valid = ema(valid_rsi, 9)
+    rsi_signal_all: list[float | None] = [None] * (len(rsi_all) - len(valid_rsi)) + rsi_ema_valid
+    rsi_visible = rsi_all[-50:]
+    rsi_signal_visible = rsi_signal_all[-50:]
+    if (len(rsi_visible) != 50 or any(v is None for v in rsi_visible)
+            or any(v is None for v in rsi_signal_visible)):
+        raise RuntimeError(f"Could not calculate 50 complete 1h RSI and signal points for {symbol}")
+
     plt.rcParams.update({"font.size": 9, "axes.grid": True, "grid.alpha": 0.22})
-    fig, (price_ax, macd_ax) = plt.subplots(2, 1, figsize=(13, 8), sharex=True,
-        gridspec_kw={"height_ratios": [3, 1.25]}, constrained_layout=True)
-    _draw_candles(price_ax, candles)
-    box_count = _draw_smc_boxes_10_3(price_ax, candles_all, len(candles_all)-50, 50)
-    price_ax.set_title(f"{symbol} | 1-hour | Last 50 closed candles | LuxAlgo Internal + Swing OBs ({box_count})", fontsize=13, weight="bold")
+    fig, axes = plt.subplots(
+        5, 1, figsize=(14, 17), sharex=False,
+        gridspec_kw={"height_ratios": [3.8, 1.35, 1.35, 1.35, 1.35]},
+        constrained_layout=True,
+    )
+    price_ax, impulse_1h_ax, rsi_ax, impulse_30m_ax, impulse_15m_ax = axes
+    x = list(range(50))
+
+    _draw_candles(price_ax, visible_1h)
+    smc_count = _draw_15m_smc_boxes_on_1h(price_ax, candles_15m_all, visible_1h)
+    direction_label = f" | SIGNAL {signal_direction}" if signal_direction in ("BUY", "SELL") else ""
+    price_ax.set_title(
+        f"{symbol} | 1H PRICE + 15M SMC INTERNAL/SWING ORDER BLOCKS ({smc_count}){direction_label} | 50 CLOSED CANDLES",
+        fontsize=12, weight="bold")
     price_ax.set_ylabel("Price")
     price_ax.grid(True, alpha=0.2)
-    x = list(range(50))
-    macd_ax.plot(x, md, color="#2962FF", linewidth=1.5, label="MD", zorder=2)
-    macd_ax.plot(x, [float(v) for v in sig], color="#FF6D00", linewidth=1.5, label="Signal", zorder=2)
-    _draw_impulse_neutral_zones(macd_ax, md, sig)
-    chart_offset = len(candles_all) - 50
-    chart_markers = [
-        (index - chart_offset, direction)
-        for index, direction in impulse_macd_transition_markers(md_all, sig_all)
-        if chart_offset <= index < chart_offset + 50
-    ]
-    for marker_direction, marker, marker_color in (
-        ("BUY", "^", "#00C853"), ("SELL", "v", "#D50000")
-    ):
-        selected = [(index, md[index]) for index, direction in chart_markers
-                    if direction == marker_direction]
-        if selected:
-            macd_ax.scatter(
-                [item[0] for item in selected], [item[1] for item in selected],
-                marker=marker, color=marker_color, s=75, zorder=5,
-                label=f"{marker_direction} direction change",
-            )
-    macd_ax.axhline(0, color="#888888", linewidth=0.8, alpha=0.8)
-    macd_ax.set_ylabel("Impulse MD")
-    macd_ax.legend(loc="upper left", ncol=2, frameon=False)
-    _format_chart_time_axis(macd_ax, candles)
+    _format_chart_time_axis(price_ax, visible_1h)
+
+    for ax, timeframe in ((impulse_1h_ax, "1h"),
+                          (impulse_30m_ax, "30m"),
+                          (impulse_15m_ax, "15m")):
+        md, signal = impulse_series[timeframe]
+        ax.plot(x, md, color="#2962FF", linewidth=1.45, label=f"Impulse MD ({timeframe})")
+        ax.plot(x, [float(v) for v in signal], color="#FF6D00", linewidth=1.4, label="Impulse Signal")
+        _draw_impulse_neutral_zones(ax, md, signal)
+        ax.axhline(0, color="#888888", linewidth=0.8, alpha=0.8)
+        ax.set_ylabel("Impulse")
+        ax.legend(loc="upper left", ncol=2, frameon=False)
+        candles_for_tf = histories[timeframe][-50:]
+        _format_chart_time_axis(ax, candles_for_tf)
+
+    rsi_ax.plot(x, [float(v) for v in rsi_visible], color="#7E57C2",
+                linewidth=1.55, label="RSI (14) — 1h")
+    rsi_ax.plot(x, [float(v) for v in rsi_signal_visible], color="#FBC02D",
+                linewidth=1.45, label="RSI Signal (EMA 9)")
+    rsi_ax.axhline(70, color="#EF5350", linestyle="--", linewidth=0.8, alpha=0.8)
+    rsi_ax.axhline(50, color="#888888", linestyle=":", linewidth=0.8, alpha=0.8)
+    rsi_ax.axhline(30, color="#26A69A", linestyle="--", linewidth=0.8, alpha=0.8)
+    rsi_ax.set_ylim(0, 100)
+    rsi_ax.set_ylabel("RSI")
+    rsi_ax.set_title("1H RSI (14) + RSI SIGNAL (EMA 9)", loc="left", fontsize=9)
+    rsi_ax.legend(loc="upper left", ncol=2, frameon=False)
+    _format_chart_time_axis(rsi_ax, visible_1h)
+
     path = str(Path(output_dir) / filename)
-    fig.savefig(path, dpi=120, bbox_inches="tight")
+    fig.savefig(path, dpi=140, bbox_inches="tight")
     plt.close(fig)
     return path
 
@@ -3541,37 +3634,26 @@ def run(manual_report: bool = False) -> int:
     try:
         with tempfile.TemporaryDirectory(prefix="scanner797_charts_") as chart_dir:
             images: list[tuple[str,str]] = []
-            # Both BTC status charts are mandatory. In particular, never send a
-            # report that omits the always-required 50-candle BTC 30m + Impulse chart.
-            # Send that required chart first, followed by the BTC 1h RSI chart.
-            try:
-                btc_pair = create_btc_chart_images(btc_symbol, chart_dir)
-                images.extend([
-                    (btc_pair[0], "BTC | 30m | 50 closed candles + Impulse MACD"),
-                    (btc_pair[1], "BTC | 1h | 50 closed candles + RSI"),
-                ])
-            except Exception as exc:
-                # BTC is informational only; its chart failure cannot suppress other symbols.
-                LOG.warning("BTC status charts unavailable; continuing with signal charts: %s", exc)
-            # XAUT is a permanent monitored instrument and gets its own 1h chart each report.
-            try:
-                xaut_path = create_symbol_1h_chart(XAUT_SYMBOL, chart_dir, "xaut_1h_impulse_macd.png")
-                images.append((xaut_path, "XAUT | 1h | 50 closed candles + Impulse MACD"))
-            except Exception as exc:
-                LOG.warning("XAUT status chart unavailable; other symbols continue: %s", exc)
-            for item in ordered:
-                if item["symbol"] in {btc_symbol, XAUT_SYMBOL}:
-                    # Permanent-asset status charts also represent their final signals.
-                    continue
+            # One identical five-panel composite for permanent BTC/XAUT status
+            # and every signal symbol. The 1h price pane carries projected 15m SMC OBs.
+            signal_by_symbol = {str(item["symbol"]).upper(): str(item.get("direction", "")).upper()
+                                for item in ordered}
+            chart_symbols = [btc_symbol, XAUT_SYMBOL]
+            chart_symbols.extend(str(item["symbol"]).upper() for item in ordered
+                                 if str(item["symbol"]).upper() not in {btc_symbol.upper(), XAUT_SYMBOL})
+            for chart_symbol in dict.fromkeys(chart_symbols):
+                direction = signal_by_symbol.get(chart_symbol.upper())
                 try:
-                    path = create_symbol_1h_chart(item["symbol"], chart_dir,
-                        f"{item['symbol'].replace('/','_')}_1h_impulse_macd.png")
-                    images.append((path, f"{item['symbol']} | 1h | 50 closed candles + Impulse MACD"))
+                    safe_name = chart_symbol.replace("/", "_").replace(":", "_")
+                    path = create_composite_symbol_chart(
+                        chart_symbol, chart_dir, f"{safe_name}_five_panel.png", direction)
+                    caption = (f"{chart_symbol} | 1h Price + 15m SMC | 1h RSI | 1h/30m/15m Impulse MACD"
+                               + (f" | {direction}" if direction in ("BUY", "SELL") else ""))
+                    images.append((path, caption))
                 except Exception as exc:
-                    # A failed chart for one signal must not suppress the report
-                    # or the charts for other valid signals in this cycle.
-                    LOG.warning("Signal chart skipped for %s; continuing report: %s",
-                                item["symbol"], exc)
+                    # A failed chart for one symbol never suppresses other assets/signals.
+                    LOG.warning("Five-panel chart skipped for %s; continuing report: %s",
+                                chart_symbol, exc)
             # Last-moment authorization check: report preparation and chart rendering
             # can take long enough for the SMC window or its direction to change.
             delivery_gate = _load_smc_gate()
