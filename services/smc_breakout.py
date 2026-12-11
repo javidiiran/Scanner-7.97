@@ -1204,7 +1204,7 @@ def _run_btc_smc_breakout_engine(
     ratings_symbols = [
         BTC_SYMBOL,
         XAUT_SYMBOL,
-        *[event["symbol"] for event in altcoin_events[:10]],
+        *[event["symbol"] for event in altcoin_events],
     ]
     try:
         ratings_by_symbol = _build_smc_technical_ratings(ratings_symbols)
