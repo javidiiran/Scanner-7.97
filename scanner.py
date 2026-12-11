@@ -3212,6 +3212,17 @@ def run(manual_report: bool = False) -> int:
     # Use a separate visibility marker so the one-time status report is resent
     # once after changing delivery order; preserve the older state marker.
     initial_status_report_sent = scanner_state.get("initial_status_report_visible_sent") is True
+    if not latest_gate["active"]:
+        scanner_state["signal_cooldowns_until"] = cooldowns
+        scanner_state["pending_sqzmom15"] = pending15
+        scanner_state["pending_rsi_fatigue"] = pending_rsi
+        scanner_state["pending_final_impulse5"] = pending_final
+        scanner_state["pending_final_impulse1m"] = pending_final_1m
+        scanner_state["pending_technical_ratings"] = pending_technical_ratings
+        scanner_state["last_initial_sqzmom5_candle"] = last_initial
+        save_state(state)
+        LOG.info("SMC window expired during the scan; suppressing the entire 7.97 report.")
+        return 0
     if not _should_send_report(final_signals, initial_status_report_sent, manual_report):
         scanner_state["signal_cooldowns_until"] = cooldowns
         scanner_state["pending_sqzmom15"] = pending15
@@ -3518,7 +3529,19 @@ def run(manual_report: bool = False) -> int:
 # Small self-tests: run with `python scanner.py --self-test`.
 # ---------------------------------------------------------------------------
 def _self_test() -> None:
-    global STATE_PATH
+    global STATE_PATH, SMC_GATE_PATH
+    original_gate_path = SMC_GATE_PATH
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            SMC_GATE_PATH = Path(directory) / "smc_state.json"
+            SMC_GATE_PATH.write_text(json.dumps({"smc":{"last_reported_direction":"BUY","scanner797_active_until_ms":2000}}), encoding="utf-8")
+            assert _load_smc_gate(1000)["direction"] == "BUY"
+            assert not _load_smc_gate(2000)["active"]
+            queues = [{"A":{"direction":"BUY"},"B":{"direction":"SELL"}}]
+            assert _purge_opposite_pending_directions(queues,"BUY") == 1
+            assert list(queues[0]) == ["A"]
+    finally:
+        SMC_GATE_PATH = original_gate_path
     assert _sqzmom_15m_confirms(1.0, 1.5, "BUY")
     assert not _sqzmom_15m_confirms(1.5, 1.0, "BUY")
     assert _sqzmom_15m_confirms(-1.0, -1.5, "SELL")
