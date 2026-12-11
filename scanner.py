@@ -4065,25 +4065,25 @@ def _self_test() -> None:
     # exactly the latest four closed bars. It must turn from opposite slope
     # into the signal direction on the newest segment.
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [4,3,2,3,0,0], zero_signal, "BUY",
+        test_candles, [0,0,4,3,2,3], zero_signal, "BUY",
         2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) == 6 * INTERVAL_1M_MS
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [2,3,4,3,0,0], zero_signal, "SELL",
+        test_candles, [0,0,2,3,4,3], zero_signal, "SELL",
         2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) == 6 * INTERVAL_1M_MS
     # A line that is already aligned, or turns before the newest segment, fails.
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [1,2,3,4,5,6], zero_signal, "BUY",
+        test_candles, [0,0,1,2,3,4], zero_signal, "BUY",
         2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) is None
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [4,3,4,5,6,7], zero_signal, "BUY",
+        test_candles, [0,0,4,3,4,5], zero_signal, "BUY",
         2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) is None
     # The four-bar pattern must begin after the candidate entered this gate.
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [4,3,2,3,4,5], zero_signal, "BUY",
+        test_candles, [0,0,4,3,2,3], zero_signal, "BUY",
         3 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) is None
     assert _impulse_1m_direction_confirmation_time(
