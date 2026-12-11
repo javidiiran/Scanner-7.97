@@ -2587,7 +2587,10 @@ def _downstream_filters(bundle: dict[str, Any], direction: str) -> tuple[bool, d
         "adx_blocked": False, "impulse_1h_blocked": False, "exhaustion_blocked": False,
     }
     # Market regime/phase is informational only and never rejects a signal.
-    if _adx_gate_blocks_signal(a5s, a15s, {}):
+    if hourly_trend_exhaustion_blocks_signal(c1h, direction):
+        metrics["hourly_exhaustion_blocked"] = True
+        return False, metrics
+    if _adx_gate_blocks_signal(a5s, a15s, phase):
         metrics["adx_blocked"] = True
         return False, metrics
     if impulse != direction:
@@ -2755,7 +2758,9 @@ def _find_recent_sqzmom_turn(
     """Find the newest matching 5m valley/peak among closed candles before a new SMC window."""
     if allowed_direction not in ("BUY","SELL") or lookback <= 0:
         return None
-    eligible=[i for i,stamp in enumerate(candle_times) if int(stamp)<int(trigger_ms)]
+    # fetch_candles() returns closed candles only; include the latest closed
+    # candle available at activation, then inspect the six most recent bars.
+    eligible=list(range(len(candle_times)))
     for index in reversed(eligible[-lookback:]):
         if index < 2:
             continue
@@ -2953,9 +2958,18 @@ def run(manual_report: bool = False) -> int:
     # closed 5m candles immediately preceding that alert for an initial SQZMOM turn.
     if trigger_ms > 0 and trigger_ms != last_smc_backfill_trigger_ms:
         backfilled = 0
+        completed = scanner_state.setdefault("smc_backfill_completed_symbols", {})
+        trigger_key = str(trigger_ms)
+        completed_symbols = set(completed.get(trigger_key, []))
         for symbol, data in bundles.items():
-            if symbol not in signal_symbols or data.get("reason") != "ok":
+            if symbol not in signal_symbols or symbol in completed_symbols:
                 continue
+            # Mandatory first gate: the latest CLOSED 15m SQZMOM candle must
+            # have the allowed LazyBear color before any 5m history is inspected.
+            if data.get("reason") != "ok":
+                continue  # transient failures remain eligible for retry
+            if not _sqzmom_15m_color_confirms(data.get("sqz15_color"), allowed_direction):
+                continue  # retry when a new closed 15m candle becomes available
             c5 = data.get("c5") or []
             if not c5:
                 continue
@@ -2963,29 +2977,34 @@ def run(manual_report: bool = False) -> int:
                 sqzmom_histogram(c5), [int(c.time) for c in c5],
                 allowed_direction, trigger_ms, lookback=6
             )
-            if historical_turn is None:
-                continue
-            direction, pattern, candle_time = historical_turn
-            if not _sqzmom_15m_color_confirms(data.get("sqz15_color"), direction):
-                continue
-            live_same_direction = _has_live_pending_direction(
-                pending15, pending_rsi, symbol, direction, now_ms
-            )
-            if not live_same_direction:
-                pending_rsi.pop(symbol, None)
-                pending15[symbol] = {
-                    "direction":direction, "created_at":now_ms,
-                    "expires_at":now_ms + PENDING_15M_MS,
-                    "initial_5m_candle_time":candle_time,
-                    "sqzmom5_pattern":pattern, "sqzmom5_color":"BACKFILLED",
-                    "smc_backfill":True,
-                }
-                backfilled += 1
-        scanner_state["last_smc_backfill_trigger_ms"] = trigger_ms
+            if historical_turn is not None:
+                direction, pattern, candle_time = historical_turn
+                live_same_direction = _has_live_pending_direction(
+                    pending15, pending_rsi, symbol, direction, now_ms
+                )
+                if not live_same_direction:
+                    pending_rsi.pop(symbol, None)
+                    pending15[symbol] = {
+                        "direction":direction, "created_at":now_ms,
+                        "expires_at":now_ms + PENDING_15M_MS,
+                        "initial_5m_candle_time":candle_time,
+                        "sqzmom5_pattern":pattern, "sqzmom5_color":"BACKFILLED",
+                        "smc_backfill":True,
+                    }
+                    backfilled += 1
+            # A successfully evaluated symbol is complete even if no 5m turn
+            # was found. Symbols with transient data errors are retried.
+            completed_symbols.add(symbol)
+        completed[trigger_key] = sorted(completed_symbols)
+        for old_key in sorted(completed, key=lambda value: int(value))[:-2]:
+            completed.pop(old_key, None)
+        all_symbols_done = signal_symbols.issubset(completed_symbols)
+        if all_symbols_done:
+            scanner_state["last_smc_backfill_trigger_ms"] = trigger_ms
         LOG.info(
-            "SMC-window SQZMOM backfill completed: trigger=%d lookback=6 closed 5m candles; "
-            "direction=%s candidates=%d",
-            trigger_ms, allowed_direction, backfilled,
+            "SMC-window SQZMOM backfill progress: trigger=%d; 15m color prefilter first; "
+            "six latest closed 5m candles; direction=%s candidates=%d completed=%d/%d",
+            trigger_ms, allowed_direction, backfilled, len(completed_symbols), len(signal_symbols),
         )
 
     # 1) A 5m SQZMOM event is admitted only once per newly closed 5m candle.
@@ -2993,6 +3012,10 @@ def run(manual_report: bool = False) -> int:
         if symbol not in signal_symbols:
             continue
         if data.get("reason") != "ok":
+            continue
+        # Apply the mandatory latest-closed-15m SQZMOM color prefilter before
+        # reading/admitting any 5m SQZMOM event for this symbol.
+        if not _sqzmom_15m_color_confirms(data.get("sqz15_color"), allowed_direction):
             continue
         direction, pattern, last_color = data["sqz5"]
         candle_time = int(data["c5"][-1].time)
@@ -3362,7 +3385,9 @@ def run(manual_report: bool = False) -> int:
     for item in final_signals:
         item["market_type"] = market_types.get(str(item.get("symbol", "")).upper(),
                                                market_type_for_symbol(item.get("symbol", "")))
-    ordered = _ordered_signals(final_signals)
+    # Collect per-symbol snapshots first; daily-change sorting must run only
+    # after change24h has been populated for every confirmed signal.
+    ordered = list(final_signals)
     # Always collect the six-timeframe report-only indicators for every confirmed signal,
     # including when the report was requested manually. These values never gate signals.
     for item in ordered:
@@ -3398,6 +3423,9 @@ def run(manual_report: bool = False) -> int:
         item["report_trend_label"] = has_recent_aligned_hourly_macd_crossover(
             hourly_candles or [], str(item.get("direction", "")).upper()
         )
+    # BUY: positive strongest to zero, then negative nearest zero outward.
+    # SELL: negative strongest to zero, then positive nearest zero outward.
+    ordered = _ordered_signals(final_signals)
     # Persist confirmed signals after report snapshots are attached. Historical records
     # lacking snapshots stay N/A; current values are never backfilled into old signals.
     _append_confirmed_signals_to_daily_history(scanner_state, final_signals, today_tehran)
