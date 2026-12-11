@@ -3693,14 +3693,19 @@ def _self_test() -> None:
             assert _smc_gate_allows_signals({"active":True,"direction":"SELL"}, [])
     finally:
         SMC_GATE_PATH = original_gate_path
-    # Backfill examines no more than six closed candles strictly before the SMC trigger.
+    # Backfill examines the six latest closed candles available at activation,
+    # including the latest closed candle rather than excluding it by trigger time.
     hist=[None,None,3.0,2.0,1.0,2.0,3.0,4.0,3.0,2.0,3.0]
     stamps=[i*SQZ_INTERVAL_MS for i in range(len(hist))]
     assert _find_recent_sqzmom_turn(hist,stamps,"BUY",7*SQZ_INTERVAL_MS,lookback=6) == (
-        "BUY",["DOWN","VALLEY","UP"],5*SQZ_INTERVAL_MS
+        "BUY",["DOWN","VALLEY","UP"],10*SQZ_INTERVAL_MS
     )
-    assert _find_recent_sqzmom_turn(hist,stamps,"SELL",7*SQZ_INTERVAL_MS,lookback=6) is None
-    assert _find_recent_sqzmom_turn(hist,stamps,"BUY",4*SQZ_INTERVAL_MS,lookback=1) is None
+    assert _find_recent_sqzmom_turn(hist,stamps,"SELL",7*SQZ_INTERVAL_MS,lookback=6) == (
+        "SELL",["UP","PEAK","DOWN"],8*SQZ_INTERVAL_MS
+    )
+    assert _find_recent_sqzmom_turn(hist,stamps,"BUY",4*SQZ_INTERVAL_MS,lookback=1) == (
+        "BUY",["DOWN","VALLEY","UP"],10*SQZ_INTERVAL_MS
+    )
     assert _sqzmom_15m_color_confirms("DARK_RED", "BUY")
     assert _sqzmom_15m_color_confirms("LIGHT_GREEN", "BUY")
     assert not _sqzmom_15m_color_confirms("DARK_GREEN", "BUY")
@@ -3841,6 +3846,22 @@ def _self_test() -> None:
     ], "BUY")
     assert ordered_test == ordered_test_opposite_btc
     assert ordered_test[0]["direction"] == "BUY"
+    buy_order = _ordered_signals([
+        {"symbol":"A","direction":"BUY","change24h":-4.0},
+        {"symbol":"B","direction":"BUY","change24h":8.0},
+        {"symbol":"C","direction":"BUY","change24h":0.0},
+        {"symbol":"D","direction":"BUY","change24h":2.0},
+        {"symbol":"E","direction":"BUY","change24h":-0.5},
+    ])
+    assert [item["change24h"] for item in buy_order] == [8.0,2.0,0.0,-0.5,-4.0]
+    sell_order = _ordered_signals([
+        {"symbol":"A","direction":"SELL","change24h":4.0},
+        {"symbol":"B","direction":"SELL","change24h":-8.0},
+        {"symbol":"C","direction":"SELL","change24h":0.0},
+        {"symbol":"D","direction":"SELL","change24h":-2.0},
+        {"symbol":"E","direction":"SELL","change24h":0.5},
+    ])
+    assert [item["change24h"] for item in sell_order] == [-8.0,-2.0,0.0,0.5,4.0]
     # 15m confirmation and RSI queues have separate state namespaces and expiries.
     st = {"pending_sqzmom15":{"ETH":{"expires_at":test_now+PENDING_15M_MS}},
           "pending_rsi_fatigue":{"BTC":{"expires_at":test_now+PENDING_RSI_MS}}}
