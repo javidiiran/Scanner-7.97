@@ -4072,6 +4072,15 @@ def _self_test() -> None:
         test_candles, [0,0,2,3,4,3], zero_signal, "SELL",
         2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) == 6 * INTERVAL_1M_MS
+    # The trigger uses histogram tips (MD minus Signal), not the MD line alone.
+    assert _impulse_1m_direction_confirmation_time(
+        test_candles, [10,10,10,10,10,10], [10,10,6,7,8,7], "BUY",
+        2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
+    ) == 6 * INTERVAL_1M_MS
+    assert _impulse_1m_direction_confirmation_time(
+        test_candles, [10,10,10,10,10,10], [10,10,8,7,6,7], "SELL",
+        2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
+    ) == 6 * INTERVAL_1M_MS
     # A line that is already aligned, or turns before the newest segment, fails.
     assert _impulse_1m_direction_confirmation_time(
         test_candles, [0,0,1,2,3,4], zero_signal, "BUY",
