@@ -587,6 +587,29 @@ if __name__ == "__main__":
         assert "scanner797_manual_report" in TelegramScanControl._handle_update.__code__.co_consts
         assert any(isinstance(value, str) and "23:50 Tehran daily report is due" in value for value in _queue_scheduled_daily_report.__code__.co_consts)
         assert "last_automatic_daily_report_date_tehran" in _mark_daily_report_sent.__code__.co_consts
+        # The 23:50 Tehran exception must queue a report-only request exactly
+        # at/after the cutoff, including while normal scanning is paused.
+        original_clock, original_sent_check = _tehran_today_and_minute, _daily_report_already_sent
+        try:
+            class FakeScheduledControl:
+                def __init__(self):
+                    self.scheduled_daily_report_date = None
+                    self.manual_report_requested = threading.Event()
+            fake_control = FakeScheduledControl()
+            _tehran_today_and_minute = lambda: ("2026-12-11", 23 * 60 + 49)
+            _daily_report_already_sent = lambda report_date: False
+            _queue_scheduled_daily_report(fake_control)
+            assert not fake_control.manual_report_requested.is_set()
+            _tehran_today_and_minute = lambda: ("2026-12-11", 23 * 60 + 50)
+            _queue_scheduled_daily_report(fake_control)
+            assert fake_control.manual_report_requested.is_set()
+            assert fake_control.scheduled_daily_report_date == "2026-12-11"
+            fake_control.manual_report_requested.clear()
+            _daily_report_already_sent = lambda report_date: True
+            _queue_scheduled_daily_report(fake_control)
+            assert not fake_control.manual_report_requested.is_set()
+        finally:
+            _tehran_today_and_minute, _daily_report_already_sent = original_clock, original_sent_check
         assert "scanner797_clear_daily_signals" in TelegramScanControl._handle_update.__code__.co_consts
         assert "scanner797_clear_daily_signals" in TelegramScanControl.send_panel.__code__.co_consts
         original_state_path, original_lock_path = STATE_PATH, STATE_PATH.with_suffix(".lock")
