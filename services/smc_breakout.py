@@ -538,8 +538,10 @@ def _create_smc_50_candle_chart(
     boxes: list[tuple[str, OrderBlock]],
     direction: str,
     impulse_candles: Optional[list[dict]] = None,
+    impulse_15m_candles: Optional[list[dict]] = None,
+    impulse_5m_candles: Optional[list[dict]] = None,
 ) -> str:
-    """Render the latest 50 closed 15m candles with currently valid SMC OBs."""
+    """Render one standard five-panel 1h/15m/5m chart with 15m SMC boxes."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -551,12 +553,12 @@ def _create_smc_50_candle_chart(
     if len(visible) < visible_count:
         raise ValueError(f"{symbol}: fewer than 50 closed candles for SMC chart")
 
-    fig, (ax, impulse_ax) = plt.subplots(
-        2, 1,
-        figsize=(13, 9),
-        dpi=130,
-        gridspec_kw={"height_ratios": [3, 1]},
+    fig, axes = plt.subplots(
+        5, 1, figsize=(14, 19), dpi=140,
+        gridspec_kw={"height_ratios": [3.8, 1.3, 1.3, 1.3, 1.3]},
+        constrained_layout=True,
     )
+    ax, impulse_1h_ax, rsi_ax, impulse_15m_ax, impulse_5m_ax = axes
     try:
         for x, candle in enumerate(visible):
             rising = candle.close >= candle.open
@@ -654,59 +656,87 @@ def _create_smc_50_candle_chart(
         ax.set_ylabel("Price")
         ax.grid(True, alpha=0.22)
 
-        # The lower panel is visual-only LazyBear Impulse MACD on closed 1h candles.
-        if impulse_candles and len(impulse_candles) >= 43:
-            highs = [float(item["high"]) for item in impulse_candles]
-            lows = [float(item["low"]) for item in impulse_candles]
-            closes = [float(item["close"]) for item in impulse_candles]
+        def _draw_impulse_panel(panel_ax, source_candles, timeframe):
+            if not source_candles or len(source_candles) < 43:
+                panel_ax.text(0.5, 0.5, f"Impulse MACD {timeframe} unavailable",
+                              ha="center", va="center", transform=panel_ax.transAxes)
+                panel_ax.set_axis_off()
+                return
+            highs = [float(item["high"]) for item in source_candles]
+            lows = [float(item["low"]) for item in source_candles]
+            closes = [float(item["close"]) for item in source_candles]
             md, signal_line, histogram = calculate_impulse_macd(
-                highs=highs,
-                lows=lows,
-                closes=closes,
-                length_ma=34,
-                length_signal=9,
+                highs=highs, lows=lows, closes=closes,
+                length_ma=34, length_signal=9,
             )
-            impulse_start = max(0, len(impulse_candles) - 100)
-            impulse_x = list(range(impulse_start, len(impulse_candles)))
-            visible_md = md[impulse_start:]
-            visible_signal = signal_line[impulse_start:]
-            visible_histogram = histogram[impulse_start:]
-            impulse_ax.bar(
-                impulse_x,
-                visible_histogram,
-                width=0.65,
-                alpha=0.35,
-                label="Impulse Histogram",
-            )
-            impulse_ax.plot(
-                impulse_x,
-                visible_md,
-                linewidth=1.5,
-                label="Impulse MD",
-            )
-            impulse_ax.plot(
-                impulse_x,
-                visible_signal,
-                linewidth=1.3,
-                label="Impulse Signal",
-            )
-            impulse_ax.axhline(0, linewidth=0.8, alpha=0.6)
-            impulse_ax.set_title(f"{symbol} | Impulse MACD | 1h (visual only)")
-            impulse_ax.set_xlabel("Closed 1h candle index")
-            impulse_ax.set_ylabel("Impulse")
-            impulse_ax.grid(True, alpha=0.22)
-            impulse_ax.legend(loc="best")
-        else:
-            impulse_ax.text(
-                0.5, 0.5,
-                "Impulse MACD 1h unavailable",
-                ha="center", va="center",
-                transform=impulse_ax.transAxes,
-            )
-            impulse_ax.set_title(f"{symbol} | Impulse MACD | 1h (visual only)")
-            impulse_ax.set_axis_off()
+            first = max(0, len(source_candles) - 50)
+            xx = list(range(len(source_candles) - first))
+            visible_md = md[first:]
+            visible_signal = signal_line[first:]
+            visible_histogram = histogram[first:]
+            panel_ax.bar(xx, visible_histogram, width=0.65, alpha=0.35,
+                         label=f"Histogram ({timeframe})")
+            panel_ax.plot(xx, visible_md, linewidth=1.5, label=f"Impulse MD ({timeframe})")
+            panel_ax.plot(xx, visible_signal, linewidth=1.3, label="Impulse Signal")
+            panel_ax.axhline(0, linewidth=0.8, alpha=0.6)
+            panel_ax.set_title(f"Impulse MACD {timeframe} | MD + Signal", loc="left", fontsize=9)
+            panel_ax.set_ylabel("Impulse")
+            panel_ax.grid(True, alpha=0.22)
+            panel_ax.legend(loc="upper left", ncol=2, fontsize=8)
 
-        fig.tight_layout()
+        _draw_impulse_panel(impulse_1h_ax, impulse_candles, "1h")
+
+        # RSI 1h and its EMA(9) signal line, based on the same closed hourly candles.
+        if impulse_candles and len(impulse_candles) >= 30:
+            closes_1h = [float(item["close"]) for item in impulse_candles]
+            period = 14
+            changes = [closes_1h[i] - closes_1h[i - 1] for i in range(1, len(closes_1h))]
+            gains = [max(value, 0.0) for value in changes]
+            losses = [max(-value, 0.0) for value in changes]
+            rsi_all = [None] * len(closes_1h)
+            avg_gain = sum(gains[:period]) / period
+            avg_loss = sum(losses[:period]) / period
+            if len(closes_1h) > period:
+                rsi_all[period] = 100.0 if avg_loss == 0 else 100.0 - 100.0 / (1.0 + avg_gain / avg_loss)
+                for i in range(period + 1, len(closes_1h)):
+                    avg_gain = (avg_gain * (period - 1) + gains[i - 1]) / period
+                    avg_loss = (avg_loss * (period - 1) + losses[i - 1]) / period
+                    rsi_all[i] = 100.0 if avg_loss == 0 else 100.0 - 100.0 / (1.0 + avg_gain / avg_loss)
+            valid = [float(value) for value in rsi_all if value is not None]
+            signal_valid = []
+            if valid:
+                alpha = 2.0 / 10.0
+                current = valid[0]
+                for value in valid:
+                    current = alpha * value + (1.0 - alpha) * current
+                    signal_valid.append(current)
+            rsi_signal_all = [None] * (len(rsi_all) - len(valid)) + signal_valid
+            first = max(0, len(closes_1h) - 50)
+            xx = list(range(len(closes_1h) - first))
+            rsi_visible = rsi_all[first:]
+            rsi_sig_visible = rsi_signal_all[first:]
+            if all(value is not None for value in rsi_visible + rsi_sig_visible):
+                rsi_ax.plot(xx, [float(v) for v in rsi_visible], linewidth=1.5, label="RSI (14)")
+                rsi_ax.plot(xx, [float(v) for v in rsi_sig_visible], linewidth=1.3, label="RSI Signal (EMA 9)")
+                rsi_ax.axhline(70, linestyle="--", linewidth=0.8, alpha=0.7)
+                rsi_ax.axhline(50, linestyle=":", linewidth=0.8, alpha=0.6)
+                rsi_ax.axhline(30, linestyle="--", linewidth=0.8, alpha=0.7)
+                rsi_ax.set_ylim(0, 100)
+                rsi_ax.set_ylabel("RSI")
+                rsi_ax.set_title("RSI 1h (14) + Signal EMA(9)", loc="left", fontsize=9)
+                rsi_ax.grid(True, alpha=0.22)
+                rsi_ax.legend(loc="upper left", ncol=2, fontsize=8)
+            else:
+                rsi_ax.text(0.5, 0.5, "RSI 1h unavailable", ha="center", va="center",
+                            transform=rsi_ax.transAxes)
+                rsi_ax.set_axis_off()
+        else:
+            rsi_ax.text(0.5, 0.5, "RSI 1h unavailable", ha="center", va="center",
+                        transform=rsi_ax.transAxes)
+            rsi_ax.set_axis_off()
+
+        _draw_impulse_panel(impulse_15m_ax, impulse_15m_candles, "15m")
+        _draw_impulse_panel(impulse_5m_ax, impulse_5m_candles, "5m")
 
         descriptor, path = tempfile.mkstemp(prefix="scanner1_smc_50c_", suffix=".png")
         os.close(descriptor)
@@ -1186,10 +1216,13 @@ def _run_btc_smc_breakout_engine(
         chart_boxes = event.pop("_chart_boxes", [])
         try:
             impulse_candles = get_candles(
-                symbol=event["symbol"],
-                timeframe="1h",
-                limit=300,
-                closed_only=True,
+                symbol=event["symbol"], timeframe="1h", limit=300, closed_only=True,
+            )
+            impulse_15m_candles = get_candles(
+                symbol=event["symbol"], timeframe="15m", limit=300, closed_only=True,
+            )
+            impulse_5m_candles = get_candles(
+                symbol=event["symbol"], timeframe="5m", limit=300, closed_only=True,
             )
             event["chart_path"] = _create_smc_50_candle_chart(
                 symbol=event["symbol"],
@@ -1197,6 +1230,8 @@ def _run_btc_smc_breakout_engine(
                 boxes=chart_boxes,
                 direction=event["direction"],
                 impulse_candles=impulse_candles,
+                impulse_15m_candles=impulse_15m_candles,
+                impulse_5m_candles=impulse_5m_candles,
             )
         except Exception:
             LOG.exception(
@@ -1235,7 +1270,7 @@ def _run_btc_smc_breakout_engine(
                 f"گزارش SMC شماره {digits} | "
                 f"{'🟢' if event['direction'] == 'BUY' else '🔴'} "
                 f"{event['direction']} | {event['symbol']} | "
-                "SMC OB | 15m | 50 candles + Impulse MACD 1h"
+                "SMC 15m boxes on 1h price | 1h RSI | Impulse MACD 1h/15m/5m"
             ),
         }
         for event in chart_events
