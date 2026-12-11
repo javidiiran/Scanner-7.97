@@ -899,7 +899,7 @@ def _build_alert_message(
         "",
         f"📋 همه ارزهای دارای شکست SMC هم‌جهت با BTC در سه کندل بسته‌شده اخیر ({len(altcoin_events)} نماد)",
         "فیلتر تغییر روزانه مثبت/منفی وجود ندارد؛ همه شکست‌های معتبر SMC گزارش می‌شوند.",
-        "ترتیب فهرست: بیشترین قدرمطلق تغییر روزانه تا کمترین؛ مثبت و منفی هر دو حضور دارند.",
+        "ترتیب فهرست: تغییر روزانه هم‌جهت با سیگنال از بیشترین تا صفر؛ سپس تغییر خلاف جهت از نزدیک صفر تا بیشترین مقدار خلاف جهت.",
     ]
 
     for index, event in enumerate(altcoin_events, start=1):
@@ -1054,8 +1054,9 @@ def _run_btc_smc_breakout_engine(
     candle. Once triggered, every other tradeable perpetual is checked for a
     first post-creation breakout in any of its latest three closed 15m candles.
     All events matching BTC breakout direction enter the unbounded report list,
-    regardless of positive or negative 24h change. Rank by absolute 24h change.
-    BTC plus the first five listed altcoins receive charts.
+    regardless of positive or negative 24h change. Rank signed 24h change from
+    strongest signal-aligned move to zero, then from near-zero opposite move
+    outward. BTC plus the first five listed altcoins receive charts.
     Every distinct BTC event is eligible immediately; event-id deduplication
     suppresses only a previously delivered event. There is no time cooldown.
     """
@@ -1134,12 +1135,15 @@ def _run_btc_smc_breakout_engine(
 
     # Do not filter SMC breakouts by the sign of 24h market movement.
     # Keep every altcoin whose SMC breakout matches BTC's breakout direction.
-    # Rank both positive and negative daily moves by absolute magnitude;
-    # missing daily-change values remain included at the end of the list.
+    # Sort signed daily change relative to the BTC signal: strongest aligned
+    # move first down to zero, then opposite moves from near zero outward.
+    # Missing daily-change values remain included at the end of the list.
+    direction_sign = 1.0 if btc_event["direction"] == "BUY" else -1.0
     altcoin_events.sort(
         key=lambda item: (
             item.get("change24h") is None,
-            -abs(item["change24h"]) if item.get("change24h") is not None else 0.0,
+            -(direction_sign * item["change24h"])
+            if item.get("change24h") is not None else 0.0,
             item["symbol"],
         )
     )
