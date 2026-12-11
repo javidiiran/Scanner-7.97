@@ -2411,6 +2411,8 @@ def fetch_symbol_bundle(symbol: str) -> tuple[str, dict[str, Any]]:
         h1 = rsi_values([c.close for c in c1h], 14)
         rsi1h = float(h1[-1]) if h1 and h1[-1] is not None else None
         histogram15 = sqzmom_histogram(c15)
+        colors15 = histogram_colors(histogram15)
+        sqz15_color = colors15[-1] if colors15 else None
         sqz15_previous = histogram15[-2] if len(histogram15) >= 2 else None
         sqz15_latest = histogram15[-1] if histogram15 else None
         sqz15_slope = ("UP" if sqz15_previous is not None and sqz15_latest is not None and sqz15_latest > sqz15_previous
@@ -2420,6 +2422,7 @@ def fetch_symbol_bundle(symbol: str) -> tuple[str, dict[str, Any]]:
         return symbol, {"reason":"ok", "c5":c5, "c15":c15, "c30":c30, "c1h":c1h,
                         "rsi_1h":rsi1h, "sqz5":detect_sqzmom_signal(c5),
                         "sqz15_previous": sqz15_previous, "sqz15_latest": sqz15_latest,
+                        "sqz15_color": sqz15_color,
                         "sqz15_slope": sqz15_slope,
                         "macd_1h_direction": impulse1h,
                         "macd_15m_direction":impulse_macd_direction(c15) or "N/A",
@@ -2440,6 +2443,12 @@ def _sqzmom_15m_confirms(previous: float | None, latest: float | None, direction
     if not math.isfinite(previous_value) or not math.isfinite(latest_value):
         return False
     return latest_value > previous_value if direction == "BUY" else latest_value < previous_value
+
+
+def _sqzmom_15m_color_confirms(color: str | None, direction: str) -> bool:
+    """Directional LazyBear 15m colors: BUY=dark-red/light-green; SELL=dark-green/light-red."""
+    allowed = {"BUY": {"DARK_RED", "LIGHT_GREEN"}, "SELL": {"DARK_GREEN", "LIGHT_RED"}}
+    return direction in allowed and str(color or "").upper() in allowed[direction]
 
 
 def _impulse_15m_confirms(impulse_direction: str | None, signal_direction: str) -> bool:
@@ -2912,6 +2921,8 @@ def run(manual_report: bool = False) -> int:
             if historical_turn is None:
                 continue
             direction, pattern, candle_time = historical_turn
+            if not _sqzmom_15m_color_confirms(data.get("sqz15_color"), direction):
+                continue
             live_same_direction = _has_live_pending_direction(
                 pending15, pending_rsi, symbol, direction, now_ms
             )
@@ -3647,6 +3658,12 @@ def _self_test() -> None:
     )
     assert _find_recent_sqzmom_turn(hist,stamps,"SELL",7*SQZ_INTERVAL_MS,lookback=6) is None
     assert _find_recent_sqzmom_turn(hist,stamps,"BUY",4*SQZ_INTERVAL_MS,lookback=1) is None
+    assert _sqzmom_15m_color_confirms("DARK_RED", "BUY")
+    assert _sqzmom_15m_color_confirms("LIGHT_GREEN", "BUY")
+    assert not _sqzmom_15m_color_confirms("DARK_GREEN", "BUY")
+    assert _sqzmom_15m_color_confirms("DARK_GREEN", "SELL")
+    assert _sqzmom_15m_color_confirms("LIGHT_RED", "SELL")
+    assert not _sqzmom_15m_color_confirms("LIGHT_GREEN", "SELL")
     assert _sqzmom_15m_confirms(1.0, 1.5, "BUY")
     assert not _sqzmom_15m_confirms(1.5, 1.0, "BUY")
     assert _sqzmom_15m_confirms(-1.0, -1.5, "SELL")
