@@ -1225,12 +1225,16 @@ def _run_btc_smc_breakout_engine(
                         path,
                     )
 
-    # Record only the delivered event. No time-based cooldown is applied.
+    # Persist the delivered event and its 7.97 authorization atomically.
+    # This closes the crash window between SMC delivery and runner notification.
+    delivered_at_ms = int(time.time() * 1000)
     with state_lock:
         smc_state = state.setdefault("smc", {})
         last_alerted = smc_state.setdefault("last_alerted_event", {})
         last_alerted[BTC_SYMBOL] = btc_event["event_id"]
         smc_state["last_reported_direction"] = btc_event["direction"]
+        smc_state["scanner797_last_triggered_ms"] = delivered_at_ms
+        smc_state["scanner797_active_until_ms"] = delivered_at_ms + 60 * 60 * 1000
         save_state(state)
 
     LOG.info(
