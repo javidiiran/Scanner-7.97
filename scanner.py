@@ -1397,7 +1397,7 @@ def send_manual_daily_report() -> int:
                 current_prices[symbol] = None
                 LOG.warning("Manual report price lookup failed for %s: %s", symbol, exc)
     history_text = _daily_signal_history_text(history, current_prices)
-    count_match = re.search(r"تعداد:\\s*(\\d+)", history_text)
+    count_match = re.search(r"تعداد:\s*(\d+)", history_text)
     reported_count = int(count_match.group(1)) if count_match else (0 if "هنوز سیگنالی" in history_text else -1)
     if reported_count != len(expected_keys):
         LOG.error(
@@ -1410,7 +1410,7 @@ def send_manual_daily_report() -> int:
         "",
         history_text,
     ]
-    delivered = send_telegram("\\n".join(lines))
+    delivered = send_telegram("\n".join(lines))
     if not delivered:
         LOG.error("Manual daily report delivery was not confirmed; daily history will NOT be cleared.")
         return 1
