@@ -897,13 +897,9 @@ def _build_alert_message(
         f"زمان تشکیل باکس: {_format_utc(btc_event['creation_time'])}",
         f"زمان کندل شکست: {_format_utc(btc_event['candle_time'])}",
         "",
-        f"📋 ارزهای دارای شکست SMC هم‌جهت با BTC در سه کندل بسته‌شده اخیر ({len(altcoin_events)} نماد)",
-        (
-            "فیلتر فهرست: فقط تغییر روزانه هم‌جهت با سیگنال؛ "
-            + ("رشد مثبت" if is_buy else "افت منفی")
-            + "، مرتب‌شده از بیشترین شدت به کمترین"
-        ),
-        "🟢 BUY: تغییر روزانه مثبت | 🔴 SELL: تغییر روزانه منفی",
+        f"📋 همه ارزهای دارای شکست SMC هم‌جهت با BTC در سه کندل بسته‌شده اخیر ({len(altcoin_events)} نماد)",
+        "فیلتر تغییر روزانه مثبت/منفی وجود ندارد؛ همه شکست‌های معتبر SMC گزارش می‌شوند.",
+        "ترتیب فهرست: بیشترین قدرمطلق تغییر روزانه تا کمترین؛ مثبت و منفی هر دو حضور دارند.",
     ]
 
     for index, event in enumerate(altcoin_events, start=1):
@@ -916,7 +912,7 @@ def _build_alert_message(
         )
 
     if not altcoin_events:
-        lines.append("در سه کندل اخیر، ارز دیگری با شکست SMC و تغییر روزانه هم‌جهت با BTC پیدا نشد.")
+        lines.append("در سه کندل اخیر، ارز دیگری با شکست SMC هم‌جهت با BTC پیدا نشد.")
 
     lines.extend([
         "",
@@ -1057,8 +1053,9 @@ def _run_btc_smc_breakout_engine(
     BTC is the sole SMC alert trigger and must break on the latest closed 15m
     candle. Once triggered, every other tradeable perpetual is checked for a
     first post-creation breakout in any of its latest three closed 15m candles.
-    Only events matching BTC direction enter the unbounded daily-change-sorted
-    list. BTC plus the first five listed altcoins receive charts.
+    All events matching BTC breakout direction enter the unbounded report list,
+    regardless of positive or negative 24h change. Rank by absolute 24h change.
+    BTC plus the first five listed altcoins receive charts.
     Every distinct BTC event is eligible immediately; event-id deduplication
     suppresses only a previously delivered event. There is no time cooldown.
     """
@@ -1135,35 +1132,22 @@ def _run_btc_smc_breakout_engine(
     altcoin_events = events[1:]
     _attach_market_changes(events)
 
-    # Keep only altcoins whose 24h move agrees with the BTC SMC breakout:
-    # BUY requires positive daily change; SELL requires negative daily change.
-    # Rank by directional daily-move strength, strongest first.
-    expected_direction = btc_event["direction"]
-    altcoin_events = [
-        event for event in altcoin_events
-        if (
-            event.get("change24h") is not None
-            and (
-                (expected_direction == "BUY" and event["change24h"] > 0)
-                or (expected_direction == "SELL" and event["change24h"] < 0)
-            )
-        )
-    ]
+    # Do not filter SMC breakouts by the sign of 24h market movement.
+    # Keep every altcoin whose SMC breakout matches BTC's breakout direction.
+    # Rank both positive and negative daily moves by absolute magnitude;
+    # missing daily-change values remain included at the end of the list.
     altcoin_events.sort(
         key=lambda item: (
-            -(
-                item["change24h"]
-                if expected_direction == "BUY"
-                else -item["change24h"]
-            ),
+            item.get("change24h") is None,
+            -abs(item["change24h"]) if item.get("change24h") is not None else 0.0,
             item["symbol"],
         )
     )
 
     LOG.info(
         "SMC post-BTC scan completed: BTC trigger confirmed; "
-        "%d/%d altcoins checked; %d errors; %d same-direction breakouts "
-        "within the latest three closed candles",
+        "%d/%d altcoins checked; %d errors; %d BTC-direction SMC breakouts "
+        "within the latest three closed candles (no 24h sign filter)",
         len(altcoin_symbols) - failures,
         len(altcoin_symbols),
         failures,
@@ -1171,7 +1155,7 @@ def _run_btc_smc_breakout_engine(
     )
 
     # BTC always receives a chart. Only the first five altcoins in the
-    # daily-change-sorted list receive charts; the text list is unbounded.
+    # absolute-daily-change-sorted list receive charts; the text list is unbounded.
     chart_events = [btc_event, *altcoin_events[:5]]
     for event in chart_events:
         chart_candles = event.pop("_chart_candles", [])
