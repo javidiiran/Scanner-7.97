@@ -540,8 +540,9 @@ def _create_smc_50_candle_chart(
     impulse_candles: Optional[list[dict]] = None,
     impulse_15m_candles: Optional[list[dict]] = None,
     impulse_5m_candles: Optional[list[dict]] = None,
+    smc_candles: Optional[list[Candle]] = None,
 ) -> str:
-    """Render one standard five-panel 1h/15m/5m chart with 15m SMC boxes."""
+    """Render 1h price with time-projected 15m SMC boxes and four indicator panels."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -578,27 +579,32 @@ def _create_smc_50_candle_chart(
                 zorder=4,
             ))
 
+        # SMC boxes are calculated on 15m candles and projected by timestamp
+        # onto the 1h price axis; their source/creation indices are never treated
+        # as 1h candle indices.
+        source_smc = smc_candles or candles
+        visible_hour_times = [int(item.time) for item in visible]
+        def _hour_index_for_time(stamp):
+            matches = [i for i, hour_stamp in enumerate(visible_hour_times)
+                       if hour_stamp <= int(stamp)]
+            return matches[-1] if matches else None
+
         for kind, block in boxes:
-            # The OB price comes from source_index, but the box did not
-            # exist on the chart until created_index (the structure-break bar).
-            # Start drawing at creation time; never backpaint into the source bar.
-            if block.created_index >= len(candles):
+            if block.created_index >= len(source_smc):
                 continue
-
-            breakout = first_post_creation_breakout(block, candles)
+            breakout = first_post_creation_breakout(block, source_smc)
+            created_time = int(source_smc[block.created_index].time)
+            box_start = _hour_index_for_time(created_time)
+            if box_start is None:
+                continue
             breakout_index = breakout[0] if breakout is not None else None
-
-            # A box that was already broken before the visible window should
-            # not be painted as if it were still active in the visible period.
-            if breakout_index is not None and breakout_index < start:
-                continue
-
-            box_start = max(0, block.created_index - start)
-            box_end = (
-                min(len(visible) - 1, breakout_index - start)
-                if breakout_index is not None
-                else len(visible) - 1
-            )
+            if breakout_index is not None:
+                breakout_time = int(source_smc[breakout_index].time)
+                box_end = _hour_index_for_time(breakout_time)
+                if box_end is None:
+                    continue
+            else:
+                box_end = len(visible) - 1
             if box_start > box_end:
                 continue
 
@@ -1215,9 +1221,10 @@ def _run_btc_smc_breakout_engine(
         chart_candles = event.pop("_chart_candles", [])
         chart_boxes = event.pop("_chart_boxes", [])
         try:
-            impulse_candles = get_candles(
+            price_1h_candles = get_candles(
                 symbol=event["symbol"], timeframe="1h", limit=300, closed_only=True,
             )
+            impulse_candles = price_1h_candles
             impulse_15m_candles = get_candles(
                 symbol=event["symbol"], timeframe="15m", limit=300, closed_only=True,
             )
@@ -1226,12 +1233,13 @@ def _run_btc_smc_breakout_engine(
             )
             event["chart_path"] = _create_smc_50_candle_chart(
                 symbol=event["symbol"],
-                candles=chart_candles,
+                candles=price_1h_candles,
                 boxes=chart_boxes,
                 direction=event["direction"],
                 impulse_candles=impulse_candles,
                 impulse_15m_candles=impulse_15m_candles,
                 impulse_5m_candles=impulse_5m_candles,
+                smc_candles=chart_candles,
             )
         except Exception:
             LOG.exception(
