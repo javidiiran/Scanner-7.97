@@ -655,10 +655,10 @@ def _create_smc_50_candle_chart(
         ax.set_xticks(tick_positions)
         ax.set_xticklabels(tick_labels, rotation=35, ha="right")
         ax.set_title(
-            f"{symbol} | Price + Valid SMC Order Blocks | 15m | "
-            f"Last 50 closed candles | {direction}"
+            f"{symbol} | 1h Price + Valid 15m SMC Order Blocks | "
+            f"Last 50 closed 1h candles | {direction}"
         )
-        ax.set_xlabel("UTC time")
+        ax.set_xlabel("UTC time (1h candles)")
         ax.set_ylabel("Price")
         ax.grid(True, alpha=0.22)
 
