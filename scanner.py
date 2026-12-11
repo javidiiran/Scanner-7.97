@@ -2891,6 +2891,9 @@ def run(manual_report: bool = False) -> int:
         scanner_state["daily_signal_history"] = []
     pending_technical_ratings = scanner_state.setdefault("pending_technical_ratings", {})
     last_initial = scanner_state.setdefault("last_initial_sqzmom5_candle", {})
+    # Separate marker for an actually detected 5m turn. The legacy marker above
+    # tracks the latest scanned 5m candle and cannot be used for six-bar backfill.
+    last_sqzmom5_turn = scanner_state.setdefault("last_sqzmom5_turn_candle", {})
     last_smc_backfill_trigger_ms = int(scanner_state.get("last_smc_backfill_trigger_ms",0) or 0)
     trigger_ms = int(gate.get("triggered_at_ms",0) or 0)
     purged=_purge_opposite_pending_directions(
@@ -3075,11 +3078,11 @@ def run(manual_report: bool = False) -> int:
             continue
 
         direction, pattern, candle_time = historical_turn
-        previous_time = int(last_initial.get(symbol, 0) or 0)
+        previous_time = int(last_sqzmom5_turn.get(symbol, 0) or 0)
         if direction != allowed_direction or candle_time <= previous_time:
             continue
 
-        last_initial[symbol] = candle_time
+        last_sqzmom5_turn[symbol] = candle_time
         stage_counts["sqzmom5_events"] += 1
         candidate = {
             "symbol": symbol,
