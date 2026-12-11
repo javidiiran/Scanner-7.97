@@ -3127,11 +3127,11 @@ def run(manual_report: bool = False) -> int:
         ):
             stage_counts["sqzmom15_rejected"] += 1
             continue
-        stage_counts["sqzmom15_confirmed"] += 1
         first_filter_passed_at_ms = int(time.time() * 1000)
         if first_filter_passed_at_ms >= int(first_gate.get("active_until_ms", 0) or 0):
             LOG.info("One-hour SMC entry window closed while checking %s; first filter cannot be accepted.", symbol)
             break
+        stage_counts["sqzmom15_confirmed"] += 1
 
         # SECOND FILTER: only now search the six latest CLOSED 5m candles.
         # A turn may have occurred on any of those six bars; it need not be
