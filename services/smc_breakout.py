@@ -21,6 +21,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from typing import Callable, Optional
 
 from config import BTC_SYMBOL, XAUT_SYMBOL
@@ -37,6 +38,7 @@ from indicators.technical_ratings import calculate_technical_ratings
 
 
 LOG = logging.getLogger("scanner1.smc")
+TEHRAN_TZ = ZoneInfo("Asia/Tehran")
 
 TF = "15m"
 INTERVAL_MS = 900_000
@@ -941,8 +943,10 @@ def _build_alert_message(
     btc_event: dict,
     altcoin_events: list[dict],
     ratings_by_symbol: Optional[dict[str, list[str]]] = None,
+    report_number: int = 1,
 ) -> str:
     ratings_by_symbol = ratings_by_symbol or {}
+    digits = str(report_number).translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))
     is_buy = btc_event["direction"] == "BUY"
     marker = "🟢" if is_buy else "🔴"
     box_color = "آبی / صعودی" if is_buy else "قرمز / نزولی"
@@ -953,7 +957,8 @@ def _build_alert_message(
     )
 
     lines = [
-        "📦 SCANNER 1 | SMC ORDER-BLOCK BREAKOUT",
+        f"📦 SCANNER 1 | گزارش SMC شماره {digits}",
+        "SMC ORDER-BLOCK BREAKOUT",
         "فقط کندل‌های بسته‌شده ۱۵ دقیقه‌ای",
         "محرک گزارش: شکست معتبر BTC روی آخرین کندل بسته‌شده",
         "",
@@ -1211,7 +1216,16 @@ def _run_btc_smc_breakout_engine(
     except Exception:
         LOG.exception("Could not build informational Technical Ratings")
         ratings_by_symbol = {}
-    message = _build_alert_message(btc_event, altcoin_events, ratings_by_symbol)
+    today_tehran = datetime.now(TEHRAN_TZ).date().isoformat()
+    current_smc_state = state.setdefault("smc", {})
+    previous_report_count = (
+        int(current_smc_state.get("scanner797_report_number_tehran", 0) or 0)
+        if current_smc_state.get("scanner797_report_date_tehran") == today_tehran else 0
+    )
+    smc_report_number = previous_report_count + 1
+    message = _build_alert_message(
+        btc_event, altcoin_events, ratings_by_symbol, smc_report_number
+    )
 
     image_items = [
         {
@@ -1255,6 +1269,9 @@ def _run_btc_smc_breakout_engine(
         smc_state["last_reported_direction"] = btc_event["direction"]
         smc_state["scanner797_last_triggered_ms"] = delivered_at_ms
         smc_state["scanner797_active_until_ms"] = delivered_at_ms + 60 * 60 * 1000
+        smc_state["scanner797_report_date_tehran"] = today_tehran
+        smc_state["scanner797_report_number_tehran"] = smc_report_number
+        smc_state["scanner797_report_id"] = f"{today_tehran}-{smc_report_number}"
         save_state(state)
 
     LOG.info(
