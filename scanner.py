@@ -3630,7 +3630,7 @@ def _self_test() -> None:
     assert impulse_macd_transition_markers([2.0,0.0,-2.0],[1.0,0.0,-1.0]) == [(2,"SELL")]
     # Report-only trend tag: latest closed 1h crossover must match and be <=4h old.
     cross_candles = [Candle(i*INTERVAL_1H_MS, 1, 1, 1, 1) for i in range(4)]
-    cross_now = cross_candles[-1].time + 5 * INTERVAL_1H_MS
+    cross_now = cross_candles[-1].time + 4 * INTERVAL_1H_MS
     assert _recent_aligned_hourly_crossover(cross_candles, [(2, "SELL")], "SELL", cross_now)
     assert not _recent_aligned_hourly_crossover(cross_candles, [(2, "SELL")], "BUY", cross_now)
     assert not _recent_aligned_hourly_crossover(
