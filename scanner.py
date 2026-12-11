@@ -666,13 +666,15 @@ def _impulse_1m_direction_confirmation_time(
         return None
     first_open = ((int(since_ms) + INTERVAL_1M_MS - 1) // INTERVAL_1M_MS) * INTERVAL_1M_MS
     limit = min(len(candles), len(md), len(signal_line))
-    closed = [i for i in range(limit)
-              if int(candles[i].time) >= first_open
-              and int(candles[i].time) + INTERVAL_1M_MS <= int(now_ms)
-              and md[i] is not None and signal_line[i] is not None]
-    if len(closed) < 4:
+    latest = next((i for i in range(limit - 1, -1, -1)
+                   if int(candles[i].time) + INTERVAL_1M_MS <= int(now_ms)), None)
+    if latest is None or latest < 3:
         return None
-    indices = closed[-4:]
+    indices = list(range(latest - 3, latest + 1))
+    if any(int(candles[i].time) < first_open
+           or int(candles[i].time) + INTERVAL_1M_MS > int(now_ms)
+           or md[i] is None or signal_line[i] is None for i in indices):
+        return None
     tips: list[float] = []
     for i in indices:
         try:
