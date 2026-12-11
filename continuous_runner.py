@@ -315,6 +315,31 @@ def run_session() -> int:
     cycle = 0
     child: subprocess.Popen | None = None
     smc_child: subprocess.Popen | None = None
+    smc_child_lock = threading.Lock()
+    smc_watchdog_stop = threading.Event()
+    smc_watchdog_thread: threading.Thread | None = None
+
+    def ensure_smc_child() -> None:
+        nonlocal smc_child
+        with smc_child_lock:
+            if smc_child is not None and smc_child.poll() is None:
+                return
+            if smc_child is not None:
+                LOG.error(
+                    "Independent BTC SMC process exited with code %s; restarting.",
+                    smc_child.returncode,
+                )
+            smc_env=os.environ.copy()
+            smc_env["SMC_STATE_PATH"]=str(SMC_GATE_PATH)
+            smc_child=subprocess.Popen([sys.executable,"-u",str(SMC_RUNNER_PATH)],env=smc_env)
+            LOG.warning("Independent BTC SMC engine running (PID=%s).",smc_child.pid)
+
+    def supervise_smc_child() -> None:
+        while not smc_watchdog_stop.wait(5):
+            try:
+                ensure_smc_child()
+            except Exception:
+                LOG.exception("Could not restart independent BTC SMC process; retrying.")
 
     def stop_child(signum, _frame):
         LOG.warning("Received OS signal %s; stopping active child cleanly", signum)
@@ -324,10 +349,14 @@ def run_session() -> int:
     previous_sigint = signal.signal(signal.SIGINT, stop_child)
     previous_sigterm = signal.signal(signal.SIGTERM, stop_child)
     try:
-        smc_env=os.environ.copy()
-        smc_env["SMC_STATE_PATH"]=str(SMC_GATE_PATH)
-        smc_child=subprocess.Popen([sys.executable,"-u",str(SMC_RUNNER_PATH)],env=smc_env)
-        LOG.warning("Independent BTC SMC engine started; Telegram STOP affects 7.97 only.")
+        ensure_smc_child()
+        smc_watchdog_thread=threading.Thread(
+            target=supervise_smc_child,
+            name="scanner797-smc-supervisor",
+            daemon=True,
+        )
+        smc_watchdog_thread.start()
+        LOG.warning("Independent BTC SMC engine supervised; Telegram STOP affects 7.97 only.")
         while time.monotonic() < deadline:
             if control and not control.wait_until_enabled(deadline):
                 break
@@ -443,15 +472,19 @@ def run_session() -> int:
         )
         return 0
     finally:
+        smc_watchdog_stop.set()
+        if smc_watchdog_thread is not None:
+            smc_watchdog_thread.join(timeout=10)
         if child is not None and child.poll() is None:
             child.terminate()
             try: child.wait(timeout=10)
             except subprocess.TimeoutExpired: child.kill(); child.wait()
-        if smc_child is not None and smc_child.poll() is None:
-            LOG.info("Stopping SMC child only because the Actions session is ending.")
-            smc_child.terminate()
-            try: smc_child.wait(timeout=20)
-            except subprocess.TimeoutExpired: smc_child.kill(); smc_child.wait()
+        with smc_child_lock:
+            if smc_child is not None and smc_child.poll() is None:
+                LOG.info("Stopping SMC child only because the Actions session is ending.")
+                smc_child.terminate()
+                try: smc_child.wait(timeout=20)
+                except subprocess.TimeoutExpired: smc_child.kill(); smc_child.wait()
         if control: control.close()
         signal.signal(signal.SIGINT, previous_sigint)
         signal.signal(signal.SIGTERM, previous_sigterm)
@@ -463,6 +496,7 @@ if __name__ == "__main__":
         assert SESSION_MINUTES == 350
         assert SCANNER_PATH.name == "scanner.py"
         assert SMC_RUNNER_PATH.name == "smc_runner.py"
+        assert "supervise_smc_child" in run_session.__code__.co_consts or "supervise_smc_child" in run_session.__code__.co_names
         assert CONTROL_PATH.name == "scan_control.json"
         assert "scanner797_manual_report" in TelegramScanControl._handle_update.__code__.co_consts
         assert "scanner797_clear_daily_signals" in TelegramScanControl._handle_update.__code__.co_consts
