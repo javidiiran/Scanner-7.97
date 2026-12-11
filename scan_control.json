@@ -1,4 +1,4 @@
 {
   "scan_enabled": true,
-  "market_scope": "futures_spot"
+  "market_scope": "futures"
 }
