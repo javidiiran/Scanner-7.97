@@ -1232,6 +1232,7 @@ def _run_btc_smc_breakout_engine(
             "symbol": event["symbol"],
             "path": event.get("chart_path"),
             "caption": (
+                f"گزارش SMC شماره {digits} | "
                 f"{'🟢' if event['direction'] == 'BUY' else '🔴'} "
                 f"{event['direction']} | {event['symbol']} | "
                 "SMC OB | 15m | 50 candles + Impulse MACD 1h"
