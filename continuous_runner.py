@@ -337,16 +337,31 @@ class TelegramScanControl:
             self.thread.join(timeout=2)
 
 
+SMC_COMPLETION_GRACE_MS = 30 * 60 * 1000
+
+
 def _read_smc_gate() -> dict:
     try:
         payload=json.loads(SMC_GATE_PATH.read_text(encoding="utf-8"))
         smc=payload.get("smc",{}) if isinstance(payload,dict) else {}
-        if not isinstance(smc,dict): return {"active":False,"direction":None}
+        if not isinstance(smc,dict):
+            return {"active":False,"first_filter_active":False,"direction":None,
+                    "triggered_at_ms":0,"active_until_ms":0,"completion_until_ms":0}
         direction=str(smc.get("last_reported_direction","")).upper()
         until=int(smc.get("scanner797_active_until_ms",0) or 0)
-        active=direction in ("BUY","SELL") and until>int(time.time()*1000)
-        return {"active":active,"direction":direction if active else None}
-    except (OSError,ValueError,TypeError): return {"active":False,"direction":None}
+        triggered=int(smc.get("scanner797_last_triggered_ms",0) or 0)
+        now_ms=int(time.time()*1000)
+        valid=direction in ("BUY","SELL") and triggered>0 and until>0
+        first_active=valid and now_ms<until
+        completion_until=until+SMC_COMPLETION_GRACE_MS
+        active=valid and now_ms<completion_until
+        return {"active":active,"first_filter_active":first_active,
+                "direction":direction if active else None,"triggered_at_ms":triggered,
+                "active_until_ms":until,"completion_until_ms":completion_until,
+                "report_id":smc.get("scanner797_report_id")}
+    except (OSError,ValueError,TypeError):
+        return {"active":False,"first_filter_active":False,"direction":None,
+                "triggered_at_ms":0,"active_until_ms":0,"completion_until_ms":0}
 
 def run_session() -> int:
     if not SCANNER_PATH.is_file() or not SMC_RUNNER_PATH.is_file():
@@ -432,6 +447,7 @@ def run_session() -> int:
                 time.sleep(1)
                 continue
             cycle_direction=gate["direction"]
+            cycle_triggered_at_ms=int(gate.get("triggered_at_ms",0) or 0)
 
             # Read the live selection for every cycle. The Telegram callback
             # updates control.market_scope while the current child is running;
@@ -455,7 +471,9 @@ def run_session() -> int:
                 child_env = os.environ.copy()
                 child_env["SCAN_MARKET_SCOPE"] = market_scope
                 child_env["SMC_GATE_PATH"] = str(SMC_GATE_PATH)
-                LOG.info("Launching scanner with market scope: %s; SMC direction=%s",market_scope.upper(),cycle_direction or "manual")
+                LOG.info("Launching scanner with market scope: %s; SMC direction=%s; trigger=%s; first-filter-until=%s; completion-until=%s",
+                         market_scope.upper(),cycle_direction or "manual",cycle_triggered_at_ms,
+                         gate.get("active_until_ms"),gate.get("completion_until_ms"))
                 child = subprocess.Popen(command, env=child_env)
                 market_changed_during_cycle = False
                 smc_gate_changed_during_cycle = False
@@ -481,9 +499,10 @@ def run_session() -> int:
                             break
                     if not manual_report:
                         live_gate=_read_smc_gate()
-                        if not live_gate["active"] or live_gate["direction"]!=cycle_direction:
+                        if (not live_gate["active"] or live_gate["direction"]!=cycle_direction
+                                or int(live_gate.get("triggered_at_ms",0) or 0)!=cycle_triggered_at_ms):
                             smc_gate_changed_during_cycle=True
-                            LOG.warning("SMC authorization expired/changed; interrupting 7.97 cycle.")
+                            LOG.warning("SMC 90-minute completion window expired or SMC report changed; interrupting 7.97 cycle.")
                             child.send_signal(signal.SIGINT)
                             try: child.wait(timeout=20)
                             except subprocess.TimeoutExpired:
