@@ -1255,18 +1255,32 @@ def _daily_signal_history_text(history: list[dict[str, Any]], current_prices: di
         issued = _format_price(signal_price)
         current = _format_price(current_price)
         direction_icon = "🟢" if direction == "BUY" else "🔴" if direction == "SELL" else "⚪"
-        adverse_move = False
+        success_text = "N/A"
         try:
             issued_value = float(signal_price)
             current_value = float(current_price)
-            if direction == "BUY":
-                adverse_move = current_value < issued_value
-            elif direction == "SELL":
-                adverse_move = current_value > issued_value
-        except (TypeError, ValueError, OverflowError):
+            if issued_value > 0 and issued_value == issued_value and current_value == current_value:
+                raw_change_pct = ((current_value - issued_value) / issued_value) * 100.0
+                if direction == "BUY":
+                    success_pct = raw_change_pct
+                elif direction == "SELL":
+                    success_pct = -raw_change_pct
+                else:
+                    success_pct = None
+                if success_pct is not None:
+                    if success_pct > 0:
+                        success_text = "🟢 +%.2f%%" % success_pct
+                    elif success_pct < 0:
+                        success_text = "🔴 %.2f%%" % success_pct
+                    else:
+                        success_text = "⚪ 0.00%"
+        except (TypeError, ValueError, OverflowError, ZeroDivisionError):
             pass
-        signal_marker = direction_icon + ("❌" if adverse_move else "")
-        lines.append(f"{index}. {clock} | {symbol} | {market_type} | {signal_marker} | قیمت صدور: {issued} | قیمت فعلی: {current}")
+        signal_marker = direction_icon
+        lines.append(
+            f"{index}. {clock} | {symbol} | {market_type} | {signal_marker} {direction} | "
+            f"موفقیت لحظه‌ای سیگنال: {success_text} | قیمت صدور: {issued} | قیمت فعلی: {current}"
+        )
         phase = item.get("report_hourly_phase")
         if not isinstance(phase, dict):
             phase = {}
