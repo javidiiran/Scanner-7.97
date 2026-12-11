@@ -1312,16 +1312,79 @@ def _fetch_latest_market_price(symbol: str) -> tuple[str, float | None]:
         LOG.warning("Live ticker price unavailable for manual report %s: %s", symbol, exc)
         return symbol, None
 
+def _daily_history_keys_for_date(history: list[dict[str, Any]], report_date: str) -> set[tuple[str, str, int]]:
+    """Return unique signal identities actually eligible for the requested Tehran date."""
+    keys: set[tuple[str, str, int]] = set()
+    for item in history:
+        if not isinstance(item, dict):
+            continue
+        key = _signal_history_key(item)
+        stamp = key[2]
+        if stamp <= 0:
+            continue
+        try:
+            signal_date = datetime.fromtimestamp(
+                stamp / 1000, tz=timezone.utc
+            ).astimezone(REPORT_TIMEZONE).date().isoformat()
+        except (TypeError, ValueError, OverflowError, OSError):
+            continue
+        if signal_date == report_date:
+            keys.add(key)
+    return keys
+
+
+def _clear_reported_daily_signals(report_date: str, reported_keys: set[tuple[str, str, int]]) -> int:
+    """Clear only signals confirmed as included in the delivered report, preserving newer arrivals."""
+    state = load_state()
+    data = state[STATE_KEY]
+    history = data.get("daily_signal_history", [])
+    if not isinstance(history, list):
+        history = []
+    before = len(history)
+    remaining = [
+        item for item in history
+        if not isinstance(item, dict) or _signal_history_key(item) not in reported_keys
+    ]
+    cleared = before - len(remaining)
+    if cleared != len(reported_keys):
+        LOG.error(
+            "Daily history reset aborted: report contained %d unique signals but only %d matching records remain in state.",
+            len(reported_keys), cleared,
+        )
+        return 0
+    data["daily_signal_history"] = remaining
+    data["daily_signal_history_date_tehran"] = report_date
+    data["daily_signal_count_tehran_date"] = report_date
+    data["daily_signal_count"] = len(remaining)
+    data["daily_signal_history_reset_generation"] = int(
+        data.get("daily_signal_history_reset_generation", 0) or 0
+    ) + 1
+    # A stale scan process may save an older snapshot after this report. The
+    # generation marker makes it retain only signals newer than this report's
+    # last included signal, while preserving any signals created during send.
+    data["daily_signal_history_reset_at_ms"] = max(
+        (key[2] for key in reported_keys), default=int(time.time() * 1000) - 1
+    ) + 1
+    save_state(state)
+    LOG.info(
+        "Verified daily report for %s; cleared %d reported signals and retained %d newer signals.",
+        report_date, cleared, len(remaining),
+    )
+    return cleared
+
+
 def send_manual_daily_report() -> int:
-    """Send only today's saved signals with live success percentages."""
+    """Send today's complete signal history; clear it only after verified delivery."""
     state = load_state()
     scanner_state = state[STATE_KEY]
     today = datetime.now(REPORT_TIMEZONE).date().isoformat()
     history = scanner_state.get("daily_signal_history", [])
     if not isinstance(history, list):
         history = []
+    expected_keys = _daily_history_keys_for_date(history, today)
     symbols = sorted({str(item.get("symbol", "")).upper()
-                      for item in history if isinstance(item, dict) and item.get("symbol")})
+                      for item in history if isinstance(item, dict) and item.get("symbol")
+                      and _signal_history_key(item) in expected_keys})
     current_prices: dict[str, float | None] = {}
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         futures = {pool.submit(_fetch_latest_market_price, symbol): symbol for symbol in symbols}
@@ -1333,17 +1396,33 @@ def send_manual_daily_report() -> int:
             except Exception as exc:
                 current_prices[symbol] = None
                 LOG.warning("Manual report price lookup failed for %s: %s", symbol, exc)
+    history_text = _daily_signal_history_text(history, current_prices)
+    count_match = re.search(r"تعداد:\\s*(\\d+)", history_text)
+    reported_count = int(count_match.group(1)) if count_match else (0 if "هنوز سیگنالی" in history_text else -1)
+    if reported_count != len(expected_keys):
+        LOG.error(
+            "Daily report completeness check failed: expected %d unique signals, report contains %d; history will NOT be cleared.",
+            len(expected_keys), reported_count,
+        )
+        return 1
     lines = [
         f"📋 گزارش دستی روزانه Scanner 7.97 | {today} | تهران",
         "",
-        _daily_signal_history_text(history, current_prices),
+        history_text,
     ]
-    delivered = send_telegram("\n".join(lines))
-    if delivered:
-        LOG.info("Manual daily report delivered from persisted signal history only.")
-        return 0
-    LOG.error("Manual daily report delivery was not confirmed.")
-    return 1
+    delivered = send_telegram("\\n".join(lines))
+    if not delivered:
+        LOG.error("Manual daily report delivery was not confirmed; daily history will NOT be cleared.")
+        return 1
+    cleared = _clear_reported_daily_signals(today, expected_keys)
+    if cleared != len(expected_keys):
+        LOG.error("Telegram report was delivered, but daily-history clearing was not fully confirmed.")
+        return 1
+    LOG.info(
+        "Manual daily report delivered and verified complete; cleared %d reported signals. New daily collection starts now.",
+        cleared,
+    )
+    return 0
 
 
 def stale_data_report(stale_symbols: list[str]) -> str:
