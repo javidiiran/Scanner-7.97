@@ -462,6 +462,23 @@ def run_session() -> int:
                 while child.poll() is None:
                     if control and not manual_report:
                         _queue_scheduled_daily_report(control)
+                        if (control.scheduled_daily_report_date
+                                and control.manual_report_requested.is_set()):
+                            LOG.warning(
+                                "23:50 Tehran report is due; interrupting the active scan "
+                                "so the full current-day history can be reported before midnight."
+                            )
+                            child.send_signal(signal.SIGINT)
+                            try:
+                                child.wait(timeout=20)
+                            except subprocess.TimeoutExpired:
+                                child.terminate()
+                                try:
+                                    child.wait(timeout=10)
+                                except subprocess.TimeoutExpired:
+                                    child.kill()
+                                    child.wait()
+                            break
                     if not manual_report:
                         live_gate=_read_smc_gate()
                         if not live_gate["active"] or live_gate["direction"]!=cycle_direction:
