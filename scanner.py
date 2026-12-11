@@ -766,23 +766,32 @@ def symbol_macd_confirmation_direction(macd_1h_direction: str | None) -> str | N
     return macd_1h_direction if macd_1h_direction in ("BUY", "SELL") else None
 
 
+def _recent_aligned_hourly_crossover(
+    candles: list[Candle], markers: list[tuple[int, str]],
+    direction: str, now_ms: int
+) -> bool:
+    """Return whether the latest closed 1h crossover matches direction and is <=4h old."""
+    if direction not in ("BUY", "SELL") or not markers:
+        return False
+    index, crossover_direction = markers[-1]
+    if crossover_direction != direction or index < 0 or index >= len(candles):
+        return False
+    crossover_closed_at = candles[index].time + INTERVAL_1H_MS
+    age_ms = int(now_ms) - crossover_closed_at
+    return 0 <= age_ms <= 4 * INTERVAL_1H_MS
+
+
 def has_recent_aligned_hourly_macd_crossover(
     candles: list[Candle], direction: str, now_ms: int | None = None
 ) -> bool:
-    """Report-only: latest closed 1h Impulse MD/Signal crossover matches direction and is <=4h old."""
-    if direction not in ("BUY", "SELL") or len(candles) < IMPULSE_LENGTH + IMPULSE_SIGNAL_LENGTH + 2:
+    """Report-only 1h Impulse MD/Signal crossover label; never gates signal generation."""
+    if len(candles) < IMPULSE_LENGTH + IMPULSE_SIGNAL_LENGTH + 2:
         return False
     md, signal_line = impulse_macd_series(candles)
-    markers = impulse_macd_transition_markers(md, signal_line)
-    if not markers:
-        return False
-    index, crossover_direction = markers[-1]
-    if crossover_direction != direction or index >= len(candles):
-        return False
-    now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
-    crossover_closed_at = candles[index].time + INTERVAL_1H_MS
-    age_ms = now_ms - crossover_closed_at
-    return 0 <= age_ms <= 4 * INTERVAL_1H_MS
+    return _recent_aligned_hourly_crossover(
+        candles, impulse_macd_transition_markers(md, signal_line), direction,
+        int(time.time() * 1000) if now_ms is None else int(now_ms),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -3620,24 +3629,15 @@ def _self_test() -> None:
     assert impulse_direction_from_values([2.0,0.0,-2.0],[1.0,0.0,-1.0],100.0) == "SELL"
     assert impulse_macd_transition_markers([2.0,0.0,-2.0],[1.0,0.0,-1.0]) == [(2,"SELL")]
     # Report-only trend tag: latest closed 1h crossover must match and be <=4h old.
-    cross_candles = [Candle(i*INTERVAL_1H_MS, 1, 1, 1, 1)
-                     for i in range(IMPULSE_LENGTH + IMPULSE_SIGNAL_LENGTH + 4)]
-    cross_md = [2.0] * len(cross_candles)
-    cross_sig = [1.0] * len(cross_candles)
-    cross_md[-1] = -2.0
-    cross_sig[-1] = -1.0
-    # Stub the series to isolate crossover-age semantics in the self-test.
-    _original_impulse_series = impulse_macd_series
-    try:
-        impulse_macd_series = lambda _candles: (cross_md, cross_sig)
-        cross_now = cross_candles[-1].time + 4 * INTERVAL_1H_MS
-        assert has_recent_aligned_hourly_macd_crossover(cross_candles, "SELL", cross_now)
-        assert not has_recent_aligned_hourly_macd_crossover(cross_candles, "BUY", cross_now)
-        assert not has_recent_aligned_hourly_macd_crossover(
-            cross_candles, "SELL", cross_now + INTERVAL_1H_MS
-        )
-    finally:
-        impulse_macd_series = _original_impulse_series
+    cross_candles = [Candle(i*INTERVAL_1H_MS, 1, 1, 1, 1) for i in range(4)]
+    cross_now = cross_candles[-1].time + 5 * INTERVAL_1H_MS
+    assert _recent_aligned_hourly_crossover(cross_candles, [(2, "SELL")], "SELL", cross_now)
+    assert not _recent_aligned_hourly_crossover(cross_candles, [(2, "SELL")], "BUY", cross_now)
+    assert not _recent_aligned_hourly_crossover(
+        cross_candles, [(2, "SELL")], "SELL", cross_now + INTERVAL_1H_MS
+    )
+    assert not _recent_aligned_hourly_crossover(cross_candles, [(2, "BUY"), (3, "SELL")],
+                                                "BUY", cross_now)
     test_candles = [Candle(i*INTERVAL_1M_MS, 1, 1, 1, 1) for i in range(6)]
     test_md = [2.0, 2.0, -2.0, 2.0, 2.0, 2.0]
     test_signal = [1.0, 1.0, -1.0, 1.0, 1.0, 1.0]
