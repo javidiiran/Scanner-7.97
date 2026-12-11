@@ -30,6 +30,61 @@ STATE_PATH = Path(os.getenv("STATE_PATH", Path(__file__).resolve().with_name("st
 STATE_KEY = "scanner797_independent_pending_baskets_v1"
 
 
+def _tehran_today_and_minute() -> tuple[str, int]:
+    now = datetime.now(ZoneInfo("Asia/Tehran"))
+    return now.date().isoformat(), now.hour * 60 + now.minute
+
+
+def _daily_report_already_sent(report_date: str) -> bool:
+    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with STATE_PATH.with_suffix(".lock").open("a+", encoding="utf-8") as lock_handle:
+        fcntl.flock(lock_handle.fileno(), fcntl.LOCK_SH)
+        try:
+            try:
+                state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+            except (FileNotFoundError, json.JSONDecodeError):
+                state = {}
+            data = state.get(STATE_KEY, {}) if isinstance(state, dict) else {}
+            return isinstance(data, dict) and data.get("last_automatic_daily_report_date_tehran") == report_date
+        finally:
+            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
+
+
+def _mark_daily_report_sent(report_date: str) -> None:
+    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with STATE_PATH.with_suffix(".lock").open("a+", encoding="utf-8") as lock_handle:
+        fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
+        try:
+            try:
+                state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+                if not isinstance(state, dict):
+                    state = {}
+            except (FileNotFoundError, json.JSONDecodeError):
+                state = {}
+            data = state.setdefault(STATE_KEY, {})
+            if not isinstance(data, dict):
+                data = {}
+                state[STATE_KEY] = data
+            data["last_automatic_daily_report_date_tehran"] = report_date
+            temporary = STATE_PATH.with_suffix(STATE_PATH.suffix + ".tmp")
+            temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+            temporary.replace(STATE_PATH)
+        finally:
+            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
+
+
+def _queue_scheduled_daily_report(control: "TelegramScanControl") -> None:
+    report_date, minute_of_day = _tehran_today_and_minute()
+    if minute_of_day < (23 * 60 + 50):
+        return
+    if _daily_report_already_sent(report_date):
+        return
+    if control.scheduled_daily_report_date != report_date:
+        control.scheduled_daily_report_date = report_date
+        LOG.info("23:50 Tehran daily report is due; queueing report-only delivery for %s.", report_date)
+    control.manual_report_requested.set()
+
+
 def clear_daily_signal_history() -> int:
     """Clear only daily signal history; generation protects against stale scan snapshots."""
     STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -87,6 +142,7 @@ class TelegramScanControl:
         self.lock = threading.Lock()
         self.stop_event = threading.Event()
         self.manual_report_requested = threading.Event()
+        self.scheduled_daily_report_date: str | None = None
         self.market_change_requested = threading.Event()
         self.offset = 0
         self.thread: threading.Thread | None = None
@@ -268,6 +324,7 @@ class TelegramScanControl:
 
     def wait_until_enabled(self, deadline: float) -> bool:
         while not self.stop_event.is_set() and time.monotonic() < deadline:
+            _queue_scheduled_daily_report(self)
             if self.enabled or self.manual_report_requested.is_set():
                 return True
             LOG.info("Scanner 7.97 is PAUSED; waiting for Telegram START SCAN or a manual report request")
@@ -403,6 +460,8 @@ def run_session() -> int:
                 market_changed_during_cycle = False
                 smc_gate_changed_during_cycle = False
                 while child.poll() is None:
+                    if control and not manual_report:
+                        _queue_scheduled_daily_report(control)
                     if not manual_report:
                         live_gate=_read_smc_gate()
                         if not live_gate["active"] or live_gate["direction"]!=cycle_direction:
@@ -444,6 +503,11 @@ def run_session() -> int:
                     LOG.info("Scanner cycle %d stopped for market change; new selection will run in the next immediate cycle", cycle)
                 elif return_code == 0:
                     LOG.info("Scanner 7.97 cycle %d completed successfully", cycle)
+                    if manual_report and control and control.scheduled_daily_report_date:
+                        report_date = control.scheduled_daily_report_date
+                        _mark_daily_report_sent(report_date)
+                        control.scheduled_daily_report_date = None
+                        LOG.info("Automatic 23:50 Tehran daily report marked delivered for %s.", report_date)
                 else:
                     LOG.error("Scanner 7.97 cycle %d exited with code %d; continuing", cycle, return_code)
             except KeyboardInterrupt:
@@ -504,6 +568,8 @@ if __name__ == "__main__":
         assert "session_stop" in run_session.__code__.co_cellvars
         assert CONTROL_PATH.name == "scan_control.json"
         assert "scanner797_manual_report" in TelegramScanControl._handle_update.__code__.co_consts
+        assert "23:50 Tehran daily report is due" in _queue_scheduled_daily_report.__code__.co_consts
+        assert "last_automatic_daily_report_date_tehran" in _mark_daily_report_sent.__code__.co_consts
         assert "scanner797_clear_daily_signals" in TelegramScanControl._handle_update.__code__.co_consts
         assert "scanner797_clear_daily_signals" in TelegramScanControl.send_panel.__code__.co_consts
         original_state_path, original_lock_path = STATE_PATH, STATE_PATH.with_suffix(".lock")
