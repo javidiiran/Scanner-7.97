@@ -318,6 +318,7 @@ def run_session() -> int:
     smc_child_lock = threading.Lock()
     smc_watchdog_stop = threading.Event()
     smc_watchdog_thread: threading.Thread | None = None
+    session_stop = threading.Event()
 
     def ensure_smc_child() -> None:
         nonlocal smc_child
@@ -342,7 +343,10 @@ def run_session() -> int:
                 LOG.exception("Could not restart independent BTC SMC process; retrying.")
 
     def stop_child(signum, _frame):
-        LOG.warning("Received OS signal %s; stopping active child cleanly", signum)
+        LOG.warning("Received OS signal %s; ending Actions session cleanly", signum)
+        session_stop.set()
+        if control is not None:
+            control.stop_event.set()
         if child is not None and child.poll() is None:
             child.terminate()
 
@@ -357,7 +361,7 @@ def run_session() -> int:
         )
         smc_watchdog_thread.start()
         LOG.warning("Independent BTC SMC engine supervised; Telegram STOP affects 7.97 only.")
-        while time.monotonic() < deadline:
+        while time.monotonic() < deadline and not session_stop.is_set():
             if control and not control.wait_until_enabled(deadline):
                 break
 
@@ -496,7 +500,8 @@ if __name__ == "__main__":
         assert SESSION_MINUTES == 350
         assert SCANNER_PATH.name == "scanner.py"
         assert SMC_RUNNER_PATH.name == "smc_runner.py"
-        assert "supervise_smc_child" in run_session.__code__.co_consts or "supervise_smc_child" in run_session.__code__.co_names
+        assert "supervise_smc_child" in run_session.__code__.co_names
+        assert "session_stop" in run_session.__code__.co_varnames
         assert CONTROL_PATH.name == "scan_control.json"
         assert "scanner797_manual_report" in TelegramScanControl._handle_update.__code__.co_consts
         assert "scanner797_clear_daily_signals" in TelegramScanControl._handle_update.__code__.co_consts
