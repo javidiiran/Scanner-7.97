@@ -4165,6 +4165,36 @@ def _self_test() -> None:
             assert after_reset["daily_signal_count"] == 1
     finally:
         STATE_PATH = original_state_path
+
+    # A verified daily report clears only its included signals and preserves
+    # any signal that arrived after the report snapshot.
+    original_load_state, original_save_state = load_state, save_state
+    try:
+        report_now = int(time.time() * 1000)
+        report_old = {"symbol":"PF_REPORTEDUSD","direction":"BUY","signal_time_ms":report_now - 5000}
+        arrived_later = {"symbol":"PF_LATERUSD","direction":"SELL","signal_time_ms":report_now}
+        fake_state = {STATE_KEY: {
+            "daily_signal_history":[report_old, arrived_later],
+            "daily_signal_history_date_tehran":today,
+            "daily_signal_count_tehran_date":today,
+            "daily_signal_count":2,
+            "daily_signal_history_reset_generation":4,
+        }}
+        saved = {"called":False}
+        load_state = lambda: fake_state
+        def capture_save(state_to_save):
+            saved["called"] = True
+        save_state = capture_save
+        cleared = _clear_reported_daily_signals(
+            today, {_signal_history_key(report_old)}
+        )
+        assert cleared == 1 and saved["called"]
+        assert fake_state[STATE_KEY]["daily_signal_history"] == [arrived_later]
+        assert fake_state[STATE_KEY]["daily_signal_count"] == 1
+        assert fake_state[STATE_KEY]["daily_signal_history_reset_generation"] == 5
+        assert fake_state[STATE_KEY]["daily_signal_history_reset_at_ms"] == report_old["signal_time_ms"] + 1
+    finally:
+        load_state, save_state = original_load_state, original_save_state
     print("Scanner 7.97 self-tests: OK")
 
 
