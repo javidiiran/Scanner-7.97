@@ -106,6 +106,7 @@ jobs:
         run: python -u continuous_runner.py --self-test
 
       - name: Run Scanner 7.97 Continuous Runner
+        id: scan_session
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -114,7 +115,10 @@ jobs:
 
       - name: Persist Scanner 7.97 state and scan control
         if: always()
+        env:
+          TARGET_REF: ${{ github.ref_name }}
         run: |
+          set -e
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ -f state.json ]; then
@@ -125,17 +129,31 @@ jobs:
           if [ -f scan_control.json ]; then
             git add scan_control.json
           fi
-          if ! git diff --cached --quiet; then
-            git commit -m "Persist Scanner 7.97 state and scan control [skip ci]"
-            git push
-          else
+          if git diff --cached --quiet; then
             echo "No state or scan-control changes to persist."
+            exit 0
           fi
+          git commit -m "Persist Scanner 7.97 state and scan control [skip ci]"
+          for attempt in 1 2 3 4 5; do
+            git fetch origin "$TARGET_REF"
+            if git rebase -X theirs "origin/$TARGET_REF"; then
+              if git push origin "HEAD:$TARGET_REF"; then
+                echo "Scanner state persisted successfully (attempt $attempt)."
+                exit 0
+              fi
+            else
+              git rebase --abort || true
+            fi
+            echo "State push attempt $attempt failed; retrying after refresh."
+            sleep 5
+          done
+          echo "Could not persist Scanner 7.97 state after 5 attempts." >&2
+          exit 1
 
       # Queue the next run after this session, including while scan is paused.
       # The persisted scan_control.json keeps it paused across Actions sessions.
       - name: Queue the next Scanner 7.97 session
-        if: ${{ success() }}
+        if: ${{ always() && steps.scan_session.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_REF: ${{ github.ref_name }}
