@@ -2912,9 +2912,12 @@ def _smc_gate_allows_signals(
             return False
         deadline=int(item.get("smc_completion_deadline_ms",0) or 0)
         triggered=int(item.get("smc_triggered_at_ms",0) or 0)
+        first_passed=int(item.get("smc_first_filter_passed_at_ms",0) or 0)
         active_until=int(item.get("smc_active_until_ms",0) or 0)
         confirmed=int(item.get("confirmed_at",0) or 0)
-        if deadline<=now_ms or triggered<=0 or active_until<=triggered or confirmed<=0 or confirmed>deadline:
+        if (deadline<=now_ms or triggered<=0 or first_passed<triggered
+                or first_passed>=active_until or active_until<=triggered
+                or confirmed<=0 or confirmed>deadline):
             return False
     return True
 
@@ -3125,6 +3128,10 @@ def run(manual_report: bool = False) -> int:
             stage_counts["sqzmom15_rejected"] += 1
             continue
         stage_counts["sqzmom15_confirmed"] += 1
+        first_filter_passed_at_ms = int(time.time() * 1000)
+        if first_filter_passed_at_ms >= int(first_gate.get("active_until_ms", 0) or 0):
+            LOG.info("One-hour SMC entry window closed while checking %s; first filter cannot be accepted.", symbol)
+            break
 
         # SECOND FILTER: only now search the six latest CLOSED 5m candles.
         # A turn may have occurred on any of those six bars; it need not be
@@ -3154,6 +3161,7 @@ def run(manual_report: bool = False) -> int:
             "candle_time": candle_time,
             "change1h": change_1h(data["c15"]),
             "smc_triggered_at_ms": int(first_gate.get("triggered_at_ms", 0) or 0),
+            "smc_first_filter_passed_at_ms": first_filter_passed_at_ms,
             "smc_active_until_ms": int(first_gate.get("active_until_ms", 0) or 0),
             "smc_completion_deadline_ms": int(first_gate.get("completion_until_ms", 0) or 0),
             "smc_report_date_tehran": first_gate.get("report_date_tehran"),
@@ -3829,7 +3837,8 @@ def _self_test() -> None:
             assert list(queues[0]) == ["A"]
             valid_delivery_signal = {
                 "direction":"BUY", "smc_completion_deadline_ms":5000,
-                "smc_triggered_at_ms":1000, "smc_active_until_ms":4000,
+                "smc_triggered_at_ms":1000, "smc_first_filter_passed_at_ms":3000,
+                "smc_active_until_ms":4000,
                 "confirmed_at":4500,
             }
             assert _smc_gate_allows_signals(
