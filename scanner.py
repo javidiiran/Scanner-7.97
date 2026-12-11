@@ -2895,13 +2895,26 @@ def _purge_opposite_pending_directions(queues: list[dict], allowed_direction: st
             if direction!=allowed_direction: queue.pop(symbol,None); removed+=1
     return removed
 
-def _smc_gate_allows_signals(gate: dict, signals: list[dict]) -> bool:
+def _smc_gate_allows_signals(
+    gate: dict, signals: list[dict], now_ms: int | None = None
+) -> bool:
+    """Final delivery guard: first-gate candidates may finish only by their own 90m cap."""
+    now_ms=int(time.time()*1000) if now_ms is None else int(now_ms)
     if not gate.get("active"):
         return False
     direction=str(gate.get("direction","")).upper()
     if direction not in ("BUY","SELL"):
         return False
-    return all(str(item.get("direction","")).upper()==direction for item in signals)
+    for item in signals:
+        if str(item.get("direction","")).upper()!=direction:
+            return False
+        deadline=int(item.get("smc_completion_deadline_ms",0) or 0)
+        triggered=int(item.get("smc_triggered_at_ms",0) or 0)
+        active_until=int(item.get("smc_active_until_ms",0) or 0)
+        confirmed=int(item.get("confirmed_at",0) or 0)
+        if deadline<=now_ms or triggered<=0 or active_until<=triggered or confirmed<=0 or confirmed>deadline:
+            return False
+    return True
 
 def run(manual_report: bool = False) -> int:
     if manual_report:
@@ -3812,16 +3825,24 @@ def _self_test() -> None:
             queues = [{"A":{"direction":"BUY"},"B":{"direction":"SELL"}}]
             assert _purge_opposite_pending_directions(queues,"BUY") == 1
             assert list(queues[0]) == ["A"]
+            valid_delivery_signal = {
+                "direction":"BUY", "smc_completion_deadline_ms":5000,
+                "smc_triggered_at_ms":1000, "smc_active_until_ms":4000,
+                "confirmed_at":4500,
+            }
             assert _smc_gate_allows_signals(
-                {"active":True,"direction":"BUY"}, [{"direction":"BUY"}]
+                {"active":True,"direction":"BUY"}, [valid_delivery_signal], now_ms=4900
             )
             assert not _smc_gate_allows_signals(
-                {"active":True,"direction":"BUY"}, [{"direction":"SELL"}]
+                {"active":True,"direction":"BUY"}, [valid_delivery_signal], now_ms=5000
             )
             assert not _smc_gate_allows_signals(
-                {"active":False,"direction":"BUY"}, [{"direction":"BUY"}]
+                {"active":True,"direction":"BUY"}, [{"direction":"SELL"}], now_ms=2000
             )
-            assert _smc_gate_allows_signals({"active":True,"direction":"SELL"}, [])
+            assert not _smc_gate_allows_signals(
+                {"active":False,"direction":"BUY"}, [valid_delivery_signal], now_ms=2000
+            )
+            assert _smc_gate_allows_signals({"active":True,"direction":"SELL"}, [], now_ms=2000)
     finally:
         SMC_GATE_PATH = original_gate_path
     # Backfill examines the six latest closed candles available at activation,
