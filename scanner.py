@@ -1056,7 +1056,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                   include_signal_technical_details: bool = True) -> str:
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
     lines = ["🔷 Scanner 7.97 | Kraken Spot + Futures",
-             "SQZMOM 5m valley/peak → SQZMOM 15m slope → market/ADX/Impulse gates → Technical Ratings 5m/15m/30m/1h (independent 30m window per symbol) → final 1m MACD line rising/falling on two consecutive closed candles (no expiry)"]
+             "SQZMOM 5m valley/peak → SQZMOM 15m slope → market/ADX/Impulse gates → Technical Ratings 5m/15m/30m/1h (independent 30m window per symbol) → final 1m Impulse histogram-tip line reversal over four closed bars (no expiry)"]
     btc_direction = btc_data.get("macd_30m_direction") or "N/A"
     btc_has_final_signal = any(item.get("symbol") == btc_symbol for item in signals)
     btc_status = "FINAL SIGNAL" if btc_has_final_signal else "NO CONFIRMED SIGNAL"
@@ -4060,33 +4060,35 @@ def _self_test() -> None:
     assert not _recent_aligned_hourly_crossover(cross_candles, [(2, "BUY"), (3, "SELL")],
                                                 "BUY", cross_now)
     test_candles = [Candle(i*INTERVAL_1M_MS, 1, 1, 1, 1) for i in range(6)]
-    test_md = [2.0, 2.0, -2.0, 2.0, 2.0, 2.0]
-    test_signal = [1.0, 1.0, -1.0, 1.0, 1.0, 1.0]
-    # Final 1m gate requires two consecutive MACD-line moves on the latest
-    # closed bars; Signal-line position is irrelevant and the wait has no expiry.
+    zero_signal = [0.0] * 6
+    # Final 1m gate reads the line joining histogram tips (MD-Signal) over
+    # exactly the latest four closed bars. It must turn from opposite slope
+    # into the signal direction on the newest segment.
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [2,2,3,4,5,6], [9,9,9,9,9,9], "BUY",
+        test_candles, [4,3,2,3,0,0], zero_signal, "BUY",
         2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) == 6 * INTERVAL_1M_MS
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [6,5,4,3,2,1], [0,0,0,0,0,0], "SELL",
+        test_candles, [2,3,4,3,0,0], zero_signal, "SELL",
         2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) == 6 * INTERVAL_1M_MS
+    # A line that is already aligned, or turns before the newest segment, fails.
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [2,3,4,5,4,6], [0,0,0,0,0,0], "BUY",
+        test_candles, [1,2,3,4,5,6], zero_signal, "BUY",
         2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) is None
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [2,2,3,4,5,6], [0,0,0,0,0,0], "BUY",
-        4 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
+        test_candles, [4,3,4,5,6,7], zero_signal, "BUY",
+        2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
+    ) is None
+    # The four-bar pattern must begin after the candidate entered this gate.
+    assert _impulse_1m_direction_confirmation_time(
+        test_candles, [4,3,2,3,4,5], zero_signal, "BUY",
+        3 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) is None
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [1,2,3,4,5,100], [0,0,0,0,0,0], "BUY",
+        test_candles, [4,3,2,3,4,5], zero_signal, "BUY",
         2 * INTERVAL_1M_MS, 5 * INTERVAL_1M_MS,
-    ) == 5 * INTERVAL_1M_MS
-    assert _impulse_1m_direction_confirmation_time(
-        test_candles, [2,2,3,4,5,6], [0,0,0,0,0,0], "BUY",
-        2 * INTERVAL_1M_MS, 2 * INTERVAL_1M_MS,
     ) is None
     # Pre-entry bars are ignored; aligned-first requires opposite then aligned.
     assert _impulse_1m_reversal_confirmation_time(
