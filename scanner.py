@@ -3796,7 +3796,8 @@ def _self_test() -> None:
             SMC_GATE_PATH.write_text(json.dumps({"smc":{"last_reported_direction":"BUY","scanner797_last_triggered_ms":900,"scanner797_active_until_ms":2000}}), encoding="utf-8")
             assert _load_smc_gate(1000)["direction"] == "BUY"
             assert _load_smc_gate(1000)["triggered_at_ms"] == 900
-            assert not _load_smc_gate(2000)["active"]
+            assert _load_smc_gate(2000)["active"] and not _load_smc_gate(2000)["first_filter_active"]
+            assert not _load_smc_gate(2000 + SMC_COMPLETION_GRACE_MS)["active"]
             queues = [{"A":{"direction":"BUY"},"B":{"direction":"SELL"}}]
             assert _purge_opposite_pending_directions(queues,"BUY") == 1
             assert list(queues[0]) == ["A"]
