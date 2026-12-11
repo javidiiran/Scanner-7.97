@@ -3725,7 +3725,7 @@ def run(manual_report: bool = False) -> int:
             ("technical_rating_rejected", "ردشده در Technical Ratings"),
             ("cooldown_blocked", "مسدودشده با محدودیت ۶۰ دقیقه‌ای"),
             ("final1m_waiting", "در انتظار هم‌جهتی Impulse MACD یک‌دقیقه"),
-            ("final1m_confirmed", "تأییدشده با رنگ هیستوگرام نهایی یک‌دقیقه"),
+            ("final1m_confirmed", "تأییدشده با شیب خط MACD ایمپالس یک‌دقیقه در دو کندل بسته‌شده"),
             ("pending_15m", "در صف انتظار SQZMOM پانزده‌دقیقه"),
             ("pending_final15", "در صف انتظار Impulse پانزده‌دقیقه"),
             ("pending_technical_ratings", "در صف انتظار Technical Ratings"),
