@@ -1241,26 +1241,11 @@ def _run_btc_smc_breakout_engine(
         if event.get("chart_path") and os.path.isfile(event["chart_path"])
     ]
 
-    try:
-        # The BTC event alone guarantees this report is sent, even when no
-        # altcoin has a simultaneous breakout or an altcoin scan fails.
-        send_message(message)
-        if image_items:
-            send_ordered_images(image_items)
-    finally:
-        for item in image_items:
-            path = item.get("path")
-            if path and os.path.isfile(path):
-                try:
-                    os.remove(path)
-                except OSError:
-                    LOG.warning(
-                        "Could not remove temporary SMC chart: %s",
-                        path,
-                    )
-
-    # Persist the delivered event and its 7.97 authorization atomically.
-    # This closes the crash window between SMC delivery and runner notification.
+    # The BTC event alone guarantees the text report is sent, even when no
+    # altcoin has a simultaneous breakout or an altcoin scan fails.
+    # Persist the event immediately after Telegram confirms the text delivery;
+    # a later chart-upload failure must not cause a duplicate numbered report.
+    send_message(message)
     delivered_at_ms = int(time.time() * 1000)
     with state_lock:
         smc_state = state.setdefault("smc", {})
@@ -1274,10 +1259,27 @@ def _run_btc_smc_breakout_engine(
         smc_state["scanner797_report_id"] = f"{today_tehran}-{smc_report_number}"
         save_state(state)
 
+    try:
+        if image_items:
+            send_ordered_images(image_items)
+    except Exception:
+        LOG.exception("SMC text report was delivered and numbered, but one or more charts failed.")
+    finally:
+        for item in image_items:
+            path = item.get("path")
+            if path and os.path.isfile(path):
+                try:
+                    os.remove(path)
+                except OSError:
+                    LOG.warning(
+                        "Could not remove temporary SMC chart: %s",
+                        path,
+                    )
+
     LOG.info(
-        "BTC-authorized SMC report delivered with %d same-direction altcoin "
+        "BTC-authorized SMC report #%d delivered with %d same-direction altcoin "
         "events in the latest three closed candles; no time cooldown",
-        len(altcoin_events),
+        smc_report_number, len(altcoin_events),
     )
     return True
 
