@@ -4090,6 +4090,10 @@ def _self_test() -> None:
         test_candles, [4,3,2,3,4,5], zero_signal, "BUY",
         2 * INTERVAL_1M_MS, 5 * INTERVAL_1M_MS,
     ) is None
+    # Separate legacy helper coverage: ignore pre-entry bars and require
+    # an opposite valid MD/Signal state followed by a fresh aligned state.
+    test_md = [2.0, 0.0, 0.0, 2.0, 2.0, 2.0]
+    test_signal = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
     # Pre-entry bars are ignored; aligned-first requires opposite then aligned.
     assert _impulse_1m_reversal_confirmation_time(
         test_candles, test_md, test_signal, "BUY",
