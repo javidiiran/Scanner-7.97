@@ -2693,6 +2693,14 @@ def _purge_opposite_pending_directions(queues: list[dict], allowed_direction: st
             if direction!=allowed_direction: queue.pop(symbol,None); removed+=1
     return removed
 
+def _smc_gate_allows_signals(gate: dict, signals: list[dict]) -> bool:
+    if not gate.get("active"):
+        return False
+    direction=str(gate.get("direction","")).upper()
+    if direction not in ("BUY","SELL"):
+        return False
+    return all(str(item.get("direction","")).upper()==direction for item in signals)
+
 def run(manual_report: bool = False) -> int:
     if manual_report:
         return send_manual_daily_report()
@@ -3487,7 +3495,18 @@ def run(manual_report: bool = False) -> int:
                     # or the charts for other valid signals in this cycle.
                     LOG.warning("Signal chart skipped for %s; continuing report: %s",
                                 item["symbol"], exc)
-            delivered = send_telegram_report_with_images(message, images)
+            # Last-moment authorization check: report preparation and chart rendering
+            # can take long enough for the SMC window or its direction to change.
+            delivery_gate = _load_smc_gate()
+            if not _smc_gate_allows_signals(delivery_gate, ordered):
+                delivered = False
+                LOG.warning(
+                    "SMC authorization expired/changed before Telegram delivery; "
+                    "suppressing report (gate=%s, signals=%d).",
+                    delivery_gate, len(ordered),
+                )
+            else:
+                delivered = send_telegram_report_with_images(message, images)
     except Exception as exc:
         LOG.exception("Scanner 7.97 report/chart pipeline failed: %s", exc)
         delivered = False
@@ -3540,6 +3559,16 @@ def _self_test() -> None:
             queues = [{"A":{"direction":"BUY"},"B":{"direction":"SELL"}}]
             assert _purge_opposite_pending_directions(queues,"BUY") == 1
             assert list(queues[0]) == ["A"]
+            assert _smc_gate_allows_signals(
+                {"active":True,"direction":"BUY"}, [{"direction":"BUY"}]
+            )
+            assert not _smc_gate_allows_signals(
+                {"active":True,"direction":"BUY"}, [{"direction":"SELL"}]
+            )
+            assert not _smc_gate_allows_signals(
+                {"active":False,"direction":"BUY"}, [{"direction":"BUY"}]
+            )
+            assert _smc_gate_allows_signals({"active":True,"direction":"SELL"}, [])
     finally:
         SMC_GATE_PATH = original_gate_path
     assert _sqzmom_15m_confirms(1.0, 1.5, "BUY")
