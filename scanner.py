@@ -4092,7 +4092,7 @@ def _self_test() -> None:
     ) is None
     # Separate legacy helper coverage: ignore pre-entry bars and require
     # an opposite valid MD/Signal state followed by a fresh aligned state.
-    test_md = [2.0, 0.0, 0.0, 2.0, 2.0, 2.0]
+    test_md = [2.0, 0.5, 0.5, 2.0, 2.0, 2.0]
     test_signal = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
     # Pre-entry bars are ignored; aligned-first requires opposite then aligned.
     assert _impulse_1m_reversal_confirmation_time(
