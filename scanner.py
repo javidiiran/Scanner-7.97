@@ -1119,17 +1119,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
             lines.append("   Impulse MACD (5m→1d): " + " | ".join(
                 f"{tf}: {indicator_icons.get(str(macd_values.get(tf, 'N/A')).upper(), '⚪')}"
                 for tf in timeframe_order))
-            phase = item.get("report_hourly_phase")
-            if not isinstance(phase, dict):
-                phase = {}
-            lines.append("   وضعیت حرکتی همین ارز (1H): جهت %s | مرحله: %s" % (
-                phase.get("regime") or "نامشخص", phase.get("phase") or "نامشخص"))
-            lines.append("   قدرت روند: Trend %s/100 | Range %s/100 | MACD: %s | %s" % (
-                phase.get("trend_score") if phase.get("trend_score") is not None else "N/A",
-                phase.get("range_score") if phase.get("range_score") is not None else "N/A",
-                phase.get("macd_event") or "نامشخص",
-                phase.get("detail") or "داده کافی نیست"))
-    return "\n".join(lines)
+        return "\n".join(lines)
 
 
 def fmt_num(value: Any) -> str:
@@ -1322,7 +1312,7 @@ def _fetch_latest_market_price(symbol: str) -> tuple[str, float | None]:
         return symbol, None
 
 def send_manual_daily_report() -> int:
-    """Send today's persisted signal history and the last completed scan's filter funnel only."""
+    """Send only today's saved signals with live success percentages."""
     state = load_state()
     scanner_state = state[STATE_KEY]
     today = datetime.now(REPORT_TIMEZONE).date().isoformat()
@@ -1344,59 +1334,12 @@ def send_manual_daily_report() -> int:
                 LOG.warning("Manual report price lookup failed for %s: %s", symbol, exc)
     lines = [
         f"📋 گزارش دستی روزانه Scanner 7.97 | {today} | تهران",
-        "این گزارش فقط تاریخچه ذخیره‌شده و آمار آخرین چرخه کامل‌شده را می‌خواند؛ اسکن بازار اجرا نمی‌کند.",
         "",
         _daily_signal_history_text(history, current_prices),
-        "",
-        "📊 آمار فیلترهای آخرین چرخه کامل‌شده",
     ]
-    stats = scanner_state.get("last_cycle_filter_rejections", {})
-    if not isinstance(stats, dict) or not stats:
-        lines.append("هنوز آمار چرخه کامل‌شده‌ای در state ذخیره نشده است.")
-    else:
-        labels = (
-            ("symbols_scanned", "مجموع نمادهای بررسی‌شده"),
-            ("spot_symbols_scanned", "نمادهای Spot بررسی‌شده"),
-            ("futures_symbols_scanned", "نمادهای Futures بررسی‌شده"),
-            ("data_errors", "خطای دریافت داده"),
-            ("sqzmom5_events", "رویداد اولیه SQZMOM پنج‌دقیقه"),
-            ("sqzmom15_confirmed", "تأیید SQZMOM پانزده‌دقیقه"),
-            ("sqzmom15_rejected", "رد در SQZMOM پانزده‌دقیقه"),
-            ("sqzmom15_expired", "انقضای انتظار SQZMOM پانزده‌دقیقه"),
-            ("market_direction_rejected", "رد به‌علت رنج/گذار/جهت مخالف بازار"),
-            ("final_market_blocked", "رد در کنترل نهایی وضعیت بازار"),
-            ("hourly_exhaustion_rejected", "رد در فرسودگی یک‌ساعته"),
-            ("adx_rejected", "رد در ADX پنج/پانزده‌دقیقه"),
-            ("impulse1h_rejected", "رد در Impulse MACD یک‌ساعته"),
-            ("exhaustion_rejected", "رد در فیلتر فرسودگی"),
-            ("downstream_passed", "عبور از فیلترهای اولیه"),
-            ("rsi_rejected", "رد در RSI یک‌ساعته"),
-            ("final15_waiting", "انتظار Impulse پانزده‌دقیقه"),
-            ("final15_expired", "انقضای انتظار Impulse پانزده‌دقیقه"),
-            ("final_impulse_confirmed", "تأیید Impulse پانزده‌دقیقه"),
-            ("technical_rating_waiting", "انتظار Technical Ratings"),
-            ("technical_rating_expired", "انقضای Technical Ratings"),
-            ("technical_rating_rejected", "رد در Technical Ratings"),
-            ("cooldown_blocked", "محدودیت فاصله سیگنال"),
-            ("final1m_waiting", "انتظار Impulse یک‌دقیقه"),
-            ("final1m_confirmed", "تأیید Impulse یک‌دقیقه"),
-            ("pending_15m", "در صف SQZMOM پانزده‌دقیقه"),
-            ("pending_final15", "در صف Impulse پانزده‌دقیقه"),
-            ("pending_technical_ratings", "در صف Technical Ratings"),
-            ("pending_final1m", "در صف تأیید یک‌دقیقه"),
-        )
-        for key, label in labels:
-            lines.append(f"{label}: {int(stats.get(key, 0) or 0)}")
-        stamp = scanner_state.get("last_cycle_filter_rejections_at_ms")
-        if stamp:
-            try:
-                when = datetime.fromtimestamp(int(stamp) / 1000, tz=timezone.utc).astimezone(REPORT_TIMEZONE)
-                lines.append("زمان آخرین چرخه: " + when.strftime("%Y-%m-%d %H:%M:%S") + " تهران")
-            except (TypeError, ValueError, OverflowError, OSError):
-                lines.append("زمان آخرین چرخه: نامشخص")
     delivered = send_telegram("\n".join(lines))
     if delivered:
-        LOG.info("Manual daily report delivered from persisted state; no market scan was run.")
+        LOG.info("Manual daily report delivered from persisted signal history only.")
         return 0
     LOG.error("Manual daily report delivery was not confirmed.")
     return 1
@@ -2643,13 +2586,8 @@ def _downstream_filters(bundle: dict[str, Any], direction: str) -> tuple[bool, d
         "market_direction_blocked": False, "hourly_exhaustion_blocked": False,
         "adx_blocked": False, "impulse_1h_blocked": False, "exhaustion_blocked": False,
     }
-    if _market_phase_blocks_signal(phase, direction):
-        metrics["market_direction_blocked"] = True
-        return False, metrics
-    if hourly_trend_exhaustion_blocks_signal(c1h, direction):
-        metrics["hourly_exhaustion_blocked"] = True
-        return False, metrics
-    if _adx_gate_blocks_signal(a5s, a15s, phase):
+    # Market regime/phase is informational only and never rejects a signal.
+    if _adx_gate_blocks_signal(a5s, a15s, {}):
         metrics["adx_blocked"] = True
         return False, metrics
     if impulse != direction:
@@ -3334,25 +3272,6 @@ def run(manual_report: bool = False) -> int:
             stage_counts["final1m_waiting"] += 1
             LOG.warning("Final signal has invalid timestamp/price; retaining pending entry: %s", symbol)
             continue
-        # Absolute last gate: re-evaluate the latest CLOSED 1h market phase
-        # after every confirmation stage, immediately before accepting the signal.
-        # Missing/stale market data is fail-closed; queued confirmations cannot bypass it.
-        latest_bundle = bundles.get(symbol)
-        latest_1h = (latest_bundle.get("c1h")
-                     if isinstance(latest_bundle, dict) and latest_bundle.get("reason") == "ok"
-                     else None)
-        latest_phase = analyze_hourly_market_phase(latest_1h) if latest_1h else {
-            "regime": "نامشخص", "phase": "داده کافی نیست"
-        }
-        if _market_phase_blocks_signal(latest_phase, direction):
-            stage_counts["final_market_blocked"] += 1
-            pending_final_1m.pop(symbol, None)
-            LOG.info(
-                "Final market-phase gate blocked confirmed signal: %s %s regime=%s phase=%s",
-                symbol, direction, latest_phase.get("regime"), latest_phase.get("phase"),
-            )
-            continue
-
         candidate["confirmed_at"] = confirmed_at
         candidate["signal_price"] = signal_price
         final_signals.append(candidate)
@@ -4025,7 +3944,8 @@ def _self_test() -> None:
     assert "قیمت صدور: 0.00012345" in history_text
     assert "قیمت فعلی: 0.00023456" in history_text
     assert "PF_TESTUSD" in history_text and "11:45:00" in history_text
-    assert "🟢❌" not in history_text  # BUY moved in the favorable direction
+    assert "موفقیت لحظه‌ای سیگنال: 🟢 +90.00%" in history_text
+    assert "وضعیت حرکتی همین ارز" not in history_text
     assert "Technical Ratings (5m→1d)" not in history_text
     assert "Impulse MACD (5m→1d)" not in history_text
     adverse_buy_text = _daily_signal_history_text(
@@ -4036,8 +3956,8 @@ def _self_test() -> None:
         [{"symbol":"PF_SELLUSD","direction":"SELL","signal_time_ms":history_test_stamp,"signal_price":100.0}],
         {"PF_SELLUSD":101.0},
     )
-    assert "🟢❌" in adverse_buy_text
-    assert "🔴❌" in adverse_sell_text
+    assert "موفقیت لحظه‌ای سیگنال: 🔴 -1.00%" in adverse_buy_text
+    assert "موفقیت لحظه‌ای سیگنال: 🔴 -1.00%" in adverse_sell_text
     report_signal_test = {"symbol":"PF_TESTUSD", "direction":"BUY",
         "report_technical_ratings":{"5m":"BUY","15m":"BUY","30m":"BUY","1h":"SELL","4h":"NEUTRAL","1d":"N/A"},
         "report_impulse_macd":{"5m":"BUY","15m":"SELL","30m":"BUY","1h":"BUY","4h":"SELL","1d":"N/A"},
