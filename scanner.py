@@ -2836,11 +2836,11 @@ def _find_recent_sqzmom_turn(
     trigger_ms: int,
     lookback: int = 6,
 ) -> tuple[str, list[str], int] | None:
-    """Find the newest matching 5m valley/peak among closed candles before a new SMC window."""
+    """Find the newest 3-bar slope reversal whose turn is inside the 5m lookback."""
     if allowed_direction not in ("BUY","SELL") or lookback <= 0:
         return None
-    # fetch_candles() returns closed candles only; include the latest closed
-    # candle available at activation, then inspect the six most recent bars.
+    # Caller supplies only CLOSED 5m candles. The lookback is exclusively a
+    # 5m rule; scan every possible three-bar turn ending within the last N bars.
     eligible=list(range(len(candle_times)))
     for index in reversed(eligible[-lookback:]):
         if index < 2:
@@ -3035,106 +3035,62 @@ def run(manual_report: bool = False) -> int:
         "spot_symbols_scanned": len(spot_symbols), "futures_symbols_scanned": len(futures_symbols),
     }
 
-    # One-time exception at each newly delivered SMC alert: inspect the six
-    # closed 5m candles immediately preceding that alert for an initial SQZMOM turn.
-    if trigger_ms > 0 and trigger_ms != last_smc_backfill_trigger_ms:
-        backfilled = 0
-        completed = scanner_state.setdefault("smc_backfill_completed_symbols", {})
-        trigger_key = str(trigger_ms)
-        completed_symbols = set(completed.get(trigger_key, []))
-        for symbol, data in bundles.items():
-            if symbol not in signal_symbols or symbol in completed_symbols:
-                continue
-            # Mandatory first gate: the latest CLOSED 15m SQZMOM candle must
-            # have the allowed LazyBear color before any 5m history is inspected.
-            if data.get("reason") != "ok":
-                continue  # transient failures remain eligible for retry
-            if not _sqzmom_15m_color_confirms(data.get("sqz15_color"), allowed_direction):
-                continue  # retry when a new closed 15m candle becomes available
-            c5 = data.get("c5") or []
-            if not c5:
-                continue
-            historical_turn = _find_recent_sqzmom_turn(
-                sqzmom_histogram(c5), [int(c.time) for c in c5],
-                allowed_direction, trigger_ms, lookback=6
-            )
-            if historical_turn is not None:
-                direction, pattern, candle_time = historical_turn
-                live_same_direction = _has_live_pending_direction(
-                    pending15, pending_rsi, symbol, direction, now_ms
-                )
-                if not live_same_direction:
-                    pending_rsi.pop(symbol, None)
-                    pending15[symbol] = {
-                        "direction":direction, "created_at":now_ms,
-                        "expires_at":now_ms + PENDING_15M_MS,
-                        "initial_5m_candle_time":candle_time,
-                        "sqzmom5_pattern":pattern, "sqzmom5_color":"BACKFILLED",
-                        "smc_backfill":True,
-                    }
-                    backfilled += 1
-            # A successfully evaluated symbol is complete even if no 5m turn
-            # was found. Symbols with transient data errors are retried.
-            completed_symbols.add(symbol)
-        completed[trigger_key] = sorted(completed_symbols)
-        for old_key in sorted(completed, key=lambda value: int(value))[:-2]:
-            completed.pop(old_key, None)
-        all_symbols_done = signal_symbols.issubset(completed_symbols)
-        if all_symbols_done:
-            scanner_state["last_smc_backfill_trigger_ms"] = trigger_ms
-        LOG.info(
-            "SMC-window SQZMOM backfill progress: trigger=%d; 15m color prefilter first; "
-            "six latest closed 5m candles; direction=%s candidates=%d completed=%d/%d",
-            trigger_ms, allowed_direction, backfilled, len(completed_symbols), len(signal_symbols),
-        )
-
-    # 1) A 5m SQZMOM event is admitted only once per newly closed 5m candle.
-    for symbol, data in bundles.items():
-        if symbol not in signal_symbols:
-            continue
-        if data.get("reason") != "ok":
-            continue
-        # Apply the mandatory latest-closed-15m SQZMOM color prefilter before
-        # reading/admitting any 5m SQZMOM event for this symbol.
-        if not _sqzmom_15m_color_confirms(data.get("sqz15_color"), allowed_direction):
-            continue
-        direction, pattern, last_color = data["sqz5"]
-        candle_time = int(data["c5"][-1].time)
-        previous_time = int(last_initial.get(symbol, 0) or 0)
-        if direction in ("BUY", "SELL") and direction == allowed_direction and candle_time > previous_time:
-            # Do not let a repeated same-direction 5m pattern reset an active
-            # pending confirmation's original expiry. A genuinely opposite event may
-            # supersede the older pending direction.
-            live_same_direction = _has_live_pending_direction(
-                pending15, pending_rsi, symbol, direction, now_ms
-            )
-            if not live_same_direction:
-                stage_counts["sqzmom5_events"] += 1
-                pending_rsi.pop(symbol, None)
-                pending15[symbol] = {"direction":direction, "created_at":now_ms,
-                                     "expires_at":now_ms + PENDING_15M_MS,
-                                     "initial_5m_candle_time":candle_time,
-                                     "sqzmom5_pattern":pattern, "sqzmom5_color":last_color}
-        last_initial[symbol] = candle_time
+    # The opening gates are strictly ordered:
+    # 1) Latest CLOSED 15m SQZMOM color AND slope must match the SMC direction.
+    # 2) Only after gate 1 passes, inspect the SIX latest CLOSED 5m bars for
+    #    a fresh slope reversal (BUY valley / 7-like turn; SELL peak / 8-like turn).
+    # No six-candle lookback is applied to 15m or to any downstream filter.
+    # Old pending15 entries were created in the former 5m -> 15m order and
+    # cannot be carried into this reordered pipeline.
+    pending15.clear()
 
     final_candidates: dict[str, dict[str, Any]] = {}
-    # 2) Pending 15m confirmation queue: only 15m SQZMOM color is rechecked for up to 30 minutes.
-    for symbol, entry in list(pending15.items()):
-        data = bundles.get(symbol)
-        if now_ms >= int(entry.get("expires_at", 0)):
-            pending15.pop(symbol, None)
-            stage_counts["sqzmom15_expired"] += 1
+    for symbol, data in bundles.items():
+        if symbol not in signal_symbols or data.get("reason") != "ok":
             continue
-        if symbol not in signal_symbols:
-            continue
-        if not data or data.get("reason") != "ok":
-            continue
-        direction = entry.get("direction")
-        if not _sqzmom_15m_confirms(data.get("sqz15_previous"), data.get("sqz15_latest"), direction):
+
+        # FIRST FILTER: current latest-closed 15m candle must have the
+        # directionally permitted histogram color AND its two-bar slope.
+        if not (
+            _sqzmom_15m_color_confirms(data.get("sqz15_color"), allowed_direction)
+            and _sqzmom_15m_confirms(
+                data.get("sqz15_previous"), data.get("sqz15_latest"), allowed_direction
+            )
+        ):
             stage_counts["sqzmom15_rejected"] += 1
             continue
         stage_counts["sqzmom15_confirmed"] += 1
-        pending15.pop(symbol, None)
+
+        # SECOND FILTER: only now search the six latest CLOSED 5m candles.
+        # A turn may have occurred on any of those six bars; it need not be
+        # on the newest bar. The helper returns the newest matching turn.
+        c5 = data.get("c5") or []
+        if not c5:
+            continue
+        historical_turn = _find_recent_sqzmom_turn(
+            sqzmom_histogram(c5), [int(c.time) for c in c5],
+            allowed_direction, trigger_ms, lookback=6
+        )
+        if historical_turn is None:
+            continue
+
+        direction, pattern, candle_time = historical_turn
+        previous_time = int(last_initial.get(symbol, 0) or 0)
+        if direction != allowed_direction or candle_time <= previous_time:
+            continue
+
+        last_initial[symbol] = candle_time
+        stage_counts["sqzmom5_events"] += 1
+        candidate = {
+            "symbol": symbol,
+            "direction": direction,
+            "market_type": market_types.get(symbol, market_type_for_symbol(symbol)),
+            "sqzmom5_pattern": pattern,
+            "candle_time": candle_time,
+            "change1h": change_1h(data["c15"]),
+        }
+
+        # All existing filters after the two SQZMOM gates remain unchanged.
         passed, metrics = _downstream_filters(data, direction)
         if metrics.get("hourly_exhaustion_blocked"):
             stage_counts["hourly_exhaustion_rejected"] += 1
@@ -3149,15 +3105,22 @@ def run(manual_report: bool = False) -> int:
         if not passed:
             continue
         stage_counts["downstream_passed"] += 1
+
         if data.get("rsi_1h") is None or _rsi_is_fatigued(data.get("rsi_1h"), direction):
             stage_counts["rsi_rejected"] += 1
             LOG.info("Signal rejected permanently by 1h RSI: %s %s RSI=%s",
                      symbol, direction, data.get("rsi_1h"))
             continue
-        final_candidates[symbol] = {"symbol":symbol, "direction":direction,
-            "market_type":market_types.get(symbol,market_type_for_symbol(symbol)), **metrics,
-            "rsi_1h":data.get("rsi_1h"), "change1h":change_1h(data["c15"]),
-            "candle_time":entry.get("initial_5m_candle_time")}
+
+        final_candidates[symbol] = {
+            "symbol": symbol,
+            "direction": direction,
+            "market_type": candidate["market_type"],
+            **metrics,
+            "rsi_1h": data.get("rsi_1h"),
+            "change1h": candidate["change1h"],
+            "candle_time": candle_time,
+        }
 
     # 4) Final independent 15m Impulse queue: candidates that have passed every
     #    earlier stage wait up to 60m for the closed 15m Impulse MACD direction
