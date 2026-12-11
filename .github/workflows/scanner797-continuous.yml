@@ -24,7 +24,7 @@ permissions:
 
 concurrency:
   group: scanner797-continuous-runner
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   scan:
