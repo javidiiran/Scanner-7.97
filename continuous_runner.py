@@ -501,7 +501,7 @@ if __name__ == "__main__":
         assert SCANNER_PATH.name == "scanner.py"
         assert SMC_RUNNER_PATH.name == "smc_runner.py"
         assert "supervise_smc_child" in run_session.__code__.co_varnames
-        assert "session_stop" in run_session.__code__.co_varnames
+        assert "session_stop" in run_session.__code__.co_cellvars
         assert CONTROL_PATH.name == "scan_control.json"
         assert "scanner797_manual_report" in TelegramScanControl._handle_update.__code__.co_consts
         assert "scanner797_clear_daily_signals" in TelegramScanControl._handle_update.__code__.co_consts
