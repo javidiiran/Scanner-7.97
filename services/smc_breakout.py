@@ -872,6 +872,29 @@ def _format_percent(value: Optional[float]) -> str:
     return f"{value:+.2f}%"
 
 
+RATINGS_TIMEFRAMES = ("5m", "15m", "30m", "1h", "4h", "1d")
+
+
+def _format_smc_rating(result: Optional[dict]) -> str:
+    """Format one informational Technical Rating; never used as a filter."""
+    if not result:
+        return "ناموجود"
+    rating = str(result.get("all_rating", "UNAVAILABLE")).upper()
+    labels = {
+        "STRONG_BUY": "🟢 خرید قوی",
+        "BUY": "🟢 خرید",
+        "NEUTRAL": "⚪ خنثی",
+        "SELL": "🔴 فروش",
+        "STRONG_SELL": "🔴 فروش قوی",
+    }
+    label = labels.get(rating, "ناموجود")
+    score = result.get("overall_score")
+    try:
+        return f"{label} ({float(score):+.3f})" if score is not None else label
+    except (TypeError, ValueError):
+        return label
+
+
 def _format_smc_rating_lines(results: dict[tuple[str, str], Optional[dict]], symbol: str) -> list[str]:
     return [
         f"  {timeframe}: {_format_smc_rating(results.get((symbol, timeframe)))}"
