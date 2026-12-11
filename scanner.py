@@ -1045,7 +1045,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                   include_signal_technical_details: bool = True) -> str:
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
     digits = str(report_number).translate(str.maketrans("0123456789", "𝟬𝟭𝟮𝟯𝟰𝟱𝟲𝟳𝟴𝟵"))
-    lines = [f"🔷 𝗥𝗘𝗣𝗢𝗥𝗧 #{digits} | Scanner 7.97 | Kraken Spot + Futures",
+    lines = ["🔷 Scanner 7.97 | Kraken Spot + Futures",
              "SQZMOM 5m valley/peak → SQZMOM 15m slope → market/ADX/Impulse gates → Technical Ratings 5m/15m/30m/1h (independent 30m window per symbol) → final 1m MACD line rising/falling on two consecutive closed candles (no expiry)"]
     btc_direction = btc_data.get("macd_30m_direction") or "N/A"
     btc_has_final_signal = any(item.get("symbol") == btc_symbol for item in signals)
@@ -2812,21 +2812,39 @@ def _should_send_report(final_signals: list[dict[str, Any]], initial_status_repo
 
 
 
+SMC_COMPLETION_GRACE_MS = 30 * 60 * 1000
+
+
 def _load_smc_gate(now_ms: int | None = None) -> dict[str, Any]:
     now_ms=int(time.time()*1000) if now_ms is None else int(now_ms)
+    inactive={"active":False,"first_filter_active":False,"direction":None,
+              "active_until_ms":0,"completion_until_ms":0,"triggered_at_ms":0,
+              "report_date_tehran":None,"report_number_tehran":None,"report_id":None}
     try:
         payload=json.loads(SMC_GATE_PATH.read_text(encoding="utf-8"))
         smc=payload.get("smc",{}) if isinstance(payload,dict) else {}
         if not isinstance(smc,dict):
-            return {"active":False,"direction":None,"active_until_ms":0,"triggered_at_ms":0}
+            return inactive
         direction=str(smc.get("last_reported_direction","")).upper()
         until=int(smc.get("scanner797_active_until_ms",0) or 0)
         triggered=int(smc.get("scanner797_last_triggered_ms",0) or 0)
-        active=direction in ("BUY","SELL") and until>now_ms
-        return {"active":active,"direction":direction if active else None,
-                "active_until_ms":until,"triggered_at_ms":triggered}
+        completion_until=until+SMC_COMPLETION_GRACE_MS
+        valid=direction in ("BUY","SELL") and triggered>0 and until>0
+        first_active=valid and now_ms<until
+        completion_active=valid and now_ms<completion_until
+        return {
+            "active":completion_active,
+            "first_filter_active":first_active,
+            "direction":direction if completion_active else None,
+            "active_until_ms":until,
+            "completion_until_ms":completion_until,
+            "triggered_at_ms":triggered,
+            "report_date_tehran":smc.get("scanner797_report_date_tehran"),
+            "report_number_tehran":smc.get("scanner797_report_number_tehran"),
+            "report_id":smc.get("scanner797_report_id"),
+        }
     except (OSError,ValueError,TypeError):
-        return {"active":False,"direction":None,"active_until_ms":0,"triggered_at_ms":0}
+        return inactive
 
 
 def _find_recent_sqzmom_turn(
@@ -2873,7 +2891,7 @@ def run(manual_report: bool = False) -> int:
         return send_manual_daily_report()
     gate=_load_smc_gate()
     if not gate["active"]:
-        LOG.info("Outside active BTC SMC window; 7.97 signal scan skipped.")
+        LOG.info("Outside SMC one-hour entry window plus 30-minute completion grace; 7.97 scan skipped.")
         return 0
     allowed_direction=str(gate["direction"])
     state = load_state()
@@ -3048,7 +3066,16 @@ def run(manual_report: bool = False) -> int:
     pending15.clear()
 
     final_candidates: dict[str, dict[str, Any]] = {}
-    for symbol, data in bundles.items():
+    # Re-read immediately before the first gate: a long data-fetch cycle must
+    # not let a candidate enter after the one-hour entry window has closed.
+    first_gate = _load_smc_gate()
+    first_filter_open = (
+        first_gate.get("first_filter_active") is True
+        and first_gate.get("direction") == allowed_direction
+        and int(time.time() * 1000) < int(first_gate.get("active_until_ms", 0) or 0)
+    )
+    if first_filter_open:
+      for symbol, data in bundles.items():
         if symbol not in signal_symbols or data.get("reason") != "ok":
             continue
 
@@ -3091,6 +3118,12 @@ def run(manual_report: bool = False) -> int:
             "sqzmom5_pattern": pattern,
             "candle_time": candle_time,
             "change1h": change_1h(data["c15"]),
+            "smc_triggered_at_ms": int(first_gate.get("triggered_at_ms", 0) or 0),
+            "smc_active_until_ms": int(first_gate.get("active_until_ms", 0) or 0),
+            "smc_completion_deadline_ms": int(first_gate.get("completion_until_ms", 0) or 0),
+            "smc_report_date_tehran": first_gate.get("report_date_tehran"),
+            "smc_report_number_tehran": first_gate.get("report_number_tehran"),
+            "smc_report_id": first_gate.get("report_id"),
         }
 
         # All existing filters after the two SQZMOM gates remain unchanged.
@@ -3116,13 +3149,9 @@ def run(manual_report: bool = False) -> int:
             continue
 
         final_candidates[symbol] = {
-            "symbol": symbol,
-            "direction": direction,
-            "market_type": candidate["market_type"],
+            **candidate,
             **metrics,
             "rsi_1h": data.get("rsi_1h"),
-            "change1h": candidate["change1h"],
-            "candle_time": candle_time,
         }
 
     # 4) Final independent 15m Impulse queue: candidates that have passed every
@@ -3139,10 +3168,12 @@ def run(manual_report: bool = False) -> int:
             # Preserve the original one-hour deadline; refresh display metadata only.
             existing["candidate"] = candidate
         else:
+            completion_deadline = int(candidate.get("smc_completion_deadline_ms", 0) or 0)
             pending_final[symbol] = {
                 "direction": candidate["direction"],
                 "created_at": now_ms,
-                "expires_at": now_ms + PENDING_FINAL_IMPULSE_MS,
+                "expires_at": min(now_ms + PENDING_FINAL_IMPULSE_MS, completion_deadline)
+                    if completion_deadline > 0 else now_ms + PENDING_FINAL_IMPULSE_MS,
                 "ready": False,
                 "candidate": candidate,
             }
@@ -3157,7 +3188,9 @@ def run(manual_report: bool = False) -> int:
         except (TypeError, ValueError, OverflowError):
             pending_final.pop(symbol, None)
             continue
-        if now_ms >= expires_at:
+        candidate_for_deadline = entry.get("candidate") if isinstance(entry.get("candidate"), dict) else {}
+        completion_deadline = int(candidate_for_deadline.get("smc_completion_deadline_ms", 0) or 0)
+        if now_ms >= expires_at or (completion_deadline > 0 and now_ms >= completion_deadline):
             pending_final.pop(symbol, None)
             stage_counts["final15_expired"] += 1
             LOG.info("Final 15m Impulse wait expired: %s %s", symbol, entry.get("direction"))
@@ -3207,10 +3240,12 @@ def run(manual_report: bool = False) -> int:
         if isinstance(existing, dict) and str(existing.get("direction", "")).upper() == direction:
             existing["candidate"] = item
         else:
+            completion_deadline = int(item.get("smc_completion_deadline_ms", 0) or 0)
             pending_technical_ratings[symbol] = {
                 "direction": direction,
                 "created_at": now_ms,
-                "expires_at": now_ms + PENDING_TECHNICAL_RATINGS_MS,
+                "expires_at": min(now_ms + PENDING_TECHNICAL_RATINGS_MS, completion_deadline)
+                    if completion_deadline > 0 else now_ms + PENDING_TECHNICAL_RATINGS_MS,
                 "candidate": item,
             }
 
@@ -3227,7 +3262,9 @@ def run(manual_report: bool = False) -> int:
             pending_technical_ratings.pop(symbol, None)
             pending_final.pop(symbol, None)
             continue
-        if now_ms >= expires_at:
+        candidate_for_deadline = entry.get("candidate") if isinstance(entry.get("candidate"), dict) else {}
+        completion_deadline = int(candidate_for_deadline.get("smc_completion_deadline_ms", 0) or 0)
+        if now_ms >= expires_at or (completion_deadline > 0 and now_ms >= completion_deadline):
             pending_technical_ratings.pop(symbol, None)
             pending_final.pop(symbol, None)
             stage_counts["technical_rating_expired"] += 1
@@ -3262,12 +3299,16 @@ def run(manual_report: bool = False) -> int:
         symbol = str(candidate.get("symbol", "")).upper()
         direction = str(candidate.get("direction", "")).upper()
         existing = pending_final_1m.get(symbol)
+        completion_deadline = int(candidate.get("smc_completion_deadline_ms", 0) or 0)
         if isinstance(existing, dict) and str(existing.get("direction", "")).upper() == direction:
             existing["candidate"] = candidate
+            old_deadline = int(existing.get("expires_at", completion_deadline) or completion_deadline)
+            existing["expires_at"] = min(old_deadline, completion_deadline) if completion_deadline > 0 else old_deadline
         else:
             pending_final_1m[symbol] = {
                 "direction": direction,
                 "created_at": int(time.time() * 1000),
+                "expires_at": completion_deadline,
                 "candidate": candidate,
                 "confirmed_at": None,
                 "signal_price": None,
@@ -3284,6 +3325,11 @@ def run(manual_report: bool = False) -> int:
         candidate = entry.get("candidate")
         if direction not in ("BUY", "SELL") or not isinstance(candidate, dict):
             pending_final_1m.pop(symbol, None)
+            continue
+        completion_deadline = int(entry.get("expires_at", candidate.get("smc_completion_deadline_ms", 0)) or 0)
+        if completion_deadline <= 0 or int(time.time() * 1000) >= completion_deadline:
+            pending_final_1m.pop(symbol, None)
+            LOG.info("Final 1m queue expired at SMC 90-minute maximum: %s %s", symbol, direction)
             continue
         confirmed_at = entry.get("confirmed_at")
         signal_price = entry.get("signal_price")
@@ -3338,7 +3384,9 @@ def run(manual_report: bool = False) -> int:
             stage_counts["final1m_waiting"] += 1
             LOG.warning("Final signal missing timestamp/price; retaining pending entry: %s", symbol)
             continue
-        if not math.isfinite(signal_price) or signal_price <= 0 or confirmed_at <= 0:
+        if (not math.isfinite(signal_price) or signal_price <= 0 or confirmed_at <= 0
+                or confirmed_at > completion_deadline):
+            pending_final_1m.pop(symbol, None)
             stage_counts["final1m_waiting"] += 1
             LOG.warning("Final signal has invalid timestamp/price; retaining pending entry: %s", symbol)
             continue
@@ -3354,12 +3402,20 @@ def run(manual_report: bool = False) -> int:
     latest_gate=_load_smc_gate()
     if not latest_gate["active"]:
         final_signals=[]
-        LOG.info("SMC authorization expired before report delivery; suppressing 7.97 signals.")
+        LOG.info("SMC completion grace expired before report delivery; suppressing 7.97 signals.")
     else:
         latest_direction=str(latest_gate["direction"])
-        rejected=[x for x in final_signals if str(x.get("direction","")).upper()!=latest_direction]
-        if rejected: LOG.info("SMC direction gate rejected %d opposite signals; active=%s",len(rejected),latest_direction)
-        final_signals=[x for x in final_signals if str(x.get("direction","")).upper()==latest_direction]
+        before_gate=len(final_signals)
+        final_signals=[
+            item for item in final_signals
+            if str(item.get("direction","")).upper()==latest_direction
+            and int(item.get("smc_completion_deadline_ms", 0) or 0) > int(time.time()*1000)
+            and int(item.get("confirmed_at", 0) or 0) <= int(item.get("smc_completion_deadline_ms", 0) or 0)
+            and int(item.get("smc_triggered_at_ms", 0) or 0) > 0
+            and int(item.get("smc_active_until_ms", 0) or 0) > int(item.get("smc_triggered_at_ms", 0) or 0)
+        ]
+        if before_gate != len(final_signals):
+            LOG.info("SMC deadline/direction gate rejected %d final signals", before_gate-len(final_signals))
 
     # BTC ADX/ER are informational only; BTC must not gate independent market or XAUT signals.
     btc_bundle_for_gate = bundles.get(btc_symbol)
@@ -3402,7 +3458,7 @@ def run(manual_report: bool = False) -> int:
         scanner_state["pending_technical_ratings"] = pending_technical_ratings
         scanner_state["last_initial_sqzmom5_candle"] = last_initial
         save_state(state)
-        LOG.info("SMC window expired during the scan; suppressing the entire 7.97 report.")
+        LOG.info("SMC 90-minute completion window expired during the scan; suppressing the 7.97 report.")
         return 0
     if not _should_send_report(final_signals, initial_status_report_sent, manual_report):
         scanner_state["signal_cooldowns_until"] = cooldowns
@@ -3504,9 +3560,10 @@ def run(manual_report: bool = False) -> int:
         btc_macd_by_tf.update({"1h":"N/A", "4h":"N/A", "1d":"N/A"})
     btc_data.update({f"macd_{tf}_direction":value for tf,value in btc_macd_by_tf.items()})
 
-    report_date, report_number = _next_report_number(scanner_state)
+    # Signal reports are intentionally unnumbered; only Scanner 1 SMC reports
+    # receive the Tehran-day sequential report number.
     message = build_report(
-        report_number, btc_symbol, btc_data, ordered,
+        0, btc_symbol, btc_data, ordered,
         btc_data.get("rsi_1h"), btc_report_ratings,
         daily_strength_metrics=daily_strength_metrics,
         daily_adx_er_ranks=daily_adx_er_ranks,
@@ -3690,8 +3747,6 @@ def run(manual_report: bool = False) -> int:
             pending_final_1m.pop(symbol, None)
         scanner_state["daily_signal_history_date_tehran"] = today_tehran
         scanner_state["daily_signal_history"] = projected_history
-        scanner_state["report_date_tehran"] = report_date
-        scanner_state["report_counter_tehran"] = report_number
         scanner_state["daily_signal_count_tehran_date"] = today_tehran
         scanner_state["daily_signal_count"] = projected_daily_count
         if not initial_status_report_sent:
@@ -4134,7 +4189,7 @@ def _self_test() -> None:
 
     # A verified daily report clears only its included signals and preserves
     # any signal that arrived after the report snapshot.
-    original_load_state, original_save_state = load_state, save_state
+    original_load_state, original_save_state = globals()["load_state"], globals()["save_state"]
     try:
         report_now = int(time.time() * 1000)
         report_old = {"symbol":"PF_REPORTEDUSD","direction":"BUY","signal_time_ms":report_now - 5000}
@@ -4147,10 +4202,10 @@ def _self_test() -> None:
             "daily_signal_history_reset_generation":4,
         }}
         saved = {"called":False}
-        load_state = lambda: fake_state
+        globals()["load_state"] = lambda: fake_state
         def capture_save(state_to_save):
             saved["called"] = True
-        save_state = capture_save
+        globals()["save_state"] = capture_save
         cleared = _clear_reported_daily_signals(
             today, {_signal_history_key(report_old)}
         )
@@ -4160,7 +4215,8 @@ def _self_test() -> None:
         assert fake_state[STATE_KEY]["daily_signal_history_reset_generation"] == 5
         assert fake_state[STATE_KEY]["daily_signal_history_reset_at_ms"] == report_old["signal_time_ms"] + 1
     finally:
-        load_state, save_state = original_load_state, original_save_state
+        globals()["load_state"] = original_load_state
+        globals()["save_state"] = original_save_state
     print("Scanner 7.97 self-tests: OK")
 
 
