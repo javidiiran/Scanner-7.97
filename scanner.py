@@ -343,9 +343,11 @@ def sqzmom_direction_from_line(last_bars: list[float | None]) -> str | None:
     if not all(math.isfinite(value) for value in values):
         return None
     slopes = [right-left for left,right in zip(values,values[1:])]
-    if slopes[-1] > 0 and any(slope < 0 for slope in slopes[:-1]):
+    # The reversal must be on the newest segment: prior segments may be
+    # opposite or flat, but must not already have turned back earlier.
+    if slopes[-1] > 0 and all(slope <= 0 for slope in slopes[:-1]) and any(slope < 0 for slope in slopes[:-1]):
         return "BUY"
-    if slopes[-1] < 0 and any(slope > 0 for slope in slopes[:-1]):
+    if slopes[-1] < 0 and all(slope >= 0 for slope in slopes[:-1]) and any(slope > 0 for slope in slopes[:-1]):
         return "SELL"
     return None
 
@@ -3873,6 +3875,7 @@ def _self_test() -> None:
     assert sqzmom_direction_from_line([2.0, 1.0, 2.0]) == "BUY"
     assert sqzmom_direction_from_line([-2.0, -1.0, -2.0]) == "SELL"
     assert sqzmom_direction_from_line([4.0, 3.0, 3.0, 3.5]) == "BUY"
+    assert sqzmom_direction_from_line([5.0, 4.0, 5.0, 6.0]) is None
     assert sqzmom_direction_from_line([1.0, 2.0, 2.0, 1.5]) == "SELL"
     assert sqzmom_direction_from_line([2.0, 1.0, 0.5]) is None
     assert sqzmom_direction_from_line([-2.0, -1.0, -0.5]) is None
