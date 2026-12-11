@@ -633,7 +633,7 @@ def _create_smc_50_candle_chart(
 
             # Mark the exact first closed candle that broke this box.
             if breakout is not None:
-                marker_x = breakout_index - start
+                marker_x = box_end
                 marker_y = visible[marker_x].close
                 ax.scatter(
                     [marker_x],
