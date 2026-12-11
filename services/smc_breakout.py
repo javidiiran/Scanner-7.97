@@ -679,9 +679,6 @@ def _create_smc_50_candle_chart(
             xx = list(range(len(source_candles) - first))
             visible_md = md[first:]
             visible_signal = signal_line[first:]
-            visible_histogram = histogram[first:]
-            panel_ax.bar(xx, visible_histogram, width=0.65, alpha=0.35,
-                         label=f"Histogram ({timeframe})")
             panel_ax.plot(xx, visible_md, linewidth=1.5, label=f"Impulse MD ({timeframe})")
             panel_ax.plot(xx, visible_signal, linewidth=1.3, label="Impulse Signal")
             panel_ax.axhline(0, linewidth=0.8, alpha=0.6)
