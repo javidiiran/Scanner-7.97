@@ -1067,8 +1067,9 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         lines.append("🔴 𝗡𝗢 𝗕𝗨𝗬 — BTC RSI 1h is above 70 (informational warning)")
     elif btc_rsi is not None and btc_rsi < 30:
         lines.append("🔴 𝗡𝗢 𝗦𝗘𝗟𝗟 — BTC RSI 1h is below 30 (informational warning)")
-    lines.append("BTC Impulse MACD (1d/4h/1h/30m/5m): " + "/".join(
-        str(btc_data.get(f"macd_{tf}_direction", "N/A")) for tf in ("1d", "4h", "1h", "30m", "5m")))
+    lines.append("BTC Impulse MACD (5m/15m/30m/1h/4h/1d): " + "/".join(
+        str(btc_data.get(f"macd_{tf}_direction", "N/A"))
+        for tf in ("5m", "15m", "30m", "1h", "4h", "1d")))
     xaut_data = xaut_data or {}
     xaut_signal = any(str(item.get("symbol","")).upper() == xaut_symbol.upper() for item in signals)
     xaut_market = (daily_strength_metrics or {}).get(str(xaut_symbol).upper(), {})
@@ -1129,7 +1130,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                 phase.get("range_score") if phase.get("range_score") is not None else "N/A",
                 phase.get("macd_event") or "نامشخص",
                 phase.get("detail") or "داده کافی نیست"))
-        return "\n".join(lines)
+    return "\n".join(lines)
 
 
 def fmt_num(value: Any) -> str:
@@ -3438,8 +3439,11 @@ def run(manual_report: bool = False) -> int:
     )
 
     # BTC reporting-only higher timeframe MACD and RSI warning.
-    btc_macd_by_tf = {"5m":btc_data.get("macd_5m_direction", "N/A"),
-                      "30m":btc_macd_direction or "N/A"}
+    btc_macd_by_tf = {
+        "5m": btc_data.get("macd_5m_direction", "N/A"),
+        "15m": impulse_macd_direction(btc_data.get("c15") or []) or "N/A",
+        "30m": btc_macd_direction or "N/A",
+    }
     if btc_data.get("reason") == "ok":
         for tf, interval in (("1h",INTERVAL_1H_MS),("4h",4*60*60*1000),("1d",24*60*60*1000)):
             try:
@@ -4014,6 +4018,18 @@ def _self_test() -> None:
     report_text = build_report(1, "PF_XBTUSD", {"reason":"unavailable"}, [report_signal_test], None,
                                include_signal_technical_details=True)
     assert "Technical Ratings (5m→1d)" in report_text and "1d: ⚪" in report_text
+    second_report_signal = {
+        "symbol":"PF_SECONDUSD", "direction":"SELL",
+        "report_technical_ratings":{"5m":"SELL","15m":"SELL","30m":"SELL","1h":"SELL","4h":"SELL","1d":"SELL"},
+        "report_impulse_macd":{"5m":"SELL","15m":"SELL","30m":"SELL","1h":"SELL","4h":"SELL","1d":"SELL"},
+    }
+    multi_signal_report = build_report(
+        3, "PF_XBTUSD", {"reason":"unavailable"},
+        [report_signal_test, second_report_signal], None,
+    )
+    assert "PF_TESTUSD" in multi_signal_report and "PF_SECONDUSD" in multi_signal_report
+    assert multi_signal_report.count("Technical Ratings (5m→1d)") == 2
+    assert multi_signal_report.count("Impulse MACD (5m→1d)") == 2
     assert "Impulse MACD (5m→1d)" in report_text and "4h: 🔴" in report_text
     assert "وضعیت حرکتی همین ارز (1H): جهت روند صعودی | مرحله: ابتدای روند" in report_text
     assert "قدرت روند: Trend 72/100 | Range 20/100" in report_text
