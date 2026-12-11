@@ -59,6 +59,7 @@ WORKERS = max(2, min(20, int(os.getenv("SCAN_WORKERS", "10"))))
 STATE_PATH = Path(os.getenv("STATE_PATH", "state.json"))
 # New key isolates this version from earlier FVG-based Scanner 7 state.
 STATE_KEY = "scanner797_independent_pending_baskets_v1"
+SMC_GATE_PATH = Path(os.getenv("SMC_GATE_PATH", "smc_state.json"))
 
 # LazyBear SQZMOM source inputs. Histogram val uses KC length 20; the other
 # inputs are retained here to document the exact source defaults.
@@ -2670,9 +2671,36 @@ def _should_send_report(final_signals: list[dict[str, Any]], initial_status_repo
     return bool(final_signals) or not initial_status_report_sent or manual_report
 
 
+
+def _load_smc_gate(now_ms: int | None = None) -> dict[str, Any]:
+    now_ms=int(time.time()*1000) if now_ms is None else int(now_ms)
+    try:
+        payload=json.loads(SMC_GATE_PATH.read_text(encoding="utf-8"))
+        smc=payload.get("smc",{}) if isinstance(payload,dict) else {}
+        if not isinstance(smc,dict): return {"active":False,"direction":None,"active_until_ms":0}
+        direction=str(smc.get("last_reported_direction","")).upper()
+        until=int(smc.get("scanner797_active_until_ms",0) or 0)
+        active=direction in ("BUY","SELL") and until>now_ms
+        return {"active":active,"direction":direction if active else None,"active_until_ms":until}
+    except (OSError,ValueError,TypeError):
+        return {"active":False,"direction":None,"active_until_ms":0}
+
+def _purge_opposite_pending_directions(queues: list[dict], allowed_direction: str) -> int:
+    removed=0
+    for queue in queues:
+        for symbol,entry in list(queue.items()):
+            direction=str(entry.get("direction","")).upper() if isinstance(entry,dict) else ""
+            if direction!=allowed_direction: queue.pop(symbol,None); removed+=1
+    return removed
+
 def run(manual_report: bool = False) -> int:
     if manual_report:
         return send_manual_daily_report()
+    gate=_load_smc_gate()
+    if not gate["active"]:
+        LOG.info("Outside active BTC SMC window; 7.97 signal scan skipped.")
+        return 0
+    allowed_direction=str(gate["direction"])
     state = load_state()
     scanner_state = state[STATE_KEY]
     now_ms = int(time.time() * 1000)
@@ -2688,6 +2716,10 @@ def run(manual_report: bool = False) -> int:
         scanner_state["daily_signal_history"] = []
     pending_technical_ratings = scanner_state.setdefault("pending_technical_ratings", {})
     last_initial = scanner_state.setdefault("last_initial_sqzmom5_candle", {})
+    purged=_purge_opposite_pending_directions(
+        [pending15,pending_final,pending_technical_ratings,pending_final_1m],allowed_direction
+    )
+    if purged: LOG.info("Purged %d stale opposite-direction candidates; active SMC=%s",purged,allowed_direction)
 
     market_scope = normalize_market_scope(os.getenv("SCAN_MARKET_SCOPE", "futures_spot"))
     futures_instruments = get_instruments()
@@ -2835,7 +2867,7 @@ def run(manual_report: bool = False) -> int:
         direction, pattern, last_color = data["sqz5"]
         candle_time = int(data["c5"][-1].time)
         previous_time = int(last_initial.get(symbol, 0) or 0)
-        if direction in ("BUY", "SELL") and candle_time > previous_time:
+        if direction in ("BUY", "SELL") and direction == allowed_direction and candle_time > previous_time:
             # Do not let a repeated same-direction 5m pattern reset an active
             # pending confirmation's original expiry. A genuinely opposite event may
             # supersede the older pending direction.
@@ -3136,6 +3168,17 @@ def run(manual_report: bool = False) -> int:
         # immediately so the same signal cannot be emitted again next cycle.
         pending_final_1m.pop(symbol, None)
         stage_counts["final1m_confirmed"] += 1
+
+    # Revalidate SMC authorization immediately before any 7.97 report.
+    latest_gate=_load_smc_gate()
+    if not latest_gate["active"]:
+        final_signals=[]
+        LOG.info("SMC authorization expired before report delivery; suppressing 7.97 signals.")
+    else:
+        latest_direction=str(latest_gate["direction"])
+        rejected=[x for x in final_signals if str(x.get("direction","")).upper()!=latest_direction]
+        if rejected: LOG.info("SMC direction gate rejected %d opposite signals; active=%s",len(rejected),latest_direction)
+        final_signals=[x for x in final_signals if str(x.get("direction","")).upper()==latest_direction]
 
     # BTC ADX/ER are informational only; BTC must not gate independent market or XAUT signals.
     btc_bundle_for_gate = bundles.get(btc_symbol)

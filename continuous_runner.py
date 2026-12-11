@@ -23,6 +23,8 @@ SCAN_INTERVAL_SECONDS = 0
 SESSION_MINUTES = 350
 SESSION_SECONDS = SESSION_MINUTES * 60
 SCANNER_PATH = Path(__file__).resolve().with_name("scanner.py")
+SMC_RUNNER_PATH = Path(__file__).resolve().with_name("smc_runner.py")
+SMC_GATE_PATH = Path(os.getenv("SMC_GATE_PATH", Path(__file__).resolve().with_name("smc_state.json")))
 CONTROL_PATH = Path(os.getenv("SCAN_CONTROL_PATH", Path(__file__).resolve().with_name("scan_control.json")))
 STATE_PATH = Path(os.getenv("STATE_PATH", Path(__file__).resolve().with_name("state.json")))
 STATE_KEY = "scanner797_independent_pending_baskets_v1"
@@ -278,9 +280,20 @@ class TelegramScanControl:
             self.thread.join(timeout=2)
 
 
+def _read_smc_gate() -> dict:
+    try:
+        payload=json.loads(SMC_GATE_PATH.read_text(encoding="utf-8"))
+        smc=payload.get("smc",{}) if isinstance(payload,dict) else {}
+        if not isinstance(smc,dict): return {"active":False,"direction":None}
+        direction=str(smc.get("last_reported_direction","")).upper()
+        until=int(smc.get("scanner797_active_until_ms",0) or 0)
+        active=direction in ("BUY","SELL") and until>int(time.time()*1000)
+        return {"active":active,"direction":direction if active else None}
+    except (OSError,ValueError,TypeError): return {"active":False,"direction":None}
+
 def run_session() -> int:
-    if not SCANNER_PATH.is_file():
-        LOG.error("Scanner engine not found: %s", SCANNER_PATH)
+    if not SCANNER_PATH.is_file() or not SMC_RUNNER_PATH.is_file():
+        LOG.error("Scanner engine or embedded SMC runner is missing.")
         return 2
 
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
@@ -301,6 +314,7 @@ def run_session() -> int:
     deadline = started_at + SESSION_SECONDS
     cycle = 0
     child: subprocess.Popen | None = None
+    smc_child: subprocess.Popen | None = None
 
     def stop_child(signum, _frame):
         LOG.warning("Received OS signal %s; stopping active child cleanly", signum)
@@ -310,6 +324,10 @@ def run_session() -> int:
     previous_sigint = signal.signal(signal.SIGINT, stop_child)
     previous_sigterm = signal.signal(signal.SIGTERM, stop_child)
     try:
+        smc_env=os.environ.copy()
+        smc_env["SMC_STATE_PATH"]=str(SMC_GATE_PATH)
+        smc_child=subprocess.Popen([sys.executable,"-u",str(SMC_RUNNER_PATH)],env=smc_env)
+        LOG.warning("Independent BTC SMC engine started; Telegram STOP affects 7.97 only.")
         while time.monotonic() < deadline:
             if control and not control.wait_until_enabled(deadline):
                 break
@@ -317,6 +335,13 @@ def run_session() -> int:
             manual_report = bool(control and control.manual_report_requested.is_set())
             if manual_report and control:
                 control.manual_report_requested.clear()
+
+            gate=_read_smc_gate()
+            if not manual_report and not gate["active"]:
+                LOG.info("Waiting for BTC SMC alert; 7.97 is inactive.")
+                time.sleep(1)
+                continue
+            cycle_direction=gate["direction"]
 
             # Read the live selection for every cycle. The Telegram callback
             # updates control.market_scope while the current child is running;
@@ -339,10 +364,24 @@ def run_session() -> int:
                     LOG.info("Launching report-only manual mode: persisted daily history and last completed filter funnel; no market scan.")
                 child_env = os.environ.copy()
                 child_env["SCAN_MARKET_SCOPE"] = market_scope
-                LOG.info("Launching scanner with market scope: %s", market_scope.upper())
+                child_env["SMC_GATE_PATH"] = str(SMC_GATE_PATH)
+                LOG.info("Launching scanner with market scope: %s; SMC direction=%s",market_scope.upper(),cycle_direction or "manual")
                 child = subprocess.Popen(command, env=child_env)
                 market_changed_during_cycle = False
+                smc_gate_changed_during_cycle = False
                 while child.poll() is None:
+                    if not manual_report:
+                        live_gate=_read_smc_gate()
+                        if not live_gate["active"] or live_gate["direction"]!=cycle_direction:
+                            smc_gate_changed_during_cycle=True
+                            LOG.warning("SMC authorization expired/changed; interrupting 7.97 cycle.")
+                            child.send_signal(signal.SIGINT)
+                            try: child.wait(timeout=20)
+                            except subprocess.TimeoutExpired:
+                                child.terminate()
+                                try: child.wait(timeout=10)
+                                except subprocess.TimeoutExpired: child.kill(); child.wait()
+                            break
                     if control and control.market_change_requested.wait(timeout=1):
                         control.market_change_requested.clear()
                         if child.poll() is None:
@@ -366,7 +405,9 @@ def run_session() -> int:
                                     child.wait()
                         break
                 return_code = child.wait()
-                if market_changed_during_cycle:
+                if smc_gate_changed_during_cycle:
+                    LOG.info("Scanner cycle %d stopped because SMC authorization changed.",cycle)
+                elif market_changed_during_cycle:
                     LOG.info("Scanner cycle %d stopped for market change; new selection will run in the next immediate cycle", cycle)
                 elif return_code == 0:
                     LOG.info("Scanner 7.97 cycle %d completed successfully", cycle)
@@ -402,8 +443,16 @@ def run_session() -> int:
         )
         return 0
     finally:
-        if control:
-            control.close()
+        if child is not None and child.poll() is None:
+            child.terminate()
+            try: child.wait(timeout=10)
+            except subprocess.TimeoutExpired: child.kill(); child.wait()
+        if smc_child is not None and smc_child.poll() is None:
+            LOG.info("Stopping SMC child only because the Actions session is ending.")
+            smc_child.terminate()
+            try: smc_child.wait(timeout=20)
+            except subprocess.TimeoutExpired: smc_child.kill(); smc_child.wait()
+        if control: control.close()
         signal.signal(signal.SIGINT, previous_sigint)
         signal.signal(signal.SIGTERM, previous_sigterm)
 
@@ -413,6 +462,7 @@ if __name__ == "__main__":
         assert SCAN_INTERVAL_SECONDS == 0
         assert SESSION_MINUTES == 350
         assert SCANNER_PATH.name == "scanner.py"
+        assert SMC_RUNNER_PATH.name == "smc_runner.py"
         assert CONTROL_PATH.name == "scan_control.json"
         assert "scanner797_manual_report" in TelegramScanControl._handle_update.__code__.co_consts
         assert "scanner797_clear_daily_signals" in TelegramScanControl._handle_update.__code__.co_consts

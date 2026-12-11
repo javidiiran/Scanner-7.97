@@ -7,6 +7,10 @@ on:
     paths:
       - "scanner.py"
       - "continuous_runner.py"
+      - "smc_runner.py"
+      - "config.py"
+      - "indicators/**"
+      - "services/**"
       - "scan_control.json"
       - ".github/workflows/scanner797-continuous.yml"
   # Recovery/fallback trigger. Normal continuation is queued by the run itself.
@@ -105,6 +109,9 @@ jobs:
       - name: Test continuous runner
         run: python -u continuous_runner.py --self-test
 
+      - name: Test embedded Scanner 1 SMC gate
+        run: python -u smc_runner.py --self-test
+
       - name: Run Scanner 7.97 Continuous Runner
         id: scan_session
         env:
@@ -128,6 +135,9 @@ jobs:
           fi
           if [ -f scan_control.json ]; then
             git add scan_control.json
+          fi
+          if [ -f smc_state.json ]; then
+            git add smc_state.json
           fi
           if git diff --cached --quiet; then
             echo "No state or scan-control changes to persist."
