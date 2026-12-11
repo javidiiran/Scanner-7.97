@@ -1044,7 +1044,6 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                   xaut_data: dict[str, Any] | None = None,
                   include_signal_technical_details: bool = True) -> str:
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
-    digits = str(report_number).translate(str.maketrans("0123456789", "𝟬𝟭𝟮𝟯𝟰𝟱𝟲𝟳𝟴𝟵"))
     lines = ["🔷 Scanner 7.97 | Kraken Spot + Futures",
              "SQZMOM 5m valley/peak → SQZMOM 15m slope → market/ADX/Impulse gates → Technical Ratings 5m/15m/30m/1h (independent 30m window per symbol) → final 1m MACD line rising/falling on two consecutive closed candles (no expiry)"]
     btc_direction = btc_data.get("macd_30m_direction") or "N/A"
@@ -1449,7 +1448,7 @@ def load_state() -> dict:
         state = {"schema_version":797, STATE_KEY:{
             "signal_cooldowns_until":{}, "pending_sqzmom15":{}, "pending_rsi_fatigue":{},
             "pending_final_impulse5":{}, "pending_final_impulse1m":{}, "pending_technical_ratings":{},
-            "final_confirmation_pipeline_version":5, "last_initial_sqzmom5_candle":{},
+            "final_confirmation_pipeline_version":6, "last_initial_sqzmom5_candle":{}, "last_sqzmom5_turn_candle":{},
             "last_smc_backfill_trigger_ms":0, "daily_signal_history_date_tehran":None,
             "daily_signal_history":[], "daily_signal_history_reset_generation":0, "last_cycle_filter_rejections":{},
             "last_cycle_filter_rejections_at_ms":None, "report_date_tehran":None,
@@ -1477,7 +1476,7 @@ def load_state() -> dict:
         data.pop(legacy_key, None)
     defaults={"signal_cooldowns_until":{}, "pending_sqzmom15":{}, "pending_rsi_fatigue":{},
         "pending_final_impulse5":{}, "pending_final_impulse1m":{}, "pending_technical_ratings":{},
-        "final_confirmation_pipeline_version":0, "last_initial_sqzmom5_candle":{},
+        "final_confirmation_pipeline_version":0, "last_initial_sqzmom5_candle":{}, "last_sqzmom5_turn_candle":{},
         "last_smc_backfill_trigger_ms":0, "daily_signal_history_date_tehran":None,
         "daily_signal_history":[], "daily_signal_history_reset_generation":0, "last_cycle_filter_rejections":{},
         "last_cycle_filter_rejections_at_ms":None, "report_date_tehran":None,
@@ -1489,9 +1488,16 @@ def load_state() -> dict:
         data["pending_technical_ratings"] = {}
         data["pending_final_impulse1m"] = {}
         data["final_confirmation_pipeline_version"] = 5
+    if int(data.get("final_confirmation_pipeline_version",0) or 0) < 6:
+        # Legacy pending candidates do not carry the SMC first-filter timestamp
+        # and must not bypass the new one-hour entry / 30-minute completion rule.
+        for queue_key in ("pending_sqzmom15","pending_final_impulse5",
+                          "pending_final_impulse1m","pending_technical_ratings"):
+            data[queue_key] = {}
+        data["final_confirmation_pipeline_version"] = 6
     for key in ("signal_cooldowns_until","pending_sqzmom15","pending_rsi_fatigue",
         "pending_final_impulse5","pending_final_impulse1m","pending_technical_ratings",
-        "last_initial_sqzmom5_candle"):
+        "last_initial_sqzmom5_candle","last_sqzmom5_turn_candle"):
         if not isinstance(data.get(key),dict): data[key]={}
     if not isinstance(data.get("daily_signal_history"),list): data["daily_signal_history"]=[]
     if not isinstance(data.get("last_cycle_filter_rejections"),dict): data["last_cycle_filter_rejections"]={}
@@ -3076,6 +3082,9 @@ def run(manual_report: bool = False) -> int:
     )
     if first_filter_open:
       for symbol, data in bundles.items():
+        if int(time.time() * 1000) >= int(first_gate.get("active_until_ms", 0) or 0):
+            LOG.info("One-hour SMC entry window closed during symbol loop; no further symbols may enter gate 1.")
+            break
         if symbol not in signal_symbols or data.get("reason") != "ok":
             continue
 
@@ -3165,8 +3174,11 @@ def run(manual_report: bool = False) -> int:
             continue
         existing = pending_final.get(symbol)
         if isinstance(existing, dict) and existing.get("direction") == candidate.get("direction"):
-            # Preserve the original one-hour deadline; refresh display metadata only.
+            # A newer first-filter pass replaces the candidate and its own 90m cap.
+            completion_deadline = int(candidate.get("smc_completion_deadline_ms", 0) or 0)
             existing["candidate"] = candidate
+            existing["created_at"] = now_ms
+            existing["expires_at"] = min(now_ms + PENDING_FINAL_IMPULSE_MS, completion_deadline) if completion_deadline > 0 else now_ms + PENDING_FINAL_IMPULSE_MS
         else:
             completion_deadline = int(candidate.get("smc_completion_deadline_ms", 0) or 0)
             pending_final[symbol] = {
@@ -3238,7 +3250,10 @@ def run(manual_report: bool = False) -> int:
         pending_final.pop(symbol, None)
         existing = pending_technical_ratings.get(symbol)
         if isinstance(existing, dict) and str(existing.get("direction", "")).upper() == direction:
+            completion_deadline = int(item.get("smc_completion_deadline_ms", 0) or 0)
             existing["candidate"] = item
+            existing["created_at"] = now_ms
+            existing["expires_at"] = min(now_ms + PENDING_TECHNICAL_RATINGS_MS, completion_deadline) if completion_deadline > 0 else now_ms + PENDING_TECHNICAL_RATINGS_MS
         else:
             completion_deadline = int(item.get("smc_completion_deadline_ms", 0) or 0)
             pending_technical_ratings[symbol] = {
@@ -3302,8 +3317,7 @@ def run(manual_report: bool = False) -> int:
         completion_deadline = int(candidate.get("smc_completion_deadline_ms", 0) or 0)
         if isinstance(existing, dict) and str(existing.get("direction", "")).upper() == direction:
             existing["candidate"] = candidate
-            old_deadline = int(existing.get("expires_at", completion_deadline) or completion_deadline)
-            existing["expires_at"] = min(old_deadline, completion_deadline) if completion_deadline > 0 else old_deadline
+            existing["expires_at"] = completion_deadline
         else:
             pending_final_1m[symbol] = {
                 "direction": direction,
@@ -4217,6 +4231,31 @@ def _self_test() -> None:
     finally:
         globals()["load_state"] = original_load_state
         globals()["save_state"] = original_save_state
+    # SMC first-filter entry is one hour; already-authorized candidates may
+    # complete only until 30 minutes after that hour, never beyond 90 minutes.
+    original_gate_path = SMC_GATE_PATH
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            SMC_GATE_PATH = Path(directory) / "smc_state.json"
+            SMC_GATE_PATH.write_text(json.dumps({"smc":{
+                "last_reported_direction":"BUY",
+                "scanner797_last_triggered_ms":1000,
+                "scanner797_active_until_ms":3601000,
+                "scanner797_report_date_tehran":"2026-12-11",
+                "scanner797_report_number_tehran":2,
+                "scanner797_report_id":"2026-12-11-2",
+            }}), encoding="utf-8")
+            assert _load_smc_gate(1000)["first_filter_active"]
+            assert _load_smc_gate(3600999)["first_filter_active"]
+            grace_gate = _load_smc_gate(3601000)
+            assert grace_gate["active"] and not grace_gate["first_filter_active"]
+            assert grace_gate["completion_until_ms"] == 5401000
+            assert _load_smc_gate(5400999)["active"]
+            assert not _load_smc_gate(5401000)["active"]
+            assert grace_gate["report_number_tehran"] == 2
+    finally:
+        SMC_GATE_PATH = original_gate_path
+
     print("Scanner 7.97 self-tests: OK")
 
 
