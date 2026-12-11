@@ -1411,7 +1411,8 @@ def load_state() -> dict:
         state = {"schema_version":797, STATE_KEY:{
             "signal_cooldowns_until":{}, "pending_sqzmom15":{}, "pending_rsi_fatigue":{},
             "pending_final_impulse5":{}, "pending_final_impulse1m":{}, "pending_technical_ratings":{},
-            "final_confirmation_pipeline_version":5, "last_initial_sqzmom5_candle":{}, "daily_signal_history_date_tehran":None,
+            "final_confirmation_pipeline_version":5, "last_initial_sqzmom5_candle":{},
+            "last_smc_backfill_trigger_ms":0, "daily_signal_history_date_tehran":None,
             "daily_signal_history":[], "daily_signal_history_reset_generation":0, "last_cycle_filter_rejections":{},
             "last_cycle_filter_rejections_at_ms":None, "report_date_tehran":None,
             "report_counter_tehran":0, "initial_status_report_sent":False,
@@ -1438,7 +1439,8 @@ def load_state() -> dict:
         data.pop(legacy_key, None)
     defaults={"signal_cooldowns_until":{}, "pending_sqzmom15":{}, "pending_rsi_fatigue":{},
         "pending_final_impulse5":{}, "pending_final_impulse1m":{}, "pending_technical_ratings":{},
-        "final_confirmation_pipeline_version":0, "last_initial_sqzmom5_candle":{}, "daily_signal_history_date_tehran":None,
+        "final_confirmation_pipeline_version":0, "last_initial_sqzmom5_candle":{},
+        "last_smc_backfill_trigger_ms":0, "daily_signal_history_date_tehran":None,
         "daily_signal_history":[], "daily_signal_history_reset_generation":0, "last_cycle_filter_rejections":{},
         "last_cycle_filter_rejections_at_ms":None, "report_date_tehran":None,
         "report_counter_tehran":0, "initial_status_report_sent":False,
@@ -2677,13 +2679,38 @@ def _load_smc_gate(now_ms: int | None = None) -> dict[str, Any]:
     try:
         payload=json.loads(SMC_GATE_PATH.read_text(encoding="utf-8"))
         smc=payload.get("smc",{}) if isinstance(payload,dict) else {}
-        if not isinstance(smc,dict): return {"active":False,"direction":None,"active_until_ms":0}
+        if not isinstance(smc,dict):
+            return {"active":False,"direction":None,"active_until_ms":0,"triggered_at_ms":0}
         direction=str(smc.get("last_reported_direction","")).upper()
         until=int(smc.get("scanner797_active_until_ms",0) or 0)
+        triggered=int(smc.get("scanner797_last_triggered_ms",0) or 0)
         active=direction in ("BUY","SELL") and until>now_ms
-        return {"active":active,"direction":direction if active else None,"active_until_ms":until}
+        return {"active":active,"direction":direction if active else None,
+                "active_until_ms":until,"triggered_at_ms":triggered}
     except (OSError,ValueError,TypeError):
-        return {"active":False,"direction":None,"active_until_ms":0}
+        return {"active":False,"direction":None,"active_until_ms":0,"triggered_at_ms":0}
+
+
+def _find_recent_sqzmom_turn(
+    histogram: list[float | None],
+    candle_times: list[int],
+    allowed_direction: str,
+    trigger_ms: int,
+    lookback: int = 6,
+) -> tuple[str, list[str], int] | None:
+    """Find the newest matching 5m valley/peak among closed candles before a new SMC window."""
+    if allowed_direction not in ("BUY","SELL") or lookback <= 0:
+        return None
+    eligible=[i for i,stamp in enumerate(candle_times) if int(stamp)<int(trigger_ms)]
+    for index in reversed(eligible[-lookback:]):
+        if index < 2:
+            continue
+        direction=sqzmom_direction_from_line(histogram[index-2:index+1])
+        if direction != allowed_direction:
+            continue
+        pattern=["DOWN","VALLEY","UP"] if direction=="BUY" else ["UP","PEAK","DOWN"]
+        return direction,pattern,int(candle_times[index])
+    return None
 
 def _purge_opposite_pending_directions(queues: list[dict], allowed_direction: str) -> int:
     removed=0
@@ -2724,6 +2751,8 @@ def run(manual_report: bool = False) -> int:
         scanner_state["daily_signal_history"] = []
     pending_technical_ratings = scanner_state.setdefault("pending_technical_ratings", {})
     last_initial = scanner_state.setdefault("last_initial_sqzmom5_candle", {})
+    last_smc_backfill_trigger_ms = int(scanner_state.get("last_smc_backfill_trigger_ms",0) or 0)
+    trigger_ms = int(gate.get("triggered_at_ms",0) or 0)
     purged=_purge_opposite_pending_directions(
         [pending15,pending_final,pending_technical_ratings,pending_final_1m],allowed_direction
     )
@@ -2865,6 +2894,43 @@ def run(manual_report: bool = False) -> int:
         "data_errors": errors, "symbols_scanned": len(symbols),
         "spot_symbols_scanned": len(spot_symbols), "futures_symbols_scanned": len(futures_symbols),
     }
+
+    # One-time exception at each newly delivered SMC alert: inspect the six
+    # closed 5m candles immediately preceding that alert for an initial SQZMOM turn.
+    if trigger_ms > 0 and trigger_ms != last_smc_backfill_trigger_ms:
+        backfilled = 0
+        for symbol, data in bundles.items():
+            if symbol not in signal_symbols or data.get("reason") != "ok":
+                continue
+            c5 = data.get("c5") or []
+            if not c5:
+                continue
+            historical_turn = _find_recent_sqzmom_turn(
+                sqzmom_histogram(c5), [int(c.time) for c in c5],
+                allowed_direction, trigger_ms, lookback=6
+            )
+            if historical_turn is None:
+                continue
+            direction, pattern, candle_time = historical_turn
+            live_same_direction = _has_live_pending_direction(
+                pending15, pending_rsi, symbol, direction, now_ms
+            )
+            if not live_same_direction:
+                pending_rsi.pop(symbol, None)
+                pending15[symbol] = {
+                    "direction":direction, "created_at":now_ms,
+                    "expires_at":now_ms + PENDING_15M_MS,
+                    "initial_5m_candle_time":candle_time,
+                    "sqzmom5_pattern":pattern, "sqzmom5_color":"BACKFILLED",
+                    "smc_backfill":True,
+                }
+                backfilled += 1
+        scanner_state["last_smc_backfill_trigger_ms"] = trigger_ms
+        LOG.info(
+            "SMC-window SQZMOM backfill completed: trigger=%d lookback=6 closed 5m candles; "
+            "direction=%s candidates=%d",
+            trigger_ms, allowed_direction, backfilled,
+        )
 
     # 1) A 5m SQZMOM event is admitted only once per newly closed 5m candle.
     for symbol, data in bundles.items():
@@ -3554,7 +3620,9 @@ def _self_test() -> None:
         with tempfile.TemporaryDirectory() as directory:
             SMC_GATE_PATH = Path(directory) / "smc_state.json"
             SMC_GATE_PATH.write_text(json.dumps({"smc":{"last_reported_direction":"BUY","scanner797_active_until_ms":2000}}), encoding="utf-8")
+            SMC_GATE_PATH.write_text(json.dumps({"smc":{"last_reported_direction":"BUY","scanner797_last_triggered_ms":900,"scanner797_active_until_ms":2000}}), encoding="utf-8")
             assert _load_smc_gate(1000)["direction"] == "BUY"
+            assert _load_smc_gate(1000)["triggered_at_ms"] == 900
             assert not _load_smc_gate(2000)["active"]
             queues = [{"A":{"direction":"BUY"},"B":{"direction":"SELL"}}]
             assert _purge_opposite_pending_directions(queues,"BUY") == 1
@@ -3571,6 +3639,14 @@ def _self_test() -> None:
             assert _smc_gate_allows_signals({"active":True,"direction":"SELL"}, [])
     finally:
         SMC_GATE_PATH = original_gate_path
+    # Backfill examines no more than six closed candles strictly before the SMC trigger.
+    hist=[None,None,3.0,2.0,1.0,2.0,3.0,4.0,3.0,2.0,3.0]
+    stamps=[i*SQZ_INTERVAL_MS for i in range(len(hist))]
+    assert _find_recent_sqzmom_turn(hist,stamps,"BUY",7*SQZ_INTERVAL_MS,lookback=6) == (
+        "BUY",["DOWN","VALLEY","UP"],5*SQZ_INTERVAL_MS
+    )
+    assert _find_recent_sqzmom_turn(hist,stamps,"SELL",7*SQZ_INTERVAL_MS,lookback=6) is None
+    assert _find_recent_sqzmom_turn(hist,stamps,"BUY",4*SQZ_INTERVAL_MS,lookback=1) is None
     assert _sqzmom_15m_confirms(1.0, 1.5, "BUY")
     assert not _sqzmom_15m_confirms(1.5, 1.0, "BUY")
     assert _sqzmom_15m_confirms(-1.0, -1.5, "SELL")
