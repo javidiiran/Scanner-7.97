@@ -585,7 +585,7 @@ if __name__ == "__main__":
         assert "session_stop" in run_session.__code__.co_cellvars
         assert CONTROL_PATH.name == "scan_control.json"
         assert "scanner797_manual_report" in TelegramScanControl._handle_update.__code__.co_consts
-        assert "23:50 Tehran daily report is due" in _queue_scheduled_daily_report.__code__.co_consts
+        assert any(isinstance(value, str) and "23:50 Tehran daily report is due" in value for value in _queue_scheduled_daily_report.__code__.co_consts)
         assert "last_automatic_daily_report_date_tehran" in _mark_daily_report_sent.__code__.co_consts
         assert "scanner797_clear_daily_signals" in TelegramScanControl._handle_update.__code__.co_consts
         assert "scanner797_clear_daily_signals" in TelegramScanControl.send_panel.__code__.co_consts
