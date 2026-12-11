@@ -898,8 +898,12 @@ def _build_alert_message(
         f"زمان کندل شکست: {_format_utc(btc_event['candle_time'])}",
         "",
         f"📋 ارزهای دارای شکست SMC هم‌جهت با BTC در سه کندل بسته‌شده اخیر ({len(altcoin_events)} نماد)",
-        "مرتب‌سازی: بیشترین رشد ۲۴ ساعته به کمترین",
-        "🟢 BUY | 🔴 SELL",
+        (
+            "فیلتر فهرست: فقط تغییر روزانه هم‌جهت با سیگنال؛ "
+            + ("رشد مثبت" if is_buy else "افت منفی")
+            + "، مرتب‌شده از بیشترین شدت به کمترین"
+        ),
+        "🟢 BUY: تغییر روزانه مثبت | 🔴 SELL: تغییر روزانه منفی",
     ]
 
     for index, event in enumerate(altcoin_events, start=1):
@@ -912,7 +916,7 @@ def _build_alert_message(
         )
 
     if not altcoin_events:
-        lines.append("در سه کندل اخیر، ارز دیگری با شکست هم‌جهت BTC پیدا نشد.")
+        lines.append("در سه کندل اخیر، ارز دیگری با شکست SMC و تغییر روزانه هم‌جهت با BTC پیدا نشد.")
 
     lines.extend([
         "",
@@ -1131,11 +1135,27 @@ def _run_btc_smc_breakout_engine(
     altcoin_events = events[1:]
     _attach_market_changes(events)
 
-    # Daily change descending; missing values are placed last.
+    # Keep only altcoins whose 24h move agrees with the BTC SMC breakout:
+    # BUY requires positive daily change; SELL requires negative daily change.
+    # Rank by directional daily-move strength, strongest first.
+    expected_direction = btc_event["direction"]
+    altcoin_events = [
+        event for event in altcoin_events
+        if (
+            event.get("change24h") is not None
+            and (
+                (expected_direction == "BUY" and event["change24h"] > 0)
+                or (expected_direction == "SELL" and event["change24h"] < 0)
+            )
+        )
+    ]
     altcoin_events.sort(
         key=lambda item: (
-            item.get("change24h") is None,
-            -(item.get("change24h") or 0.0),
+            -(
+                item["change24h"]
+                if expected_direction == "BUY"
+                else -item["change24h"]
+            ),
             item["symbol"],
         )
     )
