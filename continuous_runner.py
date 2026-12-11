@@ -340,7 +340,7 @@ class TelegramScanControl:
 SMC_COMPLETION_GRACE_MS = 30 * 60 * 1000
 
 
-def _read_smc_gate() -> dict:
+def _read_smc_gate(now_ms: int | None = None) -> dict:
     try:
         payload=json.loads(SMC_GATE_PATH.read_text(encoding="utf-8"))
         smc=payload.get("smc",{}) if isinstance(payload,dict) else {}
@@ -350,7 +350,7 @@ def _read_smc_gate() -> dict:
         direction=str(smc.get("last_reported_direction","")).upper()
         until=int(smc.get("scanner797_active_until_ms",0) or 0)
         triggered=int(smc.get("scanner797_last_triggered_ms",0) or 0)
-        now_ms=int(time.time()*1000)
+        now_ms=int(time.time()*1000) if now_ms is None else int(now_ms)
         valid=direction in ("BUY","SELL") and triggered>0 and until>0
         first_active=valid and now_ms<until
         completion_until=until+SMC_COMPLETION_GRACE_MS
@@ -629,6 +629,25 @@ if __name__ == "__main__":
             assert not fake_control.manual_report_requested.is_set()
         finally:
             _tehran_today_and_minute, _daily_report_already_sent = original_clock, original_sent_check
+        # The runner must continue the same SMC cycle through the 30m grace,
+        # while disabling new first-filter entries immediately after 60m.
+        original_gate_path = SMC_GATE_PATH
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                SMC_GATE_PATH = Path(directory) / "smc_state.json"
+                SMC_GATE_PATH.write_text(json.dumps({"smc":{
+                    "last_reported_direction":"BUY",
+                    "scanner797_last_triggered_ms":1000,
+                    "scanner797_active_until_ms":3601000,
+                    "scanner797_report_id":"2026-12-11-1",
+                }}), encoding="utf-8")
+                assert _read_smc_gate(1000)["first_filter_active"]
+                grace = _read_smc_gate(3601000)
+                assert grace["active"] and not grace["first_filter_active"]
+                assert _read_smc_gate(5400999)["active"]
+                assert not _read_smc_gate(5401000)["active"]
+        finally:
+            SMC_GATE_PATH = original_gate_path
         assert "scanner797_clear_daily_signals" in TelegramScanControl._handle_update.__code__.co_consts
         assert "scanner797_clear_daily_signals" in TelegramScanControl.send_panel.__code__.co_consts
         original_state_path, original_lock_path = STATE_PATH, STATE_PATH.with_suffix(".lock")
