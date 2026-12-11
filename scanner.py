@@ -656,32 +656,35 @@ def _impulse_1m_direction_confirmation_time(
     since_ms: int,
     now_ms: int,
 ) -> int | None:
-    """Confirm only when the two latest CLOSED 1m MACD-line moves both match direction."""
+    """Confirm a fresh 1m reversal in the Impulse MACD histogram-tip line.
+
+    The line connects histogram bar tips (MD - Signal). Over the latest four
+    CLOSED bars, its newest slope must turn toward the requested direction
+    after earlier opposite/flat slope(s); an already-aligned slope is not enough.
+    """
     if direction not in ("BUY", "SELL"):
         return None
     first_open = ((int(since_ms) + INTERVAL_1M_MS - 1) // INTERVAL_1M_MS) * INTERVAL_1M_MS
-    limit = min(len(candles), len(md))
-    latest = next((i for i in range(limit - 1, -1, -1)
-                   if int(candles[i].time) + INTERVAL_1M_MS <= int(now_ms)), None)
-    if latest is None or latest < 2:
+    limit = min(len(candles), len(md), len(signal_line))
+    closed = [i for i in range(limit)
+              if int(candles[i].time) >= first_open
+              and int(candles[i].time) + INTERVAL_1M_MS <= int(now_ms)
+              and md[i] is not None and signal_line[i] is not None]
+    if len(closed) < 4:
         return None
-    indices = (latest - 2, latest - 1, latest)
-    if any(int(candles[i].time) < first_open for i in indices):
-        return None
-    values: list[float] = []
+    indices = closed[-4:]
+    tips: list[float] = []
     for i in indices:
-        if md[i] is None:
-            return None
         try:
-            value = float(md[i])
+            value = float(md[i]) - float(signal_line[i])
         except (TypeError, ValueError, OverflowError):
             return None
         if not math.isfinite(value):
             return None
-        values.append(value)
-    a, b, c = values
-    aligned_twice = (a < b < c) if direction == "BUY" else (a > b > c)
-    return int(candles[latest].time) + INTERVAL_1M_MS if aligned_twice else None
+        tips.append(value)
+    if sqzmom_direction_from_line(tips) != direction:
+        return None
+    return int(candles[indices[-1]].time) + INTERVAL_1M_MS
 
 
 def impulse_macd_neutral_positions(
@@ -1998,15 +2001,15 @@ def _draw_15m_smc_boxes_on_1h(ax, candles_15m_all: list[Candle],
 
 def create_composite_symbol_chart(symbol: str, output_dir: str, filename: str,
                                   signal_direction: str | None = None) -> str:
-    """Create one five-panel image: 1h price+15m SMC, 1h RSI, and 1h/30m/15m Impulse MACD."""
+    """Create one five-panel image: 1h price+15m SMC, 1h RSI, and 1h/15m/5m Impulse MACD."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     specs = (
         ("1h", INTERVAL_1H_MS),
-        ("30m", 30 * 60 * 1000),
         ("15m", INTERVAL_15M_MS),
+        ("5m", 5 * 60 * 1000),
     )
     histories: dict[str, list[Candle]] = {}
     for timeframe, interval_ms in specs:
@@ -2020,16 +2023,16 @@ def create_composite_symbol_chart(symbol: str, output_dir: str, filename: str,
         histories[timeframe] = candles
 
     candles_1h_all = histories["1h"]
-    candles_30m_all = histories["30m"]
     candles_15m_all = histories["15m"]
+    candles_5m_all = histories["5m"]
     visible_1h = candles_1h_all[-50:]
-    visible_30m = candles_30m_all[-50:]
     visible_15m = candles_15m_all[-50:]
+    visible_5m = candles_5m_all[-50:]
 
     impulse_series = {}
     for timeframe, candles in (("1h", candles_1h_all),
-                               ("30m", candles_30m_all),
-                               ("15m", candles_15m_all)):
+                               ("15m", candles_15m_all),
+                               ("5m", candles_5m_all)):
         md_all, signal_all = impulse_macd_series(candles)
         md, signal = md_all[-50:], signal_all[-50:]
         if len(md) != 50 or len(signal) != 50 or any(v is None for v in md) or any(v is None for v in signal):
@@ -2048,11 +2051,11 @@ def create_composite_symbol_chart(symbol: str, output_dir: str, filename: str,
 
     plt.rcParams.update({"font.size": 9, "axes.grid": True, "grid.alpha": 0.22})
     fig, axes = plt.subplots(
-        5, 1, figsize=(14, 17), sharex=False,
-        gridspec_kw={"height_ratios": [3.8, 1.35, 1.35, 1.35, 1.35]},
+        5, 1, figsize=(14, 19), sharex=False,
+        gridspec_kw={"height_ratios": [3.8, 1.3, 1.3, 1.3, 1.3]},
         constrained_layout=True,
     )
-    price_ax, impulse_1h_ax, rsi_ax, impulse_30m_ax, impulse_15m_ax = axes
+    price_ax, impulse_1h_ax, rsi_ax, impulse_15m_ax, impulse_5m_ax = axes
     x = list(range(50))
 
     _draw_candles(price_ax, visible_1h)
@@ -2066,8 +2069,8 @@ def create_composite_symbol_chart(symbol: str, output_dir: str, filename: str,
     _format_chart_time_axis(price_ax, visible_1h)
 
     for ax, timeframe in ((impulse_1h_ax, "1h"),
-                          (impulse_30m_ax, "30m"),
-                          (impulse_15m_ax, "15m")):
+                          (impulse_15m_ax, "15m"),
+                          (impulse_5m_ax, "5m")):
         md, signal = impulse_series[timeframe]
         ax.plot(x, md, color="#2962FF", linewidth=1.45, label=f"Impulse MD ({timeframe})")
         ax.plot(x, [float(v) for v in signal], color="#FF6D00", linewidth=1.4, label="Impulse Signal")
@@ -3341,9 +3344,8 @@ def run(manual_report: bool = False) -> int:
         aligned_signals.append(candidate)
         pending_technical_ratings.pop(symbol, None)
         LOG.info("Technical Ratings aligned; signal released: %s %s", symbol, direction)
-    # Final gate: wait without expiry until the two latest CLOSED 1m candles show
-    # two consecutive rises/falls in the MACD LINE itself. No histogram color,
-    # Signal-line position, or earlier filter is rechecked here.
+    # Final gate: connect Impulse MACD histogram bar tips (MD - Signal) and
+    # require a fresh opposite-to-aligned slope reversal over four closed 1m bars.
     for candidate in aligned_signals:
         symbol = str(candidate.get("symbol", "")).upper()
         direction = str(candidate.get("direction", "")).upper()
@@ -3763,7 +3765,7 @@ def run(manual_report: bool = False) -> int:
                     safe_name = chart_symbol.replace("/", "_").replace(":", "_")
                     path = create_composite_symbol_chart(
                         chart_symbol, chart_dir, f"{safe_name}_five_panel.png", direction)
-                    caption = (f"{chart_symbol} | 1h Price + 15m SMC | 1h RSI | 1h/30m/15m Impulse MACD"
+                    caption = (f"{chart_symbol} | 1h Price + 15m SMC | 1h RSI | 1h/15m/5m Impulse MACD"
                                + (f" | {direction}" if direction in ("BUY", "SELL") else ""))
                     images.append((path, caption))
                 except Exception as exc:
