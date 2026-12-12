@@ -1124,7 +1124,7 @@ def _run_btc_smc_breakout_engine(
 
     # BTC remains a permanent reference symbol, but never authorizes or blocks
     # SMC reports for any other contract.
-    symbols = list(dict.fromkeys([BTC_SYMBOL, *[s for s in symbols if s and s != BTC_SYMBOL]]))
+    symbols = list(dict.fromkeys([BTC_SYMBOL, XAUT_SYMBOL, *[s for s in symbols if s and s not in {BTC_SYMBOL, XAUT_SYMBOL}]]))
     events: list[dict] = []
     failures = 0
     with ThreadPoolExecutor(
@@ -1166,8 +1166,20 @@ def _run_btc_smc_breakout_engine(
         len(symbols) - failures, len(symbols), failures, len(other_events),
     )
 
-    # The text report contains every new event. The first six also receive charts.
-    chart_events = events[:6]
+    # The text report contains every new event. Every event receives its own chart;
+    # BTC and XAUT always receive charts, even when XAUT has no breakout event.
+    chart_events = list(events)
+    if not any(event["symbol"] == XAUT_SYMBOL for event in chart_events):
+        try:
+            xaut_smc_candles = _fetch_closed_15m_candles(XAUT_SYMBOL)
+            chart_events.append({
+                "symbol": XAUT_SYMBOL,
+                "direction": "NEUTRAL",
+                "_chart_candles": xaut_smc_candles,
+                "_chart_boxes": build_all_smc_boxes(xaut_smc_candles),
+            })
+        except Exception:
+            LOG.exception("Could not prepare the always-included XAUT SMC chart")
     for event in chart_events:
         chart_candles = event.pop("_chart_candles", [])
         chart_boxes = event.pop("_chart_boxes", [])
