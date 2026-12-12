@@ -3472,6 +3472,7 @@ def run(manual_report: bool = False) -> int:
     final_signals = []
     for symbol, entry in list(pending_final_1m.items()):
         if not isinstance(entry, dict):
+            stage_counts["final1m_input"] += 1
             pending_final_1m.pop(symbol, None)
             stage_counts["final1m_rejected"] += 1
             continue
