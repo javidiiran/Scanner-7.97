@@ -2753,7 +2753,7 @@ def standard_macd_crossover_age(
     candles: list[Candle], direction: str, interval_ms: int,
     opportunity_bars: int = 5,
 ) -> int | None:
-    """Return 1..5 closed bars since a same-direction standard MACD crossover."""
+    """Return 1..opportunity_bars closed bars since a same-direction standard MACD crossover."""
     if len(candles) < 35:
         return None
     closes = [float(c.close) for c in candles]
