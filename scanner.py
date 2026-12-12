@@ -2972,21 +2972,21 @@ def _ordered_signals(items: list[dict[str, Any]], btc_direction: str | None = No
 def _sequential_filter_flow(stage_counts: dict[str, int]) -> list[tuple[str, int, int, int, int]]:
     """Return only counters recorded at the actual entry/reject/exit points."""
     stages = [
-        ("Impulse MACD 1h", "impulse_1h"),
-        ("MACD crossover windows", "crossover"),
-        ("BTC MACD 1h", "btc_macd_1h"),
-        ("1h exhaustion", "hourly_exhaustion"),
-        ("1h late-trend", "hourly_late_trend"),
-        ("15m exhaustion", "exhaustion_15m"),
-        ("SQZMOM 5m", "sqzmom5"),
-        ("ADX 5m/15m", "adx"),
-        ("RSI 1h", "rsi"),
-        ("MACD 5m slope", "macd_5m_slope"),
+        ("Impulse MACD 1h", "impulse_1h", "symbol_impulse_1h_rejected"),
+        ("MACD crossover windows", "crossover", "symbol_macd_crossover_windows_rejected"),
+        ("BTC MACD 1h", "btc_macd_1h", "btc_macd_1h_rejected"),
+        ("1h exhaustion", "hourly_exhaustion", "hourly_exhaustion_rejected"),
+        ("1h late-trend", "hourly_late_trend", "hourly_late_trend_rejected"),
+        ("15m exhaustion", "exhaustion_15m", "exhaustion_rejected"),
+        ("SQZMOM 5m", "sqzmom5", "sqzmom5_rejected"),
+        ("ADX 5m/15m", "adx", "adx_rejected"),
+        ("RSI 1h", "rsi", "rsi_rejected"),
+        ("MACD 5m slope", "macd_5m_slope", "macd_5m_slope_rejected"),
     ]
     flow: list[tuple[str, int, int, int, int]] = []
-    for label, key in stages:
+    for label, key, rejected_key in stages:
         entered = int(stage_counts.get(key + "_input", 0) or 0)
-        rejected = int(stage_counts.get(key + "_rejected", 0) or 0)
+        rejected = int(stage_counts.get(rejected_key, 0) or 0)
         passed = int(stage_counts.get(key + "_passed", 0) or 0)
         flow.append((label, entered, rejected, passed, 0))
     flow.append((
@@ -3928,6 +3928,9 @@ def _self_test() -> None:
         "btc_technical_rating_4h_unavailable": 0,
         "btc_technical_rating_4h_passed": 1,
     })
+    flow_test_counts["symbol_impulse_1h_rejected"] = 2
+    flow_test_counts["symbol_macd_crossover_windows_rejected"] = 2
+    flow_test_counts["exhaustion_rejected"] = 1
     flow_test = _sequential_filter_flow(flow_test_counts)
     assert flow_test[0] == ("Impulse MACD 1h", 20, 2, 18, 0)
     for index in range(1, len(flow_fixture)):
