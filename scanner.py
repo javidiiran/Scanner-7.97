@@ -4152,7 +4152,7 @@ def _self_test() -> None:
     assert sqzmom_15m_four_tip_slope([1.0, None, 2.0, 3.0])[0] is None
     slope_stamps = [i * INTERVAL_15M_MS for i in range(4)]
     assert _find_recent_sqzmom_turn([1.0, 2.0, 3.0, 4.0], slope_stamps, "BUY", 0) == (
-        "BUY", ["15m_FOUR_TIP_SLOPE_1"], 3 * INTERVAL_15M_MS
+        "BUY", ["15m_FOUR_TIP_SLOPE_+1"], 3 * INTERVAL_15M_MS
     )
     assert _find_recent_sqzmom_turn([4.0, 3.0, 2.0, 1.0], slope_stamps, "BUY", 0) is None
     assert _impulse_15m_confirms("BUY", "BUY")
