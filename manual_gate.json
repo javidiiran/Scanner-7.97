@@ -1,0 +1,8 @@
+{
+  "direction": "BUY",
+  "started_at_ms": 1797057754604,
+  "triggered_at_ms": 1797057754604,
+  "active_until_ms": 1797061354604,
+  "based_on_smc_triggered_at_ms": 1797053426858,
+  "based_on_report_id": "2026-12-12-2"
+}
