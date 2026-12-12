@@ -6,7 +6,7 @@ direction; a same-direction standard 1h MACD/Signal crossover with exactly
 one to five complete closed hourly candles after the crossover candle; BTC's
 standard 1h MACD main-line slope; 1h exhaustion and late-trend checks (momentum
 deceleration, MACD-gap compression, failed breakout, and weak-volume candle);
-15m trend-exhaustion checks; 15m SQZMOM color/slope; a fresh 5m SQZMOM turn in the latest six closed bars;
+15m trend-exhaustion checks; a fresh 5m SQZMOM turn in the latest six closed bars;
 ADX 5m/15m; 1h RSI fatigue; standard 5m MACD main-line slope; final 1m
 Impulse MACD MD main-line slope; per-symbol cooldown; and a final BTC 4h
 Overall Technical Rating direction check. Every rejection stops that symbol's
@@ -1067,7 +1067,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                   include_signal_technical_details: bool = True) -> str:
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
     lines = ["🔷 Scanner 7.97 | Kraken Spot + Futures",
-             "SQZMOM 15m color/slope → SQZMOM 5m turn → BTC 1h MACD direction + market/ADX/exhaustion → standard MACD 5m main-line slope → final 1m Impulse MACD main-line slope (two available closed bars in latest five)"]
+             "SQZMOM 15m chart only | SQZMOM 5m turn → BTC 1h MACD direction + market/ADX/exhaustion → standard MACD 5m main-line slope → final 1m Impulse MACD main-line slope (two available closed bars in latest five)"]
     btc_direction = btc_data.get("macd_30m_direction") or "N/A"
     btc_has_final_signal = any(item.get("symbol") == btc_symbol for item in signals)
     btc_status = "FINAL SIGNAL" if btc_has_final_signal else "NO CONFIRMED SIGNAL"
@@ -1469,7 +1469,7 @@ def load_state() -> dict:
     """Load signal queues and history; legacy market-selection fields are intentionally ignored."""
     if not STATE_PATH.exists():
         state = {"schema_version":797, STATE_KEY:{
-            "signal_cooldowns_until":{}, "pending_sqzmom15":{}, "pending_rsi_fatigue":{},
+            "signal_cooldowns_until":{}, "pending_rsi_fatigue":{},
             "pending_final_impulse1m":{},
             "final_confirmation_pipeline_version":7, "last_initial_sqzmom5_candle":{}, "last_sqzmom5_turn_candle":{},
             "last_smc_backfill_trigger_ms":0, "daily_signal_history_date_tehran":None,
@@ -1512,7 +1512,7 @@ def load_state() -> dict:
         "permanently_excluded_symbols",
     ):
         data.pop(legacy_key, None)
-    defaults={"signal_cooldowns_until":{}, "pending_sqzmom15":{}, "pending_rsi_fatigue":{},
+    defaults={"signal_cooldowns_until":{}, "pending_rsi_fatigue":{},
         "pending_final_impulse1m":{},
         "final_confirmation_pipeline_version":0, "last_initial_sqzmom5_candle":{}, "last_sqzmom5_turn_candle":{},
         "last_smc_backfill_trigger_ms":0, "daily_signal_history_date_tehran":None,
@@ -1532,7 +1532,7 @@ def load_state() -> dict:
         data.pop("pending_technical_ratings", None)
         data["pending_final_impulse1m"] = {}
         data["final_confirmation_pipeline_version"] = 7
-    for key in ("signal_cooldowns_until","pending_sqzmom15","pending_rsi_fatigue",
+    for key in ("signal_cooldowns_until","pending_rsi_fatigue",
         "pending_final_impulse1m",
         "last_initial_sqzmom5_candle","last_sqzmom5_turn_candle"):
         if not isinstance(data.get(key),dict): data[key]={}
@@ -2721,24 +2721,6 @@ def standard_macd_crossover_age(
 
 
 def _sqzmom_15m_confirms(previous: float | None, latest: float | None, direction: str) -> bool:
-    """15m confirmation requires the closed SQZMOM line to slope with the candidate."""
-    if direction not in ("BUY", "SELL") or previous is None or latest is None:
-        return False
-    try:
-        previous_value, latest_value = float(previous), float(latest)
-    except (TypeError, ValueError, OverflowError):
-        return False
-    if not math.isfinite(previous_value) or not math.isfinite(latest_value):
-        return False
-    return latest_value > previous_value if direction == "BUY" else latest_value < previous_value
-
-
-def _sqzmom_15m_color_confirms(color: str | None, direction: str) -> bool:
-    """Directional LazyBear 15m colors: BUY=dark-red/light-green; SELL=dark-green/light-red."""
-    allowed = {"BUY": {"DARK_RED", "LIGHT_GREEN"}, "SELL": {"DARK_GREEN", "LIGHT_RED"}}
-    return direction in allowed and str(color or "").upper() in allowed[direction]
-
-
 def _impulse_15m_confirms(impulse_direction: str | None, signal_direction: str) -> bool:
     """The closed 15m Impulse MACD direction is a mandatory confirmation gate."""
     return signal_direction in ("BUY", "SELL") and impulse_direction == signal_direction
@@ -3093,7 +3075,6 @@ def run(manual_report: bool = False) -> int:
     scanner_state = state[STATE_KEY]
     now_ms = int(time.time() * 1000)
     cooldowns = _active_signal_cooldowns(scanner_state.get("signal_cooldowns_until", {}), now_ms)
-    pending15 = scanner_state.setdefault("pending_sqzmom15", {})
     pending_rsi = scanner_state.setdefault("pending_rsi_fatigue", {})
     pending_rsi.clear()  # RSI fatigue is an immediate rejection, never a waiting queue.
     pending_final_1m = scanner_state.setdefault("pending_final_impulse1m", {})
@@ -3232,7 +3213,7 @@ def run(manual_report: bool = False) -> int:
         "symbol_impulse_1h_rejected": 0, "symbol_macd_1h_crossover_rejected": 0,
         "btc_macd_1h_rejected": 0, "hourly_exhaustion_rejected": 0,
         "hourly_late_trend_rejected": 0,
-        "exhaustion_rejected": 0, "sqzmom15_confirmed": 0, "sqzmom15_rejected": 0,
+        "exhaustion_rejected": 0,
         "sqzmom5_events": 0, "sqzmom5_rejected": 0, "adx_rejected": 0,
         "rsi_rejected": 0, "macd_5m_slope_rejected": 0,
         "macd_5m_slope_confirmed": 0, "cooldown_blocked": 0,
@@ -3245,7 +3226,6 @@ def run(manual_report: bool = False) -> int:
 
     # SMC reports and chart overlays run independently. They do not authorize
     # or constrain the 7.97 signal engine.
-    pending15.clear()
     final_candidates: dict[str, dict[str, Any]] = {}
     btc_bundle = bundles.get(btc_symbol, {})
     btc_c1h = btc_bundle.get("c1h", []) if btc_bundle.get("reason") == "ok" else []
@@ -3292,16 +3272,7 @@ def run(manual_report: bool = False) -> int:
             stage_counts["exhaustion_rejected"] += 1
             continue
 
-        # FILTER 5 — closed 15m SQZMOM color and two-bar slope.
-        if not (
-            _sqzmom_15m_color_confirms(data.get("sqz15_color"), direction)
-            and _sqzmom_15m_confirms(
-                data.get("sqz15_previous"), data.get("sqz15_latest"), direction
-            )
-        ):
-            stage_counts["sqzmom15_rejected"] += 1
-            continue
-        stage_counts["sqzmom15_confirmed"] += 1
+        # SQZMOM 15m is calculated for chart/report visualization only; it is not a signal gate.
 
         # FILTER 6 — a fresh direction-matching SQZMOM turn in the six latest
         # closed 5m candles; only a newly observed turn can create a candidate.
@@ -3532,7 +3503,6 @@ def run(manual_report: bool = False) -> int:
     initial_status_report_sent = scanner_state.get("initial_status_report_visible_sent") is True
     if not _should_send_report(final_signals, initial_status_report_sent, manual_report):
         scanner_state["signal_cooldowns_until"] = cooldowns
-        scanner_state["pending_sqzmom15"] = pending15
         scanner_state["pending_rsi_fatigue"] = pending_rsi
         scanner_state["pending_final_impulse1m"] = pending_final_1m
         scanner_state["last_initial_sqzmom5_candle"] = last_initial
@@ -3734,9 +3704,7 @@ def run(manual_report: bool = False) -> int:
             ("hourly_exhaustion_rejected", "ردشده در فیلتر فرسودگی روند یک‌ساعته"),
             ("hourly_late_trend_rejected", "ردشده در افت شتاب/فشردگی MACD/شکست ناموفق/ضعف حجم یک‌ساعته"),
             ("exhaustion_rejected", "ردشده در فیلتر فرسودگی روند پانزده‌دقیقه"),
-            ("sqzmom15_confirmed", "عبورکرده از رنگ و شیب SQZMOM پانزده‌دقیقه"),
-            ("sqzmom15_rejected", "ردشده در رنگ یا شیب SQZMOM پانزده‌دقیقه"),
-            ("sqzmom5_events", "دارای چرخش تازه SQZMOM پنج‌دقیقه"),
+15m report counters            ("sqzmom5_events", "دارای چرخش تازه SQZMOM پنج‌دقیقه"),
             ("sqzmom5_rejected", "ردشده در چرخش تازه SQZMOM پنج‌دقیقه"),
             ("adx_rejected", "ردشده در ADX پنج و پانزده‌دقیقه"),
             ("rsi_rejected", "حذف‌شده به‌علت RSI یک‌ساعته"),
@@ -3814,7 +3782,6 @@ def run(manual_report: bool = False) -> int:
         LOG.warning("Report delivery incomplete; report counter and new cooldowns were not advanced")
 
     scanner_state["signal_cooldowns_until"] = cooldowns
-    scanner_state["pending_sqzmom15"] = pending15
     scanner_state["pending_rsi_fatigue"] = pending_rsi
     scanner_state["pending_final_impulse1m"] = pending_final_1m
     scanner_state["last_initial_sqzmom5_candle"] = last_initial
@@ -3840,18 +3807,6 @@ def _self_test() -> None:
     assert _find_recent_sqzmom_turn(hist,stamps,"BUY",4*SQZ_INTERVAL_MS,lookback=1) == (
         "BUY",["DOWN","VALLEY","UP"],10*SQZ_INTERVAL_MS
     )
-    assert _sqzmom_15m_color_confirms("DARK_RED", "BUY")
-    assert _sqzmom_15m_color_confirms("LIGHT_GREEN", "BUY")
-    assert not _sqzmom_15m_color_confirms("DARK_GREEN", "BUY")
-    assert _sqzmom_15m_color_confirms("DARK_GREEN", "SELL")
-    assert _sqzmom_15m_color_confirms("LIGHT_RED", "SELL")
-    assert not _sqzmom_15m_color_confirms("LIGHT_GREEN", "SELL")
-    assert _sqzmom_15m_confirms(1.0, 1.5, "BUY")
-    assert not _sqzmom_15m_confirms(1.5, 1.0, "BUY")
-    assert _sqzmom_15m_confirms(-1.0, -1.5, "SELL")
-    assert not _sqzmom_15m_confirms(-1.5, -1.0, "SELL")
-    assert not _sqzmom_15m_confirms(1.0, 1.0, "BUY")
-    assert not _sqzmom_15m_confirms(None, 1.0, "BUY")
     assert sqzmom_direction_from_line([2.0, 1.0, 2.0]) == "BUY"
     assert sqzmom_direction_from_line([-2.0, -1.0, -2.0]) == "SELL"
     assert sqzmom_direction_from_line([4.0, 3.0, 3.0, 3.5]) == "BUY"
