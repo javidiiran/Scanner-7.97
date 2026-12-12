@@ -63,7 +63,8 @@ if __name__=="__main__":
         independent_message = _build_alert_message(independent_event, [], {}, 7)
         assert "گزارش مستقل SMC" in independent_message
         assert "PF_TESTUSD" in independent_message
-        assert "مستقل از سیگنال BTC" in independent_message
+        assert "گزارش فقط با شکست SMC بیت‌کوین صادر می‌شود" in independent_message
+        assert "مستقل از سیگنال معاملاتی BTC و موتور سیگنال 7.97" in independent_message
 
         # Regression test: the report chart receives Candle objects for its
         # price panel while the original OHLC rows remain available to indicators.
