@@ -3703,7 +3703,7 @@ def run(manual_report: bool = False) -> int:
             ("hourly_exhaustion_rejected", "ردشده در فیلتر فرسودگی روند یک‌ساعته"),
             ("hourly_late_trend_rejected", "ردشده در افت شتاب/فشردگی MACD/شکست ناموفق/ضعف حجم یک‌ساعته"),
             ("exhaustion_rejected", "ردشده در فیلتر فرسودگی روند پانزده‌دقیقه"),
-15m report counters            ("sqzmom5_events", "دارای چرخش تازه SQZMOM پنج‌دقیقه"),
+            ("sqzmom5_events", "دارای چرخش تازه SQZMOM پنج‌دقیقه"),
             ("sqzmom5_rejected", "ردشده در چرخش تازه SQZMOM پنج‌دقیقه"),
             ("adx_rejected", "ردشده در ADX پنج و پانزده‌دقیقه"),
             ("rsi_rejected", "حذف‌شده به‌علت RSI یک‌ساعته"),
