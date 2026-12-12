@@ -2965,54 +2965,46 @@ def _ordered_signals(items: list[dict[str, Any]], btc_direction: str | None = No
     return sort_signals(items, "N/A")
 
 
-def _sequential_filter_flow(
-    stage_counts: dict[str, int], valid_symbols: int,
-    final1m_input: int, cooldown_input: int, btc_rating_input: int,
-    final_signals: int,
-) -> list[tuple[str, int, int, int, int]]:
-    """Build auditable input/rejected/passed counts from the real serial pipeline."""
+def _sequential_filter_flow(stage_counts: dict[str, int]) -> list[tuple[str, int, int, int, int]]:
+    """Return only counters recorded at the actual entry/reject/exit points."""
     stages = [
-        ("Impulse MACD 1h", "symbol_impulse_1h_rejected"),
-        ("MACD crossover windows", "symbol_macd_crossover_windows_rejected"),
-        ("BTC MACD 1h", "btc_macd_1h_rejected"),
-        ("1h exhaustion", "hourly_exhaustion_rejected"),
-        ("1h late-trend", "hourly_late_trend_rejected"),
-        ("15m exhaustion", "exhaustion_rejected"),
+        ("Impulse MACD 1h", "impulse_1h"),
+        ("MACD crossover windows", "crossover"),
+        ("BTC MACD 1h", "btc_macd_1h"),
+        ("1h exhaustion", "hourly_exhaustion"),
+        ("1h late-trend", "hourly_late_trend"),
+        ("15m exhaustion", "exhaustion_15m"),
+        ("SQZMOM 5m", "sqzmom5"),
+        ("ADX 5m/15m", "adx"),
+        ("RSI 1h", "rsi"),
+        ("MACD 5m slope", "macd_5m_slope"),
     ]
     flow: list[tuple[str, int, int, int, int]] = []
-    current = max(0, int(valid_symbols))
-    for label, rejected_key in stages:
-        rejected = int(stage_counts.get(rejected_key, 0) or 0)
-        passed = max(0, current - rejected)
-        flow.append((label, current, rejected, passed, 0))
-        current = passed
-
-    sqz_rejected = int(stage_counts.get("sqzmom5_rejected", 0) or 0)
-    sqz_passed = int(stage_counts.get("sqzmom5_events", 0) or 0)
-    flow.append(("SQZMOM 5m", current, sqz_rejected, sqz_passed, 0))
-    current = sqz_passed
-
-    for label, rejected_key in (
-        ("ADX 5m/15m", "adx_rejected"),
-        ("RSI 1h", "rsi_rejected"),
-        ("MACD 5m slope", "macd_5m_slope_rejected"),
-    ):
-        rejected = int(stage_counts.get(rejected_key, 0) or 0)
-        passed = max(0, current - rejected)
-        flow.append((label, current, rejected, passed, 0))
-        current = passed
-
-    flow.append(("Impulse MACD 1m confirmation", max(0, int(final1m_input)),
-                 int(stage_counts.get("final1m_rejected", 0) or 0),
-                 int(stage_counts.get("final1m_confirmed", 0) or 0),
-                 int(stage_counts.get("pending_final1m", 0) or 0)))
-    cooldown_rejected = int(stage_counts.get("cooldown_blocked", 0) or 0)
-    flow.append(("60m cooldown", max(0, int(cooldown_input)), cooldown_rejected,
-                 max(0, int(cooldown_input) - cooldown_rejected), 0))
-    rating_rejected = (int(stage_counts.get("btc_technical_rating_4h_rejected", 0) or 0)
-                       + int(stage_counts.get("btc_technical_rating_4h_unavailable", 0) or 0))
-    flow.append(("BTC Technical Rating 4h", max(0, int(btc_rating_input)),
-                 rating_rejected, max(0, int(final_signals)), 0))
+    for label, key in stages:
+        entered = int(stage_counts.get(key + "_input", 0) or 0)
+        rejected = int(stage_counts.get(key + "_rejected", 0) or 0)
+        passed = int(stage_counts.get(key + "_passed", 0) or 0)
+        flow.append((label, entered, rejected, passed, 0))
+    flow.append((
+        "Impulse MACD 1m confirmation",
+        int(stage_counts.get("final1m_input", 0) or 0),
+        int(stage_counts.get("final1m_rejected", 0) or 0),
+        int(stage_counts.get("final1m_confirmed", 0) or 0),
+        int(stage_counts.get("final1m_waiting", 0) or 0),
+    ))
+    flow.append((
+        "60m cooldown",
+        int(stage_counts.get("cooldown_input", 0) or 0),
+        int(stage_counts.get("cooldown_blocked", 0) or 0),
+        int(stage_counts.get("cooldown_passed", 0) or 0), 0,
+    ))
+    flow.append((
+        "BTC Technical Rating 4h",
+        int(stage_counts.get("btc_technical_rating_4h_input", 0) or 0),
+        int(stage_counts.get("btc_technical_rating_4h_rejected", 0) or 0)
+        + int(stage_counts.get("btc_technical_rating_4h_unavailable", 0) or 0),
+        int(stage_counts.get("btc_technical_rating_4h_passed", 0) or 0), 0,
+    ))
     return flow
 
 
@@ -3307,11 +3299,17 @@ def run(manual_report: bool = False) -> int:
     stage_counts = {
         "symbol_impulse_1h_rejected": 0, "symbol_macd_crossover_windows_rejected": 0,
         "btc_macd_1h_rejected": 0, "hourly_exhaustion_rejected": 0,
-        "hourly_late_trend_rejected": 0,
-        "exhaustion_rejected": 0,
+        "hourly_late_trend_rejected": 0, "exhaustion_rejected": 0,
         "sqzmom5_events": 0, "sqzmom5_rejected": 0, "adx_rejected": 0,
         "rsi_rejected": 0, "macd_5m_slope_rejected": 0,
         "macd_5m_slope_confirmed": 0, "cooldown_blocked": 0,
+        **{key + suffix: 0 for key in (
+            "impulse_1h", "crossover", "btc_macd_1h", "hourly_exhaustion",
+            "hourly_late_trend", "exhaustion_15m", "sqzmom5", "adx", "rsi",
+            "macd_5m_slope"
+        ) for suffix in ("_input", "_passed")},
+        "final1m_input": 0, "cooldown_input": 0, "cooldown_passed": 0,
+        "btc_technical_rating_4h_passed": 0,
         "final1m_waiting": 0, "final1m_confirmed": 0, "final1m_rejected": 0,
         "btc_technical_rating_4h_rejected": 0,
         "btc_technical_rating_4h_unavailable": 0,
@@ -3331,14 +3329,16 @@ def run(manual_report: bool = False) -> int:
         if symbol not in signal_symbols or data.get("reason") != "ok":
             continue
 
-        # FILTER 1 — the symbol's own closed 1h Impulse MACD direction.
+        # FILTER 1 — every valid bundle enters here and nowhere else.
+        stage_counts["impulse_1h_input"] += 1
         direction = str(data.get("macd_1h_direction") or "").upper()
         if direction not in ("BUY", "SELL"):
             stage_counts["symbol_impulse_1h_rejected"] += 1
             continue
+        stage_counts["impulse_1h_passed"] += 1
 
-        # FILTER 2 — independent alternative entry windows. Either one is
-        # sufficient; the 1h and 15m crossovers do NOT need to coexist.
+        # FILTER 2 — only FILTER 1 passers enter.
+        stage_counts["crossover_input"] += 1
         crossover_age_1h = standard_macd_crossover_age(
             data.get("c1h") or [], direction, INTERVAL_1H_MS, opportunity_bars=5
         )
@@ -3348,32 +3348,42 @@ def run(manual_report: bool = False) -> int:
         if crossover_age_1h is None and crossover_age_15m is None:
             stage_counts["symbol_macd_crossover_windows_rejected"] += 1
             continue
+        stage_counts["crossover_passed"] += 1
 
-        # FILTER 3 — BTC standard 1h MACD main-line slope must agree.
+        # FILTER 3 — only FILTER 2 passers enter.
+        stage_counts["btc_macd_1h_input"] += 1
         if btc_macd_1h_direction != direction:
             stage_counts["btc_macd_1h_rejected"] += 1
             continue
+        stage_counts["btc_macd_1h_passed"] += 1
 
         # FILTER 5 — reject late/exhausted moves on the symbol's 1h and 15m.
         c1h = data.get("c1h") or []
         c15 = data.get("c15") or []
         phase = analyze_hourly_market_phase(c1h)
+        stage_counts["hourly_exhaustion_input"] += 1
         if hourly_trend_exhaustion_blocks_signal(c1h, direction):
             stage_counts["hourly_exhaustion_rejected"] += 1
             continue
+        stage_counts["hourly_exhaustion_passed"] += 1
+        stage_counts["hourly_late_trend_input"] += 1
         if hourly_late_trend_blocks_signal(c1h, direction):
             stage_counts["hourly_late_trend_rejected"] += 1
             LOG.info("1h late-trend warning filter rejected: %s %s flags=%s",
                      symbol, direction, hourly_late_trend_flags(c1h, direction))
             continue
+        stage_counts["hourly_late_trend_passed"] += 1
+        stage_counts["exhaustion_15m_input"] += 1
         if exhaustion_blocks_signal(c15, direction):
             stage_counts["exhaustion_rejected"] += 1
             continue
+        stage_counts["exhaustion_15m_passed"] += 1
 
         # SQZMOM 15m is calculated for chart/report visualization only; it is not a signal gate.
 
         # FILTER 6 — a fresh direction-matching SQZMOM turn in the six latest
         # closed 5m candles; only a newly observed turn can create a candidate.
+        stage_counts["sqzmom5_input"] += 1
         c5 = data.get("c5") or []
         historical_turn = _find_recent_sqzmom_turn(
             sqzmom_histogram(c5), [int(c.time) for c in c5],
@@ -3389,27 +3399,34 @@ def run(manual_report: bool = False) -> int:
             continue
         last_sqzmom5_turn[symbol] = candle_time
         stage_counts["sqzmom5_events"] += 1
+        stage_counts["sqzmom5_passed"] += 1
 
         # FILTER 7 — ADX 5m and 15m. Market phase only adjusts the early-trend
         # ADX threshold; market regime itself is not a separate rejection gate.
+        stage_counts["adx_input"] += 1
         a5s, a15s = adx_values(c5), adx_values(c15)
         if _adx_gate_blocks_signal(a5s, a15s, phase):
             stage_counts["adx_rejected"] += 1
             continue
+        stage_counts["adx_passed"] += 1
 
-        # FILTER 8 — 1h RSI fatigue is an immediate permanent rejection.
+        # FILTER 8 — only ADX passers enter.
+        stage_counts["rsi_input"] += 1
         if data.get("rsi_1h") is None or _rsi_is_fatigued(data.get("rsi_1h"), direction):
             stage_counts["rsi_rejected"] += 1
             LOG.info("Signal rejected permanently by 1h RSI: %s %s RSI=%s",
                      symbol, direction, data.get("rsi_1h"))
             continue
+        stage_counts["rsi_passed"] += 1
 
         # FILTER 9 — standard 5m MACD main-line slope must agree.
+        stage_counts["macd_5m_slope_input"] += 1
         if not macd_line_slope_confirms(c5, direction, SQZ_INTERVAL_MS):
             stage_counts["macd_5m_slope_rejected"] += 1
             LOG.info("5m MACD main-line slope rejected: %s %s", symbol, direction)
             continue
         stage_counts["macd_5m_slope_confirmed"] += 1
+        stage_counts["macd_5m_slope_passed"] += 1
 
         final_candidates[symbol] = {
             "symbol": symbol,
@@ -3449,7 +3466,6 @@ def run(manual_report: bool = False) -> int:
             }
 
     final_signals = []
-    stage_counts["final1m_input"] = len(pending_final_1m)
     for symbol, entry in list(pending_final_1m.items()):
         if not isinstance(entry, dict):
             pending_final_1m.pop(symbol, None)
@@ -3457,6 +3473,7 @@ def run(manual_report: bool = False) -> int:
             continue
         if symbol not in signal_symbols:
             continue
+        stage_counts["final1m_input"] += 1
         direction = str(entry.get("direction", "")).upper()
         candidate = entry.get("candidate")
         if direction not in ("BUY", "SELL") or not isinstance(candidate, dict):
@@ -3538,8 +3555,10 @@ def run(manual_report: bool = False) -> int:
 
     # FILTER 11 — per-symbol cooldown is checked only after final 1m confirmation.
     signals_before_cooldown = len(final_signals)
+    stage_counts["cooldown_input"] = signals_before_cooldown
     final_signals = _filter_signals_by_cooldown(final_signals, cooldowns)
     stage_counts["cooldown_blocked"] = signals_before_cooldown - len(final_signals)
+    stage_counts["cooldown_passed"] = len(final_signals)
 
     # FILTER 12 — the final signal gate: BTC 4h Overall Technical Rating.
     # It is calculated once per cycle from closed 4h BTC candles and applied
@@ -3565,6 +3584,7 @@ def run(manual_report: bool = False) -> int:
             stage_counts["btc_technical_rating_4h_unavailable"] = len(final_signals)
             LOG.warning("All final signals rejected: BTC 4h Technical Rating is unavailable")
             final_signals = []
+            stage_counts["btc_technical_rating_4h_passed"] = 0
         else:
             passed_btc_4h = []
             for item in final_signals:
@@ -3577,6 +3597,7 @@ def run(manual_report: bool = False) -> int:
                 item["btc_technical_rating_4h"] = btc_4h_technical_rating
                 passed_btc_4h.append(item)
             final_signals = passed_btc_4h
+            stage_counts["btc_technical_rating_4h_passed"] = len(final_signals)
             LOG.info("Final BTC 4h Technical Rating gate: rating=%s passed=%d rejected=%d",
                      btc_4h_technical_rating, len(final_signals),
                      stage_counts["btc_technical_rating_4h_rejected"])
@@ -3604,13 +3625,7 @@ def run(manual_report: bool = False) -> int:
     stage_counts["filter_flow"] = [
         {"stage": label, "input": entered, "rejected": rejected,
          "passed": passed, "waiting": waiting}
-        for label, entered, rejected, passed, waiting in _sequential_filter_flow(
-            stage_counts, len(symbols) - errors,
-            stage_counts.get("final1m_input", 0),
-            stage_counts.get("final1m_confirmed", 0),
-            stage_counts.get("btc_technical_rating_4h_input", 0),
-            len(final_signals),
-        )
+        for label, entered, rejected, passed, waiting in _sequential_filter_flow(stage_counts)
     ]
     scanner_state["last_cycle_filter_rejections"] = dict(stage_counts)
     scanner_state["last_cycle_filter_rejections_at_ms"] = now_ms
@@ -3886,30 +3901,33 @@ def run(manual_report: bool = False) -> int:
 # ---------------------------------------------------------------------------
 def _self_test() -> None:
     global STATE_PATH
-    flow_test = _sequential_filter_flow({
-        "symbol_impulse_1h_rejected": 2,
-        "symbol_macd_crossover_windows_rejected": 3,
-        "btc_macd_1h_rejected": 4,
-        "hourly_exhaustion_rejected": 1,
-        "hourly_late_trend_rejected": 2,
-        "exhaustion_rejected": 1,
-        "sqzmom5_rejected": 5,
-        "sqzmom5_events": 2,
-        "adx_rejected": 1,
-        "rsi_rejected": 0,
-        "macd_5m_slope_rejected": 0,
-        "final1m_confirmed": 1,
-        "final1m_waiting": 1,
-        "cooldown_blocked": 0,
+    flow_test_counts = {}
+    flow_fixture = [
+        ("impulse_1h", 20, 2, 18), ("crossover", 18, 3, 15),
+        ("btc_macd_1h", 15, 4, 11), ("hourly_exhaustion", 11, 1, 10),
+        ("hourly_late_trend", 10, 2, 8), ("exhaustion_15m", 8, 1, 7),
+        ("sqzmom5", 7, 5, 2), ("adx", 2, 1, 1), ("rsi", 1, 0, 1),
+        ("macd_5m_slope", 1, 0, 1),
+    ]
+    for key, entered, rejected, passed in flow_fixture:
+        flow_test_counts[key+"_input"] = entered
+        flow_test_counts[key+"_rejected"] = rejected
+        flow_test_counts[key+"_passed"] = passed
+    flow_test_counts.update({
+        "final1m_input": 2, "final1m_rejected": 0, "final1m_confirmed": 1,
+        "final1m_waiting": 1, "cooldown_input": 1, "cooldown_blocked": 0,
+        "cooldown_passed": 1, "btc_technical_rating_4h_input": 1,
         "btc_technical_rating_4h_rejected": 0,
         "btc_technical_rating_4h_unavailable": 0,
-    }, 20, 2, 1, 1, 1)
+        "btc_technical_rating_4h_passed": 1,
+    })
+    flow_test = _sequential_filter_flow(flow_test_counts)
     assert flow_test[0] == ("Impulse MACD 1h", 20, 2, 18, 0)
-    assert flow_test[1][1] == flow_test[0][3]
+    for index in range(1, len(flow_fixture)):
+        assert flow_test[index][1] == flow_test[index-1][3]
     assert flow_test[6] == ("SQZMOM 5m", 7, 5, 2, 0)
-    assert flow_test[7][1] == flow_test[6][3]
-    assert flow_test[8][1] == flow_test[7][3]
-    assert flow_test[9][1] == flow_test[8][3]
+    for row in flow_test:
+        assert row[1] == row[2] + row[3] + row[4]
     # Backfill examines the six latest closed candles available at activation,
     # including the latest closed candle rather than excluding it by trigger time.
     hist=[None,None,3.0,2.0,1.0,2.0,3.0,4.0,3.0,2.0,3.0]
