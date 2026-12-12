@@ -1434,8 +1434,13 @@ def _last_cycle_filter_report_text(scanner_state: dict[str, Any]) -> str:
                 )
         lines.extend([
             "",
-            "صف ۱ دقیقه‌ای شامل نامزدهای چرخه جاری و موارد انتقال‌یافته از چرخه قبل است؛ "
-            "ورودی این مرحله الزاماً برابر خروجی MACD پنج‌دقیقه‌ای همین چرخه نیست.",
+            "منشأ ورودی صف ۱ دقیقه‌ای:",
+            f"Spot تازه: {int((stats.get('by_market', {}).get('SPOT', {}) or {}).get('final1m_fresh_input', 0) or 0)} | "
+            f"انتقالی: {int((stats.get('by_market', {}).get('SPOT', {}) or {}).get('final1m_carryover_input', 0) or 0)}",
+            f"Futures تازه: {int((stats.get('by_market', {}).get('FUTURES', {}) or {}).get('final1m_fresh_input', 0) or 0)} | "
+            f"انتقالی: {int((stats.get('by_market', {}).get('FUTURES', {}) or {}).get('final1m_carryover_input', 0) or 0)}",
+            "ورودی صف ۱ دقیقه‌ای شامل نامزدهای چرخه جاری و موارد انتقال‌یافته از چرخه قبل است؛ "
+            "بنابراین الزاماً برابر خروجی MACD پنج‌دقیقه‌ای همین چرخه نیست.",
         ])
     else:
         lines.extend(["", "فیلتر | ورودی | ردشده | خروجی"])
@@ -3553,6 +3558,11 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
         if symbol not in signal_symbols:
             continue
         _record_funnel_count(stage_counts, "final1m_input", market_types.get(symbol, "FUTURES"))
+        _record_funnel_count(
+            stage_counts,
+            "final1m_fresh_input" if symbol in fresh_final1m_symbols else "final1m_carryover_input",
+            market_types.get(symbol, "FUTURES"),
+        )
         direction = str(entry.get("direction", "")).upper()
         candidate = entry.get("candidate")
         if direction not in ("BUY", "SELL") or not isinstance(candidate, dict):
