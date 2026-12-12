@@ -838,9 +838,9 @@ def _scan_symbol(
     lookback: int = 1,
 ) -> Optional[dict]:
     """
-    BTC uses the default one-candle window. Other symbols are checked across
-    their latest three closed 15m candles after BTC authorizes the report.
-    Only events matching required_direction qualify when it is supplied.
+    Each symbol is evaluated independently across its latest closed 15m
+    candles. A direction constraint is optional and is not used by the
+    independent Scanner 7.97 SMC reporting loop.
     """
     candles = _fetch_closed_15m_candles(symbol)
     boxes = build_all_smc_boxes(candles)
