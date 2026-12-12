@@ -4043,7 +4043,7 @@ def _self_test() -> None:
         "btc_technical_rating_4h_passed": 1,
     })
     flow_test_counts["symbol_impulse_1h_rejected"] = 2
-    flow_test_counts["symbol_macd_crossover_windows_rejected"] = 2
+    flow_test_counts["symbol_macd_crossover_windows_rejected"] = 3
     flow_test_counts["exhaustion_rejected"] = 1
     flow_test = _sequential_filter_flow(flow_test_counts)
     assert flow_test[0] == ("Impulse MACD 1h", 20, 2, 18, 0)
