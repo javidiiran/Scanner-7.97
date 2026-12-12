@@ -2720,7 +2720,6 @@ def standard_macd_crossover_age(
     )
 
 
-def _sqzmom_15m_confirms(previous: float | None, latest: float | None, direction: str) -> bool:
 def _impulse_15m_confirms(impulse_direction: str | None, signal_direction: str) -> bool:
     """The closed 15m Impulse MACD direction is a mandatory confirmation gate."""
     return signal_direction in ("BUY", "SELL") and impulse_direction == signal_direction
