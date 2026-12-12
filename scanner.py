@@ -2,10 +2,9 @@
 """Scanner 7.97 — full Kraken Spot + Futures scanner.
 
 Signal pipeline (closed candles only): the symbol's 1h LazyBear Impulse MACD
-direction; a same-direction standard 1h MACD/Signal crossover with exactly
-one to five complete closed hourly candles after the crossover candle; then a
-same-direction standard 15m MACD/Signal crossover with one to ten complete
-closed 15m candles after its crossover candle; BTC's
+direction; EITHER a same-direction standard 1h MACD/Signal crossover within
+one to five complete closed hourly candles OR a same-direction standard 15m
+MACD/Signal crossover within one to ten complete closed 15m candles; BTC's
 standard 1h MACD main-line slope; 1h exhaustion and late-trend checks (momentum
 deceleration, MACD-gap compression, failed breakout, and weak-volume candle);
 15m trend-exhaustion checks; a fresh 5m SQZMOM turn in the latest six closed bars;
