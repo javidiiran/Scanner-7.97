@@ -1396,8 +1396,55 @@ def _clear_reported_daily_signals(report_date: str, reported_keys: set[tuple[str
     return cleared
 
 
+def _last_cycle_filter_report_text(scanner_state: dict[str, Any]) -> str:
+    """Render the persisted last-cycle funnel without starting a new market scan."""
+    stats = scanner_state.get("last_cycle_filter_rejections", {})
+    if not isinstance(stats, dict) or not stats:
+        return "📊 آمار فیلترها: هنوز چرخه کامل اسکن برای ثبت آمار وجود ندارد."
+
+    labels = (
+        ("symbols_scanned", "مجموع نمادهای بررسی‌شده"),
+        ("spot_symbols_scanned", "نمادهای بازار Spot"),
+        ("futures_symbols_scanned", "نمادهای بازار Futures"),
+        ("data_errors", "خطای دریافت داده / نمادهای ردشده به‌علت داده"),
+        ("symbol_impulse_1h_rejected", "ردشده به‌علت نبود جهت معتبر Impulse MACD یک‌ساعته خود ارز"),
+        ("symbol_macd_1h_crossover_rejected", "ردشده به‌علت نبود تقاطع هم‌جهت MACD یک‌ساعته در پنجره پنج‌کندلی"),
+        ("btc_macd_1h_rejected", "ردشده به‌علت ناهم‌جهتی شیب MACD یک‌ساعته بیت‌کوین"),
+        ("hourly_exhaustion_rejected", "ردشده در فیلتر فرسودگی روند یک‌ساعته"),
+        ("hourly_late_trend_rejected", "ردشده در فیلتر افت شتاب/ضعف روند یک‌ساعته"),
+        ("exhaustion_rejected", "ردشده در فیلتر فرسودگی روند پانزده‌دقیقه"),
+        ("sqzmom5_events", "دارای چرخش تازه SQZMOM پنج‌دقیقه"),
+        ("sqzmom5_rejected", "ردشده در چرخش تازه SQZMOM پنج‌دقیقه"),
+        ("adx_rejected", "ردشده در ADX پنج و پانزده‌دقیقه"),
+        ("rsi_rejected", "حذف‌شده به‌علت RSI یک‌ساعته"),
+        ("macd_5m_slope_rejected", "ردشده به‌علت شیب ناهم‌جهت خط اصلی MACD پنج‌دقیقه"),
+        ("macd_5m_slope_confirmed", "تأییدشده با شیب هم‌جهت خط اصلی MACD پنج‌دقیقه"),
+        ("cooldown_blocked", "مسدودشده با محدودیت ۶۰ دقیقه‌ای"),
+        ("final1m_waiting", "در انتظار شیب هم‌جهت خط اصلی Impulse MACD یک‌دقیقه"),
+        ("final1m_confirmed", "تأییدشده با دو مقدار معتبر از پنج کندل بستهٔ اخیر یک‌دقیقه"),
+        ("btc_technical_rating_4h_rejected", "ردشده به‌علت مخالفت Technical Rating چهار‌ساعته بیت‌کوین"),
+        ("btc_technical_rating_4h_unavailable", "ردشده به‌علت نبود داده معتبر Technical Rating چهار‌ساعته بیت‌کوین"),
+        ("pending_15m", "در صف انتظار پانزده‌دقیقه"),
+        ("pending_final1m", "در صف انتظار تأیید نهایی یک‌دقیقه"),
+    )
+    lines = ["📊 آمار کامل فیلترهای آخرین چرخه اسکن"]
+    for key, label in labels:
+        lines.append(f"{label}: {int(stats.get(key, 0) or 0)}")
+    final_count = int(stats.get("final_signals", 0) or 0)
+    lines.append(f"سیگنال‌های نهایی چرخه: {final_count}")
+    stamp = scanner_state.get("last_cycle_filter_rejections_at_ms")
+    if stamp:
+        lines.append(
+            "زمان ثبت آمار: "
+            + datetime.fromtimestamp(int(stamp) / 1000, tz=timezone.utc)
+              .astimezone(REPORT_TIMEZONE).strftime("%Y-%m-%d %H:%M:%S")
+            + " تهران"
+        )
+    return "\\n".join(lines)
+
+
 def send_manual_daily_report() -> int:
-    """Send today's complete signal history; clear it only after verified delivery."""
+    """Send today's signal history and the last completed filter funnel; never clear history."""
     state = load_state()
     scanner_state = state[STATE_KEY]
     today = datetime.now(REPORT_TIMEZONE).date().isoformat()
@@ -1420,30 +1467,31 @@ def send_manual_daily_report() -> int:
                 current_prices[symbol] = None
                 LOG.warning("Manual report price lookup failed for %s: %s", symbol, exc)
     history_text = _daily_signal_history_text(history, current_prices)
-    count_match = re.search(r"تعداد:\s*(\d+)", history_text)
+    count_match = re.search(r"تعداد:\\s*(\\d+)", history_text)
     reported_count = int(count_match.group(1)) if count_match else (0 if "هنوز سیگنالی" in history_text else -1)
     if reported_count != len(expected_keys):
         LOG.error(
-            "Daily report completeness check failed: expected %d unique signals, report contains %d; history will NOT be cleared.",
+            "Daily report completeness check failed: expected %d unique signals, report contains %d; history was preserved.",
             len(expected_keys), reported_count,
         )
         return 1
+    filter_text = _last_cycle_filter_report_text(scanner_state)
     lines = [
-        f"📋 گزارش دستی روزانه Scanner 7.97 | {today} | تهران",
+        f"📋 گزارش دستی Scanner 7.97 | {today} | تهران",
         "",
         history_text,
+        "",
+        filter_text,
+        "",
+        "تاریخچه سیگنال‌ها پس از گزارش دستی حفظ شد؛ حذف فقط با دکمه حذف سیگنال‌های روزانه انجام می‌شود.",
     ]
-    delivered = send_telegram("\n".join(lines))
+    delivered = send_telegram("\\n".join(lines))
     if not delivered:
-        LOG.error("Manual daily report delivery was not confirmed; daily history will NOT be cleared.")
-        return 1
-    cleared = _clear_reported_daily_signals(today, expected_keys)
-    if cleared != len(expected_keys):
-        LOG.error("Telegram report was delivered, but daily-history clearing was not fully confirmed.")
+        LOG.error("Manual report delivery was not confirmed; daily history was preserved.")
         return 1
     LOG.info(
-        "Manual daily report delivered and verified complete; cleared %d reported signals. New daily collection starts now.",
-        cleared,
+        "Manual report delivered with %d daily signals and the persisted last-cycle filter funnel; daily history preserved.",
+        len(expected_keys),
     )
     return 0
 
