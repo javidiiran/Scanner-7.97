@@ -1420,12 +1420,16 @@ def _last_cycle_filter_report_text(scanner_state: dict[str, Any]) -> str:
         for row in flow:
             if not isinstance(row, dict):
                 continue
-            lines.append(
+            line = (
                 f"{row.get('stage', 'فیلتر')} | "
                 f"{int(row.get('input', 0) or 0)} | "
                 f"{int(row.get('rejected', 0) or 0)} | "
                 f"{int(row.get('passed', 0) or 0)}"
             )
+            waiting = int(row.get("waiting", 0) or 0)
+            if waiting:
+                line += f" | در انتظار: {waiting}"
+            lines.append(line)
     lines.append(f"سیگنال نهایی | — | — | {int(stats.get('final_signals', 0) or 0)}")
     stamp = scanner_state.get("last_cycle_filter_rejections_at_ms")
     if stamp:
