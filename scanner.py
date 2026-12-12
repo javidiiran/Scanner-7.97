@@ -3254,13 +3254,9 @@ def run(manual_report: bool = False) -> int:
             "market_phase": phase.get("phase"),
         }
 
-    # FILTER 10 — per-symbol cooldown after every immediate technical gate.
-    candidates_before_cooldown = list(final_candidates.values())
-    eligible_candidates = _filter_signals_by_cooldown(candidates_before_cooldown, cooldowns)
-    stage_counts["cooldown_blocked"] = len(candidates_before_cooldown) - len(eligible_candidates)
-    aligned_signals = eligible_candidates
-
-    # FILTER 11 — final closed 1m Impulse MACD MD main-line slope confirmation.
+    # FILTER 10 — final closed 1m Impulse MACD MD main-line slope confirmation.
+    # Cooldown is deliberately later, after this final technical confirmation.
+    aligned_signals = list(final_candidates.values())
     for candidate in aligned_signals:
         symbol = str(candidate.get("symbol", "")).upper()
         direction = str(candidate.get("direction", "")).upper()
@@ -3363,6 +3359,11 @@ def run(manual_report: bool = False) -> int:
         # immediately so the same signal cannot be emitted again next cycle.
         pending_final_1m.pop(symbol, None)
         stage_counts["final1m_confirmed"] += 1
+
+    # FILTER 11 — per-symbol cooldown is checked only after final 1m confirmation.
+    signals_before_cooldown = len(final_signals)
+    final_signals = _filter_signals_by_cooldown(final_signals, cooldowns)
+    stage_counts["cooldown_blocked"] = signals_before_cooldown - len(final_signals)
 
     # No SMC authorization is consulted here: SMC reporting is independent.
     # BTC ADX/ER remain informational; BTC 1h MACD direction is the explicit filter 3.
