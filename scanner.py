@@ -1410,8 +1410,7 @@ def _last_cycle_filter_report_text(scanner_state: dict[str, Any]) -> str:
         ("futures_symbols_scanned", "نمادهای بازار Futures"),
         ("data_errors", "خطای دریافت داده / نمادهای ردشده به‌علت داده"),
         ("symbol_impulse_1h_rejected", "ردشده به‌علت نبود جهت معتبر Impulse MACD یک‌ساعته خود ارز"),
-        ("symbol_macd_1h_crossover_rejected", "ردشده به‌علت نبود تقاطع هم‌جهت MACD یک‌ساعته در پنجره پنج‌کندلی"),
-        ("symbol_macd_15m_crossover_rejected", "ردشده به‌علت نبود تقاطع هم‌جهت MACD پانزده‌دقیقه در پنجره ده‌کندلی"),
+        ("symbol_macd_crossover_windows_rejected", "ردشده به‌علت برقرار نبودن هیچ‌یک از دو پنجره مستقل تقاطع MACD یک‌ساعته پنج‌کندلی یا پانزده‌دقیقه ده‌کندلی"),
         ("btc_macd_1h_rejected", "ردشده به‌علت ناهم‌جهتی شیب MACD یک‌ساعته بیت‌کوین"),
         ("hourly_exhaustion_rejected", "ردشده در فیلتر فرسودگی روند یک‌ساعته"),
         ("hourly_late_trend_rejected", "ردشده در فیلتر افت شتاب/ضعف روند یک‌ساعته"),
@@ -3261,8 +3260,7 @@ def run(manual_report: bool = False) -> int:
                 })
 
     stage_counts = {
-        "symbol_impulse_1h_rejected": 0, "symbol_macd_1h_crossover_rejected": 0,
-        "symbol_macd_15m_crossover_rejected": 0,
+        "symbol_impulse_1h_rejected": 0, "symbol_macd_crossover_windows_rejected": 0,
         "btc_macd_1h_rejected": 0, "hourly_exhaustion_rejected": 0,
         "hourly_late_trend_rejected": 0,
         "exhaustion_rejected": 0,
@@ -3294,26 +3292,19 @@ def run(manual_report: bool = False) -> int:
             stage_counts["symbol_impulse_1h_rejected"] += 1
             continue
 
-        # FILTER 2 — standard 1h MACD/Signal crossover, followed by five
-        # complete closed hourly candles (the crossover candle is not counted).
-        crossover_age = standard_macd_crossover_age(
+        # FILTER 2 — independent alternative entry windows. Either one is
+        # sufficient; the 1h and 15m crossovers do NOT need to coexist.
+        crossover_age_1h = standard_macd_crossover_age(
             data.get("c1h") or [], direction, INTERVAL_1H_MS, opportunity_bars=5
         )
-        if crossover_age is None:
-            stage_counts["symbol_macd_1h_crossover_rejected"] += 1
-            continue
-
-        # FILTER 3 — the symbol's standard 15m MACD/Signal crossover must
-        # match the signal direction and be within its first ten complete
-        # closed 15m candles (the crossover candle itself is not counted).
         crossover_age_15m = standard_macd_crossover_age(
             data.get("c15") or [], direction, INTERVAL_15M_MS, opportunity_bars=10
         )
-        if crossover_age_15m is None:
-            stage_counts["symbol_macd_15m_crossover_rejected"] += 1
+        if crossover_age_1h is None and crossover_age_15m is None:
+            stage_counts["symbol_macd_crossover_windows_rejected"] += 1
             continue
 
-        # FILTER 4 — BTC standard 1h MACD main-line slope must agree.
+        # FILTER 3 — BTC standard 1h MACD main-line slope must agree.
         if btc_macd_1h_direction != direction:
             stage_counts["btc_macd_1h_rejected"] += 1
             continue
