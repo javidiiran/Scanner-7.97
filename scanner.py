@@ -3022,8 +3022,9 @@ def _sequential_filter_flow(
         current = passed
 
     flow.append(("Impulse MACD 1m confirmation", max(0, int(final1m_input)),
-                 0, int(stage_counts.get("final1m_confirmed", 0) or 0),
-                 int(stage_counts.get("final1m_waiting", 0) or 0)))
+                 int(stage_counts.get("final1m_rejected", 0) or 0),
+                 int(stage_counts.get("final1m_confirmed", 0) or 0),
+                 int(stage_counts.get("pending_final1m", 0) or 0)))
     cooldown_rejected = int(stage_counts.get("cooldown_blocked", 0) or 0)
     flow.append(("60m cooldown", max(0, int(cooldown_input)), cooldown_rejected,
                  max(0, int(cooldown_input) - cooldown_rejected), 0))
@@ -3330,7 +3331,7 @@ def run(manual_report: bool = False) -> int:
         "sqzmom5_events": 0, "sqzmom5_rejected": 0, "adx_rejected": 0,
         "rsi_rejected": 0, "macd_5m_slope_rejected": 0,
         "macd_5m_slope_confirmed": 0, "cooldown_blocked": 0,
-        "final1m_waiting": 0, "final1m_confirmed": 0,
+        "final1m_waiting": 0, "final1m_confirmed": 0, "final1m_rejected": 0,
         "btc_technical_rating_4h_rejected": 0,
         "btc_technical_rating_4h_unavailable": 0,
         "data_errors": errors, "symbols_scanned": len(symbols),
@@ -3471,6 +3472,7 @@ def run(manual_report: bool = False) -> int:
     for symbol, entry in list(pending_final_1m.items()):
         if not isinstance(entry, dict):
             pending_final_1m.pop(symbol, None)
+            stage_counts["final1m_rejected"] += 1
             continue
         if symbol not in signal_symbols:
             continue
@@ -3478,10 +3480,12 @@ def run(manual_report: bool = False) -> int:
         candidate = entry.get("candidate")
         if direction not in ("BUY", "SELL") or not isinstance(candidate, dict):
             pending_final_1m.pop(symbol, None)
+            stage_counts["final1m_rejected"] += 1
             continue
         completion_deadline = int(entry.get("expires_at", 0) or 0)
         if completion_deadline <= 0 or int(time.time() * 1000) >= completion_deadline:
             pending_final_1m.pop(symbol, None)
+            stage_counts["final1m_rejected"] += 1
             LOG.info("Final 1m confirmation queue expired after its 60-minute window: %s %s", symbol, direction)
             continue
         confirmed_at = entry.get("confirmed_at")
@@ -3540,8 +3544,8 @@ def run(manual_report: bool = False) -> int:
         if (not math.isfinite(signal_price) or signal_price <= 0 or confirmed_at <= 0
                 or confirmed_at > completion_deadline):
             pending_final_1m.pop(symbol, None)
-            stage_counts["final1m_waiting"] += 1
-            LOG.warning("Final signal has invalid timestamp/price; retaining pending entry: %s", symbol)
+            stage_counts["final1m_rejected"] += 1
+            LOG.warning("Final signal has invalid timestamp/price; discarding invalid pending entry: %s", symbol)
             continue
         candidate["confirmed_at"] = confirmed_at
         candidate["signal_price"] = signal_price
