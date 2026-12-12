@@ -1112,74 +1112,124 @@ def _run_btc_smc_breakout_engine(
     save_state: Callable[[dict], None],
     state_lock,
 ) -> bool:
-    """Trigger reports only on BTC SMC breakout; other symbols remain supplementary."""
+    """
+    Scanner-1 SMC trigger sequence adapted to Scanner 7.97 reporting:
+
+    1. Scan BTC first, using only its latest fully closed 15m candle.
+    2. If BTC has no new first-close OB breakout, stop immediately. Do not
+       fetch or scan the altcoin universe and do not send a report.
+    3. After a valid BTC event, scan other tradeable Futures symbols for
+       first-close OB breakouts in the SAME direction within their latest
+       three fully closed 15m candles.
+    4. BTC is the sole report trigger. Altcoins are supplementary only.
+    5. XAUT is always included as a status/chart reference, even without
+       its own qualifying breakout.
+    6. No SMC time cooldown: the engine scans continuously. Event IDs prevent
+       duplicate reports. A newly delivered BTC report renews the separate
+       7.97 one-hour authorization window.
+    """
     smc_state = state.setdefault("smc", {})
     last_alerted = smc_state.setdefault("last_alerted_event", {})
 
+    # STEP 1 — BTC is always checked first and alone can authorize a report.
     try:
-        symbols = get_all_tradeable_symbols()
-    except Exception:
-        LOG.exception("Could not retrieve tradeable Futures symbols for independent SMC scan")
+        btc_event = _scan_symbol(BTC_SYMBOL, required_direction=None, lookback=1)
+    except Exception as exc:
+        LOG.warning("SMC BTC trigger scan failed: %s", exc)
         return False
 
-    # BTC remains a permanent reference symbol, but never authorizes or blocks
-    # SMC reports for any other contract.
-    symbols = list(dict.fromkeys([BTC_SYMBOL, XAUT_SYMBOL, *[s for s in symbols if s and s not in {BTC_SYMBOL, XAUT_SYMBOL}]]))
-    events: list[dict] = []
-    failures = 0
-    with ThreadPoolExecutor(
-        max_workers=SMC_SCAN_WORKERS,
-        thread_name_prefix="scanner797-independent-smc",
-    ) as executor:
-        futures = {executor.submit(_scan_symbol, symbol, None, 3): symbol for symbol in symbols}
-        for future in as_completed(futures):
-            symbol = futures[future]
-            try:
-                event = future.result()
-                if event and last_alerted.get(symbol) != event["event_id"]:
-                    events.append(event)
-            except Exception as exc:
-                failures += 1
-                LOG.warning("Independent SMC scan skipped %s: %s", symbol, exc)
-
-    # BTC is the mandatory SMC report trigger. Altcoin breakouts alone,
-    # including RIVER, must never create or replace a BTC-led report.
-    btc_event = next((event for event in events if event["symbol"] == BTC_SYMBOL), None)
-    if btc_event is None:
+    if not btc_event:
         LOG.info(
-            "SMC report suppressed: BTC has no new valid box breakout in the latest "
-            "three closed 15m candles; %d other-symbol events were observed",
-            len(events),
+            "SMC report suppressed: BTC has no new valid OB breakout on the "
+            "latest closed 15m candle; altcoin universe was not scanned"
         )
         return False
 
-    _attach_market_changes(events)
-    # Keep every other symbol's recent SMC breakout as supplementary
-    # information. Only BTC is allowed to trigger an independent report.
-    other_events = [event for event in events if event["symbol"] != BTC_SYMBOL]
-    events = [btc_event, *other_events]
-    primary_event = btc_event
+    if last_alerted.get(BTC_SYMBOL) == btc_event["event_id"]:
+        LOG.info("SMC BTC event already reported; duplicate suppressed: %s", btc_event["event_id"])
+        return False
 
+    # STEP 2 — Only after BTC authorization, discover and scan other Futures.
+    try:
+        symbols = get_all_tradeable_symbols()
+    except Exception:
+        LOG.exception("Could not retrieve tradeable Futures symbols after BTC SMC trigger")
+        symbols = []
+
+    altcoin_symbols = list(dict.fromkeys(
+        symbol for symbol in symbols if symbol and symbol != BTC_SYMBOL
+    ))
     LOG.info(
-        "BTC-triggered SMC scan completed: %d/%d symbols checked; %d errors; "
-        "BTC breakout confirmed; %d secondary symbol events",
-        len(symbols) - failures, len(symbols), failures, len(other_events),
+        "BTC SMC %s trigger confirmed on latest closed 15m candle; "
+        "scanning %d other Futures symbols for same-direction events in "
+        "their latest three closed 15m candles",
+        btc_event["direction"], len(altcoin_symbols),
     )
 
-    # The text report contains every new event. Every event receives its own chart;
-    # BTC and XAUT always receive charts, even when XAUT has no breakout event.
-    chart_events = list(events)
+    other_events: list[dict] = []
+    failures = 0
+    if altcoin_symbols:
+        with ThreadPoolExecutor(
+            max_workers=SMC_SCAN_WORKERS,
+            thread_name_prefix="scanner797-smc-after-btc",
+        ) as executor:
+            futures = {
+                executor.submit(
+                    _scan_symbol,
+                    symbol,
+                    btc_event["direction"],
+                    3,
+                ): symbol
+                for symbol in altcoin_symbols
+            }
+            for future in as_completed(futures):
+                symbol = futures[future]
+                try:
+                    event = future.result()
+                    if event and last_alerted.get(symbol) != event["event_id"]:
+                        other_events.append(event)
+                except Exception as exc:
+                    failures += 1
+                    LOG.warning("SMC post-BTC scan skipped %s: %s", symbol, exc)
+
+    # BTC + same-direction altcoin events only. XAUT is a reference symbol,
+    # not an independent trigger and not a reason to create a report.
+    events = [btc_event, *other_events]
+    _attach_market_changes(events)
+    other_events.sort(
+        key=lambda item: (
+            item.get("change24h") is None,
+            -(item.get("change24h") or 0.0),
+            item["symbol"],
+        )
+    )
+
+    LOG.info(
+        "Scanner-1 SMC sequence completed: BTC trigger confirmed; "
+        "%d/%d other symbols checked; %d errors; %d same-direction "
+        "breakouts found in the latest three closed 15m candles",
+        len(altcoin_symbols) - failures,
+        len(altcoin_symbols),
+        failures,
+        len(other_events),
+    )
+
+    # Charts: BTC, XAUT always, and up to five qualifying altcoins.
+    chart_events = [btc_event, *other_events[:5]]
     if not any(event["symbol"] == XAUT_SYMBOL for event in chart_events):
         try:
-            xaut_smc_candles = _fetch_closed_15m_candles(XAUT_SYMBOL)
+            xaut_candles = _fetch_closed_15m_candles(XAUT_SYMBOL)
             chart_events.append({
                 "symbol": XAUT_SYMBOL,
                 "direction": "NEUTRAL",
-                "_chart_candles": xaut_smc_candles,
-                "_chart_boxes": build_all_smc_boxes(xaut_smc_candles),
+                "_chart_candles": xaut_candles,
+                "_chart_boxes": build_all_smc_boxes(xaut_candles),
             })
         except Exception:
-            LOG.exception("Could not prepare the always-included XAUT SMC chart")
+            LOG.exception("Could not prepare the always-included XAUT SMC status chart")
+
+    # Preserve the Scanner 7.97 chart layout. SMC boxes are calculated from
+    # closed 15m candles and projected by timestamp onto the 1h price chart.
     for event in chart_events:
         chart_candles = event.pop("_chart_candles", [])
         chart_boxes = event.pop("_chart_boxes", [])
@@ -1188,7 +1238,6 @@ def _run_btc_smc_breakout_engine(
                 symbol=event["symbol"], timeframe="1h", limit=300, closed_only=True,
             )
             price_1h_candles = _chart_candles_from_rows(price_1h_rows)
-            impulse_candles = price_1h_rows
             impulse_15m_candles = get_candles(
                 symbol=event["symbol"], timeframe="15m", limit=300, closed_only=True,
             )
@@ -1200,7 +1249,7 @@ def _run_btc_smc_breakout_engine(
                 candles=price_1h_candles,
                 boxes=chart_boxes,
                 direction=event["direction"],
-                impulse_candles=impulse_candles,
+                impulse_candles=price_1h_rows,
                 impulse_15m_candles=impulse_15m_candles,
                 impulse_5m_candles=impulse_5m_candles,
                 smc_candles=chart_candles,
@@ -1210,7 +1259,7 @@ def _run_btc_smc_breakout_engine(
             event["chart_path"] = None
 
     ratings_symbols = list(dict.fromkeys([
-        BTC_SYMBOL, XAUT_SYMBOL, *[event["symbol"] for event in events],
+        BTC_SYMBOL, XAUT_SYMBOL, *[event["symbol"] for event in other_events[:10]],
     ]))
     try:
         ratings_by_symbol = _build_smc_technical_ratings(ratings_symbols)
@@ -1227,7 +1276,7 @@ def _run_btc_smc_breakout_engine(
     smc_report_number = previous_report_count + 1
     digits = str(smc_report_number).translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))
     message = _build_alert_message(
-        primary_event, other_events, ratings_by_symbol, smc_report_number
+        btc_event, other_events, ratings_by_symbol, smc_report_number
     )
 
     image_items = [
@@ -1236,7 +1285,7 @@ def _run_btc_smc_breakout_engine(
             "path": event.get("chart_path"),
             "caption": (
                 f"گزارش مستقل SMC شماره {digits} | "
-                f"{'🟢' if event['direction'] == 'BUY' else '🔴'} "
+                f"{'🟢' if event['direction'] == 'BUY' else '🔴' if event['direction'] == 'SELL' else '⚪'} "
                 f"{event['direction']} | {event['symbol']} | "
                 "SMC 15m boxes on 1h price | 1h RSI | Impulse MACD 1h/15m/5m"
             ),
@@ -1245,7 +1294,8 @@ def _run_btc_smc_breakout_engine(
         if event.get("chart_path") and os.path.isfile(event["chart_path"])
     ]
 
-    # Persist all event IDs only after Telegram confirms the text report.
+    # Deliver the BTC-authorized text report first. Persist event IDs only
+    # after Telegram confirms delivery, so failed sends can be retried.
     send_message(message)
     delivered_at_ms = int(time.time() * 1000)
     with state_lock:
@@ -1253,11 +1303,9 @@ def _run_btc_smc_breakout_engine(
         last_alerted = smc_state.setdefault("last_alerted_event", {})
         for event in events:
             last_alerted[event["symbol"]] = event["event_id"]
-        btc_event = next((event for event in events if event["symbol"] == BTC_SYMBOL), None)
-        if btc_event:
-            smc_state["last_reported_direction"] = btc_event["direction"]
-            smc_state["scanner797_last_triggered_ms"] = delivered_at_ms
-            smc_state["scanner797_active_until_ms"] = delivered_at_ms + 60 * 60 * 1000
+        smc_state["last_reported_direction"] = btc_event["direction"]
+        smc_state["scanner797_last_triggered_ms"] = delivered_at_ms
+        smc_state["scanner797_active_until_ms"] = delivered_at_ms + 60 * 60 * 1000
         smc_state["scanner797_report_date_tehran"] = today_tehran
         smc_state["scanner797_report_number_tehran"] = smc_report_number
         smc_state["scanner797_report_id"] = f"{today_tehran}-{smc_report_number}"
@@ -1278,8 +1326,9 @@ def _run_btc_smc_breakout_engine(
                     LOG.warning("Could not remove temporary SMC chart: %s", path)
 
     LOG.info(
-        "Independent SMC report #%d delivered with %d new symbol events",
-        smc_report_number, len(events),
+        "BTC-authorized Scanner-1 SMC report #%d delivered; "
+        "%d same-direction recent symbol events; 7.97 authorization renewed for 60 minutes",
+        smc_report_number, len(other_events),
     )
     return True
 
