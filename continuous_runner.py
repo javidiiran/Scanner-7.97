@@ -25,6 +25,7 @@ SESSION_SECONDS = SESSION_MINUTES * 60
 SCANNER_PATH = Path(__file__).resolve().with_name("scanner.py")
 SMC_RUNNER_PATH = Path(__file__).resolve().with_name("smc_runner.py")
 SMC_GATE_PATH = Path(os.getenv("SMC_GATE_PATH", Path(__file__).resolve().with_name("smc_state.json")))
+MANUAL_GATE_PATH = Path(os.getenv("MANUAL_GATE_PATH", Path(__file__).resolve().with_name("manual_gate.json")))
 CONTROL_PATH = Path(os.getenv("SCAN_CONTROL_PATH", Path(__file__).resolve().with_name("scan_control.json")))
 STATE_PATH = Path(os.getenv("STATE_PATH", Path(__file__).resolve().with_name("state.json")))
 STATE_KEY = "scanner797_independent_pending_baskets_v1"
@@ -198,6 +199,8 @@ class TelegramScanControl:
                     {"text": "▶ START SCAN", "callback_data": "scanner797_start"},
                     {"text": "■ STOP SCAN", "callback_data": "scanner797_stop"},
                 ], [
+                    {"text": "⏱ مجوز دستی اسکن یک‌ساعته", "callback_data": "scanner797_manual_scan_hour"},
+                ], [
                     {"text": "📋 MANUAL REPORT", "callback_data": "scanner797_manual_report"},
                 ], [
                     {"text": "🗑 حذف سیگنال های روزانه", "callback_data": "scanner797_clear_daily_signals"},
@@ -277,6 +280,24 @@ class TelegramScanControl:
             else:
                 LOG.info("START SCAN received; scanning is already enabled")
                 answer = "Scanning is already enabled."
+        elif action == "scanner797_manual_scan_hour":
+            try:
+                manual_gate = activate_manual_smc_window()
+                if not self.enabled:
+                    self.enabled = True
+                    self._save_state()
+                LOG.warning(
+                    "Manual one-hour scan authorization started: direction=%s; based_on_smc=%s; expires_at=%s",
+                    manual_gate["direction"], manual_gate["based_on_report_id"], manual_gate["active_until_ms"],
+                )
+                answer = (
+                    f"مجوز دستی یک‌ساعته فعال شد: {manual_gate['direction']}؛ "
+                    "جهت آخرین گزارش SMC مبناست. گزارش SMC جدیدتر در طول این مدت، "
+                    "بلافاصله جایگزین این مجوز می‌شود."
+                )
+            except Exception as exc:
+                LOG.exception("Could not activate manual one-hour scan authorization")
+                answer = f"مجوز دستی فعال نشد: {exc}"
         elif action == "scanner797_manual_report":
             self.manual_report_requested.set()
             LOG.info("Manual daily report requested; it will run after the active scan exits without launching another market scan")
@@ -338,30 +359,77 @@ class TelegramScanControl:
 
 
 SMC_COMPLETION_GRACE_MS = 30 * 60 * 1000
+MANUAL_SCAN_WINDOW_MS = 60 * 60 * 1000
+
+
+def activate_manual_smc_window(now_ms: int | None = None) -> dict:
+    """Start a one-hour manual authorization using the latest reported BTC SMC direction."""
+    now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    payload = json.loads(SMC_GATE_PATH.read_text(encoding="utf-8"))
+    smc = payload.get("smc", {}) if isinstance(payload, dict) else {}
+    if not isinstance(smc, dict):
+        raise RuntimeError("هنوز گزارش معتبر SMC برای بیت‌کوین ثبت نشده است.")
+    direction = str(smc.get("last_reported_direction", "")).upper()
+    report_id = smc.get("scanner797_report_id")
+    smc_triggered = int(smc.get("scanner797_last_triggered_ms", 0) or 0)
+    if direction not in ("BUY", "SELL") or smc_triggered <= 0:
+        raise RuntimeError("آخرین گزارش SMC جهت BUY یا SELL معتبر ندارد.")
+    gate = {
+        "direction": direction,
+        "started_at_ms": now_ms,
+        "triggered_at_ms": now_ms,
+        "active_until_ms": now_ms + MANUAL_SCAN_WINDOW_MS,
+        "based_on_smc_triggered_at_ms": smc_triggered,
+        "based_on_report_id": report_id,
+    }
+    MANUAL_GATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    temporary = MANUAL_GATE_PATH.with_suffix(MANUAL_GATE_PATH.suffix + ".tmp")
+    temporary.write_text(json.dumps(gate, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(MANUAL_GATE_PATH)
+    return gate
 
 
 def _read_smc_gate(now_ms: int | None = None) -> dict:
+    now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    inactive = {"active": False, "first_filter_active": False, "direction": None,
+                "triggered_at_ms": 0, "active_until_ms": 0, "completion_until_ms": 0,
+                "report_id": None, "source": None}
+    candidates = []
     try:
-        payload=json.loads(SMC_GATE_PATH.read_text(encoding="utf-8"))
-        smc=payload.get("smc",{}) if isinstance(payload,dict) else {}
-        if not isinstance(smc,dict):
-            return {"active":False,"first_filter_active":False,"direction":None,
-                    "triggered_at_ms":0,"active_until_ms":0,"completion_until_ms":0}
-        direction=str(smc.get("last_reported_direction","")).upper()
-        until=int(smc.get("scanner797_active_until_ms",0) or 0)
-        triggered=int(smc.get("scanner797_last_triggered_ms",0) or 0)
-        now_ms=int(time.time()*1000) if now_ms is None else int(now_ms)
-        valid=direction in ("BUY","SELL") and triggered>0 and until>0
-        first_active=valid and now_ms<until
-        completion_until=until+SMC_COMPLETION_GRACE_MS
-        active=valid and now_ms<completion_until
-        return {"active":active,"first_filter_active":first_active,
-                "direction":direction if active else None,"triggered_at_ms":triggered,
-                "active_until_ms":until,"completion_until_ms":completion_until,
-                "report_id":smc.get("scanner797_report_id")}
-    except (OSError,ValueError,TypeError):
-        return {"active":False,"first_filter_active":False,"direction":None,
-                "triggered_at_ms":0,"active_until_ms":0,"completion_until_ms":0}
+        payload = json.loads(SMC_GATE_PATH.read_text(encoding="utf-8"))
+        smc = payload.get("smc", {}) if isinstance(payload, dict) else {}
+        if isinstance(smc, dict):
+            direction = str(smc.get("last_reported_direction", "")).upper()
+            until = int(smc.get("scanner797_active_until_ms", 0) or 0)
+            triggered = int(smc.get("scanner797_last_triggered_ms", 0) or 0)
+            if direction in ("BUY", "SELL") and triggered > 0 and until > 0:
+                candidates.append({"direction": direction, "triggered_at_ms": triggered,
+                    "active_until_ms": until, "report_id": smc.get("scanner797_report_id"),
+                    "source": "smc"})
+    except (OSError, ValueError, TypeError):
+        pass
+    try:
+        manual = json.loads(MANUAL_GATE_PATH.read_text(encoding="utf-8"))
+        direction = str(manual.get("direction", "")).upper() if isinstance(manual, dict) else ""
+        triggered = int(manual.get("triggered_at_ms", 0) or 0) if isinstance(manual, dict) else 0
+        until = int(manual.get("active_until_ms", 0) or 0) if isinstance(manual, dict) else 0
+        if direction in ("BUY", "SELL") and triggered > 0 and until > 0:
+            candidates.append({"direction": direction, "triggered_at_ms": triggered,
+                "active_until_ms": until, "report_id": manual.get("based_on_report_id"),
+                "source": "manual"})
+    except (OSError, ValueError, TypeError):
+        pass
+    if not candidates:
+        return inactive
+    selected = max(candidates, key=lambda item: item["triggered_at_ms"])
+    until = int(selected["active_until_ms"])
+    completion_until = until + SMC_COMPLETION_GRACE_MS
+    valid = now_ms < completion_until
+    return {"active": valid, "first_filter_active": valid and now_ms < until,
+            "direction": selected["direction"] if valid else None,
+            "triggered_at_ms": selected["triggered_at_ms"],
+            "active_until_ms": until, "completion_until_ms": completion_until,
+            "report_id": selected.get("report_id"), "source": selected["source"]}
 
 def run_session() -> int:
     if not SCANNER_PATH.is_file() or not SMC_RUNNER_PATH.is_file():
