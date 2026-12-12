@@ -4171,9 +4171,9 @@
       "pending_15m": 0,
       "pending_final1m": 0
     },
-    "last_cycle_filter_rejections_at_ms": 1797061086936,
+    "last_cycle_filter_rejections_at_ms": 1797061423142,
     "final_confirmation_pipeline_version": 7,
-    "daily_signal_history_reset_generation": 1,
+    "daily_signal_history_reset_generation": 2,
     "last_sqzmom5_turn_candle": {
       "PF_AAVEUSD": 1797003900000,
       "PF_ALICEUSD": 1797018900000,
@@ -4304,7 +4304,7 @@
       "PF_ZECUSD": 1797018600000
     },
     "last_smc_backfill_trigger_ms": 0,
-    "daily_signal_history_reset_at_ms": 1797004680001,
+    "daily_signal_history_reset_at_ms": 1797061310657,
     "last_automatic_daily_report_date_tehran": "2026-12-11"
   }
 }
