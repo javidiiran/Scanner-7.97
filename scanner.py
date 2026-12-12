@@ -3,7 +3,9 @@
 
 Signal pipeline (closed candles only): the symbol's 1h LazyBear Impulse MACD
 direction; a same-direction standard 1h MACD/Signal crossover with exactly
-one to five complete closed hourly candles after the crossover candle; BTC's
+one to five complete closed hourly candles after the crossover candle; then a
+same-direction standard 15m MACD/Signal crossover with one to ten complete
+closed 15m candles after its crossover candle; BTC's
 standard 1h MACD main-line slope; 1h exhaustion and late-trend checks (momentum
 deceleration, MACD-gap compression, failed breakout, and weak-volume candle);
 15m trend-exhaustion checks; a fresh 5m SQZMOM turn in the latest six closed bars;
@@ -1409,6 +1411,7 @@ def _last_cycle_filter_report_text(scanner_state: dict[str, Any]) -> str:
         ("data_errors", "خطای دریافت داده / نمادهای ردشده به‌علت داده"),
         ("symbol_impulse_1h_rejected", "ردشده به‌علت نبود جهت معتبر Impulse MACD یک‌ساعته خود ارز"),
         ("symbol_macd_1h_crossover_rejected", "ردشده به‌علت نبود تقاطع هم‌جهت MACD یک‌ساعته در پنجره پنج‌کندلی"),
+        ("symbol_macd_15m_crossover_rejected", "ردشده به‌علت نبود تقاطع هم‌جهت MACD پانزده‌دقیقه در پنجره ده‌کندلی"),
         ("btc_macd_1h_rejected", "ردشده به‌علت ناهم‌جهتی شیب MACD یک‌ساعته بیت‌کوین"),
         ("hourly_exhaustion_rejected", "ردشده در فیلتر فرسودگی روند یک‌ساعته"),
         ("hourly_late_trend_rejected", "ردشده در فیلتر افت شتاب/ضعف روند یک‌ساعته"),
@@ -2705,6 +2708,7 @@ def _standard_macd_crossover_age_from_series(
 ) -> int | None:
     """Closed-bar age of the latest standard MACD crossover, counting only
     complete candles AFTER the crossover candle. The crossover candle is age 0.
+    Used for the 1h five-bar and 15m ten-bar confirmation windows.
     """
     if direction not in ("BUY", "SELL") or interval_ms <= 0 or opportunity_bars < 1:
         return None
@@ -2738,7 +2742,7 @@ def _standard_macd_crossover_age_from_series(
     if age < 1 or age > opportunity_bars:
         return None
     # The entire post-cross opportunity window must consist of consecutive
-    # closed hourly candles; a missing hour does not count as an opportunity bar.
+    # closed candles; a missing interval does not count as an opportunity bar.
     if any(int(candles[i].time) - int(candles[i - 1].time) != interval_ms
            for i in range(cross_index + 1, limit)):
         return None
@@ -3258,6 +3262,7 @@ def run(manual_report: bool = False) -> int:
 
     stage_counts = {
         "symbol_impulse_1h_rejected": 0, "symbol_macd_1h_crossover_rejected": 0,
+        "symbol_macd_15m_crossover_rejected": 0,
         "btc_macd_1h_rejected": 0, "hourly_exhaustion_rejected": 0,
         "hourly_late_trend_rejected": 0,
         "exhaustion_rejected": 0,
@@ -3298,12 +3303,22 @@ def run(manual_report: bool = False) -> int:
             stage_counts["symbol_macd_1h_crossover_rejected"] += 1
             continue
 
-        # FILTER 3 — BTC standard 1h MACD main-line slope must agree.
+        # FILTER 3 — the symbol's standard 15m MACD/Signal crossover must
+        # match the signal direction and be within its first ten complete
+        # closed 15m candles (the crossover candle itself is not counted).
+        crossover_age_15m = standard_macd_crossover_age(
+            data.get("c15") or [], direction, INTERVAL_15M_MS, opportunity_bars=10
+        )
+        if crossover_age_15m is None:
+            stage_counts["symbol_macd_15m_crossover_rejected"] += 1
+            continue
+
+        # FILTER 4 — BTC standard 1h MACD main-line slope must agree.
         if btc_macd_1h_direction != direction:
             stage_counts["btc_macd_1h_rejected"] += 1
             continue
 
-        # FILTER 4 — reject late/exhausted moves on the symbol's 1h and 15m.
+        # FILTER 5 — reject late/exhausted moves on the symbol's 1h and 15m.
         c1h = data.get("c1h") or []
         c15 = data.get("c15") or []
         phase = analyze_hourly_market_phase(c1h)
@@ -3748,6 +3763,7 @@ def run(manual_report: bool = False) -> int:
             ("data_errors", "خطای دریافت داده / نمادهای ردشده به‌علت داده"),
             ("symbol_impulse_1h_rejected", "ردشده به‌علت نبود جهت معتبر Impulse MACD یک‌ساعته خود ارز"),
             ("symbol_macd_1h_crossover_rejected", "ردشده به‌علت نبود تقاطع هم‌جهت MACD یک‌ساعته در پنجره پنج‌کندلی"),
+            ("symbol_macd_15m_crossover_rejected", "ردشده به‌علت نبود تقاطع هم‌جهت MACD پانزده‌دقیقه در پنجره ده‌کندلی"),
             ("btc_macd_1h_rejected", "ردشده به‌علت ناهم‌جهتی شیب MACD یک‌ساعته بیت‌کوین"),
             ("hourly_exhaustion_rejected", "ردشده در فیلتر فرسودگی روند یک‌ساعته"),
             ("hourly_late_trend_rejected", "ردشده در افت شتاب/فشردگی MACD/شکست ناموفق/ضعف حجم یک‌ساعته"),
