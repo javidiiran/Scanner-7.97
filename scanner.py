@@ -4062,9 +4062,9 @@ def _self_test() -> None:
     flow_fixture = [
         ("impulse_1h", 20, 2, 18), ("crossover", 18, 3, 15),
         ("hourly_exhaustion", 15, 1, 14),
-        ("hourly_late_trend", 10, 2, 8), ("exhaustion_15m", 8, 1, 7),
-        ("sqzmom5", 7, 5, 2), ("adx", 2, 1, 1), ("rsi", 1, 0, 1),
-        ("macd_5m_slope", 1, 0, 1),
+        ("hourly_late_trend", 14, 2, 12), ("exhaustion_15m", 12, 1, 11),
+        ("sqzmom5", 11, 5, 6), ("adx", 6, 1, 5), ("rsi", 5, 0, 5),
+        ("macd_5m_slope", 5, 0, 5),
     ]
     for key, entered, rejected, passed in flow_fixture:
         flow_test_counts[key + "_input"] = entered
@@ -4144,7 +4144,7 @@ def _self_test() -> None:
     assert sqzmom_color_direction("DARK_GREEN") == "SELL"
     assert sqzmom_color_direction("LIGHT_RED") == "SELL"
     assert sqzmom_color_direction("NEUTRAL") is None
-    color_hist = [-3.0, -2.0, -1.0, -0.5]
+    color_hist = [-3.0, -2.0, -1.0, -2.0]
     color_stamps = [i * SQZ_INTERVAL_MS for i in range(len(color_hist))]
     assert _find_recent_sqzmom_turn(color_hist, color_stamps, "BUY", 0, lookback=1) is None
     assert _find_recent_sqzmom_turn(color_hist, color_stamps, "SELL", 0, lookback=1) == (
