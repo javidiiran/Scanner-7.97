@@ -4164,6 +4164,8 @@
       "cooldown_blocked": 0,
       "final1m_waiting": 0,
       "final1m_confirmed": 0,
+      "btc_technical_rating_4h_rejected": 0,
+      "btc_technical_rating_4h_unavailable": 0,
       "data_errors": 10,
       "symbols_scanned": 215,
       "spot_symbols_scanned": 0,
@@ -4171,7 +4173,7 @@
       "pending_15m": 0,
       "pending_final1m": 0
     },
-    "last_cycle_filter_rejections_at_ms": 1797061423142,
+    "last_cycle_filter_rejections_at_ms": 1797061508523,
     "final_confirmation_pipeline_version": 7,
     "daily_signal_history_reset_generation": 2,
     "last_sqzmom5_turn_candle": {
