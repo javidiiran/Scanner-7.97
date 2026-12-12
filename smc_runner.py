@@ -4,7 +4,7 @@ import json, logging, os, sys, threading, time
 from pathlib import Path
 from services.smc_breakout import (
     Candle, _chart_candles_from_rows, _create_smc_50_candle_chart,
-    run_smc_breakout_engine,
+    run_smc_breakout_engine, _build_alert_message,
 )
 LOG=logging.getLogger("scanner797.smc")
 STATE_PATH=Path(os.getenv("SMC_STATE_PATH","smc_state.json"))
@@ -54,6 +54,16 @@ if __name__=="__main__":
         assert not gate_snapshot({"smc":{"last_reported_direction":"BUY","scanner797_active_until_ms":1000}},1000)["active"]
         assert gate_snapshot({"smc":{"last_reported_direction":"SELL","scanner797_active_until_ms":2000}},1000)["direction"]=="SELL"
         assert not gate_snapshot({"smc":{"last_reported_direction":"WAIT","scanner797_active_until_ms":2000}},1000)["active"]
+
+        independent_event = {
+            "symbol": "PF_TESTUSD", "direction": "SELL", "kind": "internal",
+            "low": 99.0, "high": 101.0, "close": 98.0,
+            "creation_time": 1_700_000_000_000, "candle_time": 1_700_000_900_000,
+        }
+        independent_message = _build_alert_message(independent_event, [], {}, 7)
+        assert "گزارش مستقل SMC" in independent_message
+        assert "PF_TESTUSD" in independent_message
+        assert "مستقل از سیگنال BTC" in independent_message
 
         # Regression test: the report chart receives Candle objects for its
         # price panel while the original OHLC rows remain available to indicators.
