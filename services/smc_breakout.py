@@ -1026,7 +1026,7 @@ def _build_alert_message(
     lines.extend([
         "",
         f"📋 سایر ارزهای دارای شکست جدید SMC در سه کندل بسته‌شده اخیر ({len(altcoin_events)} نماد)",
-        "شکست‌های BUY و SELL مستقل بررسی می‌شوند؛ هم‌جهتی با BTC و علامت تغییر روزانه شرط ورود به گزارش نیست.",
+        "فقط شکست‌های هم‌جهت با بیت‌کوین در سه کندل بسته‌شده اخیر نمایش داده می‌شوند؛ ترتیب بر اساس بیشترین تغییر روزانه در جهت شکست است.",
     ])
     for index, event in enumerate(altcoin_events, start=1):
         event_marker = "🟢" if event["direction"] == "BUY" else "🔴"
@@ -1112,7 +1112,7 @@ def _run_btc_smc_breakout_engine(
     save_state: Callable[[dict], None],
     state_lock,
 ) -> bool:
-    """Scan all tradeable perpetuals for new SMC breakouts, independently of BTC."""
+    """Trigger on BTC SMC breakout; attach only recent same-direction symbol breakouts."""
     smc_state = state.setdefault("smc", {})
     last_alerted = smc_state.setdefault("last_alerted_event", {})
 
@@ -1154,15 +1154,26 @@ def _run_btc_smc_breakout_engine(
         return False
 
     _attach_market_changes(events)
-    # BTC is always primary; other symbols remain independent secondary events.
-    events.sort(key=lambda item: (
-        item["symbol"] != BTC_SYMBOL,
+    # Only same-direction SMC breakouts from the latest three closed 15m
+    # candles may accompany the BTC trigger. Rank by daily move in breakout
+    # direction: strongest positive move for BUY, strongest negative for SELL.
+    aligned_events = [
+        event for event in events
+        if event["symbol"] != BTC_SYMBOL
+        and event["direction"] == btc_event["direction"]
+    ]
+    aligned_events.sort(key=lambda item: (
         item.get("change24h") is None,
-        -abs(item["change24h"]) if item.get("change24h") is not None else 0.0,
+        (
+            -float(item["change24h"])
+            if btc_event["direction"] == "BUY"
+            else float(item["change24h"])
+        ) if item.get("change24h") is not None else 0.0,
         item["symbol"],
     ))
+    events = [btc_event, *aligned_events]
     primary_event = btc_event
-    other_events = [event for event in events if event["symbol"] != BTC_SYMBOL]
+    other_events = aligned_events
 
     LOG.info(
         "BTC-triggered SMC scan completed: %d/%d symbols checked; %d errors; "
