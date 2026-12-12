@@ -1398,7 +1398,7 @@ def _clear_reported_daily_signals(report_date: str, reported_keys: set[tuple[str
 
 
 def _last_cycle_filter_report_text(scanner_state: dict[str, Any]) -> str:
-    """Render one row per filter with input, rejected and output counts."""
+    """Render actual last-cycle funnel counters, separated by market."""
     stats = scanner_state.get("last_cycle_filter_rejections", {})
     if not isinstance(stats, dict) or not stats:
         return "📊 جدول فیلترها: هنوز چرخه کامل اسکن برای ثبت آمار وجود ندارد."
@@ -1408,39 +1408,55 @@ def _last_cycle_filter_report_text(scanner_state: dict[str, Any]) -> str:
     spot = int(stats.get("spot_symbols_scanned", 0) or 0)
     futures = int(stats.get("futures_symbols_scanned", 0) or 0)
     lines = [
-        "📊 جدول کامل فیلترهای آخرین چرخه",
-        "فیلتر | ورودی | ردشده | خروجی",
-        f"کل نمادها | {total} | — | {total}",
-        f"Spot (آمار بازار) | {spot} | — | {spot}",
-        f"Futures (آمار بازار) | {futures} | — | {futures}",
-        f"دریافت/اعتبار داده | {total} | {errors} | {max(0, total-errors)}",
+        "📊 قیف واقعی آخرین چرخه اسکن",
+        "هر ردیف: ورودی | ردشده | خروجی",
+        f"کل نمادهای درخواستی: {total} | خطای دریافت/اعتبار داده: {errors}",
+        f"Spot نمادهای اسکن‌شده: {spot}",
+        f"Futures نمادهای اسکن‌شده: {futures}",
     ]
-    flow = stats.get("filter_flow", [])
-    if isinstance(flow, list):
-        for row in flow:
-            if not isinstance(row, dict):
-                continue
-            line = (
-                f"{row.get('stage', 'فیلتر')} | "
-                f"{int(row.get('input', 0) or 0)} | "
-                f"{int(row.get('rejected', 0) or 0)} | "
-                f"{int(row.get('passed', 0) or 0)}"
-            )
-            waiting = int(row.get("waiting", 0) or 0)
-            if waiting:
-                line += f" | در انتظار: {waiting}"
-            lines.append(line)
-    lines.append(f"سیگنال نهایی | — | — | {int(stats.get('final_signals', 0) or 0)}")
+    market_flows = stats.get("filter_flow_by_market", {})
+    if isinstance(market_flows, dict) and market_flows:
+        for market, title in (("SPOT", "🟦 SPOT"), ("FUTURES", "🟨 FUTURES")):
+            lines.extend(["", title, "فیلتر | ورودی | ردشده | خروجی"])
+            flow = market_flows.get(market, [])
+            if not isinstance(flow, list):
+                flow = []
+            for row in flow:
+                if not isinstance(row, dict):
+                    continue
+                lines.append(
+                    f"{row.get('stage', 'فیلتر')} | "
+                    f"{int(row.get('input', 0) or 0)} | "
+                    f"{int(row.get('rejected', 0) or 0)} | "
+                    f"{int(row.get('passed', 0) or 0)}"
+                    + (f" | انتظار: {int(row.get('waiting', 0) or 0)}"
+                       if int(row.get("waiting", 0) or 0) else "")
+                )
+        lines.extend([
+            "",
+            "صف ۱ دقیقه‌ای شامل نامزدهای چرخه جاری و موارد انتقال‌یافته از چرخه قبل است؛ "
+            "ورودی این مرحله الزاماً برابر خروجی MACD پنج‌دقیقه‌ای همین چرخه نیست.",
+        ])
+    else:
+        lines.extend(["", "فیلتر | ورودی | ردشده | خروجی"])
+        for row in stats.get("filter_flow", []):
+            if isinstance(row, dict):
+                lines.append(
+                    f"{row.get('stage', 'فیلتر')} | "
+                    f"{int(row.get('input', 0) or 0)} | "
+                    f"{int(row.get('rejected', 0) or 0)} | "
+                    f"{int(row.get('passed', 0) or 0)}"
+                )
     stamp = scanner_state.get("last_cycle_filter_rejections_at_ms")
     if stamp:
-        lines.append(
+        lines.extend([
+            "",
             "زمان ثبت: "
             + datetime.fromtimestamp(int(stamp) / 1000, tz=timezone.utc)
               .astimezone(REPORT_TIMEZONE).strftime("%Y-%m-%d %H:%M:%S")
-            + " تهران"
-        )
-    lines.append("قاعده زنجیره: خروجی هر فیلتر، ورودی فیلتر بعدی است.")
-    return "\n".join(lines)
+            + " تهران",
+        ])
+    return "\\n".join(lines)
 
 
 def send_manual_daily_report() -> int:
@@ -3493,6 +3509,11 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
     for symbol, entry in list(pending_final_1m.items()):
         if not isinstance(entry, dict):
             _record_funnel_count(stage_counts, "final1m_input", market_types.get(symbol, "FUTURES"))
+            _record_funnel_count(
+                stage_counts,
+                "final1m_fresh_input" if symbol in fresh_final1m_symbols else "final1m_carryover_input",
+                market_types.get(symbol, "FUTURES"),
+            )
             pending_final_1m.pop(symbol, None)
             _record_funnel_count(stage_counts, "final1m_rejected", market_types.get(symbol, "FUTURES"))
             continue
