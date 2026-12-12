@@ -3433,7 +3433,7 @@ def run(manual_report: bool = False) -> int:
         if before_gate != len(final_signals):
             LOG.info("SMC deadline/direction gate rejected %d final signals", before_gate-len(final_signals))
 
-    # BTC ADX/ER are informational only; BTC must not gate independent market or XAUT signals.
+    # BTC ADX/ER remain informational; BTC 1h MACD direction is the explicit filter 3.
     btc_bundle_for_gate = bundles.get(btc_symbol)
     btc_c15_for_gate = (btc_bundle_for_gate.get("c15")
                         if isinstance(btc_bundle_for_gate, dict)
@@ -3668,23 +3668,17 @@ def run(manual_report: bool = False) -> int:
             ("final_market_blocked", "ردشده در کنترل نهایی وضعیت بازار"),
             ("hourly_exhaustion_rejected", "ردشده در فیلتر انتهای روند یک‌ساعته"),
             ("adx_rejected", "ردشده در ADX پنج و پانزده‌دقیقه"),
-            ("impulse1h_rejected", "ردشده در Impulse MACD یک‌ساعته"),
+            ("btc_macd_1h_rejected", "ردشده به‌علت ناهم‌جهتی MACD یک‌ساعته بیت‌کوین"),
             ("exhaustion_rejected", "ردشده در فیلتر فرسودگی روند"),
             ("downstream_passed", "عبورکرده از فیلترهای اولیه"),
             ("rsi_rejected", "حذف‌شده به‌علت RSI یک‌ساعته"),
-            ("final15_waiting", "در انتظار تأیید اجباری Impulse MACD پانزده‌دقیقه"),
-            ("final15_expired", "منقضی‌شده در انتظار Impulse پانزده‌دقیقه"),
-            ("final_impulse_confirmed", "تأییدشده در Impulse پانزده‌دقیقه"),
-            ("technical_rating_waiting", "در انتظار هم‌جهتی Technical Ratings"),
-            ("technical_rating_expired", "منقضی‌شده در مهلت Technical Ratings"),
-            ("technical_rating_rejected", "ردشده در Technical Ratings"),
+            ("macd_5m_slope_rejected", "ردشده به‌علت شیب ناهم‌جهت خط اصلی MACD پنج‌دقیقه"),
+            ("macd_5m_slope_confirmed", "تأییدشده با شیب هم‌جهت خط اصلی MACD پنج‌دقیقه"),
             ("cooldown_blocked", "مسدودشده با محدودیت ۶۰ دقیقه‌ای"),
-            ("final1m_waiting", "در انتظار هم‌جهتی Impulse MACD یک‌دقیقه"),
-            ("final1m_confirmed", "تأییدشده با شیب خط MACD ایمپالس یک‌دقیقه در دو کندل بسته‌شده"),
+            ("final1m_waiting", "در انتظار شیب هم‌جهت خط اصلی Impulse MACD یک‌دقیقه"),
+            ("final1m_confirmed", "تأییدشده با دو مقدار معتبر از پنج کندل بستهٔ اخیر یک‌دقیقه"),
             ("pending_15m", "در صف انتظار SQZMOM پانزده‌دقیقه"),
-            ("pending_final15", "در صف انتظار Impulse پانزده‌دقیقه"),
-            ("pending_technical_ratings", "در صف انتظار Technical Ratings"),
-            ("pending_final1m", "در صف انتظار تقاطع یک‌دقیقه"),
+            ("pending_final1m", "در صف انتظار تأیید نهایی یک‌دقیقه"),
         )
         for key, label in filter_labels:
             message += f"\n{label}: {int(stage_counts.get(key, 0) or 0)}"
@@ -3763,9 +3757,7 @@ def run(manual_report: bool = False) -> int:
     scanner_state["signal_cooldowns_until"] = cooldowns
     scanner_state["pending_sqzmom15"] = pending15
     scanner_state["pending_rsi_fatigue"] = pending_rsi
-    scanner_state["pending_final_impulse5"] = pending_final
     scanner_state["pending_final_impulse1m"] = pending_final_1m
-    scanner_state["pending_technical_ratings"] = pending_technical_ratings
     scanner_state["last_initial_sqzmom5_candle"] = last_initial
     save_state(state)
     return 0
