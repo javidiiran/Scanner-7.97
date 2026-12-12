@@ -198,7 +198,6 @@ class TelegramScanControl:
                     {"text": "▶ START SCAN", "callback_data": "scanner797_start"},
                     {"text": "■ STOP SCAN", "callback_data": "scanner797_stop"},
                 ], [
-                ], [
                     {"text": "📋 MANUAL REPORT", "callback_data": "scanner797_manual_report"},
                 ], [
                     {"text": "🗑 حذف سیگنال های روزانه", "callback_data": "scanner797_clear_daily_signals"},
