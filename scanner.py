@@ -3084,9 +3084,9 @@ def _validate_filter_funnel(
                     problems.append(
                         f"1m fresh input {fresh} != MACD 5m slope output {flow[8][3]}"
                     )
-                if flow[10][1] != fresh + carryover:
+                if flow[9][1] != fresh + carryover:
                     problems.append(
-                        f"1m total input {flow[10][1]} != fresh {fresh} + carry-over {carryover}"
+                        f"1m total input {flow[9][1]} != fresh {fresh} + carry-over {carryover}"
                     )
     if stage_counts is not None and "symbols_scanned" in stage_counts:
         scanned = int(stage_counts.get("symbols_scanned", 0) or 0)
