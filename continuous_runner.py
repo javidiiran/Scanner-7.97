@@ -699,10 +699,11 @@ if __name__ == "__main__":
             _tehran_today_and_minute, _daily_report_already_sent = original_clock, original_sent_check
         # The runner must continue the same SMC cycle through the 30m grace,
         # while disabling new first-filter entries immediately after 60m.
-        original_gate_path = SMC_GATE_PATH
+        original_gate_path, original_manual_gate_path = SMC_GATE_PATH, MANUAL_GATE_PATH
         try:
             with tempfile.TemporaryDirectory() as directory:
                 SMC_GATE_PATH = Path(directory) / "smc_state.json"
+                MANUAL_GATE_PATH = Path(directory) / "manual_gate.json"
                 SMC_GATE_PATH.write_text(json.dumps({"smc":{
                     "last_reported_direction":"BUY",
                     "scanner797_last_triggered_ms":1000,
@@ -714,8 +715,31 @@ if __name__ == "__main__":
                 assert grace["active"] and not grace["first_filter_active"]
                 assert _read_smc_gate(5400999)["active"]
                 assert not _read_smc_gate(5401000)["active"]
+
+                manual = activate_manual_smc_window(2000)
+                assert manual["direction"] == "BUY"
+                assert manual["active_until_ms"] == 3602000
+                manual_gate = _read_smc_gate(2500)
+                assert manual_gate["source"] == "manual"
+                assert manual_gate["direction"] == "BUY"
+                assert manual_gate["triggered_at_ms"] == 2000
+
+                # A newer SMC report immediately replaces the manual window,
+                # including when its direction is different.
+                SMC_GATE_PATH.write_text(json.dumps({"smc":{
+                    "last_reported_direction":"SELL",
+                    "scanner797_last_triggered_ms":3000,
+                    "scanner797_active_until_ms":3603000,
+                    "scanner797_report_id":"2026-12-11-2",
+                }}), encoding="utf-8")
+                replaced = _read_smc_gate(3500)
+                assert replaced["source"] == "smc"
+                assert replaced["direction"] == "SELL"
+                assert replaced["triggered_at_ms"] == 3000
+                assert "scanner797_manual_scan_hour" in TelegramScanControl._handle_update.__code__.co_consts
+                assert "scanner797_manual_scan_hour" in TelegramScanControl.send_panel.__code__.co_consts
         finally:
-            SMC_GATE_PATH = original_gate_path
+            SMC_GATE_PATH, MANUAL_GATE_PATH = original_gate_path, original_manual_gate_path
         assert "scanner797_clear_daily_signals" in TelegramScanControl._handle_update.__code__.co_consts
         assert "scanner797_clear_daily_signals" in TelegramScanControl.send_panel.__code__.co_consts
         original_state_path, original_lock_path = STATE_PATH, STATE_PATH.with_suffix(".lock")
