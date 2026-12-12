@@ -6,8 +6,8 @@ direction; a same-direction standard 1h MACD/Signal crossover with exactly
 one to five complete closed hourly candles after the crossover candle; BTC's
 standard 1h MACD main-line slope; 1h and 15m trend-exhaustion checks; 15m
 SQZMOM color/slope; a fresh 5m SQZMOM turn in the latest six closed bars;
-ADX 5m/15m; 1h RSI fatigue; standard 5m MACD main-line slope; per-symbol
-cooldown; and final 1m Impulse MACD MD main-line slope. Every rejection stops
+ADX 5m/15m; 1h RSI fatigue; standard 5m MACD main-line slope; final 1m
+Impulse MACD MD main-line slope; and per-symbol cooldown. Every rejection stops
 that symbol's progression through the pipeline. SMC reporting/chart overlays
 are independent and never authorize, block, or suppress Scanner 7.97 signals.
 BTC and XAUT remain permanent independent scan symbols. Report numbering uses
