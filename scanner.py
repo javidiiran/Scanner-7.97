@@ -7,8 +7,9 @@ one to five complete closed hourly candles after the crossover candle; BTC's
 standard 1h MACD main-line slope; 1h and 15m trend-exhaustion checks; 15m
 SQZMOM color/slope; a fresh 5m SQZMOM turn in the latest six closed bars;
 ADX 5m/15m; 1h RSI fatigue; standard 5m MACD main-line slope; final 1m
-Impulse MACD MD main-line slope; and per-symbol cooldown. Every rejection stops
-that symbol's progression through the pipeline. SMC reporting/chart overlays
+Impulse MACD MD main-line slope; per-symbol cooldown; and a final BTC 4h
+Overall Technical Rating direction check. Every rejection stops that symbol's
+progression through the pipeline. SMC reporting/chart overlays
 are independent and never authorize, block, or suppress Scanner 7.97 signals.
 BTC and XAUT remain permanent independent scan symbols. Report numbering uses
 Asia/Tehran.
@@ -2567,6 +2568,17 @@ def _btc_ratings_consensus(ratings: dict[str, str]) -> str | None:
     return None
 
 
+def _btc_4h_technical_rating_blocks_signal(direction: str, rating: str) -> bool:
+    """Fail closed on unavailable BTC 4h rating; neutral is not an opposing direction."""
+    expected = str(direction or "").upper()
+    actual = str(rating or "N/A").upper()
+    if expected not in ("BUY", "SELL"):
+        return True
+    if actual not in ("BUY", "SELL", "NEUTRAL"):
+        return True
+    return actual in ("BUY", "SELL") and actual != expected
+
+
 def fetch_symbol_bundle(symbol: str) -> tuple[str, dict[str, Any]]:
     """Fetch closed candles once per symbol for all independent 7.97 stages."""
     try:
@@ -3143,6 +3155,8 @@ def run(manual_report: bool = False) -> int:
         "rsi_rejected": 0, "macd_5m_slope_rejected": 0,
         "macd_5m_slope_confirmed": 0, "cooldown_blocked": 0,
         "final1m_waiting": 0, "final1m_confirmed": 0,
+        "btc_technical_rating_4h_rejected": 0,
+        "btc_technical_rating_4h_unavailable": 0,
         "data_errors": errors, "symbols_scanned": len(symbols),
         "spot_symbols_scanned": len(spot_symbols), "futures_symbols_scanned": len(futures_symbols),
     }
@@ -3365,6 +3379,45 @@ def run(manual_report: bool = False) -> int:
     final_signals = _filter_signals_by_cooldown(final_signals, cooldowns)
     stage_counts["cooldown_blocked"] = signals_before_cooldown - len(final_signals)
 
+    # FILTER 12 — the final signal gate: BTC 4h Overall Technical Rating.
+    # It is calculated once per cycle from closed 4h BTC candles and applied
+    # to every signal after all symbol-specific confirmations and cooldown.
+    btc_4h_technical_rating = "N/A"
+    if final_signals:
+        try:
+            btc_4h_candles = fetch_candles(btc_symbol, "4h", 4 * 60 * 60 * 1000)
+            btc_bundle = bundles.setdefault(btc_symbol, {})
+            btc_bundle["c4h"] = btc_4h_candles
+            if (len(btc_4h_candles) >= 260
+                    and btc_4h_candles
+                    and not candle_is_stale(btc_4h_candles[-1], 4 * 60 * 60 * 1000)):
+                btc_4h_technical_rating = calculate_technical_rating(btc_4h_candles)
+            else:
+                LOG.warning("Final BTC 4h Technical Rating unavailable: insufficient or stale closed candles (%d)",
+                            len(btc_4h_candles))
+        except Exception as exc:
+            LOG.warning("Final BTC 4h Technical Rating fetch/calculation failed: %s", exc)
+
+        if btc_4h_technical_rating not in ("BUY", "SELL", "NEUTRAL"):
+            stage_counts["btc_technical_rating_4h_unavailable"] = len(final_signals)
+            LOG.warning("All final signals rejected: BTC 4h Technical Rating is unavailable")
+            final_signals = []
+        else:
+            passed_btc_4h = []
+            for item in final_signals:
+                direction = str(item.get("direction", "")).upper()
+                if _btc_4h_technical_rating_blocks_signal(direction, btc_4h_technical_rating):
+                    stage_counts["btc_technical_rating_4h_rejected"] += 1
+                    LOG.info("Final signal rejected by BTC 4h Technical Rating: %s %s BTC_4H=%s",
+                             item.get("symbol"), direction, btc_4h_technical_rating)
+                    continue
+                item["btc_technical_rating_4h"] = btc_4h_technical_rating
+                passed_btc_4h.append(item)
+            final_signals = passed_btc_4h
+            LOG.info("Final BTC 4h Technical Rating gate: rating=%s passed=%d rejected=%d",
+                     btc_4h_technical_rating, len(final_signals),
+                     stage_counts["btc_technical_rating_4h_rejected"])
+
     # No SMC authorization is consulted here: SMC reporting is independent.
     # BTC ADX/ER remain informational; BTC 1h MACD direction is the explicit filter 3.
     btc_bundle_for_gate = bundles.get(btc_symbol)
@@ -3465,7 +3518,8 @@ def run(manual_report: bool = False) -> int:
     _append_confirmed_signals_to_daily_history(scanner_state, final_signals, today_tehran)
     save_state(state)
 
-    # Technical Ratings are retained for report context only; they no longer gate signals.
+    # BTC 4h Technical Rating was already applied as the final signal gate.
+    # This helper now supplies the remaining BTC reporting timeframes.
     btc_report_ratings = fetch_btc_reporting_technical_ratings(
         btc_symbol, btc_data, ratings.get(btc_symbol, {})
     )
@@ -3603,6 +3657,8 @@ def run(manual_report: bool = False) -> int:
             ("cooldown_blocked", "مسدودشده با محدودیت ۶۰ دقیقه‌ای"),
             ("final1m_waiting", "در انتظار شیب هم‌جهت خط اصلی Impulse MACD یک‌دقیقه"),
             ("final1m_confirmed", "تأییدشده با دو مقدار معتبر از پنج کندل بستهٔ اخیر یک‌دقیقه"),
+            ("btc_technical_rating_4h_rejected", "ردشده در آخرین فیلتر به‌علت مخالفت Technical Rating چهار‌ساعته بیت‌کوین"),
+            ("btc_technical_rating_4h_unavailable", "ردشده در آخرین فیلتر به‌علت نبود داده معتبر Technical Rating چهار‌ساعته بیت‌کوین"),
             ("pending_final1m", "در صف انتظار تأیید نهایی یک‌دقیقه"),
         )
         for key, label in filter_labels:
@@ -3902,6 +3958,15 @@ def _self_test() -> None:
     assert macd_line_slope_direction(falling_macd_candles, SQZ_INTERVAL_MS) == "SELL"
     assert macd_line_slope_confirms(rising_macd_candles, "BUY", SQZ_INTERVAL_MS)
     assert not macd_line_slope_confirms(rising_macd_candles, "SELL", SQZ_INTERVAL_MS)
+    assert not _btc_4h_technical_rating_blocks_signal("BUY", "BUY")
+    assert _btc_4h_technical_rating_blocks_signal("BUY", "SELL")
+    assert not _btc_4h_technical_rating_blocks_signal("BUY", "NEUTRAL")
+    assert not _btc_4h_technical_rating_blocks_signal("SELL", "SELL")
+    assert _btc_4h_technical_rating_blocks_signal("SELL", "BUY")
+    assert not _btc_4h_technical_rating_blocks_signal("SELL", "NEUTRAL")
+    assert _btc_4h_technical_rating_blocks_signal("BUY", "N/A")
+    assert _btc_4h_technical_rating_blocks_signal("SELL", "N/A")
+
     # The standard 1h MACD opportunity window counts five FULL closed bars
     # after the crossover candle; age 0 and age 6 are both invalid.
     hourly_test_candles = [Candle(i*INTERVAL_1H_MS, 1, 1, 1, 1) for i in range(9)]
