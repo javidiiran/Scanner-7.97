@@ -3218,18 +3218,16 @@ def _find_recent_sqzmom_turn(
     trigger_ms: int,
     lookback: int = 6,
 ) -> tuple[str, list[str], int] | None:
-    """Find the newest allowed legacy color inside the latest closed 5m lookback."""
-    if allowed_direction not in ("BUY", "SELL") or lookback <= 0:
+    """Apply the legacy color combination to the latest CLOSED 5m bar only."""
+    if allowed_direction not in ("BUY", "SELL") or not histogram or not candle_times:
         return None
     colors = histogram_colors(histogram)
-    for index in reversed(range(max(0, len(candle_times) - lookback), len(candle_times))):
-        if index >= len(colors):
-            continue
-        color = colors[index]
-        direction = sqzmom_color_direction(color)
-        if direction == allowed_direction:
-            return direction, [str(color)], int(candle_times[index])
-    return None
+    index = min(len(colors), len(candle_times)) - 1
+    color = colors[index]
+    direction = sqzmom_color_direction(color)
+    if direction != allowed_direction:
+        return None
+    return direction, [str(color)], int(candle_times[index])
 
 def _purge_opposite_pending_directions(queues: list[dict], allowed_direction: str) -> int:
     removed=0
