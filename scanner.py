@@ -3159,8 +3159,10 @@ def _purge_opposite_pending_directions(queues: list[dict], allowed_direction: st
             if direction!=allowed_direction: queue.pop(symbol,None); removed+=1
     return removed
 
-def run(manual_report: bool = False) -> int:
-    if manual_report:
+def run(manual_report: bool = False, report_only: bool = False) -> int:
+    # The Telegram MANUAL REPORT button must execute a fresh scan so its funnel
+    # describes this run. Only the scheduled 23:50 delivery is report-only.
+    if report_only:
         return send_manual_daily_report()
     state = load_state()
     scanner_state = state[STATE_KEY]
@@ -4446,7 +4448,8 @@ if __name__ == "__main__":
         _self_test()
     else:
         try:
-            sys.exit(run(manual_report="--manual-report" in sys.argv))
+            sys.exit(run(manual_report="--manual-report" in sys.argv,
+                             report_only="--report-only" in sys.argv))
         except Exception:
             LOG.exception("Scanner 7.97 failed")
             sys.exit(1)
