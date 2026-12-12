@@ -532,6 +532,21 @@ def _fetch_closed_15m_candles(symbol: str) -> list[Candle]:
     )
 
 
+def _chart_candles_from_rows(rows: list[dict]) -> list[Candle]:
+    """Convert Kraken OHLC rows to the Candle objects required by price plotting."""
+    return [
+        Candle(
+            time=int(row["time"]),
+            open=float(row["open"]),
+            high=float(row["high"]),
+            low=float(row["low"]),
+            close=float(row["close"]),
+            volume=float(row.get("volume", 0.0) or 0.0),
+        )
+        for row in rows
+    ]
+
+
 def _create_smc_50_candle_chart(
     symbol: str,
     candles: list[Candle],
@@ -1218,10 +1233,13 @@ def _run_btc_smc_breakout_engine(
         chart_candles = event.pop("_chart_candles", [])
         chart_boxes = event.pop("_chart_boxes", [])
         try:
-            price_1h_candles = get_candles(
+            price_1h_rows = get_candles(
                 symbol=event["symbol"], timeframe="1h", limit=300, closed_only=True,
             )
-            impulse_candles = price_1h_candles
+            # The chart's price panel requires Candle objects; indicator panels
+            # intentionally continue to consume the original OHLC dictionaries.
+            price_1h_candles = _chart_candles_from_rows(price_1h_rows)
+            impulse_candles = price_1h_rows
             impulse_15m_candles = get_candles(
                 symbol=event["symbol"], timeframe="15m", limit=300, closed_only=True,
             )

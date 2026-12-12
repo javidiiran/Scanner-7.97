@@ -2,7 +2,10 @@
 from __future__ import annotations
 import json, logging, os, sys, threading, time
 from pathlib import Path
-from services.smc_breakout import run_smc_breakout_engine
+from services.smc_breakout import (
+    Candle, _chart_candles_from_rows, _create_smc_50_candle_chart,
+    run_smc_breakout_engine,
+)
 LOG=logging.getLogger("scanner797.smc")
 STATE_PATH=Path(os.getenv("SMC_STATE_PATH","smc_state.json"))
 SCAN_INTERVAL_SECONDS=max(10,int(os.getenv("SMC_SCAN_INTERVAL_SECONDS","120")))
@@ -51,5 +54,23 @@ if __name__=="__main__":
         assert not gate_snapshot({"smc":{"last_reported_direction":"BUY","scanner797_active_until_ms":1000}},1000)["active"]
         assert gate_snapshot({"smc":{"last_reported_direction":"SELL","scanner797_active_until_ms":2000}},1000)["direction"]=="SELL"
         assert not gate_snapshot({"smc":{"last_reported_direction":"WAIT","scanner797_active_until_ms":2000}},1000)["active"]
-        print("Embedded SMC gate self-tests: OK")
+
+        # Regression test: the report chart receives Candle objects for its
+        # price panel while the original OHLC rows remain available to indicators.
+        rows = [
+            {"time": i * 3_600_000, "open": 100+i, "high": 102+i,
+             "low": 99+i, "close": 101+i, "volume": 10+i}
+            for i in range(60)
+        ]
+        chart_candles = _chart_candles_from_rows(rows)
+        assert len(chart_candles) == 60 and isinstance(chart_candles[-1], Candle)
+        assert chart_candles[-1].close == float(rows[-1]["close"])
+        chart_path = _create_smc_50_candle_chart(
+            symbol="SELFTEST", candles=chart_candles, boxes=[],
+            direction="BUY", impulse_candles=rows,
+            impulse_15m_candles=rows, impulse_5m_candles=rows,
+        )
+        assert os.path.isfile(chart_path) and os.path.getsize(chart_path) > 0
+        os.remove(chart_path)
+        print("Embedded SMC gate and chart self-tests: OK")
     else: sys.exit(run_forever())
