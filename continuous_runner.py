@@ -534,6 +534,9 @@ def run_session() -> int:
                         _mark_daily_report_sent(report_date)
                         control.scheduled_daily_report_date = None
                         LOG.info("Automatic 23:50 Tehran daily report marked delivered for %s.", report_date)
+                    if manual_report_on_start and manual_report:
+                        LOG.info("One-shot manual-report scan completed; ending this session after the delivered report.")
+                        break
                 else:
                     LOG.error("Scanner 7.97 cycle %d exited with code %d; continuing after a 30s recovery pause", cycle, return_code)
                     time.sleep(30)
