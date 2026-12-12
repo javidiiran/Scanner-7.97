@@ -4,8 +4,9 @@
 Signal pipeline (closed candles only): the symbol's 1h LazyBear Impulse MACD
 direction; a same-direction standard 1h MACD/Signal crossover with exactly
 one to five complete closed hourly candles after the crossover candle; BTC's
-standard 1h MACD main-line slope; 1h and 15m trend-exhaustion checks; 15m
-SQZMOM color/slope; a fresh 5m SQZMOM turn in the latest six closed bars;
+standard 1h MACD main-line slope; 1h exhaustion and late-trend checks (momentum
+deceleration, MACD-gap compression, failed breakout, and weak-volume candle);
+15m trend-exhaustion checks; 15m SQZMOM color/slope; a fresh 5m SQZMOM turn in the latest six closed bars;
 ADX 5m/15m; 1h RSI fatigue; standard 5m MACD main-line slope; final 1m
 Impulse MACD MD main-line slope; per-symbol cooldown; and a final BTC 4h
 Overall Technical Rating direction check. Every rejection stops that symbol's
@@ -4065,6 +4066,17 @@ def _self_test() -> None:
     assert late_flags["failed_breakout"]
     assert hourly_late_trend_blocks_signal(late_trend_test, "BUY")
     assert not hourly_late_trend_blocks_signal(late_trend_test[:20], "BUY")
+    fading_volume_test = [
+        Candle(i * INTERVAL_1H_MS, 100.0, 101.0, 99.0, 100.0, 100.0)
+        for i in range(35)
+    ]
+    fading_volume_test[-3] = Candle(32 * INTERVAL_1H_MS, 100.0, 111.0, 99.0, 110.0, 100.0)
+    fading_volume_test[-2] = Candle(33 * INTERVAL_1H_MS, 110.0, 116.0, 109.0, 115.0, 80.0)
+    fading_volume_test[-1] = Candle(34 * INTERVAL_1H_MS, 115.0, 120.0, 112.0, 117.0, 60.0)
+    fading_flags = hourly_late_trend_flags(fading_volume_test, "BUY")
+    assert fading_flags["momentum_deceleration"]
+    assert fading_flags["weak_volume_candle"]
+    assert hourly_late_trend_blocks_signal(fading_volume_test, "BUY")
 
     # The standard 1h MACD opportunity window counts five FULL closed bars
     # after the crossover candle; age 0 and age 6 are both invalid.
