@@ -1501,6 +1501,9 @@ def load_state() -> dict:
     if not isinstance(state,dict):
         raise RuntimeError("state.json must contain a JSON object")
     data=state.setdefault(STATE_KEY,{})
+    # Obsolete queues must never be restored, even from a state already marked v7.
+    data.pop("pending_final_impulse5", None)
+    data.pop("pending_technical_ratings", None)
     # Purge the former daily symbol lists and permanent user exclusions.
     for legacy_key in (
         "basket_hour_utc", "daily_basket", "daily_basket_complete",
@@ -4004,6 +4007,29 @@ def _self_test() -> None:
     )
     assert not _recent_aligned_hourly_crossover(cross_candles, [(2, "BUY"), (3, "SELL")],
                                                 "BUY", cross_now)
+    # Standard MACD main-line slope helper: it uses the two latest closed
+    # bars, requires contiguous timestamps, and does not require a crossover.
+    rising_macd_candles = [
+        Candle(i*SQZ_INTERVAL_MS, 100.0 + 0.03*i*i,
+               100.0 + 0.03*i*i, 100.0 + 0.03*i*i,
+               100.0 + 0.03*i*i)
+        for i in range(40)
+    ]
+    falling_macd_candles = [
+        Candle(i*SQZ_INTERVAL_MS, 200.0 - 0.03*i*i,
+               200.0 - 0.03*i*i, 200.0 - 0.03*i*i,
+               200.0 - 0.03*i*i)
+        for i in range(40)
+    ]
+    assert macd_line_slope_direction(rising_macd_candles, SQZ_INTERVAL_MS) == "BUY"
+    assert macd_line_slope_direction(falling_macd_candles, SQZ_INTERVAL_MS) == "SELL"
+    assert macd_line_slope_confirms(rising_macd_candles, "BUY", SQZ_INTERVAL_MS)
+    assert not macd_line_slope_confirms(rising_macd_candles, "SELL", SQZ_INTERVAL_MS)
+    broken_macd_candles = list(rising_macd_candles)
+    broken_macd_candles[-1] = Candle(broken_macd_candles[-1].time + SQZ_INTERVAL_MS,
+        200, 200, 200, 200)
+    assert macd_line_slope_direction(broken_macd_candles, SQZ_INTERVAL_MS) is None
+
     test_candles = [Candle(i*INTERVAL_1M_MS, 1, 1, 1, 1) for i in range(6)]
     zero_signal = [0.0] * 6
     # Final 1m gate uses the main MD line slope across the latest two
