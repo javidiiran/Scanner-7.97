@@ -337,6 +337,11 @@ class TelegramScanControl:
             self.thread.join(timeout=2)
 
 
+def _manual_report_interrupt_requested(control: TelegramScanControl | None, manual_report: bool) -> bool:
+    """A newly pressed manual-report button must not wait for a long scan cycle."""
+    return bool(control is not None and not manual_report and control.manual_report_requested.is_set())
+
+
 def _scanner_command(manual_report: bool, scheduled_report: bool) -> list[str]:
     command = [sys.executable, "-u", str(SCANNER_PATH)]
     if manual_report and scheduled_report:
@@ -459,7 +464,18 @@ def run_session() -> int:
                          market_scope.upper())
                 child = subprocess.Popen(command, env=child_env)
                 market_changed_during_cycle = False
+                manual_report_queued_during_cycle = False
                 while child.poll() is None:
+                    if _manual_report_interrupt_requested(control, manual_report):
+                        manual_report_queued_during_cycle = True
+                        LOG.warning(
+                            "Manual report requested during an active scan; interrupting this cycle "
+                            "so a fresh full report cycle can start immediately."
+                        )
+                        child.send_signal(signal.SIGINT)
+                        # Keep waiting for the child to unwind; the request flag is
+                        # deliberately preserved for the next outer-loop iteration.
+                        continue
                     if control and not manual_report:
                         _queue_scheduled_daily_report(control)
                         if (control.scheduled_daily_report_date
@@ -504,6 +520,8 @@ def run_session() -> int:
                 return_code = child.wait()
                 if market_changed_during_cycle:
                     LOG.info("Scanner cycle %d stopped for market change; new selection will run in the next immediate cycle", cycle)
+                elif manual_report_queued_during_cycle:
+                    LOG.info("Scanner cycle %d stopped for a manual-report request; the next cycle will generate the requested report", cycle)
                 elif return_code == 0:
                     LOG.info("Scanner 7.97 cycle %d completed successfully", cycle)
                     if manual_report and control and control.scheduled_daily_report_date:
@@ -573,6 +591,15 @@ if __name__ == "__main__":
         assert CONTROL_PATH.name == "scan_control.json"
         assert "scanner797_manual_report" in TelegramScanControl._handle_update.__code__.co_consts
         assert _scanner_command(True, False)[-1] == "--manual-report"
+        class FakeManualControl:
+            def __init__(self, requested):
+                self.manual_report_requested = threading.Event()
+                if requested:
+                    self.manual_report_requested.set()
+        assert _manual_report_interrupt_requested(FakeManualControl(True), False) is True
+        assert _manual_report_interrupt_requested(FakeManualControl(False), False) is False
+        assert _manual_report_interrupt_requested(FakeManualControl(True), True) is False
+        assert _manual_report_interrupt_requested(None, False) is False
         assert _scanner_command(True, True)[-1] == "--report-only"
         assert _scanner_command(False, False) == [sys.executable, "-u", str(SCANNER_PATH)]
         manual_control = TelegramScanControl.__new__(TelegramScanControl)
