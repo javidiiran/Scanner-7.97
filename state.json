@@ -2618,7 +2618,119 @@
     "signal_cooldowns_until": {},
     "pending_sqzmom15": {},
     "pending_rsi_fatigue": {},
-    "pending_final_impulse5": {},
+    "pending_final_impulse5": {
+      "PF_FETUSD": {
+        "direction": "SELL",
+        "created_at": 1797020135918,
+        "expires_at": 1797023735918,
+        "ready": false,
+        "candidate": {
+          "symbol": "PF_FETUSD",
+          "direction": "SELL",
+          "market_type": "FUTURES",
+          "sqzmom5_pattern": [
+            "UP",
+            "PEAK",
+            "DOWN"
+          ],
+          "candle_time": 1797018900000,
+          "change1h": null,
+          "smc_triggered_at_ms": 1797020135389,
+          "smc_first_filter_passed_at_ms": 1797020155480,
+          "smc_active_until_ms": 1797023735389,
+          "smc_completion_deadline_ms": 1797025535389,
+          "smc_report_date_tehran": "2026-12-11",
+          "smc_report_number_tehran": 2,
+          "smc_report_id": "2026-12-11-2",
+          "adx_5m": 20.1339,
+          "adx_15m": 21.7844,
+          "market_regime": "رنج",
+          "market_phase": "بازار خنثی",
+          "macd_1h_direction": "SELL",
+          "macd_15m_direction": "BUY",
+          "market_direction_blocked": false,
+          "hourly_exhaustion_blocked": false,
+          "adx_blocked": false,
+          "impulse_1h_blocked": false,
+          "exhaustion_blocked": false,
+          "rsi_1h": 49.99121646000757
+        }
+      },
+      "PF_GRTUSD": {
+        "direction": "SELL",
+        "created_at": 1797020135918,
+        "expires_at": 1797023735918,
+        "ready": false,
+        "candidate": {
+          "symbol": "PF_GRTUSD",
+          "direction": "SELL",
+          "market_type": "FUTURES",
+          "sqzmom5_pattern": [
+            "UP",
+            "PEAK",
+            "DOWN"
+          ],
+          "candle_time": 1797019200000,
+          "change1h": null,
+          "smc_triggered_at_ms": 1797020135389,
+          "smc_first_filter_passed_at_ms": 1797020155538,
+          "smc_active_until_ms": 1797023735389,
+          "smc_completion_deadline_ms": 1797025535389,
+          "smc_report_date_tehran": "2026-12-11",
+          "smc_report_number_tehran": 2,
+          "smc_report_id": "2026-12-11-2",
+          "adx_5m": 54.6179,
+          "adx_15m": 29.3149,
+          "market_regime": "رنج",
+          "market_phase": "بازار خنثی",
+          "macd_1h_direction": "SELL",
+          "macd_15m_direction": "BUY",
+          "market_direction_blocked": false,
+          "hourly_exhaustion_blocked": false,
+          "adx_blocked": false,
+          "impulse_1h_blocked": false,
+          "exhaustion_blocked": false,
+          "rsi_1h": 47.4991107881075
+        }
+      },
+      "PF_XTZUSD": {
+        "direction": "SELL",
+        "created_at": 1797020135918,
+        "expires_at": 1797023735918,
+        "ready": false,
+        "candidate": {
+          "symbol": "PF_XTZUSD",
+          "direction": "SELL",
+          "market_type": "FUTURES",
+          "sqzmom5_pattern": [
+            "UP",
+            "PEAK",
+            "DOWN"
+          ],
+          "candle_time": 1797019200000,
+          "change1h": null,
+          "smc_triggered_at_ms": 1797020135389,
+          "smc_first_filter_passed_at_ms": 1797020156078,
+          "smc_active_until_ms": 1797023735389,
+          "smc_completion_deadline_ms": 1797025535389,
+          "smc_report_date_tehran": "2026-12-11",
+          "smc_report_number_tehran": 2,
+          "smc_report_id": "2026-12-11-2",
+          "adx_5m": 31.4609,
+          "adx_15m": 25.9715,
+          "market_regime": "رنج",
+          "market_phase": "بازار خنثی",
+          "macd_1h_direction": "SELL",
+          "macd_15m_direction": "BUY",
+          "market_direction_blocked": false,
+          "hourly_exhaustion_blocked": false,
+          "adx_blocked": false,
+          "impulse_1h_blocked": false,
+          "exhaustion_blocked": false,
+          "rsi_1h": 50.92963670549417
+        }
+      }
+    },
     "last_initial_sqzmom5_candle": {
       "FF_ETHUSD_270625": 1796978100000,
       "FF_SOLUSD_270326": 1796978100000,
@@ -4144,2124 +4256,91 @@
     "initial_status_report_sent": true,
     "initial_status_report_visible_sent": true,
     "daily_signal_count_tehran_date": "2026-12-11",
-    "daily_signal_count": 68,
-    "pending_technical_ratings": {},
-    "pending_final_impulse1m": {},
-    "daily_signal_history_date_tehran": "2026-12-11",
-    "daily_signal_history": [
-      {
-        "symbol": "PF_ALGOUSD",
-        "direction": "BUY",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1796934600000,
-        "signal_price": 0.09769,
-        "report_technical_ratings": {
-          "5m": "BUY",
-          "15m": "BUY",
-          "30m": "BUY",
-          "1h": "BUY",
-          "4h": "NEUTRAL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "BUY",
-          "30m": "BUY",
-          "1h": "BUY",
-          "4h": "SELL",
-          "1d": "BUY"
-        },
-        "report_hourly_phase": {
-          "regime": "روند صعودی",
-          "phase": "ابتدای روند",
-          "trend_score": 75,
-          "range_score": 0,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 28.2 | ER 0.28 | RSI 68.7 | جایگاه محدوده 90%"
-        }
-      },
-      {
-        "symbol": "SPOT_KNTQEUR",
+    "daily_signal_count": 0,
+    "pending_technical_ratings": {
+      "PF_POLUSD": {
         "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796934960000,
-        "signal_price": 0.16935,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "N/A"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 70,
-          "range_score": 35,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 15.1 | ER 0.51 | RSI 32.6 | جایگاه محدوده 0%"
-        }
-      },
-      {
-        "symbol": "SPOT_LTCXBT",
-        "direction": "BUY",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796934960000,
-        "signal_price": 0.000764,
-        "report_technical_ratings": {
-          "5m": "BUY",
-          "15m": "BUY",
-          "30m": "BUY",
-          "1h": "BUY",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "BUY",
-          "15m": "BUY",
-          "30m": "BUY",
-          "1h": "BUY",
-          "4h": "SELL",
-          "1d": "BUY"
-        },
-        "report_hourly_phase": {
-          "regime": "روند صعودی",
-          "phase": "میانه روند",
-          "trend_score": 100,
-          "range_score": 0,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 26.4 | ER 0.56 | RSI 69.0 | جایگاه محدوده 96%"
-        }
-      },
-      {
-        "symbol": "SPOT_KNTQUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796935080000,
-        "signal_price": 0.18096,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "N/A"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 70,
-          "range_score": 35,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 18.7 | ER 0.55 | RSI 31.0 | جایگاه محدوده 0%"
-        }
-      },
-      {
-        "symbol": "PF_TRXUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1796935320000,
-        "signal_price": 0.26965,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "NEUTRAL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "BUY",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "ابتدای روند",
-          "trend_score": 87,
-          "range_score": 30,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 29.1 | ER 0.30 | RSI 43.1 | جایگاه محدوده 13%"
-        }
-      },
-      {
-        "symbol": "SPOT_SKYEUR",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796935860000,
-        "signal_price": 0.03844,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 87,
-          "range_score": 30,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 29.0 | ER 0.38 | RSI 35.8 | جایگاه محدوده 5%"
-        }
-      },
-      {
-        "symbol": "SPOT_DYMUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796936100000,
-        "signal_price": 0.00868,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 85,
-          "range_score": 0,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 22.3 | ER 0.51 | RSI 31.6 | جایگاه محدوده 2%"
-        }
-      },
-      {
-        "symbol": "SPOT_SUPERUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796936760000,
-        "signal_price": 0.0978,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 52,
-          "range_score": 30,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 22.1 | ER 0.32 | RSI 34.6 | جایگاه محدوده 11%"
-        }
-      },
-      {
-        "symbol": "SPOT_NIGHTEUR",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796936760000,
-        "signal_price": 0.03904,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "NEUTRAL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 57,
-          "range_score": 35,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 15.0 | ER 0.32 | RSI 35.1 | جایگاه محدوده 2%"
-        }
-      },
-      {
-        "symbol": "SPOT_NIGHTUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796936760000,
-        "signal_price": 0.042,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "NEUTRAL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 57,
-          "range_score": 35,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 19.2 | ER 0.38 | RSI 31.7 | جایگاه محدوده 2%"
-        }
-      },
-      {
-        "symbol": "PF_NIGHTUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1796936760000,
-        "signal_price": 0.04206,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "NEUTRAL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 57,
-          "range_score": 35,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 19.1 | ER 0.39 | RSI 31.3 | جایگاه محدوده 2%"
-        }
-      },
-      {
-        "symbol": "SPOT_PENDLEUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796937120000,
-        "signal_price": 0.929,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 37,
-          "range_score": 35,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 18.5 | ER 0.35 | RSI 35.5 | جایگاه محدوده 1%"
-        }
-      },
-      {
-        "symbol": "SPOT_GRASSUSD",
-        "direction": "BUY",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796937600000,
-        "signal_price": 0.3066,
-        "report_technical_ratings": {
-          "5m": "BUY",
-          "15m": "BUY",
-          "30m": "BUY",
-          "1h": "BUY",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "BUY",
-          "30m": "BUY",
-          "1h": "BUY",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند صعودی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 75,
-          "range_score": 0,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 31.6 | ER 0.28 | RSI 61.2 | جایگاه محدوده 78%"
-        }
-      },
-      {
-        "symbol": "PF_GRASSUSD",
-        "direction": "BUY",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1796938140000,
-        "signal_price": 0.3069,
-        "report_technical_ratings": {
-          "5m": "BUY",
-          "15m": "BUY",
-          "30m": "BUY",
-          "1h": "BUY",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "BUY",
-          "30m": "BUY",
-          "1h": "BUY",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند صعودی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 60,
-          "range_score": 35,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 20.5 | ER 0.23 | RSI 63.0 | جایگاه محدوده 84%"
-        }
-      },
-      {
-        "symbol": "SPOT_XYOUSD",
-        "direction": "BUY",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796938500000,
-        "signal_price": 0.002262,
-        "report_technical_ratings": {
-          "5m": "BUY",
-          "15m": "BUY",
-          "30m": "BUY",
-          "1h": "BUY",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "BUY",
-          "15m": "BUY",
-          "30m": "BUY",
-          "1h": "BUY",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند صعودی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 75,
-          "range_score": 35,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 32.7 | ER 0.17 | RSI 59.5 | جایگاه محدوده 74%"
-        }
-      },
-      {
-        "symbol": "PF_KAIAUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1796938620000,
-        "signal_price": 0.02322,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 87,
-          "range_score": 0,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 30.4 | ER 0.45 | RSI 33.5 | جایگاه محدوده 1%"
-        }
-      },
-      {
-        "symbol": "SPOT_PONDUSD",
-        "direction": "BUY",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796938860000,
-        "signal_price": 0.00084,
-        "report_technical_ratings": {
-          "5m": "BUY",
-          "15m": "BUY",
-          "30m": "BUY",
-          "1h": "BUY",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "BUY",
-          "30m": "BUY",
-          "1h": "BUY",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند صعودی",
-          "phase": "میانه روند",
-          "trend_score": 52,
-          "range_score": 30,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 24.9 | ER 0.45 | RSI 66.4 | جایگاه محدوده 93%"
-        }
-      },
-      {
-        "symbol": "SPOT_KNCUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796939160000,
-        "signal_price": 0.08002,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "BUY",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 85,
-          "range_score": 30,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 24.2 | ER 0.62 | RSI 32.1 | جایگاه محدوده 6%"
-        }
-      },
-      {
-        "symbol": "PF_SEIUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1796939280000,
-        "signal_price": 0.02988,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 45,
-          "range_score": 35,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 14.8 | ER 0.29 | RSI 35.4 | جایگاه محدوده 3%"
-        }
-      },
-      {
-        "symbol": "SPOT_MOODENGUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796939400000,
-        "signal_price": 0.02555,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "BUY"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "ابتدای روند",
-          "trend_score": 57,
-          "range_score": 35,
-          "macd_event": "تقاطع نزولی نزدیک کف",
-          "detail": "ADX 14.8 | ER 0.33 | RSI 32.3 | جایگاه محدوده 4% | شتاب نزولی/احتمال شکست کف؛ نه الزاماً برگشت"
-        }
-      },
-      {
-        "symbol": "PF_RAYUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1796939520000,
-        "signal_price": 1.1594,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "ابتدای روند",
-          "trend_score": 72,
-          "range_score": 30,
-          "macd_event": "تقاطع نزولی نزدیک کف",
-          "detail": "ADX 20.8 | ER 0.35 | RSI 36.3 | جایگاه محدوده 1% | شتاب نزولی/احتمال شکست کف؛ نه الزاماً برگشت"
-        }
-      },
-      {
-        "symbol": "PF_DASHUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1796939640000,
-        "signal_price": 28.45,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "ابتدای روند",
-          "trend_score": 60,
-          "range_score": 30,
-          "macd_event": "تقاطع نزولی نزدیک کف",
-          "detail": "ADX 21.3 | ER 0.26 | RSI 37.7 | جایگاه محدوده 13% | شتاب نزولی/احتمال شکست کف؛ نه الزاماً برگشت"
-        }
-      },
-      {
-        "symbol": "SPOT_NEOUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796939640000,
-        "signal_price": 1.353,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "N/A"
-        },
-        "report_impulse_macd": {
-          "5m": "BUY",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "ابتدای روند",
-          "trend_score": 45,
-          "range_score": 35,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 14.7 | ER 0.26 | RSI 33.8 | جایگاه محدوده 3%"
-        }
-      },
-      {
-        "symbol": "SPOT_KNTQUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796939940000,
-        "signal_price": 0.17995,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "N/A"
-        },
-        "report_impulse_macd": {
-          "5m": "BUY",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 85,
-          "range_score": 0,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 21.0 | ER 0.53 | RSI 27.8 | جایگاه محدوده 4%"
-        }
-      },
-      {
-        "symbol": "SPOT_LTCETH",
-        "direction": "BUY",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796940180000,
-        "signal_price": 0.02487,
-        "report_technical_ratings": {
-          "5m": "BUY",
-          "15m": "BUY",
-          "30m": "BUY",
-          "1h": "BUY",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "BUY",
-          "15m": "BUY",
-          "30m": "BUY",
-          "1h": "BUY",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند صعودی",
-          "phase": "میانه روند",
-          "trend_score": 100,
-          "range_score": 30,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 26.2 | ER 0.56 | RSI 72.0 | جایگاه محدوده 100%"
-        }
-      },
-      {
-        "symbol": "PF_PENGUUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1796975460000,
-        "signal_price": 0.003148,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 67,
-          "range_score": 0,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 27.7 | ER 0.34 | RSI 34.4 | جایگاه محدوده 3%"
-        }
-      },
-      {
-        "symbol": "SPOT_PENGUUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796975640000,
-        "signal_price": 0.003148,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 72,
-          "range_score": 0,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 24.5 | ER 0.43 | RSI 32.7 | جایگاه محدوده 1%"
-        }
-      },
-      {
-        "symbol": "SPOT_QNTEUR",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796975640000,
-        "signal_price": 103.1,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 57,
-          "range_score": 35,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 17.8 | ER 0.30 | RSI 33.9 | جایگاه محدوده 3%"
-        }
-      },
-      {
-        "symbol": "SPOT_1INCHUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796975940000,
-        "signal_price": 0.04717,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 100,
-          "range_score": 30,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 31.1 | ER 0.52 | RSI 30.2 | جایگاه محدوده 4%"
-        }
-      },
-      {
-        "symbol": "PF_DASHUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1796975940000,
-        "signal_price": 27.69,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 87,
-          "range_score": 0,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 32.3 | ER 0.40 | RSI 30.4 | جایگاه محدوده 7%"
-        }
-      },
-      {
-        "symbol": "PF_COOKIEUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1796976240000,
-        "signal_price": 0.005892,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 87,
-          "range_score": 0,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 31.4 | ER 0.32 | RSI 31.0 | جایگاه محدوده 0%"
-        }
-      },
-      {
-        "symbol": "SPOT_ETHFIUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796976420000,
-        "signal_price": 0.3316,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 87,
-          "range_score": 0,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 28.2 | ER 0.41 | RSI 31.6 | جایگاه محدوده 0%"
-        }
-      },
-      {
-        "symbol": "SPOT_AAVEXBT",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796976540000,
-        "signal_price": 0.0018824,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "BUY"
-        },
-        "report_impulse_macd": {
-          "5m": "BUY",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "BUY"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "ابتدای روند",
-          "trend_score": 85,
-          "range_score": 30,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 22.8 | ER 0.51 | RSI 37.6 | جایگاه محدوده 57%"
-        }
-      },
-      {
-        "symbol": "SPOT_SPKUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796976720000,
-        "signal_price": 0.011175,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "BUY"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 100,
-          "range_score": 30,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 25.1 | ER 0.54 | RSI 34.0 | جایگاه محدوده 1%"
-        }
-      },
-      {
-        "symbol": "SPOT_DOGUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796977020000,
-        "signal_price": 0.0005968,
-        "report_technical_ratings": {
-          "5m": "BUY",
-          "15m": "BUY",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "BUY",
-          "15m": "BUY",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 55,
-          "range_score": 35,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 29.2 | ER 0.20 | RSI 43.0 | جایگاه محدوده 23%"
-        }
-      },
-      {
-        "symbol": "SPOT_MASKUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796977020000,
-        "signal_price": 0.2271,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "BUY",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 50,
-          "range_score": 35,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 19.1 | ER 0.48 | RSI 35.9 | جایگاه محدوده 2%"
-        }
-      },
-      {
-        "symbol": "SPOT_ARCUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796977020000,
-        "signal_price": 0.02629,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "BUY"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 45,
-          "range_score": 35,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 16.8 | ER 0.26 | RSI 31.0 | جایگاه محدوده 0%"
-        }
-      },
-      {
-        "symbol": "SPOT_ENSUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796977200000,
-        "signal_price": 2.687,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 70,
-          "range_score": 35,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 17.1 | ER 0.50 | RSI 30.0 | جایگاه محدوده 3%"
-        }
-      },
-      {
-        "symbol": "SPOT_SUSHIEUR",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796977200000,
-        "signal_price": 0.1147,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "ابتدای روند",
-          "trend_score": 87,
-          "range_score": 0,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 30.2 | ER 0.34 | RSI 36.5 | جایگاه محدوده 38%"
-        }
-      },
-      {
-        "symbol": "SPOT_MEWEUR",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796977200000,
-        "signal_price": 0.0002276,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "BUY",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 60,
-          "range_score": 0,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 23.8 | ER 0.29 | RSI 32.0 | جایگاه محدوده 0%"
-        }
-      },
-      {
-        "symbol": "SPOT_BATUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796977380000,
-        "signal_price": 0.05442,
-        "report_technical_ratings": {
-          "5m": "NEUTRAL",
-          "15m": "BUY",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "BUY",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 72,
-          "range_score": 0,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 22.6 | ER 0.35 | RSI 30.9 | جایگاه محدوده 4%"
-        }
-      },
-      {
-        "symbol": "PF_ZENUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1796977380000,
-        "signal_price": 3.117,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "BUY",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 87,
-          "range_score": 30,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 33.3 | ER 0.38 | RSI 30.8 | جایگاه محدوده 3%"
-        }
-      },
-      {
-        "symbol": "SPOT_MOODENGUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796977380000,
-        "signal_price": 0.02535,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "BUY",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "BUY"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 52,
-          "range_score": 0,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 21.3 | ER 0.39 | RSI 37.7 | جایگاه محدوده 6%"
-        }
-      },
-      {
-        "symbol": "SPOT_SANDEUR",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796977380000,
-        "signal_price": 0.02556,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 57,
-          "range_score": 35,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 15.6 | ER 0.35 | RSI 32.2 | جایگاه محدوده 0%"
-        }
-      },
-      {
-        "symbol": "PF_FARTCOINUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1796977680000,
-        "signal_price": 0.055,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "BUY",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 72,
-          "range_score": 0,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 23.8 | ER 0.40 | RSI 31.4 | جایگاه محدوده 6%"
-        }
-      },
-      {
-        "symbol": "PF_SHIBUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1796977680000,
-        "signal_price": 3.211e-06,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 72,
-          "range_score": 30,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 21.0 | ER 0.38 | RSI 34.6 | جایگاه محدوده 3%"
-        }
-      },
-      {
-        "symbol": "SPOT_IMXUSD",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796977860000,
-        "signal_price": 0.06863,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 70,
-          "range_score": 35,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 19.4 | ER 0.48 | RSI 30.4 | جایگاه محدوده 1%"
-        }
-      },
-      {
-        "symbol": "PF_AXSUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1796978040000,
-        "signal_price": 0.5001,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 70,
-          "range_score": 35,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 19.8 | ER 0.46 | RSI 34.2 | جایگاه محدوده 4%"
-        }
-      },
-      {
-        "symbol": "SPOT_MANAUSDT",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796978220000,
-        "signal_price": 0.04968,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 52,
-          "range_score": 30,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 20.3 | ER 0.30 | RSI 41.0 | جایگاه محدوده 10%"
-        }
-      },
-      {
-        "symbol": "SPOT_PENGUUSDC",
-        "direction": "SELL",
-        "market_type": "SPOT",
-        "signal_time_ms": 1796978220000,
-        "signal_price": 0.003186,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 85,
-          "range_score": 30,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 24.9 | ER 0.56 | RSI 33.7 | جایگاه محدوده 7%"
-        }
-      },
-      {
-        "symbol": "PF_IOTXUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1796978340000,
-        "signal_price": 0.003497,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "BUY"
-        },
-        "report_impulse_macd": {
-          "5m": "BUY",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "BUY"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "ابتدای روند",
-          "trend_score": 72,
-          "range_score": 30,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 24.3 | ER 0.31 | RSI 39.8 | جایگاه محدوده 58%"
-        }
-      },
-      {
-        "symbol": "PF_ALICEUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1797001560000,
-        "signal_price": 0.07935,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "BUY",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "رنج",
-          "phase": "بازار خنثی",
-          "trend_score": 35,
-          "range_score": 65,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 20.8 | ER 0.17 | فشردگی نوسان بله | جایگاه 16%"
-        }
-      },
-      {
-        "symbol": "PF_CRCLXUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1797001980000,
-        "signal_price": 44.62,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "BUY",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "BUY"
-        },
-        "report_hourly_phase": {
-          "regime": "رنج",
-          "phase": "بازار خنثی",
-          "trend_score": 35,
-          "range_score": 65,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 16.9 | ER 0.27 | فشردگی نوسان بله | جایگاه 0%"
-        }
-      },
-      {
-        "symbol": "PF_POLUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1797002100000,
-        "signal_price": 0.06164,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "BUY",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "رنج",
-          "phase": "بازار خنثی",
-          "trend_score": 0,
-          "range_score": 100,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 17.5 | ER 0.11 | فشردگی نوسان بله | جایگاه 25%"
-        }
-      },
-      {
-        "symbol": "PF_COINXUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1797002160000,
-        "signal_price": 97.4,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "NEUTRAL",
-          "1d": "N/A"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "BUY",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "BUY"
-        },
-        "report_hourly_phase": {
-          "regime": "رنج",
-          "phase": "بازار خنثی",
-          "trend_score": 0,
-          "range_score": 100,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 17.5 | ER 0.20 | فشردگی نوسان بله | جایگاه 0%"
-        }
-      },
-      {
-        "symbol": "PF_DOGEUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1797002160000,
-        "signal_price": 0.04623,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 72,
-          "range_score": 30,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 24.9 | ER 0.36 | RSI 31.7 | جایگاه محدوده 1%"
-        }
-      },
-      {
-        "symbol": "PF_MSTRXUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1797002160000,
-        "signal_price": 60.77,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "BUY",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 40,
-          "range_score": 30,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 25.0 | ER 0.27 | RSI 30.3 | جایگاه محدوده 1%"
-        }
-      },
-      {
-        "symbol": "PF_PEPEUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1797002160000,
-        "signal_price": 3.4506e-06,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "NEUTRAL",
-          "1d": "NEUTRAL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "BUY"
-        },
-        "report_hourly_phase": {
-          "regime": "گذار / بدون جهت معتبر",
-          "phase": "گذار / نامشخص",
-          "trend_score": 0,
-          "range_score": 35,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 16.6 | ER 0.30 | RSI 30.2 | جایگاه محدوده 0%"
-        }
-      },
-      {
-        "symbol": "PF_INJUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1797002220000,
-        "signal_price": 4.815,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "BUY",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 80,
-          "range_score": 0,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 28.8 | ER 0.46 | RSI 30.0 | جایگاه محدوده 1%"
-        }
-      },
-      {
-        "symbol": "PF_TAOUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1797002220000,
-        "signal_price": 141.32,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "BUY",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 67,
-          "range_score": 30,
-          "macd_event": "تقاطع نزولی نزدیک کف",
-          "detail": "ADX 33.7 | ER 0.38 | RSI 31.6 | جایگاه محدوده 2% | شتاب نزولی/احتمال شکست کف؛ نه الزاماً برگشت"
-        }
-      },
-      {
-        "symbol": "PF_TRXUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1797002220000,
-        "signal_price": 0.26814,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "BUY",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "رنج",
-          "phase": "بازار خنثی",
-          "trend_score": 0,
-          "range_score": 100,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 19.9 | ER 0.24 | فشردگی نوسان بله | جایگاه 14%"
-        }
-      },
-      {
-        "symbol": "PF_XTZUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1797002220000,
-        "signal_price": 0.1861,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "رنج",
-          "phase": "بازار خنثی",
-          "trend_score": 0,
-          "range_score": 100,
-          "macd_event": "تقاطع نزولی نزدیک کف",
-          "detail": "ADX 18.3 | ER 0.24 | فشردگی نوسان بله | جایگاه 0% | شتاب نزولی/احتمال شکست کف؛ نه الزاماً برگشت"
-        }
-      },
-      {
-        "symbol": "PF_APTUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1797002280000,
-        "signal_price": 0.3368,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "BUY",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "BUY"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 67,
-          "range_score": 0,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 32.7 | ER 0.39 | RSI 32.0 | جایگاه محدوده 0%"
-        }
-      },
-      {
-        "symbol": "PF_XBTUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1797002880000,
-        "signal_price": 46120.0,
-        "report_technical_ratings": {
-          "5m": "NEUTRAL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "BUY",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "میانه روند",
-          "trend_score": 67,
-          "range_score": 30,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 37.7 | ER 0.37 | RSI 30.2 | جایگاه محدوده 1%"
-        }
-      },
-      {
-        "symbol": "PF_CRCLXUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1797002880000,
-        "signal_price": 44.96,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "BUY",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "BUY"
-        },
-        "report_hourly_phase": {
-          "regime": "رنج",
-          "phase": "بازار خنثی",
-          "trend_score": 35,
-          "range_score": 65,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 16.9 | ER 0.27 | فشردگی نوسان بله | جایگاه 0%"
-        }
-      },
-      {
-        "symbol": "PF_BONKUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1797002940000,
-        "signal_price": 1.84e-06,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "BUY",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "رنج",
-          "phase": "بازار خنثی",
-          "trend_score": 0,
-          "range_score": 100,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 14.4 | ER 0.22 | فشردگی نوسان بله | جایگاه 2%"
-        }
-      },
-      {
-        "symbol": "PF_XTZUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1797003300000,
-        "signal_price": 0.1866,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "رنج",
-          "phase": "بازار خنثی",
-          "trend_score": 0,
-          "range_score": 100,
-          "macd_event": "تقاطع نزولی نزدیک کف",
-          "detail": "ADX 18.3 | ER 0.24 | فشردگی نوسان بله | جایگاه 0% | شتاب نزولی/احتمال شکست کف؛ نه الزاماً برگشت"
-        }
-      },
-      {
-        "symbol": "PF_CVXUSD",
-        "direction": "SELL",
-        "market_type": "FUTURES",
-        "signal_time_ms": 1797004680000,
-        "signal_price": 0.852,
-        "report_technical_ratings": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "SELL",
-          "1h": "SELL",
-          "4h": "SELL",
-          "1d": "SELL"
-        },
-        "report_impulse_macd": {
-          "5m": "SELL",
-          "15m": "SELL",
-          "30m": "BUY",
-          "1h": "SELL",
-          "4h": "BUY",
-          "1d": "SELL"
-        },
-        "report_hourly_phase": {
-          "regime": "روند نزولی",
-          "phase": "روند در حال شکل‌گیری",
-          "trend_score": 40,
-          "range_score": 30,
-          "macd_event": "بدون تقاطع تازه",
-          "detail": "ADX 22.3 | ER 0.26 | RSI 44.5 | جایگاه محدوده 19%"
+        "created_at": 1797020135918,
+        "expires_at": 1797021935918,
+        "candidate": {
+          "symbol": "PF_POLUSD",
+          "direction": "SELL",
+          "market_type": "FUTURES",
+          "sqzmom5_pattern": [
+            "UP",
+            "PEAK",
+            "DOWN"
+          ],
+          "candle_time": 1797018600000,
+          "change1h": null,
+          "smc_triggered_at_ms": 1797020135389,
+          "smc_first_filter_passed_at_ms": 1797020155784,
+          "smc_active_until_ms": 1797023735389,
+          "smc_completion_deadline_ms": 1797025535389,
+          "smc_report_date_tehran": "2026-12-11",
+          "smc_report_number_tehran": 2,
+          "smc_report_id": "2026-12-11-2",
+          "adx_5m": 29.2315,
+          "adx_15m": 22.8544,
+          "market_regime": "رنج",
+          "market_phase": "بازار خنثی",
+          "macd_1h_direction": "SELL",
+          "macd_15m_direction": "SELL",
+          "market_direction_blocked": false,
+          "hourly_exhaustion_blocked": false,
+          "adx_blocked": false,
+          "impulse_1h_blocked": false,
+          "exhaustion_blocked": false,
+          "rsi_1h": 54.431454992773894
         }
       }
-    ],
+    },
+    "pending_final_impulse1m": {
+      "PF_PORTALUSD": {
+        "direction": "SELL",
+        "created_at": 1797020156343,
+        "expires_at": 1797025535389,
+        "candidate": {
+          "symbol": "PF_PORTALUSD",
+          "direction": "SELL",
+          "market_type": "FUTURES",
+          "sqzmom5_pattern": [
+            "UP",
+            "PEAK",
+            "DOWN"
+          ],
+          "candle_time": 1797019200000,
+          "change1h": null,
+          "smc_triggered_at_ms": 1797020135389,
+          "smc_first_filter_passed_at_ms": 1797020155801,
+          "smc_active_until_ms": 1797023735389,
+          "smc_completion_deadline_ms": 1797025535389,
+          "smc_report_date_tehran": "2026-12-11",
+          "smc_report_number_tehran": 2,
+          "smc_report_id": "2026-12-11-2",
+          "adx_5m": 48.6701,
+          "adx_15m": 53.5281,
+          "market_regime": "گذار / بدون جهت معتبر",
+          "market_phase": "گذار / نامشخص",
+          "macd_1h_direction": "SELL",
+          "macd_15m_direction": "SELL",
+          "market_direction_blocked": false,
+          "hourly_exhaustion_blocked": false,
+          "adx_blocked": false,
+          "impulse_1h_blocked": false,
+          "exhaustion_blocked": false,
+          "rsi_1h": 40.30559705253651
+        },
+        "confirmed_at": null,
+        "signal_price": null
+      }
+    },
+    "daily_signal_history_date_tehran": "2026-12-11",
+    "daily_signal_history": [],
     "last_cycle_filter_rejections": {
       "sqzmom5_events": 0,
-      "sqzmom15_confirmed": 0,
-      "sqzmom15_rejected": 0,
+      "sqzmom15_confirmed": 171,
+      "sqzmom15_rejected": 32,
       "sqzmom15_expired": 0,
       "hourly_exhaustion_rejected": 0,
       "market_direction_rejected": 0,
@@ -6270,14 +4349,14 @@
       "exhaustion_rejected": 0,
       "downstream_passed": 0,
       "rsi_rejected": 0,
-      "final15_waiting": 0,
+      "final15_waiting": 3,
       "final15_expired": 0,
       "final_impulse_confirmed": 0,
       "cooldown_blocked": 0,
       "technical_rating_rejected": 0,
-      "technical_rating_waiting": 0,
+      "technical_rating_waiting": 1,
       "technical_rating_expired": 0,
-      "final1m_waiting": 0,
+      "final1m_waiting": 1,
       "final1m_confirmed": 0,
       "final_market_blocked": 0,
       "data_errors": 12,
@@ -6285,104 +4364,144 @@
       "spot_symbols_scanned": 0,
       "futures_symbols_scanned": 215,
       "pending_15m": 0,
-      "pending_final15": 0,
-      "pending_technical_ratings": 0,
-      "pending_final1m": 0
+      "pending_final15": 3,
+      "pending_technical_ratings": 1,
+      "pending_final1m": 1
     },
-    "last_cycle_filter_rejections_at_ms": 1797006664130,
+    "last_cycle_filter_rejections_at_ms": 1797020382993,
     "final_confirmation_pipeline_version": 6,
-    "daily_signal_history_reset_generation": 0,
+    "daily_signal_history_reset_generation": 1,
     "last_sqzmom5_turn_candle": {
       "PF_AAVEUSD": 1797003900000,
-      "PF_ALICEUSD": 1797000900000,
-      "PF_AAPLXUSD": 1797004200000,
+      "PF_ALICEUSD": 1797018900000,
+      "PF_AAPLXUSD": 1797018900000,
       "PF_ANTXUSD": 1797000900000,
       "PF_APEUSD": 1797000000000,
-      "PF_APTUSD": 1796999700000,
-      "PF_ATOMUSD": 1797002700000,
-      "PF_BCHUSD": 1796999700000,
-      "PF_BONKUSD": 1796999700000,
+      "PF_APTUSD": 1797019200000,
+      "PF_ATOMUSD": 1797018900000,
+      "PF_BCHUSD": 1797018600000,
+      "PF_BONKUSD": 1797018900000,
       "PF_CAKEUSD": 1797000000000,
       "PF_CHILLGUYUSD": 1797000900000,
-      "PF_COINXUSD": 1796999400000,
+      "PF_COINXUSD": 1797019800000,
       "PF_COOKIEUSD": 1797000900000,
       "PF_CRCLXUSD": 1797001800000,
       "PF_CROUSD": 1796999400000,
       "PF_DASHUSD": 1797002100000,
       "PF_DOGEUSD": 1796999400000,
-      "PF_ENAUSD": 1797000900000,
-      "PF_FLOWUSD": 1796999700000,
+      "PF_ENAUSD": 1797019800000,
+      "PF_FLOWUSD": 1797019200000,
       "PF_GLDXUSD": 1796999700000,
       "PF_GOOGLXUSD": 1797001800000,
-      "PF_INJUSD": 1796999700000,
+      "PF_INJUSD": 1797019200000,
       "PF_INTCUSD": 1797003600000,
-      "PF_JTOUSD": 1797000900000,
+      "PF_JTOUSD": 1797019500000,
       "PF_KAIAUSD": 1797000000000,
-      "PF_MANAUSD": 1797000900000,
+      "PF_MANAUSD": 1797018600000,
       "PF_LUNA2USD": 1797000900000,
       "PF_MEWUSD": 1797004200000,
-      "PF_MONUSD": 1797000900000,
+      "PF_MONUSD": 1797018900000,
       "PF_MOVRUSD": 1797000300000,
       "PF_MSTRXUSD": 1796999400000,
-      "PF_MRVLUSD": 1797000900000,
-      "PF_MUUSD": 1797000900000,
+      "PF_MRVLUSD": 1797018900000,
+      "PF_MUUSD": 1797018900000,
       "PF_NIGHTUSD": 1797000600000,
-      "PF_NVDAXUSD": 1797002700000,
+      "PF_NVDAXUSD": 1797019800000,
       "PF_PAXGUSD": 1797003900000,
       "PF_PEPEUSD": 1796999700000,
-      "PF_POLUSD": 1797000600000,
+      "PF_POLUSD": 1797018600000,
       "PF_PONSUSD": 1797000900000,
-      "PF_PORTALUSD": 1797001800000,
-      "PF_PUMPUSD": 1797000900000,
+      "PF_PORTALUSD": 1797019200000,
+      "PF_PUMPUSD": 1797018900000,
       "PF_QTUMUSD": 1797000000000,
       "PF_QQQXUSD": 1797001200000,
-      "PF_SAGAUSD": 1797000900000,
+      "PF_SAGAUSD": 1797019800000,
       "PF_SAMSUNGUSD": 1797003600000,
-      "PF_SKHYUSD": 1797003900000,
-      "PF_SNDKUSD": 1797000900000,
-      "PF_SOXLUSD": 1797002100000,
+      "PF_SKHYUSD": 1797019500000,
+      "PF_SNDKUSD": 1797018600000,
+      "PF_SOXLUSD": 1797018900000,
       "PF_SPCXXUSD": 1797000900000,
       "PF_SPYXUSD": 1797001200000,
       "PF_SUSHIUSD": 1797002100000,
-      "PF_TAOUSD": 1796999400000,
-      "PF_TRUMPUSD": 1797003300000,
+      "PF_TAOUSD": 1797018600000,
+      "PF_TRUMPUSD": 1797018900000,
       "PF_TRXUSD": 1796999700000,
       "PF_TLMUSD": 1796999700000,
       "PF_TURBOUSD": 1797000600000,
-      "PF_UNIUSD": 1796999700000,
+      "PF_UNIUSD": 1797019800000,
       "PF_US100USD": 1797000000000,
       "PF_TSLAXUSD": 1797003300000,
       "PF_WLFIUSD": 1797002700000,
       "PF_XAGUSD": 1796999400000,
-      "PF_XAUUSD": 1796999400000,
+      "PF_XAUUSD": 1797019500000,
       "PF_XAUTUSD": 1796999400000,
-      "PF_XTZUSD": 1797002700000,
+      "PF_XTZUSD": 1797019200000,
       "PF_ZKUSD": 1796999400000,
       "PF_AMZNXUSD": 1797002700000,
       "PF_BIOUSD": 1797002100000,
-      "PF_ORDIUSD": 1797001200000,
-      "PF_DEXEUSD": 1797001500000,
+      "PF_ORDIUSD": 1797019800000,
+      "PF_DEXEUSD": 1797019200000,
       "PF_EWYUSD": 1797004200000,
       "PF_OPNUSD": 1797001500000,
       "PF_SOONUSD": 1797002400000,
       "PF_RIVERUSD": 1797000600000,
       "PF_SOLUSD": 1797001800000,
-      "PF_SYNUSD": 1797001800000,
-      "PF_XBTUSD": 1797001800000,
+      "PF_SYNUSD": 1797019200000,
+      "PF_XBTUSD": 1797019800000,
       "PF_BICOUSD": 1797000300000,
       "PF_HOODXUSD": 1797001800000,
-      "PF_CRVUSD": 1797002100000,
+      "PF_CRVUSD": 1797018900000,
       "PF_CVXUSD": 1797002100000,
-      "PF_RUNEUSD": 1797002100000,
+      "PF_RUNEUSD": 1797019200000,
       "PF_ENSUSD": 1797002400000,
       "PF_GOATUSD": 1797002400000,
       "PF_SNXUSD": 1797002400000,
       "PF_SOXSUSD": 1797002400000,
       "PF_XPLUSD": 1797003000000,
       "PF_SPKUSD": 1797003000000,
-      "PF_METAXUSD": 1797003600000,
-      "PF_C98USD": 1797004500000
+      "PF_METAXUSD": 1797018600000,
+      "PF_C98USD": 1797004500000,
+      "FF_SOLUSD_261225": 1797018300000,
+      "FF_XBTUSD_261225": 1797018300000,
+      "PF_AMDUSD": 1797018900000,
+      "PF_ARBUSD": 1797018900000,
+      "PF_ARCUSD": 1797018900000,
+      "PF_AVAXUSD": 1797018300000,
+      "PF_CHZUSD": 1797019200000,
+      "PF_DOTUSD": 1797018900000,
+      "PF_ETHFIUSD": 1797018900000,
+      "PF_FARTCOINUSD": 1797018600000,
+      "PF_FETUSD": 1797018900000,
+      "PF_EWZUSD": 1797019500000,
+      "PF_FLOKIUSD": 1797019200000,
+      "PF_GALAUSD": 1797019200000,
+      "PF_GRTUSD": 1797019200000,
+      "PF_HBARUSD": 1797019200000,
+      "PF_ICPUSD": 1797019200000,
+      "PF_IMXUSD": 1797019200000,
+      "PF_KAITOUSD": 1797018900000,
+      "PF_KASUSD": 1797019200000,
+      "PF_LDOUSD": 1797018900000,
+      "PF_MNTUSD": 1797018900000,
+      "PF_MUBARAKUSD": 1797019200000,
+      "PF_NOTUSD": 1797019200000,
+      "PF_ONDOUSD": 1797018300000,
+      "PF_OPUSD": 1797018900000,
+      "PF_PENGUUSD": 1797018900000,
+      "PF_QNTUSD": 1797018600000,
+      "PF_RENDERUSD": 1797018600000,
+      "PF_RSRUSD": 1797018900000,
+      "PF_SEIUSD": 1797019200000,
+      "PF_SHIBUSD": 1797018900000,
+      "PF_SPXUSD": 1797018600000,
+      "PF_SYRUPUSD": 1797019200000,
+      "PF_TIAUSD": 1797019200000,
+      "PF_VIRTUALUSD": 1797018600000,
+      "PF_XLMUSD": 1797018900000,
+      "PF_ZECUSD": 1797018600000
     },
-    "last_smc_backfill_trigger_ms": 0
+    "last_smc_backfill_trigger_ms": 0,
+    "daily_signal_history_reset_at_ms": 1797004680001,
+    "last_automatic_daily_report_date_tehran": "2026-12-11"
   }
-}
+}\n

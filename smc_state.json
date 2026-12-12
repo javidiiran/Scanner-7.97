@@ -1,13 +1,13 @@
 {
   "smc": {
     "last_alerted_event": {
-      "PF_XBTUSD": "internal:-1:1796987700000:1796999400000:1797000300000"
+      "PF_XBTUSD": "internal:1:1797022800000:1797033600000:1797034500000"
     },
-    "last_reported_direction": "SELL",
-    "scanner797_last_triggered_ms": 1797001286203,
-    "scanner797_active_until_ms": 1797004886203,
-    "scanner797_report_date_tehran": "2026-12-11",
+    "last_reported_direction": "BUY",
+    "scanner797_last_triggered_ms": 1797035442171,
+    "scanner797_active_until_ms": 1797039042171,
+    "scanner797_report_date_tehran": "2026-12-12",
     "scanner797_report_number_tehran": 1,
-    "scanner797_report_id": "2026-12-11-1"
+    "scanner797_report_id": "2026-12-12-1"
   }
 }
