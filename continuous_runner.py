@@ -338,8 +338,8 @@ class TelegramScanControl:
 
 
 def run_session() -> int:
-    if not SCANNER_PATH.is_file() or not SMC_RUNNER_PATH.is_file():
-        LOG.error("Scanner engine or embedded SMC runner is missing.")
+    if not SCANNER_PATH.is_file():
+        LOG.error("Scanner 7.97 engine is missing.")
         return 2
 
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
@@ -399,14 +399,20 @@ def run_session() -> int:
     previous_sigint = signal.signal(signal.SIGINT, stop_child)
     previous_sigterm = signal.signal(signal.SIGTERM, stop_child)
     try:
-        ensure_smc_child()
-        smc_watchdog_thread=threading.Thread(
-            target=supervise_smc_child,
-            name="scanner797-smc-supervisor",
-            daemon=True,
-        )
-        smc_watchdog_thread.start()
-        LOG.warning("Independent BTC SMC engine supervised; Telegram STOP affects 7.97 only.")
+        if SMC_RUNNER_PATH.is_file():
+            try:
+                ensure_smc_child()
+            except Exception:
+                LOG.exception("Independent BTC SMC engine could not start; Scanner 7.97 will continue.")
+            smc_watchdog_thread=threading.Thread(
+                target=supervise_smc_child,
+                name="scanner797-smc-supervisor",
+                daemon=True,
+            )
+            smc_watchdog_thread.start()
+            LOG.warning("Independent BTC SMC engine supervised; Telegram STOP affects 7.97 only.")
+        else:
+            LOG.error("Independent BTC SMC runner is missing; Scanner 7.97 will continue without SMC reports.")
         while time.monotonic() < deadline and not session_stop.is_set():
             if control and not control.wait_until_enabled(deadline):
                 break
@@ -584,6 +590,7 @@ if __name__ == "__main__":
         assert "_read_smc_gate" not in run_session.__code__.co_names
         assert "smc_gate_changed_during_cycle" not in run_session.__code__.co_varnames
         assert "ensure_smc_child" in run_session.__code__.co_cellvars
+        assert "SMC_RUNNER_PATH.is_file()" in run_session.__code__.co_consts
         assert "scanner797_manual_scan_hour" not in TelegramScanControl._handle_update.__code__.co_consts
         assert "scanner797_manual_scan_hour" not in TelegramScanControl.send_panel.__code__.co_consts
         assert "scanner797_clear_daily_signals" in TelegramScanControl._handle_update.__code__.co_consts
