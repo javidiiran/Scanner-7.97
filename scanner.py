@@ -3751,10 +3751,8 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
     btc_adx_15m = btc_adx_series[-1] if btc_adx_series else None
     btc_er_15m = _timeframe_efficiency_ratio(btc_c15_for_gate) if btc_c15_for_gate else None
 
-    stage_counts["pending_15m"] = sum(
-        1 for entry in pending15.values()
-        if isinstance(entry, dict) and int(entry.get("expires_at", 0) or 0) > now_ms
-    )
+    # The legacy 15m pending queue was removed; SQZMOM 15m is informational only.
+    stage_counts["pending_15m"] = 0
     stage_counts["pending_final1m"] = sum(
         1 for entry in pending_final_1m.values()
         if isinstance(entry, dict) and entry.get("confirmed_at") is None
@@ -4061,8 +4059,8 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
             scanner_state["initial_status_report_sent"] = True
             scanner_state["initial_status_report_visible_sent"] = True
             LOG.info("INITIAL_STATUS_REPORT_VISIBLE_SENT: first-run report delivered after charts; future no-signal reports will be suppressed.")
-        LOG.info("REPORT_SENT number=%s date_tehran=%s signals=%d pending15=%d pending_rsi=%d errors=%d",
-                 report_number, report_date, len(ordered), len(pending15), len(pending_rsi), errors)
+        LOG.info("REPORT_SENT number=%s date_tehran=%s signals=%d pending_rsi=%d errors=%d",
+                 report_number, report_date, len(ordered), len(pending_rsi), errors)
     else:
         LOG.warning("Report delivery incomplete; report counter and new cooldowns were not advanced")
 
