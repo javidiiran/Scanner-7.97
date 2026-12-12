@@ -61,6 +61,7 @@ STATE_PATH = Path(os.getenv("STATE_PATH", "state.json"))
 # New key isolates this version from earlier FVG-based Scanner 7 state.
 STATE_KEY = "scanner797_independent_pending_baskets_v1"
 SMC_GATE_PATH = Path(os.getenv("SMC_GATE_PATH", "smc_state.json"))
+MANUAL_GATE_PATH = Path(os.getenv("MANUAL_GATE_PATH", "manual_gate.json"))
 
 # LazyBear SQZMOM source inputs. Histogram val uses KC length 20; the other
 # inputs are retained here to document the exact source defaults.
@@ -2835,36 +2836,61 @@ SMC_COMPLETION_GRACE_MS = 30 * 60 * 1000
 
 
 def _load_smc_gate(now_ms: int | None = None) -> dict[str, Any]:
-    now_ms=int(time.time()*1000) if now_ms is None else int(now_ms)
-    inactive={"active":False,"first_filter_active":False,"direction":None,
-              "active_until_ms":0,"completion_until_ms":0,"triggered_at_ms":0,
-              "report_date_tehran":None,"report_number_tehran":None,"report_id":None}
+    now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    inactive = {"active": False, "first_filter_active": False, "direction": None,
+                "active_until_ms": 0, "completion_until_ms": 0, "triggered_at_ms": 0,
+                "report_date_tehran": None, "report_number_tehran": None,
+                "report_id": None, "source": None}
+    candidates: list[dict[str, Any]] = []
     try:
-        payload=json.loads(SMC_GATE_PATH.read_text(encoding="utf-8"))
-        smc=payload.get("smc",{}) if isinstance(payload,dict) else {}
-        if not isinstance(smc,dict):
-            return inactive
-        direction=str(smc.get("last_reported_direction","")).upper()
-        until=int(smc.get("scanner797_active_until_ms",0) or 0)
-        triggered=int(smc.get("scanner797_last_triggered_ms",0) or 0)
-        completion_until=until+SMC_COMPLETION_GRACE_MS
-        valid=direction in ("BUY","SELL") and triggered>0 and until>0
-        first_active=valid and now_ms<until
-        completion_active=valid and now_ms<completion_until
-        return {
-            "active":completion_active,
-            "first_filter_active":first_active,
-            "direction":direction if completion_active else None,
-            "active_until_ms":until,
-            "completion_until_ms":completion_until,
-            "triggered_at_ms":triggered,
-            "report_date_tehran":smc.get("scanner797_report_date_tehran"),
-            "report_number_tehran":smc.get("scanner797_report_number_tehran"),
-            "report_id":smc.get("scanner797_report_id"),
-        }
-    except (OSError,ValueError,TypeError):
+        payload = json.loads(SMC_GATE_PATH.read_text(encoding="utf-8"))
+        smc = payload.get("smc", {}) if isinstance(payload, dict) else {}
+        if isinstance(smc, dict):
+            direction = str(smc.get("last_reported_direction", "")).upper()
+            until = int(smc.get("scanner797_active_until_ms", 0) or 0)
+            triggered = int(smc.get("scanner797_last_triggered_ms", 0) or 0)
+            if direction in ("BUY", "SELL") and triggered > 0 and until > 0:
+                candidates.append({
+                    "direction": direction, "active_until_ms": until,
+                    "triggered_at_ms": triggered,
+                    "report_date_tehran": smc.get("scanner797_report_date_tehran"),
+                    "report_number_tehran": smc.get("scanner797_report_number_tehran"),
+                    "report_id": smc.get("scanner797_report_id"), "source": "smc",
+                })
+    except (OSError, ValueError, TypeError):
+        pass
+    try:
+        manual = json.loads(MANUAL_GATE_PATH.read_text(encoding="utf-8"))
+        direction = str(manual.get("direction", "")).upper() if isinstance(manual, dict) else ""
+        triggered = int(manual.get("triggered_at_ms", 0) or 0) if isinstance(manual, dict) else 0
+        until = int(manual.get("active_until_ms", 0) or 0) if isinstance(manual, dict) else 0
+        if direction in ("BUY", "SELL") and triggered > 0 and until > 0:
+            candidates.append({
+                "direction": direction, "active_until_ms": until,
+                "triggered_at_ms": triggered,
+                "report_date_tehran": None, "report_number_tehran": None,
+                "report_id": manual.get("based_on_report_id"), "source": "manual",
+            })
+    except (OSError, ValueError, TypeError):
+        pass
+    if not candidates:
         return inactive
-
+    selected = max(candidates, key=lambda item: item["triggered_at_ms"])
+    until = int(selected["active_until_ms"])
+    completion_until = until + SMC_COMPLETION_GRACE_MS
+    active = now_ms < completion_until
+    return {
+        "active": active,
+        "first_filter_active": active and now_ms < until,
+        "direction": selected["direction"] if active else None,
+        "active_until_ms": until,
+        "completion_until_ms": completion_until,
+        "triggered_at_ms": selected["triggered_at_ms"],
+        "report_date_tehran": selected.get("report_date_tehran"),
+        "report_number_tehran": selected.get("report_number_tehran"),
+        "report_id": selected.get("report_id"),
+        "source": selected["source"],
+    }
 
 def _find_recent_sqzmom_turn(
     histogram: list[float | None],
