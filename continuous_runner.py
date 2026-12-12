@@ -345,9 +345,11 @@ def _manual_report_interrupt_requested(control: TelegramScanControl | None, manu
 def _scanner_command(manual_report: bool, scheduled_report: bool) -> list[str]:
     command = [sys.executable, "-u", str(SCANNER_PATH)]
     if manual_report:
-        # Manual reports must use the last fully persisted signal history and filter funnel.
-        # A fresh market scan can take hours and is not required to render these saved counts.
-        command.append("--report-only")
+        # A manual report must be based on a freshly completed real scan so every
+        # filter's input/rejected/passed counters are recorded for this cycle.
+        # --report-only would reuse legacy state that may contain rejection totals
+        # but no sequential funnel counters, producing an empty filter table.
+        command.append("--manual-report")
     return command
 
 
