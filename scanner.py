@@ -2524,11 +2524,11 @@ def fetch_btc_reporting_technical_ratings(
     btc_bundle: dict[str, Any],
     existing_ratings: dict[str, str],
 ) -> dict[str, str]:
-    """Add BTC-only 1h/4h/1d All Technical Ratings for display; never used as a signal gate."""
+    """Return BTC 1h/4h/1d All Technical Ratings; 4h is also the final signal gate."""
     ratings = dict(existing_ratings)
     timeframe_specs = (
         ("1h", btc_bundle.get("c1h"), INTERVAL_1H_MS),
-        ("4h", None, 4 * 60 * 60 * 1000),
+        ("4h", btc_bundle.get("c4h"), 4 * 60 * 60 * 1000),
         ("1d", None, 24 * 60 * 60 * 1000),
     )
     for timeframe, candles, interval_ms in timeframe_specs:
