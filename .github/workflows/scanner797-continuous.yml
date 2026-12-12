@@ -54,7 +54,7 @@ jobs:
     timeout-minutes: 360
     concurrency:
       group: scanner797-continuous-runner
-      cancel-in-progress: false
+      cancel-in-progress: true
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
