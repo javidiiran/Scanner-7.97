@@ -1070,7 +1070,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                   include_signal_technical_details: bool = True) -> str:
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
     lines = ["🔷 Scanner 7.97 | Kraken Spot + Futures",
-             "SQZMOM 5m valley/peak → SQZMOM 15m slope → market/ADX/Impulse gates → Technical Ratings 5m/15m/30m/1h (independent 30m window per symbol) → final 1m main Impulse MACD line slope across the latest two available closed bars within the latest five 1m candle slots (within SMC completion deadline)"]
+             "SQZMOM 15m color/slope → SQZMOM 5m turn → BTC 1h MACD direction + market/ADX/exhaustion → standard MACD 5m main-line slope → final 1m Impulse MACD main-line slope (two available closed bars in latest five)"]
     btc_direction = btc_data.get("macd_30m_direction") or "N/A"
     btc_has_final_signal = any(item.get("symbol") == btc_symbol for item in signals)
     btc_status = "FINAL SIGNAL" if btc_has_final_signal else "NO CONFIRMED SIGNAL"
@@ -1472,8 +1472,8 @@ def load_state() -> dict:
     if not STATE_PATH.exists():
         state = {"schema_version":797, STATE_KEY:{
             "signal_cooldowns_until":{}, "pending_sqzmom15":{}, "pending_rsi_fatigue":{},
-            "pending_final_impulse5":{}, "pending_final_impulse1m":{}, "pending_technical_ratings":{},
-            "final_confirmation_pipeline_version":6, "last_initial_sqzmom5_candle":{}, "last_sqzmom5_turn_candle":{},
+            "pending_final_impulse1m":{},
+            "final_confirmation_pipeline_version":7, "last_initial_sqzmom5_candle":{}, "last_sqzmom5_turn_candle":{},
             "last_smc_backfill_trigger_ms":0, "daily_signal_history_date_tehran":None,
             "daily_signal_history":[], "daily_signal_history_reset_generation":0, "last_cycle_filter_rejections":{},
             "last_cycle_filter_rejections_at_ms":None, "report_date_tehran":None,
@@ -1512,7 +1512,7 @@ def load_state() -> dict:
     ):
         data.pop(legacy_key, None)
     defaults={"signal_cooldowns_until":{}, "pending_sqzmom15":{}, "pending_rsi_fatigue":{},
-        "pending_final_impulse5":{}, "pending_final_impulse1m":{}, "pending_technical_ratings":{},
+        "pending_final_impulse1m":{},
         "final_confirmation_pipeline_version":0, "last_initial_sqzmom5_candle":{}, "last_sqzmom5_turn_candle":{},
         "last_smc_backfill_trigger_ms":0, "daily_signal_history_date_tehran":None,
         "daily_signal_history":[], "daily_signal_history_reset_generation":0, "last_cycle_filter_rejections":{},
@@ -1522,18 +1522,17 @@ def load_state() -> dict:
         "daily_signal_count":0}
     for key,value in defaults.items(): data.setdefault(key,value)
     if int(data.get("final_confirmation_pipeline_version",0) or 0) < 5:
-        data["pending_technical_ratings"] = {}
         data["pending_final_impulse1m"] = {}
         data["final_confirmation_pipeline_version"] = 5
-    if int(data.get("final_confirmation_pipeline_version",0) or 0) < 6:
-        # Legacy pending candidates do not carry the SMC first-filter timestamp
-        # and must not bypass the new one-hour entry / 30-minute completion rule.
-        for queue_key in ("pending_sqzmom15","pending_final_impulse5",
-                          "pending_final_impulse1m","pending_technical_ratings"):
-            data[queue_key] = {}
-        data["final_confirmation_pipeline_version"] = 6
+    if int(data.get("final_confirmation_pipeline_version",0) or 0) < 7:
+        # Drop obsolete 15m-Impulse and Technical-Ratings queues. The new
+        # 5m MACD-slope gate is immediate; only final 1m confirmation remains queued.
+        data.pop("pending_final_impulse5", None)
+        data.pop("pending_technical_ratings", None)
+        data["pending_final_impulse1m"] = {}
+        data["final_confirmation_pipeline_version"] = 7
     for key in ("signal_cooldowns_until","pending_sqzmom15","pending_rsi_fatigue",
-        "pending_final_impulse5","pending_final_impulse1m","pending_technical_ratings",
+        "pending_final_impulse1m",
         "last_initial_sqzmom5_candle","last_sqzmom5_turn_candle"):
         if not isinstance(data.get(key),dict): data[key]={}
     if not isinstance(data.get("daily_signal_history"),list): data["daily_signal_history"]=[]
@@ -2606,6 +2605,39 @@ def fetch_symbol_bundle(symbol: str) -> tuple[str, dict[str, Any]]:
         return symbol, {"reason":"fetch_or_analysis_error", "error":str(exc)}
 
 
+def macd_line_slope_direction(candles: list[Candle], interval_ms: int) -> str | None:
+    """Direction of the standard MACD main line slope across the latest two
+    consecutive CLOSED candles. No signal-line crossover is required.
+    """
+    if len(candles) < 27 or interval_ms <= 0:
+        return None
+    previous, latest = candles[-2], candles[-1]
+    if int(latest.time) - int(previous.time) != int(interval_ms):
+        return None
+    closes = [float(c.close) for c in candles]
+    fast = ema(closes, 12)
+    slow = ema(closes, 26)
+    if any(v is None for v in (fast[-2], fast[-1], slow[-2], slow[-1])):
+        return None
+    previous_line = float(fast[-2]) - float(slow[-2])
+    latest_line = float(fast[-1]) - float(slow[-1])
+    if not math.isfinite(previous_line) or not math.isfinite(latest_line):
+        return None
+    if latest_line > previous_line:
+        return "BUY"
+    if latest_line < previous_line:
+        return "SELL"
+    return None
+
+
+def macd_line_slope_confirms(candles: list[Candle], direction: str,
+                             interval_ms: int) -> bool:
+    """True only when the standard MACD main-line slope matches the signal."""
+    return direction in ("BUY", "SELL") and macd_line_slope_direction(
+        candles, interval_ms
+    ) == direction
+
+
 def _sqzmom_15m_confirms(previous: float | None, latest: float | None, direction: str) -> bool:
     """15m confirmation requires the closed SQZMOM line to slope with the candidate."""
     if direction not in ("BUY", "SELL") or previous is None or latest is None:
@@ -2693,22 +2725,21 @@ def _adx_gate_blocks_signal(a5s: list[float | None], a15s: list[float | None],
     return a5 <= ADX_MINIMUM or a15 <= ADX_MINIMUM
 
 
-def _downstream_filters(bundle: dict[str, Any], direction: str) -> tuple[bool, dict[str, Any]]:
-    """Apply sequential, mutually exclusive rejection gates after 15m SQZMOM confirmation."""
+def _downstream_filters(bundle: dict[str, Any], direction: str,
+                        btc_macd_1h_direction: str | None = None) -> tuple[bool, dict[str, Any]]:
+    """Apply the BTC 1h MACD direction and existing market/ADX/exhaustion gates."""
     c5, c15, c1h = bundle["c5"], bundle["c15"], bundle["c1h"]
     phase = analyze_hourly_market_phase(c1h)
     a5s, a15s = adx_values(c5), adx_values(c15)
     a5 = a5s[-1] if a5s else None
     a15 = a15s[-1] if a15s else None
-    impulse = impulse_macd_direction(c1h)
     metrics = {
         "adx_5m": round(a5,4) if a5 is not None else None,
         "adx_15m": round(a15,4) if a15 is not None else None,
         "market_regime": phase.get("regime"), "market_phase": phase.get("phase"),
-        "macd_1h_direction": impulse or "N/A",
-        "macd_15m_direction": impulse_macd_direction(c15) or "N/A",
+        "btc_macd_1h_direction": btc_macd_1h_direction or "N/A",
         "market_direction_blocked": False, "hourly_exhaustion_blocked": False,
-        "adx_blocked": False, "impulse_1h_blocked": False, "exhaustion_blocked": False,
+        "adx_blocked": False, "btc_macd_1h_blocked": False, "exhaustion_blocked": False,
     }
     # Market regime/phase is informational only and never rejects a signal.
     if hourly_trend_exhaustion_blocks_signal(c1h, direction):
@@ -2717,8 +2748,10 @@ def _downstream_filters(bundle: dict[str, Any], direction: str) -> tuple[bool, d
     if _adx_gate_blocks_signal(a5s, a15s, phase):
         metrics["adx_blocked"] = True
         return False, metrics
-    if impulse != direction:
-        metrics["impulse_1h_blocked"] = True
+    # Filter 3: BTC standard MACD main-line direction on 1h must align.
+    # This is a slope-direction check, not a crossover/recross requirement.
+    if btc_macd_1h_direction != direction:
+        metrics["btc_macd_1h_blocked"] = True
         return False, metrics
     if exhaustion_blocks_signal(c15, direction):
         metrics["exhaustion_blocked"] = True
@@ -2990,13 +3023,11 @@ def run(manual_report: bool = False) -> int:
     pending15 = scanner_state.setdefault("pending_sqzmom15", {})
     pending_rsi = scanner_state.setdefault("pending_rsi_fatigue", {})
     pending_rsi.clear()  # Legacy RSI waits are discarded; RSI is now a permanent rejection gate.
-    pending_final = scanner_state.setdefault("pending_final_impulse5", {})
     pending_final_1m = scanner_state.setdefault("pending_final_impulse1m", {})
     today_tehran = datetime.now(REPORT_TIMEZONE).date().isoformat()
     if scanner_state.get("daily_signal_history_date_tehran") != today_tehran:
         scanner_state["daily_signal_history_date_tehran"] = today_tehran
         scanner_state["daily_signal_history"] = []
-    pending_technical_ratings = scanner_state.setdefault("pending_technical_ratings", {})
     last_initial = scanner_state.setdefault("last_initial_sqzmom5_candle", {})
     # Separate marker for an actually detected 5m turn. The legacy marker above
     # tracks the latest scanned 5m candle and cannot be used for six-bar backfill.
@@ -3005,10 +3036,8 @@ def run(manual_report: bool = False) -> int:
     trigger_ms = int(gate.get("triggered_at_ms",0) or 0)
     previous_gate_trigger_ms = int(scanner_state.get("last_smc_gate_triggered_at_ms", 0) or 0)
     if previous_gate_trigger_ms != trigger_ms:
-        stale_pending = sum(len(queue) for queue in (pending15, pending_final, pending_technical_ratings, pending_final_1m))
+        stale_pending = sum(len(queue) for queue in (pending15, pending_final_1m))
         pending15.clear()
-        pending_final.clear()
-        pending_technical_ratings.clear()
         pending_final_1m.clear()
         last_smc_backfill_trigger_ms = 0
         scanner_state["last_smc_gate_triggered_at_ms"] = trigger_ms
@@ -3018,7 +3047,7 @@ def run(manual_report: bool = False) -> int:
             gate.get("source"), trigger_ms, stale_pending,
         )
     purged=_purge_opposite_pending_directions(
-        [pending15,pending_final,pending_technical_ratings,pending_final_1m],allowed_direction
+        [pending15,pending_final_1m],allowed_direction
     )
     if purged: LOG.info("Purged %d stale opposite-direction candidates; active SMC=%s",purged,allowed_direction)
 
@@ -3149,20 +3178,17 @@ def run(manual_report: bool = False) -> int:
     stage_counts = {
         "sqzmom5_events": 0, "sqzmom15_confirmed": 0, "sqzmom15_rejected": 0, "sqzmom15_expired": 0,
         "hourly_exhaustion_rejected": 0, "market_direction_rejected": 0, "adx_rejected": 0,
-        "impulse1h_rejected": 0, "exhaustion_rejected": 0,
-        "downstream_passed": 0, "rsi_rejected": 0,
-        "final15_waiting": 0, "final15_expired": 0, "final_impulse_confirmed": 0,
-        "cooldown_blocked": 0, "technical_rating_rejected": 0,
-        "technical_rating_waiting": 0, "technical_rating_expired": 0,
+        "btc_macd_1h_rejected": 0, "exhaustion_rejected": 0,
+        "downstream_passed": 0, "rsi_rejected": 0, "macd_5m_slope_rejected": 0,
+        "macd_5m_slope_confirmed": 0, "cooldown_blocked": 0,
         "final1m_waiting": 0, "final1m_confirmed": 0, "final_market_blocked": 0,
         "data_errors": errors, "symbols_scanned": len(symbols),
         "spot_symbols_scanned": len(spot_symbols), "futures_symbols_scanned": len(futures_symbols),
     }
 
-    # The opening gates are strictly ordered:
-    # 1) Latest CLOSED 15m SQZMOM color AND slope must match the SMC direction.
-    # 2) Only after gate 1 passes, inspect the SIX latest CLOSED 5m bars for
-    #    a fresh slope reversal (BUY valley / 7-like turn; SELL peak / 8-like turn).
+    # Opening gates are strictly ordered:
+    # 1) Latest CLOSED 15m SQZMOM color and slope must match the SMC direction.
+    # 2) Search the six latest CLOSED 5m bars for a fresh SQZMOM turn.
     # No six-candle lookback is applied to 15m or to any downstream filter.
     # Old pending15 entries were created in the former 5m -> 15m order and
     # cannot be carried into this reordered pipeline.
@@ -3238,15 +3264,18 @@ def run(manual_report: bool = False) -> int:
         }
 
         # All existing filters after the two SQZMOM gates remain unchanged.
-        passed, metrics = _downstream_filters(data, direction)
+        btc_bundle = bundles.get(btc_symbol, {})
+        btc_c1h = btc_bundle.get("c1h", []) if btc_bundle.get("reason") == "ok" else []
+        btc_macd_1h_direction = macd_line_slope_direction(btc_c1h, INTERVAL_1H_MS)
+        passed, metrics = _downstream_filters(data, direction, btc_macd_1h_direction)
         if metrics.get("hourly_exhaustion_blocked"):
             stage_counts["hourly_exhaustion_rejected"] += 1
         if metrics.get("market_direction_blocked"):
             stage_counts["market_direction_rejected"] += 1
         if metrics.get("adx_blocked"):
             stage_counts["adx_rejected"] += 1
-        if metrics.get("impulse_1h_blocked"):
-            stage_counts["impulse1h_rejected"] += 1
+        if metrics.get("btc_macd_1h_blocked"):
+            stage_counts["btc_macd_1h_rejected"] += 1
         if metrics.get("exhaustion_blocked"):
             stage_counts["exhaustion_rejected"] += 1
         if not passed:
@@ -3259,158 +3288,29 @@ def run(manual_report: bool = False) -> int:
                      symbol, direction, data.get("rsi_1h"))
             continue
 
+        # Filter 7 replaces the old 15m Impulse wait: standard 5m MACD
+        # main-line slope must align across the latest two CLOSED 5m candles.
+        if not macd_line_slope_confirms(data.get("c5") or [], direction, SQZ_INTERVAL_MS):
+            stage_counts["macd_5m_slope_rejected"] += 1
+            LOG.info("5m MACD main-line slope rejected: %s %s", symbol, direction)
+            continue
+        stage_counts["macd_5m_slope_confirmed"] += 1
         final_candidates[symbol] = {
             **candidate,
             **metrics,
             "rsi_1h": data.get("rsi_1h"),
         }
 
-    # 4) Final independent 15m Impulse queue: candidates that have passed every
-    #    earlier stage wait up to 60m for the closed 15m Impulse MACD direction
-    #    to match the signal. No 5m or 1m Impulse filter is used here.
-    for symbol, candidate in final_candidates.items():
-        # Once a symbol has entered the Technical Ratings wait, it is detached
-        # from all earlier pending stages; do not recreate its Impulse wait.
-        if symbol in pending_technical_ratings:
-            pending_final.pop(symbol, None)
-            continue
-        existing = pending_final.get(symbol)
-        if isinstance(existing, dict) and existing.get("direction") == candidate.get("direction"):
-            # A newer first-filter pass replaces the candidate and its own 90m cap.
-            completion_deadline = int(candidate.get("smc_completion_deadline_ms", 0) or 0)
-            existing["candidate"] = candidate
-            existing["created_at"] = now_ms
-            existing["expires_at"] = min(now_ms + PENDING_FINAL_IMPULSE_MS, completion_deadline) if completion_deadline > 0 else now_ms + PENDING_FINAL_IMPULSE_MS
-        else:
-            completion_deadline = int(candidate.get("smc_completion_deadline_ms", 0) or 0)
-            pending_final[symbol] = {
-                "direction": candidate["direction"],
-                "created_at": now_ms,
-                "expires_at": min(now_ms + PENDING_FINAL_IMPULSE_MS, completion_deadline)
-                    if completion_deadline > 0 else now_ms + PENDING_FINAL_IMPULSE_MS,
-                "ready": False,
-                "candidate": candidate,
-            }
-
-    final_candidates = {}
-    for symbol, entry in list(pending_final.items()):
-        if not isinstance(entry, dict):
-            pending_final.pop(symbol, None)
-            continue
-        try:
-            expires_at = int(entry.get("expires_at", 0) or 0)
-        except (TypeError, ValueError, OverflowError):
-            pending_final.pop(symbol, None)
-            continue
-        candidate_for_deadline = entry.get("candidate") if isinstance(entry.get("candidate"), dict) else {}
-        completion_deadline = int(candidate_for_deadline.get("smc_completion_deadline_ms", 0) or 0)
-        if now_ms >= expires_at or (completion_deadline > 0 and now_ms >= completion_deadline):
-            pending_final.pop(symbol, None)
-            stage_counts["final15_expired"] += 1
-            LOG.info("Final 15m Impulse wait expired: %s %s", symbol, entry.get("direction"))
-            continue
-        if symbol not in signal_symbols:
-            continue
-
-        direction = entry.get("direction")
-        if direction not in ("BUY", "SELL"):
-            pending_final.pop(symbol, None)
-            continue
-
-        data = bundles.get(symbol)
-        if not data or data.get("reason") != "ok":
-            entry["ready"] = False
-            continue
-
-        impulse_15m_direction = data.get("macd_15m_direction")
-        if not _impulse_15m_confirms(impulse_15m_direction, direction):
-            entry["ready"] = False
-            stage_counts["final15_waiting"] += 1
-            LOG.info("Final 15m Impulse not aligned yet: %s signal=%s 15m=%s",
-                     symbol, direction, impulse_15m_direction or "N/A")
-            continue
-
-        entry["ready"] = True
-        entry["confirmed_at"] = now_ms
-        stage_counts["final_impulse_confirmed"] += 1
-        LOG.info("Final 15m Impulse confirmed: %s %s", symbol, direction)
-
-        candidate = entry.get("candidate")
-        if isinstance(candidate, dict):
-            final_candidates[symbol] = candidate
-
-    # 5) Final Technical Ratings gate: each symbol gets its own 30-minute window.
-    #    Recheck 5m/15m/30m/1h closed ratings each cycle; symbols never share a timer.
+    # Filter 8: apply cooldown after the immediate 5m MACD slope gate.
     candidates_before_cooldown = list(final_candidates.values())
     eligible_candidates = _filter_signals_by_cooldown(candidates_before_cooldown, cooldowns)
     stage_counts["cooldown_blocked"] = len(candidates_before_cooldown) - len(eligible_candidates)
-    for item in eligible_candidates:
-        symbol = str(item["symbol"]).upper()
-        direction = str(item["direction"]).upper()
-        # Transfer ownership to the Technical Ratings queue. The earlier
-        # 15m Impulse pending entry must no longer be revisited.
-        pending_final.pop(symbol, None)
-        existing = pending_technical_ratings.get(symbol)
-        if isinstance(existing, dict) and str(existing.get("direction", "")).upper() == direction:
-            completion_deadline = int(item.get("smc_completion_deadline_ms", 0) or 0)
-            existing["candidate"] = item
-            existing["created_at"] = now_ms
-            existing["expires_at"] = min(now_ms + PENDING_TECHNICAL_RATINGS_MS, completion_deadline) if completion_deadline > 0 else now_ms + PENDING_TECHNICAL_RATINGS_MS
-        else:
-            completion_deadline = int(item.get("smc_completion_deadline_ms", 0) or 0)
-            pending_technical_ratings[symbol] = {
-                "direction": direction,
-                "created_at": now_ms,
-                "expires_at": min(now_ms + PENDING_TECHNICAL_RATINGS_MS, completion_deadline)
-                    if completion_deadline > 0 else now_ms + PENDING_TECHNICAL_RATINGS_MS,
-                "candidate": item,
-            }
-
-    rating_symbols = [btc_symbol] + list(pending_technical_ratings)
-    ratings = fetch_technical_ratings(rating_symbols, bundles=bundles)
-    aligned_signals: list[dict[str, Any]] = []
-    for symbol, entry in list(pending_technical_ratings.items()):
-        if not isinstance(entry, dict):
-            pending_technical_ratings.pop(symbol, None)
-            continue
-        try:
-            expires_at = int(entry.get("expires_at", 0) or 0)
-        except (TypeError, ValueError, OverflowError):
-            pending_technical_ratings.pop(symbol, None)
-            pending_final.pop(symbol, None)
-            continue
-        candidate_for_deadline = entry.get("candidate") if isinstance(entry.get("candidate"), dict) else {}
-        completion_deadline = int(candidate_for_deadline.get("smc_completion_deadline_ms", 0) or 0)
-        if now_ms >= expires_at or (completion_deadline > 0 and now_ms >= completion_deadline):
-            pending_technical_ratings.pop(symbol, None)
-            pending_final.pop(symbol, None)
-            stage_counts["technical_rating_expired"] += 1
-            LOG.info("Technical Ratings 30m wait expired; signal removed: %s %s",
-                     symbol, entry.get("direction"))
-            continue
-
-        candidate = entry.get("candidate")
-        if not isinstance(candidate, dict):
-            pending_technical_ratings.pop(symbol, None)
-            pending_final.pop(symbol, None)
-            continue
-        direction = str(entry.get("direction", "")).upper()
-        symbol_ratings = ratings.get(symbol, {})
-        symbol_conflicts = _ratings_conflict(direction, symbol_ratings)
-        if symbol_conflicts:
-            stage_counts["technical_rating_waiting"] += 1
-            LOG.info(
-                "Technical Ratings still waiting: %s %s; conflicts=%s ratings=%s; expires_in_ms=%d",
-                symbol, direction, symbol_conflicts,
-                "/".join(str(symbol_ratings.get(tf, "N/A")) for tf in ("5m", "15m", "30m", "1h")),
-                max(0, expires_at - now_ms),
-            )
-            continue
-        aligned_signals.append(candidate)
-        pending_technical_ratings.pop(symbol, None)
-        LOG.info("Technical Ratings aligned; signal released: %s %s", symbol, direction)
-    # Final gate: require the main Impulse MACD (MD) line to slope in the
-    # signal direction across the latest two consecutive closed 1m candles.
+    # Filter 9 (Technical Ratings) is intentionally removed from signal gating.
+    # Reporting snapshots may still include Technical Ratings, but they cannot
+    # delay, reject, or release a signal.
+    aligned_signals = eligible_candidates
+    # Final gate: main Impulse MACD (MD) line slope, latest two available
+    # CLOSED bars within the latest five 1m candle slots, time-normalized.
     for candidate in aligned_signals:
         symbol = str(candidate.get("symbol", "")).upper()
         direction = str(candidate.get("direction", "")).upper()
@@ -3546,14 +3446,6 @@ def run(manual_report: bool = False) -> int:
         1 for entry in pending15.values()
         if isinstance(entry, dict) and int(entry.get("expires_at", 0) or 0) > now_ms
     )
-    stage_counts["pending_final15"] = sum(
-        1 for entry in pending_final.values()
-        if isinstance(entry, dict) and int(entry.get("expires_at", 0) or 0) > now_ms
-    )
-    stage_counts["pending_technical_ratings"] = sum(
-        1 for entry in pending_technical_ratings.values()
-        if isinstance(entry, dict) and int(entry.get("expires_at", 0) or 0) > now_ms
-    )
     stage_counts["pending_final1m"] = sum(
         1 for entry in pending_final_1m.values()
         if isinstance(entry, dict) and entry.get("confirmed_at") is None
@@ -3569,9 +3461,7 @@ def run(manual_report: bool = False) -> int:
         scanner_state["signal_cooldowns_until"] = cooldowns
         scanner_state["pending_sqzmom15"] = pending15
         scanner_state["pending_rsi_fatigue"] = pending_rsi
-        scanner_state["pending_final_impulse5"] = pending_final
         scanner_state["pending_final_impulse1m"] = pending_final_1m
-        scanner_state["pending_technical_ratings"] = pending_technical_ratings
         scanner_state["last_initial_sqzmom5_candle"] = last_initial
         save_state(state)
         LOG.info("SMC 90-minute completion window expired during the scan; suppressing the 7.97 report.")
@@ -3580,10 +3470,8 @@ def run(manual_report: bool = False) -> int:
         scanner_state["signal_cooldowns_until"] = cooldowns
         scanner_state["pending_sqzmom15"] = pending15
         scanner_state["pending_rsi_fatigue"] = pending_rsi
-        scanner_state["pending_final_impulse5"] = pending_final
-        scanner_state["pending_final_impulse1m"] = pending_final_1m
-        scanner_state["pending_technical_ratings"] = pending_technical_ratings
-        scanner_state["last_initial_sqzmom5_candle"] = last_initial
+            scanner_state["pending_final_impulse1m"] = pending_final_1m
+            scanner_state["last_initial_sqzmom5_candle"] = last_initial
         save_state(state)
         LOG.info("No final BUY/SELL signals after initial report; Telegram report suppressed.")
         return 0
@@ -3650,13 +3538,12 @@ def run(manual_report: bool = False) -> int:
     _append_confirmed_signals_to_daily_history(scanner_state, final_signals, today_tehran)
     save_state(state)
 
-    # Higher-timeframe BTC Technical Ratings are report-only; the existing
-    # 5m/15m/30m signal gate remains unchanged.
+    # Technical Ratings are retained for report context only; they no longer gate signals.
     btc_report_ratings = fetch_btc_reporting_technical_ratings(
         btc_symbol, btc_data, ratings.get(btc_symbol, {})
     )
 
-    # BTC reporting-only higher timeframe MACD and RSI warning.
+    # BTC reporting-only Impulse MACD timeframes and RSI warning.
     btc_macd_by_tf = {
         "5m": btc_data.get("macd_5m_direction", "N/A"),
         "15m": impulse_macd_direction(btc_data.get("c15") or []) or "N/A",
@@ -3859,8 +3746,7 @@ def run(manual_report: bool = False) -> int:
         for item in ordered:
             symbol = str(item["symbol"]).upper()
             cooldowns[symbol] = sent_at_ms + SIGNAL_COOLDOWN_MS
-            pending_final.pop(symbol, None)
-            pending_final_1m.pop(symbol, None)
+                    pending_final_1m.pop(symbol, None)
         scanner_state["daily_signal_history_date_tehran"] = today_tehran
         scanner_state["daily_signal_history"] = projected_history
         scanner_state["daily_signal_count_tehran_date"] = today_tehran
