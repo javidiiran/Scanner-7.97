@@ -3366,27 +3366,6 @@ def run(manual_report: bool = False) -> int:
                 "signal_price": None,
             }
 
-    # Final gate: main Impulse MACD (MD) line slope, latest two available
-    # CLOSED bars within the latest five 1m candle slots, time-normalized.
-    for candidate in aligned_signals:
-        symbol = str(candidate.get("symbol", "")).upper()
-        direction = str(candidate.get("direction", "")).upper()
-        existing = pending_final_1m.get(symbol)
-        pending_now = int(time.time() * 1000)
-        if (isinstance(existing, dict)
-                and str(existing.get("direction", "")).upper() == direction
-                and int(existing.get("expires_at", 0) or 0) > pending_now):
-            existing["candidate"] = candidate
-        else:
-            pending_final_1m[symbol] = {
-                "direction": direction,
-                "created_at": pending_now,
-                "expires_at": pending_now + PENDING_FINAL_IMPULSE_MS,
-                "candidate": candidate,
-                "confirmed_at": None,
-                "signal_price": None,
-            }
-
     final_signals = []
     for symbol, entry in list(pending_final_1m.items()):
         if not isinstance(entry, dict):
