@@ -53,8 +53,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     concurrency:
-      group: scanner797-continuous-runner
-      cancel-in-progress: true
+      group: ${{ contains(github.event.head_commit.message, '[manual-report]') && 'scanner797-manual-report' || 'scanner797-continuous-runner' }}
+      cancel-in-progress: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -80,7 +80,7 @@ jobs:
           SCANNER_MANUAL_REPORT_ON_START: ${{ contains(github.event.head_commit.message, '[manual-report]') && '1' || '0' }}
         run: python -u continuous_runner.py
       - name: Persist Scanner 7.97 state and scan control
-        if: always()
+        if: ${{ always() && !contains(github.event.head_commit.message, '[manual-report]') }}
         env:
           TARGET_REF: ${{ github.ref_name }}
         run: |
@@ -117,7 +117,7 @@ jobs:
           echo "Could not persist Scanner 7.97 state after 5 attempts." >&2
           exit 1
       - name: Queue the next Scanner 7.97 session
-        if: ${{ always() && (steps.scan_session.outcome == 'success' || steps.scan_session.outcome == 'failure') }}
+        if: ${{ always() && !contains(github.event.head_commit.message, '[manual-report]') && (steps.scan_session.outcome == 'success' || steps.scan_session.outcome == 'failure') }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_REF: ${{ github.ref_name }}
