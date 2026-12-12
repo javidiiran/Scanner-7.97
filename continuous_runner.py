@@ -81,7 +81,7 @@ def _queue_scheduled_daily_report(control: "TelegramScanControl") -> None:
         return
     if control.scheduled_daily_report_date != report_date:
         control.scheduled_daily_report_date = report_date
-        LOG.info("23:50 Tehran daily report is due; queueing report-only delivery for %s.", report_date)
+        LOG.info("23:50 Tehran daily report is due; queueing a full scan before report delivery for %s.", report_date)
     control.manual_report_requested.set()
 
 
@@ -457,7 +457,7 @@ def run_session() -> int:
             try:
                 command = _scanner_command(manual_report, scheduled_report)
                 if manual_report and scheduled_report:
-                    LOG.info("Launching report-only delivery from persisted daily history and the last completed filter funnel (manual or scheduled request).")
+                    LOG.info("Launching a full manual-report scan; filter funnel will be rebuilt from actual gate events before Telegram delivery.")
                 child_env = os.environ.copy()
                 child_env["SCAN_MARKET_SCOPE"] = market_scope
                 LOG.info("Launching Scanner 7.97 independently of SMC; market scope=%s",
@@ -591,7 +591,7 @@ if __name__ == "__main__":
         assert "session_stop" in run_session.__code__.co_cellvars
         assert CONTROL_PATH.name == "scan_control.json"
         assert "scanner797_manual_report" in TelegramScanControl._handle_update.__code__.co_consts
-        assert _scanner_command(True, False)[-1] == "--report-only"
+        assert _scanner_command(True, False)[-1] == "--manual-report"
         class FakeManualControl:
             def __init__(self, requested):
                 self.manual_report_requested = threading.Event()
@@ -601,7 +601,7 @@ if __name__ == "__main__":
         assert _manual_report_interrupt_requested(FakeManualControl(False), False) is False
         assert _manual_report_interrupt_requested(FakeManualControl(True), True) is False
         assert _manual_report_interrupt_requested(None, False) is False
-        assert _scanner_command(True, True)[-1] == "--report-only"
+        assert _scanner_command(True, True)[-1] == "--manual-report"
         assert _scanner_command(False, False) == [sys.executable, "-u", str(SCANNER_PATH)]
         manual_control = TelegramScanControl.__new__(TelegramScanControl)
         manual_control.chat_id = "12345"
@@ -615,7 +615,7 @@ if __name__ == "__main__":
         assert manual_control.manual_report_requested.is_set()
         assert any(isinstance(value, str) and "23:50 Tehran daily report is due" in value for value in _queue_scheduled_daily_report.__code__.co_consts)
         assert "last_automatic_daily_report_date_tehran" in _mark_daily_report_sent.__code__.co_consts
-        # The 23:50 Tehran exception must queue a report-only request exactly
+        # The 23:50 Tehran exception must queue a full scan with report delivery exactly
         # at/after the cutoff, including while normal scanning is paused.
         original_clock, original_sent_check = _tehran_today_and_minute, _daily_report_already_sent
         try:
