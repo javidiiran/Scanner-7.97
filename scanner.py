@@ -1472,8 +1472,20 @@ def load_state() -> dict:
         state["_daily_signal_history_reset_generation_at_load"] = 0
         return state
     try:
-        state=json.loads(STATE_PATH.read_text(encoding="utf-8"))
-    except (OSError,json.JSONDecodeError) as exc:
+        raw_state = STATE_PATH.read_text(encoding="utf-8")
+        try:
+            state = json.loads(raw_state)
+        except json.JSONDecodeError:
+            # Recover a valid leading JSON object if a prior workflow appended
+            # the literal two-character sequence "\\n" after the document.
+            decoder = json.JSONDecoder()
+            stripped = raw_state.lstrip()
+            state, end = decoder.raw_decode(stripped)
+            trailing = stripped[end:]
+            if trailing.strip() not in ("", r"\\n"):
+                raise
+            LOG.warning("Recovered state.json from a valid JSON document with trailing escape noise.")
+    except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"Could not read state file {STATE_PATH}: {exc}") from exc
     if not isinstance(state,dict):
         raise RuntimeError("state.json must contain a JSON object")
