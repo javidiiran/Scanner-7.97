@@ -57,8 +57,6 @@ WORKERS = max(2, min(20, int(os.getenv("SCAN_WORKERS", "10"))))
 STATE_PATH = Path(os.getenv("STATE_PATH", "state.json"))
 # New key isolates this version from earlier FVG-based Scanner 7 state.
 STATE_KEY = "scanner797_independent_pending_baskets_v1"
-SMC_GATE_PATH = Path(os.getenv("SMC_GATE_PATH", "smc_state.json"))
-MANUAL_GATE_PATH = Path(os.getenv("MANUAL_GATE_PATH", "manual_gate.json"))
 
 # LazyBear SQZMOM source inputs. Histogram val uses KC length 20; the other
 # inputs are retained here to document the exact source defaults.
@@ -2959,66 +2957,6 @@ def _should_send_report(final_signals: list[dict[str, Any]], initial_status_repo
 
 
 
-SMC_COMPLETION_GRACE_MS = 30 * 60 * 1000
-
-
-def _load_smc_gate(now_ms: int | None = None) -> dict[str, Any]:
-    now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
-    inactive = {"active": False, "first_filter_active": False, "direction": None,
-                "active_until_ms": 0, "completion_until_ms": 0, "triggered_at_ms": 0,
-                "report_date_tehran": None, "report_number_tehran": None,
-                "report_id": None, "source": None}
-    candidates: list[dict[str, Any]] = []
-    try:
-        payload = json.loads(SMC_GATE_PATH.read_text(encoding="utf-8"))
-        smc = payload.get("smc", {}) if isinstance(payload, dict) else {}
-        if isinstance(smc, dict):
-            direction = str(smc.get("last_reported_direction", "")).upper()
-            until = int(smc.get("scanner797_active_until_ms", 0) or 0)
-            triggered = int(smc.get("scanner797_last_triggered_ms", 0) or 0)
-            if direction in ("BUY", "SELL") and triggered > 0 and until > 0:
-                candidates.append({
-                    "direction": direction, "active_until_ms": until,
-                    "triggered_at_ms": triggered,
-                    "report_date_tehran": smc.get("scanner797_report_date_tehran"),
-                    "report_number_tehran": smc.get("scanner797_report_number_tehran"),
-                    "report_id": smc.get("scanner797_report_id"), "source": "smc",
-                })
-    except (OSError, ValueError, TypeError):
-        pass
-    try:
-        manual = json.loads(MANUAL_GATE_PATH.read_text(encoding="utf-8"))
-        direction = str(manual.get("direction", "")).upper() if isinstance(manual, dict) else ""
-        triggered = int(manual.get("triggered_at_ms", 0) or 0) if isinstance(manual, dict) else 0
-        until = int(manual.get("active_until_ms", 0) or 0) if isinstance(manual, dict) else 0
-        if direction in ("BUY", "SELL") and triggered > 0 and until > 0:
-            candidates.append({
-                "direction": direction, "active_until_ms": until,
-                "triggered_at_ms": triggered,
-                "report_date_tehran": None, "report_number_tehran": None,
-                "report_id": manual.get("based_on_report_id"), "source": "manual",
-            })
-    except (OSError, ValueError, TypeError):
-        pass
-    if not candidates:
-        return inactive
-    selected = max(candidates, key=lambda item: item["triggered_at_ms"])
-    until = int(selected["active_until_ms"])
-    completion_until = until + SMC_COMPLETION_GRACE_MS
-    active = now_ms < completion_until
-    return {
-        "active": active,
-        "first_filter_active": active and now_ms < until,
-        "direction": selected["direction"] if active else None,
-        "active_until_ms": until,
-        "completion_until_ms": completion_until,
-        "triggered_at_ms": selected["triggered_at_ms"],
-        "report_date_tehran": selected.get("report_date_tehran"),
-        "report_number_tehran": selected.get("report_number_tehran"),
-        "report_id": selected.get("report_id"),
-        "source": selected["source"],
-    }
-
 def _find_recent_sqzmom_turn(
     histogram: list[float | None],
     candle_times: list[int],
@@ -3054,30 +2992,6 @@ def _purge_opposite_pending_directions(queues: list[dict], allowed_direction: st
             direction=str(entry.get("direction","")).upper() if isinstance(entry,dict) else ""
             if direction!=allowed_direction: queue.pop(symbol,None); removed+=1
     return removed
-
-def _smc_gate_allows_signals(
-    gate: dict, signals: list[dict], now_ms: int | None = None
-) -> bool:
-    """Final delivery guard: first-gate candidates may finish only by their own 90m cap."""
-    now_ms=int(time.time()*1000) if now_ms is None else int(now_ms)
-    if not gate.get("active"):
-        return False
-    direction=str(gate.get("direction","")).upper()
-    if direction not in ("BUY","SELL"):
-        return False
-    for item in signals:
-        if str(item.get("direction","")).upper()!=direction:
-            return False
-        deadline=int(item.get("smc_completion_deadline_ms",0) or 0)
-        triggered=int(item.get("smc_triggered_at_ms",0) or 0)
-        first_passed=int(item.get("smc_first_filter_passed_at_ms",0) or 0)
-        active_until=int(item.get("smc_active_until_ms",0) or 0)
-        confirmed=int(item.get("confirmed_at",0) or 0)
-        if (deadline<=now_ms or triggered<=0 or first_passed<triggered
-                or first_passed>=active_until or active_until<=triggered
-                or confirmed<=0 or confirmed>deadline):
-            return False
-    return True
 
 def run(manual_report: bool = False) -> int:
     if manual_report:
@@ -3767,42 +3681,7 @@ def run(manual_report: bool = False) -> int:
 # Small self-tests: run with `python scanner.py --self-test`.
 # ---------------------------------------------------------------------------
 def _self_test() -> None:
-    global STATE_PATH, SMC_GATE_PATH, MANUAL_GATE_PATH
-    original_gate_path, original_manual_gate_path = SMC_GATE_PATH, MANUAL_GATE_PATH
-    try:
-        with tempfile.TemporaryDirectory() as directory:
-            SMC_GATE_PATH = Path(directory) / "smc_state.json"
-            MANUAL_GATE_PATH = Path(directory) / "manual_gate.json"
-            SMC_GATE_PATH.write_text(json.dumps({"smc":{"last_reported_direction":"BUY","scanner797_active_until_ms":2000}}), encoding="utf-8")
-            SMC_GATE_PATH.write_text(json.dumps({"smc":{"last_reported_direction":"BUY","scanner797_last_triggered_ms":900,"scanner797_active_until_ms":2000}}), encoding="utf-8")
-            assert _load_smc_gate(1000)["direction"] == "BUY"
-            assert _load_smc_gate(1000)["triggered_at_ms"] == 900
-            assert _load_smc_gate(2000)["active"] and not _load_smc_gate(2000)["first_filter_active"]
-            assert not _load_smc_gate(2000 + SMC_COMPLETION_GRACE_MS)["active"]
-            queues = [{"A":{"direction":"BUY"},"B":{"direction":"SELL"}}]
-            assert _purge_opposite_pending_directions(queues,"BUY") == 1
-            assert list(queues[0]) == ["A"]
-            valid_delivery_signal = {
-                "direction":"BUY", "smc_completion_deadline_ms":5000,
-                "smc_triggered_at_ms":1000, "smc_first_filter_passed_at_ms":3000,
-                "smc_active_until_ms":4000,
-                "confirmed_at":4500,
-            }
-            assert _smc_gate_allows_signals(
-                {"active":True,"direction":"BUY"}, [valid_delivery_signal], now_ms=4900
-            )
-            assert not _smc_gate_allows_signals(
-                {"active":True,"direction":"BUY"}, [valid_delivery_signal], now_ms=5000
-            )
-            assert not _smc_gate_allows_signals(
-                {"active":True,"direction":"BUY"}, [{"direction":"SELL"}], now_ms=2000
-            )
-            assert not _smc_gate_allows_signals(
-                {"active":False,"direction":"BUY"}, [valid_delivery_signal], now_ms=2000
-            )
-            assert _smc_gate_allows_signals({"active":True,"direction":"SELL"}, [], now_ms=2000)
-    finally:
-        SMC_GATE_PATH, MANUAL_GATE_PATH = original_gate_path, original_manual_gate_path
+    global STATE_PATH
     # Backfill examines the six latest closed candles available at activation,
     # including the latest closed candle rather than excluding it by trigger time.
     hist=[None,None,3.0,2.0,1.0,2.0,3.0,4.0,3.0,2.0,3.0]
@@ -4288,53 +4167,6 @@ def _self_test() -> None:
     finally:
         globals()["load_state"] = original_load_state
         globals()["save_state"] = original_save_state
-    # SMC first-filter entry is one hour; already-authorized candidates may
-    # complete only until 30 minutes after that hour, never beyond 90 minutes.
-    original_gate_path, original_manual_gate_path = SMC_GATE_PATH, MANUAL_GATE_PATH
-    try:
-        with tempfile.TemporaryDirectory() as directory:
-            SMC_GATE_PATH = Path(directory) / "smc_state.json"
-            MANUAL_GATE_PATH = Path(directory) / "manual_gate.json"
-            SMC_GATE_PATH.write_text(json.dumps({"smc":{
-                "last_reported_direction":"BUY",
-                "scanner797_last_triggered_ms":1000,
-                "scanner797_active_until_ms":3601000,
-                "scanner797_report_date_tehran":"2026-12-11",
-                "scanner797_report_number_tehran":2,
-                "scanner797_report_id":"2026-12-11-2",
-            }}), encoding="utf-8")
-            assert _load_smc_gate(1000)["first_filter_active"]
-            assert _load_smc_gate(3600999)["first_filter_active"]
-            grace_gate = _load_smc_gate(3601000)
-            assert grace_gate["active"] and not grace_gate["first_filter_active"]
-            assert grace_gate["completion_until_ms"] == 5401000
-            assert _load_smc_gate(5400999)["active"]
-            assert not _load_smc_gate(5401000)["active"]
-            assert grace_gate["report_number_tehran"] == 2
-
-            MANUAL_GATE_PATH.write_text(json.dumps({
-                "direction":"SELL", "triggered_at_ms":2000,
-                "active_until_ms":3602000, "based_on_report_id":"2026-12-11-2",
-            }), encoding="utf-8")
-            manual_gate = _load_smc_gate(2500)
-            assert manual_gate["source"] == "manual"
-            assert manual_gate["direction"] == "SELL"
-            assert manual_gate["triggered_at_ms"] == 2000
-
-            # A newer BTC SMC report overrides the manual authorization.
-            SMC_GATE_PATH.write_text(json.dumps({"smc":{
-                "last_reported_direction":"BUY",
-                "scanner797_last_triggered_ms":3000,
-                "scanner797_active_until_ms":3603000,
-                "scanner797_report_id":"2026-12-11-3",
-            }}), encoding="utf-8")
-            replacement_gate = _load_smc_gate(3500)
-            assert replacement_gate["source"] == "smc"
-            assert replacement_gate["direction"] == "BUY"
-            assert replacement_gate["triggered_at_ms"] == 3000
-    finally:
-        SMC_GATE_PATH, MANUAL_GATE_PATH = original_gate_path, original_manual_gate_path
-
     print("Scanner 7.97 self-tests: OK")
 
 
