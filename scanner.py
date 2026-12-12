@@ -4065,14 +4065,14 @@ def _self_test() -> None:
         flow_test_counts[key + "_rejected"] = rejected
         flow_test_counts[key + "_passed"] = passed
     flow_test_counts.update({
-        "final1m_input": 2, "final1m_fresh_input": 1,
+        "final1m_input": 6, "final1m_fresh_input": 5,
         "final1m_carryover_input": 1, "final1m_rejected": 0,
-        "final1m_confirmed": 1, "final1m_waiting": 1,
-        "cooldown_input": 1, "cooldown_blocked": 0, "cooldown_passed": 1,
-        "btc_technical_rating_4h_input": 1,
+        "final1m_confirmed": 4, "final1m_waiting": 2,
+        "cooldown_input": 4, "cooldown_blocked": 0, "cooldown_passed": 4,
+        "btc_technical_rating_4h_input": 4,
         "btc_technical_rating_4h_rejected": 0,
         "btc_technical_rating_4h_unavailable": 0,
-        "btc_technical_rating_4h_passed": 1,
+        "btc_technical_rating_4h_passed": 4,
     })
     flow_test_counts["symbol_impulse_1h_rejected"] = 2
     flow_test_counts["symbol_macd_crossover_windows_rejected"] = 3
