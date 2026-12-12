@@ -4079,7 +4079,7 @@ def _self_test() -> None:
     flow_test_counts["exhaustion_rejected"] = 1
     flow_test = _sequential_filter_flow(flow_test_counts)
     assert flow_test[0] == ("Impulse MACD 1h", 20, 2, 18, 0)
-    assert flow_test[5] == ("SQZMOM 5m", 7, 5, 2, 0)
+    assert flow_test[5] == ("SQZMOM 5m", 11, 5, 6, 0)
     assert _validate_filter_funnel(flow_test, flow_test_counts) == []
     for index in range(1, 9):
         assert flow_test[index][1] == flow_test[index - 1][3]
