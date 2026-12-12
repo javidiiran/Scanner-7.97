@@ -1,20 +1,17 @@
 #!/usr/bin/env python3
 """Scanner 7.97 — full Kraken Spot + Futures scanner.
 
-A closed 5m SQZMOM event enters an independent 30m confirmation queue for the
-same symbol's closed 15m SQZMOM color confirmation. After confirmation, a
-direction-aligned 1h end-of-trend exhaustion gate runs before ADX 5m/15m,
-1h LazyBear Impulse MACD position, and 15m exhaustion filters. 1h RSI above 70 for BUY or below 30 for SELL
-rejects the candidate immediately; RSI never creates a waiting queue.
-A final independent 60m confirmation queue waits for the closed 15m Impulse MACD direction
-to match; earlier filters are not repeated during this final wait.
-After both Impulse timeframes confirm, each signal symbol's own All Technical
-Ratings on 5m/15m/30m/1h must match its direction within a 30-minute wait. Once
-aligned, the latest closed 1m Impulse-MACD MD/Signal direction confirms the candidate. Non-manual
-signal reports include per-symbol Technical Ratings and Impulse MACD from 5m to 1d.
-BTC and XAUT are permanent
-independent signal symbols; BTC direction never gates or prioritizes other
-symbols. Report numbering uses Asia/Tehran.
+Signal pipeline (closed candles only): the symbol's 1h LazyBear Impulse MACD
+direction; a same-direction standard 1h MACD/Signal crossover with exactly
+one to five complete closed hourly candles after the crossover candle; BTC's
+standard 1h MACD main-line slope; 1h and 15m trend-exhaustion checks; 15m
+SQZMOM color/slope; a fresh 5m SQZMOM turn in the latest six closed bars;
+ADX 5m/15m; 1h RSI fatigue; standard 5m MACD main-line slope; per-symbol
+cooldown; and final 1m Impulse MACD MD main-line slope. Every rejection stops
+that symbol's progression through the pipeline. SMC reporting/chart overlays
+are independent and never authorize, block, or suppress Scanner 7.97 signals.
+BTC and XAUT remain permanent independent scan symbols. Report numbering uses
+Asia/Tehran.
 """
 from __future__ import annotations
 
@@ -2642,6 +2639,76 @@ def macd_line_slope_confirms(candles: list[Candle], direction: str,
     ) == direction
 
 
+def _standard_macd_crossover_age_from_series(
+    candles: list[Candle], macd_line: list[float | None],
+    signal_line: list[float | None], direction: str, interval_ms: int,
+    opportunity_bars: int = 5,
+) -> int | None:
+    """Closed-bar age of the latest standard MACD crossover, counting only
+    complete candles AFTER the crossover candle. The crossover candle is age 0.
+    """
+    if direction not in ("BUY", "SELL") or interval_ms <= 0 or opportunity_bars < 1:
+        return None
+    limit = min(len(candles), len(macd_line), len(signal_line))
+    if limit < 2:
+        return None
+    latest_cross: tuple[int, str] | None = None
+    for i in range(1, limit):
+        if int(candles[i].time) - int(candles[i - 1].time) != interval_ms:
+            continue
+        values = (macd_line[i - 1], signal_line[i - 1], macd_line[i], signal_line[i])
+        if any(value is None for value in values):
+            continue
+        try:
+            previous_diff = float(macd_line[i - 1]) - float(signal_line[i - 1])
+            current_diff = float(macd_line[i]) - float(signal_line[i])
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if not math.isfinite(previous_diff) or not math.isfinite(current_diff):
+            continue
+        if previous_diff <= 0.0 < current_diff:
+            latest_cross = (i, "BUY")
+        elif previous_diff >= 0.0 > current_diff:
+            latest_cross = (i, "SELL")
+    if latest_cross is None:
+        return None
+    cross_index, cross_direction = latest_cross
+    if cross_direction != direction:
+        return None
+    age = limit - 1 - cross_index
+    if age < 1 or age > opportunity_bars:
+        return None
+    # The entire post-cross opportunity window must consist of consecutive
+    # closed hourly candles; a missing hour does not count as an opportunity bar.
+    if any(int(candles[i].time) - int(candles[i - 1].time) != interval_ms
+           for i in range(cross_index + 1, limit)):
+        return None
+    return age
+
+
+def standard_macd_crossover_age(
+    candles: list[Candle], direction: str, interval_ms: int,
+    opportunity_bars: int = 5,
+) -> int | None:
+    """Return 1..5 closed bars since a same-direction standard MACD crossover."""
+    if len(candles) < 35:
+        return None
+    closes = [float(c.close) for c in candles]
+    fast = ema(closes, 12)
+    slow = ema(closes, 26)
+    macd_line = [
+        float(fast_value) - float(slow_value)
+        if fast_value is not None and slow_value is not None else None
+        for fast_value, slow_value in zip(fast, slow)
+    ]
+    if any(value is None for value in macd_line):
+        return None
+    signal_line = ema([float(value) for value in macd_line], 9)
+    return _standard_macd_crossover_age_from_series(
+        candles, macd_line, signal_line, direction, interval_ms, opportunity_bars
+    )
+
+
 def _sqzmom_15m_confirms(previous: float | None, latest: float | None, direction: str) -> bool:
     """15m confirmation requires the closed SQZMOM line to slope with the candidate."""
     if direction not in ("BUY", "SELL") or previous is None or latest is None:
@@ -3015,45 +3082,20 @@ def _smc_gate_allows_signals(
 def run(manual_report: bool = False) -> int:
     if manual_report:
         return send_manual_daily_report()
-    gate=_load_smc_gate()
-    if not gate["active"]:
-        LOG.info("Outside SMC one-hour entry window plus 30-minute completion grace; 7.97 scan skipped.")
-        return 0
-    allowed_direction=str(gate["direction"])
     state = load_state()
     scanner_state = state[STATE_KEY]
     now_ms = int(time.time() * 1000)
     cooldowns = _active_signal_cooldowns(scanner_state.get("signal_cooldowns_until", {}), now_ms)
     pending15 = scanner_state.setdefault("pending_sqzmom15", {})
     pending_rsi = scanner_state.setdefault("pending_rsi_fatigue", {})
-    pending_rsi.clear()  # Legacy RSI waits are discarded; RSI is now a permanent rejection gate.
+    pending_rsi.clear()  # RSI fatigue is an immediate rejection, never a waiting queue.
     pending_final_1m = scanner_state.setdefault("pending_final_impulse1m", {})
     today_tehran = datetime.now(REPORT_TIMEZONE).date().isoformat()
     if scanner_state.get("daily_signal_history_date_tehran") != today_tehran:
         scanner_state["daily_signal_history_date_tehran"] = today_tehran
         scanner_state["daily_signal_history"] = []
     last_initial = scanner_state.setdefault("last_initial_sqzmom5_candle", {})
-    # Separate marker for an actually detected 5m turn. The legacy marker above
-    # tracks the latest scanned 5m candle and cannot be used for six-bar backfill.
     last_sqzmom5_turn = scanner_state.setdefault("last_sqzmom5_turn_candle", {})
-    last_smc_backfill_trigger_ms = int(scanner_state.get("last_smc_backfill_trigger_ms",0) or 0)
-    trigger_ms = int(gate.get("triggered_at_ms",0) or 0)
-    previous_gate_trigger_ms = int(scanner_state.get("last_smc_gate_triggered_at_ms", 0) or 0)
-    if previous_gate_trigger_ms != trigger_ms:
-        stale_pending = sum(len(queue) for queue in (pending15, pending_final_1m))
-        pending15.clear()
-        pending_final_1m.clear()
-        last_smc_backfill_trigger_ms = 0
-        scanner_state["last_smc_gate_triggered_at_ms"] = trigger_ms
-        scanner_state["last_smc_backfill_trigger_ms"] = 0
-        LOG.warning(
-            "SMC authorization replaced (source=%s, trigger=%s); discarded %d pending candidates from the previous authorization.",
-            gate.get("source"), trigger_ms, stale_pending,
-        )
-    purged=_purge_opposite_pending_directions(
-        [pending15,pending_final_1m],allowed_direction
-    )
-    if purged: LOG.info("Purged %d stale opposite-direction candidates; active SMC=%s",purged,allowed_direction)
 
     market_scope = normalize_market_scope(os.getenv("SCAN_MARKET_SCOPE", "futures_spot"))
     futures_instruments = get_instruments()
@@ -3180,154 +3222,166 @@ def run(manual_report: bool = False) -> int:
                 })
 
     stage_counts = {
-        "sqzmom5_events": 0, "sqzmom15_confirmed": 0, "sqzmom15_rejected": 0, "sqzmom15_expired": 0,
-        "hourly_exhaustion_rejected": 0, "market_direction_rejected": 0, "adx_rejected": 0,
-        "btc_macd_1h_rejected": 0, "exhaustion_rejected": 0,
-        "downstream_passed": 0, "rsi_rejected": 0, "macd_5m_slope_rejected": 0,
+        "symbol_impulse_1h_rejected": 0, "symbol_macd_1h_crossover_rejected": 0,
+        "btc_macd_1h_rejected": 0, "hourly_exhaustion_rejected": 0,
+        "exhaustion_rejected": 0, "sqzmom15_confirmed": 0, "sqzmom15_rejected": 0,
+        "sqzmom5_events": 0, "sqzmom5_rejected": 0, "adx_rejected": 0,
+        "rsi_rejected": 0, "macd_5m_slope_rejected": 0,
         "macd_5m_slope_confirmed": 0, "cooldown_blocked": 0,
-        "final1m_waiting": 0, "final1m_confirmed": 0, "final_market_blocked": 0,
+        "final1m_waiting": 0, "final1m_confirmed": 0,
         "data_errors": errors, "symbols_scanned": len(symbols),
         "spot_symbols_scanned": len(spot_symbols), "futures_symbols_scanned": len(futures_symbols),
     }
 
-    # Opening gates are strictly ordered:
-    # 1) Latest CLOSED 15m SQZMOM color and slope must match the SMC direction.
-    # 2) Search the six latest CLOSED 5m bars for a fresh SQZMOM turn.
-    # No six-candle lookback is applied to 15m or to any downstream filter.
-    # Old pending15 entries were created in the former 5m -> 15m order and
-    # cannot be carried into this reordered pipeline.
+    # SMC reports and chart overlays run independently. They do not authorize
+    # or constrain the 7.97 signal engine.
     pending15.clear()
-
     final_candidates: dict[str, dict[str, Any]] = {}
-    # Re-read immediately before the first gate: a long data-fetch cycle must
-    # not let a candidate enter after the one-hour entry window has closed.
-    first_gate = _load_smc_gate()
-    first_filter_open = (
-        first_gate.get("first_filter_active") is True
-        and first_gate.get("direction") == allowed_direction
-        and int(time.time() * 1000) < int(first_gate.get("active_until_ms", 0) or 0)
-    )
-    if first_filter_open:
-      for symbol, data in bundles.items():
-        if int(time.time() * 1000) >= int(first_gate.get("active_until_ms", 0) or 0):
-            LOG.info("One-hour SMC entry window closed during symbol loop; no further symbols may enter gate 1.")
-            break
+    btc_bundle = bundles.get(btc_symbol, {})
+    btc_c1h = btc_bundle.get("c1h", []) if btc_bundle.get("reason") == "ok" else []
+    btc_macd_1h_direction = macd_line_slope_direction(btc_c1h, INTERVAL_1H_MS)
+
+    # Every symbol advances through the same strictly sequential filter chain.
+    for symbol, data in bundles.items():
         if symbol not in signal_symbols or data.get("reason") != "ok":
             continue
 
-        # FIRST FILTER: current latest-closed 15m candle must have the
-        # directionally permitted histogram color AND its two-bar slope.
+        # FILTER 1 — the symbol's own closed 1h Impulse MACD direction.
+        direction = str(data.get("macd_1h_direction") or "").upper()
+        if direction not in ("BUY", "SELL"):
+            stage_counts["symbol_impulse_1h_rejected"] += 1
+            continue
+
+        # FILTER 2 — standard 1h MACD/Signal crossover, followed by five
+        # complete closed hourly candles (the crossover candle is not counted).
+        crossover_age = standard_macd_crossover_age(
+            data.get("c1h") or [], direction, INTERVAL_1H_MS, opportunity_bars=5
+        )
+        if crossover_age is None:
+            stage_counts["symbol_macd_1h_crossover_rejected"] += 1
+            continue
+
+        # FILTER 3 — BTC standard 1h MACD main-line slope must agree.
+        if btc_macd_1h_direction != direction:
+            stage_counts["btc_macd_1h_rejected"] += 1
+            continue
+
+        # FILTER 4 — reject late/exhausted moves on the symbol's 1h and 15m.
+        c1h = data.get("c1h") or []
+        c15 = data.get("c15") or []
+        phase = analyze_hourly_market_phase(c1h)
+        if hourly_trend_exhaustion_blocks_signal(c1h, direction):
+            stage_counts["hourly_exhaustion_rejected"] += 1
+            continue
+        if exhaustion_blocks_signal(c15, direction):
+            stage_counts["exhaustion_rejected"] += 1
+            continue
+
+        # FILTER 5 — closed 15m SQZMOM color and two-bar slope.
         if not (
-            _sqzmom_15m_color_confirms(data.get("sqz15_color"), allowed_direction)
+            _sqzmom_15m_color_confirms(data.get("sqz15_color"), direction)
             and _sqzmom_15m_confirms(
-                data.get("sqz15_previous"), data.get("sqz15_latest"), allowed_direction
+                data.get("sqz15_previous"), data.get("sqz15_latest"), direction
             )
         ):
             stage_counts["sqzmom15_rejected"] += 1
             continue
-        first_filter_passed_at_ms = int(time.time() * 1000)
-        if first_filter_passed_at_ms >= int(first_gate.get("active_until_ms", 0) or 0):
-            LOG.info("One-hour SMC entry window closed while checking %s; first filter cannot be accepted.", symbol)
-            break
         stage_counts["sqzmom15_confirmed"] += 1
 
-        # SECOND FILTER: only now search the six latest CLOSED 5m candles.
-        # A turn may have occurred on any of those six bars; it need not be
-        # on the newest bar. The helper returns the newest matching turn.
+        # FILTER 6 — a fresh direction-matching SQZMOM turn in the six latest
+        # closed 5m candles; only a newly observed turn can create a candidate.
         c5 = data.get("c5") or []
-        if not c5:
-            continue
         historical_turn = _find_recent_sqzmom_turn(
             sqzmom_histogram(c5), [int(c.time) for c in c5],
-            allowed_direction, trigger_ms, lookback=6
+            direction, now_ms, lookback=6
         )
         if historical_turn is None:
+            stage_counts["sqzmom5_rejected"] += 1
             continue
-
-        direction, pattern, candle_time = historical_turn
+        turn_direction, pattern, candle_time = historical_turn
         previous_time = int(last_sqzmom5_turn.get(symbol, 0) or 0)
-        if direction != allowed_direction or candle_time <= previous_time:
+        if turn_direction != direction or candle_time <= previous_time:
+            stage_counts["sqzmom5_rejected"] += 1
             continue
-
         last_sqzmom5_turn[symbol] = candle_time
         stage_counts["sqzmom5_events"] += 1
-        candidate = {
-            "symbol": symbol,
-            "direction": direction,
-            "market_type": market_types.get(symbol, market_type_for_symbol(symbol)),
-            "sqzmom5_pattern": pattern,
-            "candle_time": candle_time,
-            "change1h": change_1h(data["c15"]),
-            "smc_triggered_at_ms": int(first_gate.get("triggered_at_ms", 0) or 0),
-            "smc_first_filter_passed_at_ms": first_filter_passed_at_ms,
-            "smc_active_until_ms": int(first_gate.get("active_until_ms", 0) or 0),
-            "smc_completion_deadline_ms": int(first_gate.get("completion_until_ms", 0) or 0),
-            "smc_report_date_tehran": first_gate.get("report_date_tehran"),
-            "smc_report_number_tehran": first_gate.get("report_number_tehran"),
-            "smc_report_id": first_gate.get("report_id"),
-        }
 
-        # All existing filters after the two SQZMOM gates remain unchanged.
-        btc_bundle = bundles.get(btc_symbol, {})
-        btc_c1h = btc_bundle.get("c1h", []) if btc_bundle.get("reason") == "ok" else []
-        btc_macd_1h_direction = macd_line_slope_direction(btc_c1h, INTERVAL_1H_MS)
-        passed, metrics = _downstream_filters(data, direction, btc_macd_1h_direction)
-        if metrics.get("hourly_exhaustion_blocked"):
-            stage_counts["hourly_exhaustion_rejected"] += 1
-        if metrics.get("market_direction_blocked"):
-            stage_counts["market_direction_rejected"] += 1
-        if metrics.get("adx_blocked"):
+        # FILTER 7 — ADX 5m and 15m. Market phase only adjusts the early-trend
+        # ADX threshold; market regime itself is not a separate rejection gate.
+        a5s, a15s = adx_values(c5), adx_values(c15)
+        if _adx_gate_blocks_signal(a5s, a15s, phase):
             stage_counts["adx_rejected"] += 1
-        if metrics.get("btc_macd_1h_blocked"):
-            stage_counts["btc_macd_1h_rejected"] += 1
-        if metrics.get("exhaustion_blocked"):
-            stage_counts["exhaustion_rejected"] += 1
-        if not passed:
             continue
-        stage_counts["downstream_passed"] += 1
 
+        # FILTER 8 — 1h RSI fatigue is an immediate permanent rejection.
         if data.get("rsi_1h") is None or _rsi_is_fatigued(data.get("rsi_1h"), direction):
             stage_counts["rsi_rejected"] += 1
             LOG.info("Signal rejected permanently by 1h RSI: %s %s RSI=%s",
                      symbol, direction, data.get("rsi_1h"))
             continue
 
-        # Filter 7 replaces the old 15m Impulse wait: standard 5m MACD
-        # main-line slope must align across the latest two CLOSED 5m candles.
-        if not macd_line_slope_confirms(data.get("c5") or [], direction, SQZ_INTERVAL_MS):
+        # FILTER 9 — standard 5m MACD main-line slope must agree.
+        if not macd_line_slope_confirms(c5, direction, SQZ_INTERVAL_MS):
             stage_counts["macd_5m_slope_rejected"] += 1
             LOG.info("5m MACD main-line slope rejected: %s %s", symbol, direction)
             continue
         stage_counts["macd_5m_slope_confirmed"] += 1
+
         final_candidates[symbol] = {
-            **candidate,
-            **metrics,
+            "symbol": symbol,
+            "direction": direction,
+            "market_type": market_types.get(symbol, market_type_for_symbol(symbol)),
+            "sqzmom5_pattern": pattern,
+            "candle_time": candle_time,
+            "change1h": change_1h(c15),
+            "hourly_macd_crossover_age": crossover_age,
             "rsi_1h": data.get("rsi_1h"),
+            "market_regime": phase.get("regime"),
+            "market_phase": phase.get("phase"),
         }
 
-    # Filter 8: apply cooldown after the immediate 5m MACD slope gate.
+    # FILTER 10 — per-symbol cooldown after every immediate technical gate.
     candidates_before_cooldown = list(final_candidates.values())
     eligible_candidates = _filter_signals_by_cooldown(candidates_before_cooldown, cooldowns)
     stage_counts["cooldown_blocked"] = len(candidates_before_cooldown) - len(eligible_candidates)
-    # Filter 9 (Technical Ratings) is intentionally removed from signal gating.
-    # Reporting snapshots may still include Technical Ratings, but they cannot
-    # delay, reject, or release a signal.
     aligned_signals = eligible_candidates
+
+    # FILTER 11 — final closed 1m Impulse MACD MD main-line slope confirmation.
+    for candidate in aligned_signals:
+        symbol = str(candidate.get("symbol", "")).upper()
+        direction = str(candidate.get("direction", "")).upper()
+        existing = pending_final_1m.get(symbol)
+        pending_now = int(time.time() * 1000)
+        if (isinstance(existing, dict)
+                and str(existing.get("direction", "")).upper() == direction
+                and int(existing.get("expires_at", 0) or 0) > pending_now):
+            existing["candidate"] = candidate
+        else:
+            pending_final_1m[symbol] = {
+                "direction": direction,
+                "created_at": pending_now,
+                "expires_at": pending_now + PENDING_FINAL_IMPULSE_MS,
+                "candidate": candidate,
+                "confirmed_at": None,
+                "signal_price": None,
+            }
+
     # Final gate: main Impulse MACD (MD) line slope, latest two available
     # CLOSED bars within the latest five 1m candle slots, time-normalized.
     for candidate in aligned_signals:
         symbol = str(candidate.get("symbol", "")).upper()
         direction = str(candidate.get("direction", "")).upper()
         existing = pending_final_1m.get(symbol)
-        completion_deadline = int(candidate.get("smc_completion_deadline_ms", 0) or 0)
-        if isinstance(existing, dict) and str(existing.get("direction", "")).upper() == direction:
+        pending_now = int(time.time() * 1000)
+        if (isinstance(existing, dict)
+                and str(existing.get("direction", "")).upper() == direction
+                and int(existing.get("expires_at", 0) or 0) > pending_now):
             existing["candidate"] = candidate
-            existing["expires_at"] = completion_deadline
         else:
             pending_final_1m[symbol] = {
                 "direction": direction,
-                "created_at": int(time.time() * 1000),
-                "expires_at": completion_deadline,
+                "created_at": pending_now,
+                "expires_at": pending_now + PENDING_FINAL_IMPULSE_MS,
                 "candidate": candidate,
                 "confirmed_at": None,
                 "signal_price": None,
@@ -3345,10 +3399,10 @@ def run(manual_report: bool = False) -> int:
         if direction not in ("BUY", "SELL") or not isinstance(candidate, dict):
             pending_final_1m.pop(symbol, None)
             continue
-        completion_deadline = int(entry.get("expires_at", candidate.get("smc_completion_deadline_ms", 0)) or 0)
+        completion_deadline = int(entry.get("expires_at", 0) or 0)
         if completion_deadline <= 0 or int(time.time() * 1000) >= completion_deadline:
             pending_final_1m.pop(symbol, None)
-            LOG.info("Final 1m queue expired at SMC 90-minute maximum: %s %s", symbol, direction)
+            LOG.info("Final 1m confirmation queue expired after its 60-minute window: %s %s", symbol, direction)
             continue
         confirmed_at = entry.get("confirmed_at")
         signal_price = entry.get("signal_price")
@@ -3417,26 +3471,7 @@ def run(manual_report: bool = False) -> int:
         pending_final_1m.pop(symbol, None)
         stage_counts["final1m_confirmed"] += 1
 
-    # Revalidate SMC authorization immediately before any 7.97 report.
-    latest_gate=_load_smc_gate()
-    if not latest_gate["active"]:
-        final_signals=[]
-        LOG.info("SMC completion grace expired before report delivery; suppressing 7.97 signals.")
-    else:
-        latest_direction=str(latest_gate["direction"])
-        before_gate=len(final_signals)
-        final_signals=[
-            item for item in final_signals
-            if str(item.get("direction","")).upper()==latest_direction
-            and int(item.get("smc_triggered_at_ms", 0) or 0) == int(latest_gate.get("triggered_at_ms", 0) or 0)
-            and int(item.get("smc_completion_deadline_ms", 0) or 0) > int(time.time()*1000)
-            and int(item.get("confirmed_at", 0) or 0) <= int(item.get("smc_completion_deadline_ms", 0) or 0)
-            and int(item.get("smc_triggered_at_ms", 0) or 0) > 0
-            and int(item.get("smc_active_until_ms", 0) or 0) > int(item.get("smc_triggered_at_ms", 0) or 0)
-        ]
-        if before_gate != len(final_signals):
-            LOG.info("SMC deadline/direction gate rejected %d final signals", before_gate-len(final_signals))
-
+    # No SMC authorization is consulted here: SMC reporting is independent.
     # BTC ADX/ER remain informational; BTC 1h MACD direction is the explicit filter 3.
     btc_bundle_for_gate = bundles.get(btc_symbol)
     btc_c15_for_gate = (btc_bundle_for_gate.get("c15")
@@ -3461,15 +3496,6 @@ def run(manual_report: bool = False) -> int:
     # Use a separate visibility marker so the one-time status report is resent
     # once after changing delivery order; preserve the older state marker.
     initial_status_report_sent = scanner_state.get("initial_status_report_visible_sent") is True
-    if not latest_gate["active"]:
-        scanner_state["signal_cooldowns_until"] = cooldowns
-        scanner_state["pending_sqzmom15"] = pending15
-        scanner_state["pending_rsi_fatigue"] = pending_rsi
-        scanner_state["pending_final_impulse1m"] = pending_final_1m
-        scanner_state["last_initial_sqzmom5_candle"] = last_initial
-        save_state(state)
-        LOG.info("SMC 90-minute completion window expired during the scan; suppressing the 7.97 report.")
-        return 0
     if not _should_send_report(final_signals, initial_status_report_sent, manual_report):
         scanner_state["signal_cooldowns_until"] = cooldowns
         scanner_state["pending_sqzmom15"] = pending15
@@ -3667,24 +3693,22 @@ def run(manual_report: bool = False) -> int:
             ("spot_symbols_scanned", "نمادهای بازار Spot"),
             ("futures_symbols_scanned", "نمادهای بازار Futures"),
             ("data_errors", "خطای دریافت داده / نمادهای ردشده به‌علت داده"),
-            ("sqzmom5_events", "نامزدهای اولیه SQZMOM در ۵ دقیقه"),
-            ("sqzmom15_confirmed", "تأیید SQZMOM در ۱۵ دقیقه"),
-            ("sqzmom15_rejected", "تأییدنشده در SQZMOM پانزده‌دقیقه در این چرخه"),
-            ("sqzmom15_expired", "منقضی‌شده در انتظار SQZMOM پانزده‌دقیقه"),
-            ("market_direction_rejected", "ردشده به‌علت نبود روند جهت‌دار یا بازار رنج/گذار"),
-            ("final_market_blocked", "ردشده در کنترل نهایی وضعیت بازار"),
-            ("hourly_exhaustion_rejected", "ردشده در فیلتر انتهای روند یک‌ساعته"),
+            ("symbol_impulse_1h_rejected", "ردشده به‌علت نبود جهت معتبر Impulse MACD یک‌ساعته خود ارز"),
+            ("symbol_macd_1h_crossover_rejected", "ردشده به‌علت نبود تقاطع هم‌جهت MACD یک‌ساعته در پنجره پنج‌کندلی"),
+            ("btc_macd_1h_rejected", "ردشده به‌علت ناهم‌جهتی شیب MACD یک‌ساعته بیت‌کوین"),
+            ("hourly_exhaustion_rejected", "ردشده در فیلتر فرسودگی روند یک‌ساعته"),
+            ("exhaustion_rejected", "ردشده در فیلتر فرسودگی روند پانزده‌دقیقه"),
+            ("sqzmom15_confirmed", "عبورکرده از رنگ و شیب SQZMOM پانزده‌دقیقه"),
+            ("sqzmom15_rejected", "ردشده در رنگ یا شیب SQZMOM پانزده‌دقیقه"),
+            ("sqzmom5_events", "دارای چرخش تازه SQZMOM پنج‌دقیقه"),
+            ("sqzmom5_rejected", "ردشده در چرخش تازه SQZMOM پنج‌دقیقه"),
             ("adx_rejected", "ردشده در ADX پنج و پانزده‌دقیقه"),
-            ("btc_macd_1h_rejected", "ردشده به‌علت ناهم‌جهتی MACD یک‌ساعته بیت‌کوین"),
-            ("exhaustion_rejected", "ردشده در فیلتر فرسودگی روند"),
-            ("downstream_passed", "عبورکرده از فیلترهای اولیه"),
             ("rsi_rejected", "حذف‌شده به‌علت RSI یک‌ساعته"),
             ("macd_5m_slope_rejected", "ردشده به‌علت شیب ناهم‌جهت خط اصلی MACD پنج‌دقیقه"),
             ("macd_5m_slope_confirmed", "تأییدشده با شیب هم‌جهت خط اصلی MACD پنج‌دقیقه"),
             ("cooldown_blocked", "مسدودشده با محدودیت ۶۰ دقیقه‌ای"),
             ("final1m_waiting", "در انتظار شیب هم‌جهت خط اصلی Impulse MACD یک‌دقیقه"),
             ("final1m_confirmed", "تأییدشده با دو مقدار معتبر از پنج کندل بستهٔ اخیر یک‌دقیقه"),
-            ("pending_15m", "در صف انتظار SQZMOM پانزده‌دقیقه"),
             ("pending_final1m", "در صف انتظار تأیید نهایی یک‌دقیقه"),
         )
         for key, label in filter_labels:
@@ -3726,18 +3750,8 @@ def run(manual_report: bool = False) -> int:
                     # A failed chart for one symbol never suppresses other assets/signals.
                     LOG.warning("Five-panel chart skipped for %s; continuing report: %s",
                                 chart_symbol, exc)
-            # Last-moment authorization check: report preparation and chart rendering
-            # can take long enough for the SMC window or its direction to change.
-            delivery_gate = _load_smc_gate()
-            if not _smc_gate_allows_signals(delivery_gate, ordered):
-                delivered = False
-                LOG.warning(
-                    "SMC authorization expired/changed before Telegram delivery; "
-                    "suppressing report (gate=%s, signals=%d).",
-                    delivery_gate, len(ordered),
-                )
-            else:
-                delivered = send_telegram_report_with_images(message, images)
+            # SMC chart overlays are informational; Telegram delivery is independent.
+            delivered = send_telegram_report_with_images(message, images)
     except Exception as exc:
         LOG.exception("Scanner 7.97 report/chart pipeline failed: %s", exc)
         delivered = False
@@ -4029,6 +4043,24 @@ def _self_test() -> None:
     assert macd_line_slope_direction(falling_macd_candles, SQZ_INTERVAL_MS) == "SELL"
     assert macd_line_slope_confirms(rising_macd_candles, "BUY", SQZ_INTERVAL_MS)
     assert not macd_line_slope_confirms(rising_macd_candles, "SELL", SQZ_INTERVAL_MS)
+    # The standard 1h MACD opportunity window counts five FULL closed bars
+    # after the crossover candle; age 0 and age 6 are both invalid.
+    hourly_test_candles = [Candle(i*INTERVAL_1H_MS, 1, 1, 1, 1) for i in range(9)]
+    assert _standard_macd_crossover_age_from_series(
+        hourly_test_candles[:4], [-2,-1,1,2], [0,0,0,0], "BUY", INTERVAL_1H_MS
+    ) == 1
+    assert _standard_macd_crossover_age_from_series(
+        hourly_test_candles[:8], [-2,-1,1,2,2,2,2,2], [0]*8, "BUY", INTERVAL_1H_MS
+    ) == 5
+    assert _standard_macd_crossover_age_from_series(
+        hourly_test_candles[:9], [-2,-1,1,2,2,2,2,2,2], [0]*9, "BUY", INTERVAL_1H_MS
+    ) is None
+    assert _standard_macd_crossover_age_from_series(
+        hourly_test_candles[:3], [-2,-1,1], [0,0,0], "BUY", INTERVAL_1H_MS
+    ) is None
+    assert _standard_macd_crossover_age_from_series(
+        hourly_test_candles[:6], [-2,-1,1,2,2,-1], [0]*6, "BUY", INTERVAL_1H_MS
+    ) is None
     broken_macd_candles = list(rising_macd_candles)
     broken_macd_candles[-1] = Candle(broken_macd_candles[-1].time + SQZ_INTERVAL_MS,
         200, 200, 200, 200)
