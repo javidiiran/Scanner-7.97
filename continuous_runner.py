@@ -361,8 +361,12 @@ def run_session() -> int:
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
     control = TelegramScanControl(token, chat_id) if token and chat_id else None
+    manual_report_on_start = os.getenv("SCANNER_MANUAL_REPORT_ON_START", "").strip() == "1"
     if control:
         control.start()
+        if manual_report_on_start:
+            control.manual_report_requested.set()
+            LOG.warning("One-shot manual report requested by workflow; the next cycle will run a full scan and report.")
         market_scope = control.market_scope
     else:
         LOG.warning("Telegram scan controls disabled: TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID missing")
