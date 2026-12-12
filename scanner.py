@@ -657,39 +657,47 @@ def _impulse_1m_direction_confirmation_time(
     since_ms: int,
     now_ms: int,
 ) -> int | None:
-    """Confirm direction from the main Impulse MACD (MD) line slope on two
-    consecutive latest CLOSED 1m candles. The Signal line and histogram tips
-    are deliberately not part of this slope calculation.
+    """Confirm main Impulse MACD (MD) slope using the latest two available
+    CLOSED 1m observations within the latest five 1m candle slots. If a bar
+    or MD value is missing, fall back to the next available closed bar.
+    Normalize slope by elapsed candle time; Signal/histogram are not used.
     """
     if direction not in ("BUY", "SELL"):
         return None
     first_open = ((int(since_ms) + INTERVAL_1M_MS - 1) // INTERVAL_1M_MS) * INTERVAL_1M_MS
     limit = min(len(candles), len(md))
-    latest = next((i for i in range(limit - 1, -1, -1)
-                   if int(candles[i].time) + INTERVAL_1M_MS <= int(now_ms)), None)
-    if latest is None or latest < 1:
+    latest_closed_open = (int(now_ms) // INTERVAL_1M_MS) * INTERVAL_1M_MS - INTERVAL_1M_MS
+    window_start = latest_closed_open - 4 * INTERVAL_1M_MS
+    available: list[tuple[int, float]] = []
+    for i in range(limit):
+        candle_open = int(candles[i].time)
+        if candle_open < max(first_open, window_start) or candle_open > latest_closed_open:
+            continue
+        if candle_open + INTERVAL_1M_MS > int(now_ms) or md[i] is None:
+            continue
+        try:
+            md_value = float(md[i])
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if not math.isfinite(md_value):
+            continue
+        available.append((candle_open, md_value))
+    # Duplicate timestamps are not separate observations.
+    by_time = {candle_time: value for candle_time, value in available}
+    points = sorted(by_time.items())[-2:]
+    if len(points) != 2:
         return None
-    previous = latest - 1
-    bars = (previous, latest)
-    if any(
-        int(candles[i].time) < first_open
-        or int(candles[i].time) + INTERVAL_1M_MS > int(now_ms)
-        or md[i] is None
-        for i in bars
+    previous_time, previous_md = points[0]
+    latest_time, latest_md = points[1]
+    elapsed_ms = latest_time - previous_time
+    if elapsed_ms <= 0:
+        return None
+    # Express the slope per minute so missing candle intervals are accounted for.
+    slope_per_minute = (latest_md - previous_md) / (elapsed_ms / INTERVAL_1M_MS)
+    if (direction == "BUY" and slope_per_minute > 0) or (
+        direction == "SELL" and slope_per_minute < 0
     ):
-        return None
-    if int(candles[latest].time) - int(candles[previous].time) != INTERVAL_1M_MS:
-        return None
-    try:
-        previous_md = float(md[previous])
-        latest_md = float(md[latest])
-    except (TypeError, ValueError, OverflowError):
-        return None
-    if not math.isfinite(previous_md) or not math.isfinite(latest_md):
-        return None
-    slope = latest_md - previous_md
-    if (direction == "BUY" and slope > 0) or (direction == "SELL" and slope < 0):
-        return int(candles[latest].time) + INTERVAL_1M_MS
+        return latest_time + INTERVAL_1M_MS
     return None
 
 
@@ -1062,7 +1070,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                   include_signal_technical_details: bool = True) -> str:
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
     lines = ["🔷 Scanner 7.97 | Kraken Spot + Futures",
-             "SQZMOM 5m valley/peak → SQZMOM 15m slope → market/ADX/Impulse gates → Technical Ratings 5m/15m/30m/1h (independent 30m window per symbol) → final 1m main Impulse MACD line slope across the latest two closed bars (within SMC completion deadline)"]
+             "SQZMOM 5m valley/peak → SQZMOM 15m slope → market/ADX/Impulse gates → Technical Ratings 5m/15m/30m/1h (independent 30m window per symbol) → final 1m main Impulse MACD line slope across the latest two available closed bars within the latest five 1m candle slots (within SMC completion deadline)"]
     btc_direction = btc_data.get("macd_30m_direction") or "N/A"
     btc_has_final_signal = any(item.get("symbol") == btc_symbol for item in signals)
     btc_status = "FINAL SIGNAL" if btc_has_final_signal else "NO CONFIRMED SIGNAL"
@@ -4120,8 +4128,8 @@ def _self_test() -> None:
                                                 "BUY", cross_now)
     test_candles = [Candle(i*INTERVAL_1M_MS, 1, 1, 1, 1) for i in range(6)]
     zero_signal = [0.0] * 6
-    # Final 1m gate uses only the main MD line slope across the latest
-    # two consecutive CLOSED bars; the Signal line/histogram tip is ignored.
+    # Final 1m gate uses the main MD line slope across the latest two
+    # available CLOSED bars within the latest five 1m slots.
     assert _impulse_1m_direction_confirmation_time(
         test_candles, [0,0,0,4,5,6], [0,0,0,100,-100,100], "BUY",
         3 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
@@ -4130,8 +4138,7 @@ def _self_test() -> None:
         test_candles, [0,0,0,6,5,4], [0,0,0,-100,100,-100], "SELL",
         3 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) == 6 * INTERVAL_1M_MS
-    # Wrong-direction, flat, insufficient post-entry bars, and non-contiguous
-    # closed bars must not confirm.
+    # Wrong-direction and flat slopes do not confirm.
     assert _impulse_1m_direction_confirmation_time(
         test_candles, [0,0,0,5,4,3], zero_signal, "BUY",
         3 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
@@ -4140,14 +4147,23 @@ def _self_test() -> None:
         test_candles, [0,0,0,3,3,3], zero_signal, "BUY",
         3 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) is None
+    # If the latest candle has no MD value, fall back to the prior two
+    # available observations in the five-slot window and normalize by time.
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [0,0,0,3,4,5], zero_signal, "BUY",
-        4 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
-    ) is None
-    gap_candles = list(test_candles)
-    gap_candles[-2] = Candle(3 * INTERVAL_1M_MS, 1, 1, 1, 1)
+        test_candles, [0,0,0,4,5,None], zero_signal, "BUY",
+        3 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
+    ) == 5 * INTERVAL_1M_MS
+    # A missing candle row is also tolerated when two valid points remain.
+    gap_candles = [test_candles[0], test_candles[1], test_candles[2],
+                   test_candles[3], test_candles[5]]
+    gap_md = [0,0,0,4,6]
     assert _impulse_1m_direction_confirmation_time(
-        gap_candles, [0,0,0,4,5,6], zero_signal, "BUY",
+        gap_candles, gap_md, zero_signal, "BUY",
+        3 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
+    ) == 6 * INTERVAL_1M_MS
+    # Only one valid post-entry observation is insufficient.
+    assert _impulse_1m_direction_confirmation_time(
+        test_candles, [0,0,0,None,5,None], zero_signal, "BUY",
         3 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) is None
     # The currently forming last bar is ignored; the two latest CLOSED bars
