@@ -1482,7 +1482,7 @@ def load_state() -> dict:
             stripped = raw_state.lstrip()
             state, end = decoder.raw_decode(stripped)
             trailing = stripped[end:]
-            if trailing.strip() not in ("", r"\\n"):
+            if trailing.strip() not in ("", r"\n"):
                 raise
             LOG.warning("Recovered state.json from a valid JSON document with trailing escape noise.")
     except (OSError, json.JSONDecodeError) as exc:
