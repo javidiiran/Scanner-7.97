@@ -583,7 +583,7 @@ if __name__ == "__main__":
         # SMC is supervised as a separate process, but cannot gate or interrupt 7.97.
         assert "_read_smc_gate" not in run_session.__code__.co_names
         assert "smc_gate_changed_during_cycle" not in run_session.__code__.co_varnames
-        assert "ensure_smc_child" in run_session.__code__.co_varnames
+        assert "ensure_smc_child" in run_session.__code__.co_cellvars
         assert "scanner797_manual_scan_hour" not in TelegramScanControl._handle_update.__code__.co_consts
         assert "scanner797_manual_scan_hour" not in TelegramScanControl.send_panel.__code__.co_consts
         assert "scanner797_clear_daily_signals" in TelegramScanControl._handle_update.__code__.co_consts
