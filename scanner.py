@@ -657,37 +657,40 @@ def _impulse_1m_direction_confirmation_time(
     since_ms: int,
     now_ms: int,
 ) -> int | None:
-    """Confirm a fresh 1m reversal in the Impulse MACD histogram-tip line.
-
-    The line connects histogram bar tips (MD - Signal). Over the latest four
-    CLOSED bars, its newest slope must turn toward the requested direction
-    after earlier opposite/flat slope(s); an already-aligned slope is not enough.
+    """Confirm direction from the main Impulse MACD (MD) line slope on two
+    consecutive latest CLOSED 1m candles. The Signal line and histogram tips
+    are deliberately not part of this slope calculation.
     """
     if direction not in ("BUY", "SELL"):
         return None
     first_open = ((int(since_ms) + INTERVAL_1M_MS - 1) // INTERVAL_1M_MS) * INTERVAL_1M_MS
-    limit = min(len(candles), len(md), len(signal_line))
+    limit = min(len(candles), len(md))
     latest = next((i for i in range(limit - 1, -1, -1)
                    if int(candles[i].time) + INTERVAL_1M_MS <= int(now_ms)), None)
-    if latest is None or latest < 3:
+    if latest is None or latest < 1:
         return None
-    indices = list(range(latest - 3, latest + 1))
-    if any(int(candles[i].time) < first_open
-           or int(candles[i].time) + INTERVAL_1M_MS > int(now_ms)
-           or md[i] is None or signal_line[i] is None for i in indices):
+    previous = latest - 1
+    bars = (previous, latest)
+    if any(
+        int(candles[i].time) < first_open
+        or int(candles[i].time) + INTERVAL_1M_MS > int(now_ms)
+        or md[i] is None
+        for i in bars
+    ):
         return None
-    tips: list[float] = []
-    for i in indices:
-        try:
-            value = float(md[i]) - float(signal_line[i])
-        except (TypeError, ValueError, OverflowError):
-            return None
-        if not math.isfinite(value):
-            return None
-        tips.append(value)
-    if sqzmom_direction_from_line(tips) != direction:
+    if int(candles[latest].time) - int(candles[previous].time) != INTERVAL_1M_MS:
         return None
-    return int(candles[indices[-1]].time) + INTERVAL_1M_MS
+    try:
+        previous_md = float(md[previous])
+        latest_md = float(md[latest])
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(previous_md) or not math.isfinite(latest_md):
+        return None
+    slope = latest_md - previous_md
+    if (direction == "BUY" and slope > 0) or (direction == "SELL" and slope < 0):
+        return int(candles[latest].time) + INTERVAL_1M_MS
+    return None
 
 
 def impulse_macd_neutral_positions(
@@ -1059,7 +1062,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                   include_signal_technical_details: bool = True) -> str:
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
     lines = ["🔷 Scanner 7.97 | Kraken Spot + Futures",
-             "SQZMOM 5m valley/peak → SQZMOM 15m slope → market/ADX/Impulse gates → Technical Ratings 5m/15m/30m/1h (independent 30m window per symbol) → final 1m Impulse histogram-tip line reversal over four closed bars (within SMC completion deadline)"]
+             "SQZMOM 5m valley/peak → SQZMOM 15m slope → market/ADX/Impulse gates → Technical Ratings 5m/15m/30m/1h (independent 30m window per symbol) → final 1m main Impulse MACD line slope across the latest two closed bars (within SMC completion deadline)"]
     btc_direction = btc_data.get("macd_30m_direction") or "N/A"
     btc_has_final_signal = any(item.get("symbol") == btc_symbol for item in signals)
     btc_status = "FINAL SIGNAL" if btc_has_final_signal else "NO CONFIRMED SIGNAL"
@@ -3398,8 +3401,8 @@ def run(manual_report: bool = False) -> int:
         aligned_signals.append(candidate)
         pending_technical_ratings.pop(symbol, None)
         LOG.info("Technical Ratings aligned; signal released: %s %s", symbol, direction)
-    # Final gate: connect Impulse MACD histogram bar tips (MD - Signal) and
-    # require a fresh opposite-to-aligned slope reversal over four closed 1m bars.
+    # Final gate: require the main Impulse MACD (MD) line to slope in the
+    # signal direction across the latest two consecutive closed 1m candles.
     for candidate in aligned_signals:
         symbol = str(candidate.get("symbol", "")).upper()
         direction = str(candidate.get("direction", "")).upper()
@@ -4117,44 +4120,42 @@ def _self_test() -> None:
                                                 "BUY", cross_now)
     test_candles = [Candle(i*INTERVAL_1M_MS, 1, 1, 1, 1) for i in range(6)]
     zero_signal = [0.0] * 6
-    # Final 1m gate reads the line joining histogram tips (MD-Signal) over
-    # exactly the latest four closed bars. It must turn from opposite slope
-    # into the signal direction on the newest segment.
+    # Final 1m gate uses only the main MD line slope across the latest
+    # two consecutive CLOSED bars; the Signal line/histogram tip is ignored.
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [0,0,4,3,2,3], zero_signal, "BUY",
-        2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
+        test_candles, [0,0,0,4,5,6], [0,0,0,100,-100,100], "BUY",
+        3 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) == 6 * INTERVAL_1M_MS
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [0,0,2,3,4,3], zero_signal, "SELL",
-        2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
+        test_candles, [0,0,0,6,5,4], [0,0,0,-100,100,-100], "SELL",
+        3 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) == 6 * INTERVAL_1M_MS
-    # The trigger uses histogram tips (MD minus Signal), not the MD line alone.
+    # Wrong-direction, flat, insufficient post-entry bars, and non-contiguous
+    # closed bars must not confirm.
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [10,10,10,10,10,10], [10,10,6,7,8,7], "BUY",
-        2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
-    ) == 6 * INTERVAL_1M_MS
-    assert _impulse_1m_direction_confirmation_time(
-        test_candles, [10,10,10,10,10,10], [10,10,8,7,6,7], "SELL",
-        2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
-    ) == 6 * INTERVAL_1M_MS
-    # A line that is already aligned, or turns before the newest segment, fails.
-    assert _impulse_1m_direction_confirmation_time(
-        test_candles, [0,0,1,2,3,4], zero_signal, "BUY",
-        2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
-    ) is None
-    assert _impulse_1m_direction_confirmation_time(
-        test_candles, [0,0,4,3,4,5], zero_signal, "BUY",
-        2 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
-    ) is None
-    # The four-bar pattern must begin after the candidate entered this gate.
-    assert _impulse_1m_direction_confirmation_time(
-        test_candles, [0,0,4,3,2,3], zero_signal, "BUY",
+        test_candles, [0,0,0,5,4,3], zero_signal, "BUY",
         3 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) is None
     assert _impulse_1m_direction_confirmation_time(
-        test_candles, [4,3,2,3,4,5], zero_signal, "BUY",
-        2 * INTERVAL_1M_MS, 5 * INTERVAL_1M_MS,
+        test_candles, [0,0,0,3,3,3], zero_signal, "BUY",
+        3 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
     ) is None
+    assert _impulse_1m_direction_confirmation_time(
+        test_candles, [0,0,0,3,4,5], zero_signal, "BUY",
+        4 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
+    ) is None
+    gap_candles = list(test_candles)
+    gap_candles[-2] = Candle(3 * INTERVAL_1M_MS, 1, 1, 1, 1)
+    assert _impulse_1m_direction_confirmation_time(
+        gap_candles, [0,0,0,4,5,6], zero_signal, "BUY",
+        3 * INTERVAL_1M_MS, 6 * INTERVAL_1M_MS,
+    ) is None
+    # The currently forming last bar is ignored; the two latest CLOSED bars
+    # (indices 3 and 4) determine confirmation.
+    assert _impulse_1m_direction_confirmation_time(
+        test_candles, [0,0,0,4,5,1], zero_signal, "BUY",
+        3 * INTERVAL_1M_MS, 5 * INTERVAL_1M_MS,
+    ) == 5 * INTERVAL_1M_MS
     # Separate legacy helper coverage: ignore pre-entry bars and require
     # an opposite valid MD/Signal state followed by a fresh aligned state.
     test_md = [2.0, 0.5, 0.5, 2.0, 2.0, 2.0]
