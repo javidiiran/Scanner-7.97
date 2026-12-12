@@ -4073,6 +4073,9 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
     scanner_state["pending_final_impulse1m"] = pending_final_1m
     scanner_state["last_initial_sqzmom5_candle"] = last_initial
     save_state(state)
+    if manual_report and not delivered:
+        LOG.error("Manual report was not delivered; returning failure so the runner retries the full manual-report scan.")
+        return 1
     return 0
 
 
