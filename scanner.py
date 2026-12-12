@@ -2970,6 +2970,56 @@ def _ordered_signals(items: list[dict[str, Any]], btc_direction: str | None = No
     return sort_signals(items, "N/A")
 
 
+def _sequential_filter_flow(
+    stage_counts: dict[str, int], valid_symbols: int,
+    final1m_input: int, cooldown_input: int, btc_rating_input: int,
+    final_signals: int,
+) -> list[tuple[str, int, int, int, int]]:
+    """Build auditable input/rejected/passed counts from the real serial pipeline."""
+    stages = [
+        ("Impulse MACD 1h", "symbol_impulse_1h_rejected"),
+        ("MACD crossover windows", "symbol_macd_crossover_windows_rejected"),
+        ("BTC MACD 1h", "btc_macd_1h_rejected"),
+        ("1h exhaustion", "hourly_exhaustion_rejected"),
+        ("1h late-trend", "hourly_late_trend_rejected"),
+        ("15m exhaustion", "exhaustion_rejected"),
+    ]
+    flow: list[tuple[str, int, int, int, int]] = []
+    current = max(0, int(valid_symbols))
+    for label, rejected_key in stages:
+        rejected = int(stage_counts.get(rejected_key, 0) or 0)
+        passed = max(0, current - rejected)
+        flow.append((label, current, rejected, passed, 0))
+        current = passed
+
+    sqz_rejected = int(stage_counts.get("sqzmom5_rejected", 0) or 0)
+    sqz_passed = int(stage_counts.get("sqzmom5_events", 0) or 0)
+    flow.append(("SQZMOM 5m", current, sqz_rejected, sqz_passed, 0))
+    current = sqz_passed
+
+    for label, rejected_key in (
+        ("ADX 5m/15m", "adx_rejected"),
+        ("RSI 1h", "rsi_rejected"),
+        ("MACD 5m slope", "macd_5m_slope_rejected"),
+    ):
+        rejected = int(stage_counts.get(rejected_key, 0) or 0)
+        passed = max(0, current - rejected)
+        flow.append((label, current, rejected, passed, 0))
+        current = passed
+
+    flow.append(("Impulse MACD 1m confirmation", max(0, int(final1m_input)),
+                 0, int(stage_counts.get("final1m_confirmed", 0) or 0),
+                 int(stage_counts.get("final1m_waiting", 0) or 0)))
+    cooldown_rejected = int(stage_counts.get("cooldown_blocked", 0) or 0)
+    flow.append(("60m cooldown", max(0, int(cooldown_input)), cooldown_rejected,
+                 max(0, int(cooldown_input) - cooldown_rejected), 0))
+    rating_rejected = (int(stage_counts.get("btc_technical_rating_4h_rejected", 0) or 0)
+                       + int(stage_counts.get("btc_technical_rating_4h_unavailable", 0) or 0))
+    flow.append(("BTC Technical Rating 4h", max(0, int(btc_rating_input)),
+                 rating_rejected, max(0, int(final_signals)), 0))
+    return flow
+
+
 def _weekly_change_pct(candles: list[Candle], current_price: Any) -> float | None:
     """Current price versus the close seven daily candles before the latest close."""
     if len(candles) < 8:
@@ -3401,6 +3451,7 @@ def run(manual_report: bool = False) -> int:
             }
 
     final_signals = []
+    stage_counts["final1m_input"] = len(pending_final_1m)
     for symbol, entry in list(pending_final_1m.items()):
         if not isinstance(entry, dict):
             pending_final_1m.pop(symbol, None)
@@ -3492,6 +3543,7 @@ def run(manual_report: bool = False) -> int:
     # FILTER 12 — the final signal gate: BTC 4h Overall Technical Rating.
     # It is calculated once per cycle from closed 4h BTC candles and applied
     # to every signal after all symbol-specific confirmations and cooldown.
+    stage_counts["btc_technical_rating_4h_input"] = len(final_signals)
     btc_4h_technical_rating = "N/A"
     if final_signals:
         try:
@@ -3548,6 +3600,17 @@ def run(manual_report: bool = False) -> int:
     )
     stage_counts["data_errors"] = errors
     stage_counts["final_signals"] = len(final_signals)
+    stage_counts["filter_flow"] = [
+        {"stage": label, "input": entered, "rejected": rejected,
+         "passed": passed, "waiting": waiting}
+        for label, entered, rejected, passed, waiting in _sequential_filter_flow(
+            stage_counts, len(symbols) - errors,
+            stage_counts.get("final1m_input", 0),
+            stage_counts.get("final1m_confirmed", 0),
+            stage_counts.get("btc_technical_rating_4h_input", 0),
+            len(final_signals),
+        )
+    ]
     scanner_state["last_cycle_filter_rejections"] = dict(stage_counts)
     scanner_state["last_cycle_filter_rejections_at_ms"] = now_ms
     LOG.info("Signal pipeline this cycle: %s", stage_counts)
@@ -3772,6 +3835,12 @@ def run(manual_report: bool = False) -> int:
         )
         for key, label in filter_labels:
             message += f"\n{label}: {int(stage_counts.get(key, 0) or 0)}"
+        message += "\n\n🔗 پیوستگی واقعی فیلترها (ورودی | رد | عبور | انتظار)"
+        for row in stage_counts.get("filter_flow", []):
+            message += (
+                f"\n{row['stage']}: ورودی {row['input']} | رد {row['rejected']} | "
+                f"عبور {row['passed']} | انتظار {row['waiting']}"
+            )
         message += f"\nسیگنال‌های نهایی این چرخه: {len(final_signals)}"
         message += f"\nزمان ثبت آمار: {datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).astimezone(REPORT_TIMEZONE).strftime('%Y-%m-%d %H:%M:%S')} تهران"
 
