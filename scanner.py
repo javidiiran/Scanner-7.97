@@ -1079,7 +1079,8 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         btc_market = {}
     lines.extend(["", "━━ BTC STATUS ━━",
                   f"BTC: {btc_symbol} | {btc_status} | SQZMOM 15m line slope: {btc_data.get('sqz15_slope','N/A')}",
-                  f"BTC Impulse MACD 1h (own signal filter): {btc_data.get('macd_1h_direction','N/A')}",
+                  f"BTC standard MACD 1h slope (filter 3): {btc_data.get('macd_1h_filter_direction','N/A')}",
+                  f"BTC Impulse MACD 1h (report-only): {btc_data.get('macd_1h_direction','N/A')}",
                   f"BTC Impulse MACD 30m (report-only): {btc_direction}",
                   f"BTC ADX 15m: {fmt_num(btc_data.get('adx_15m'))} | ER 15m: {fmt_num(btc_data.get('er_15m'))}",
                   f"BTC وضعیت بازار 1H: {compact_hourly_market_label({'regime': btc_market.get('market_regime'), 'phase': btc_market.get('market_phase')})} | Trend {fmt_num(btc_market.get('trend_score'))}/100 | Range {fmt_num(btc_market.get('range_score'))}/100",
@@ -3491,6 +3492,9 @@ def run(manual_report: bool = False) -> int:
                     "sqz15_previous":None, "sqz15_latest":None, "sqz15_slope":"N/A"}
     btc_data["adx_15m"] = btc_adx_15m
     btc_data["er_15m"] = btc_er_15m
+    btc_data["macd_1h_filter_direction"] = macd_line_slope_direction(
+        btc_data.get("c1h") or [], INTERVAL_1H_MS
+    ) or "N/A"
     btc_macd_direction = btc_data.get("macd_30m_direction")
     for item in final_signals:
         item["market_type"] = market_types.get(str(item.get("symbol", "")).upper(),
