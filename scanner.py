@@ -4014,36 +4014,40 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
     if not ordered and not initial_status_report_sent:
         message = "🟦 INITIAL START / FULL MARKET STATUS REPORT — NO SIGNALS YET\n\n" + message
 
-    # BTC and XAUT are permanent independent symbols; either chart may fail
-    # without preventing the other asset or any market symbol from being scanned.
-    try:
-        with tempfile.TemporaryDirectory(prefix="scanner797_charts_") as chart_dir:
-            images: list[tuple[str,str]] = []
-            # One identical five-panel composite for permanent BTC/XAUT status
-            # and every signal symbol. The 1h price pane carries projected 15m SMC OBs.
-            signal_by_symbol = {str(item["symbol"]).upper(): str(item.get("direction", "")).upper()
-                                for item in ordered}
-            chart_symbols = [btc_symbol, XAUT_SYMBOL]
-            chart_symbols.extend(str(item["symbol"]).upper() for item in ordered
-                                 if str(item["symbol"]).upper() not in {btc_symbol.upper(), XAUT_SYMBOL})
-            for chart_symbol in dict.fromkeys(chart_symbols):
-                direction = signal_by_symbol.get(chart_symbol.upper())
-                try:
-                    safe_name = chart_symbol.replace("/", "_").replace(":", "_")
-                    path = create_composite_symbol_chart(
-                        chart_symbol, chart_dir, f"{safe_name}_five_panel.png", direction)
-                    caption = (f"{chart_symbol} | 1h Price + 15m SMC | 1h RSI | 1h/15m/5m Impulse MACD"
-                               + (f" | {direction}" if direction in ("BUY", "SELL") else ""))
-                    images.append((path, caption))
-                except Exception as exc:
-                    # A failed chart for one symbol never suppresses other assets/signals.
-                    LOG.warning("Five-panel chart skipped for %s; continuing report: %s",
-                                chart_symbol, exc)
-            # SMC chart overlays are informational; Telegram delivery is independent.
-            delivered = send_telegram_report_with_images(message, images)
-    except Exception as exc:
-        LOG.exception("Scanner 7.97 report/chart pipeline failed: %s", exc)
-        delivered = False
+    # A manual report is a text-first operational report: do not delay its
+    # filter funnel behind per-symbol chart uploads. Automatic reports retain
+    # their existing independent BTC/XAUT/signal chart delivery.
+    if manual_report:
+        delivered = send_telegram(message)
+    else:
+        try:
+            with tempfile.TemporaryDirectory(prefix="scanner797_charts_") as chart_dir:
+                images: list[tuple[str,str]] = []
+                # One identical five-panel composite for permanent BTC/XAUT status
+                # and every signal symbol. The 1h price pane carries projected 15m SMC OBs.
+                signal_by_symbol = {str(item["symbol"]).upper(): str(item.get("direction", "")).upper()
+                                    for item in ordered}
+                chart_symbols = [btc_symbol, XAUT_SYMBOL]
+                chart_symbols.extend(str(item["symbol"]).upper() for item in ordered
+                                     if str(item["symbol"]).upper() not in {btc_symbol.upper(), XAUT_SYMBOL})
+                for chart_symbol in dict.fromkeys(chart_symbols):
+                    direction = signal_by_symbol.get(chart_symbol.upper())
+                    try:
+                        safe_name = chart_symbol.replace("/", "_").replace(":", "_")
+                        path = create_composite_symbol_chart(
+                            chart_symbol, chart_dir, f"{safe_name}_five_panel.png", direction)
+                        caption = (f"{chart_symbol} | 1h Price + 15m SMC | 1h RSI | 1h/15m/5m Impulse MACD"
+                                   + (f" | {direction}" if direction in ("BUY", "SELL") else ""))
+                        images.append((path, caption))
+                    except Exception as exc:
+                        # A failed chart for one symbol never suppresses other assets/signals.
+                        LOG.warning("Five-panel chart skipped for %s; continuing report: %s",
+                                    chart_symbol, exc)
+                # SMC chart overlays are informational; Telegram delivery is independent.
+                delivered = send_telegram_report_with_images(message, images)
+        except Exception as exc:
+            LOG.exception("Scanner 7.97 report/chart pipeline failed: %s", exc)
+            delivered = False
 
     if delivered:
         sent_at_ms = int(time.time() * 1000)
