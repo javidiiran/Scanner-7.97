@@ -3644,7 +3644,10 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
             for item in final_signals:
                 direction = str(item.get("direction", "")).upper()
                 if _btc_4h_technical_rating_blocks_signal(direction, btc_4h_technical_rating):
-                    _record_funnel_count(stage_counts, "btc_technical_rating_4h_rejected", market_types.get(symbol, "FUTURES"))
+                    _record_funnel_count(
+                        stage_counts, "btc_technical_rating_4h_rejected",
+                        market_types.get(str(item.get("symbol", "")).upper(), "FUTURES"),
+                    )
                     LOG.info("Final signal rejected by BTC 4h Technical Rating: %s %s BTC_4H=%s",
                              item.get("symbol"), direction, btc_4h_technical_rating)
                     continue
