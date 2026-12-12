@@ -466,7 +466,8 @@ def run_session() -> int:
                 market_changed_during_cycle = False
                 manual_report_queued_during_cycle = False
                 while child.poll() is None:
-                    if _manual_report_interrupt_requested(control, manual_report):
+                    if (not manual_report_queued_during_cycle
+                            and _manual_report_interrupt_requested(control, manual_report)):
                         manual_report_queued_during_cycle = True
                         LOG.warning(
                             "Manual report requested during an active scan; interrupting this cycle "
