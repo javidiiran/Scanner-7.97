@@ -993,7 +993,7 @@ def _build_alert_message(
     ratings_by_symbol: Optional[dict[str, list[str]]] = None,
     report_number: int = 1,
 ) -> str:
-    """Build an independent SMC event report; BTC is informational, not an authorization gate."""
+    """Build a BTC-triggered SMC report with recent other-symbol events as secondary sections."""
     ratings_by_symbol = ratings_by_symbol or {}
     digits = str(report_number).translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))
     primary = btc_event
@@ -1006,7 +1006,7 @@ def _build_alert_message(
         f"📦 SCANNER 7.97 | گزارش مستقل SMC شماره {digits}",
         "SMC ORDER-BLOCK BREAKOUT",
         "فقط کندل‌های بسته‌شده ۱۵ دقیقه‌ای",
-        "محرک گزارش: شکست معتبر SMC در هر نماد؛ مستقل از سیگنال BTC و موتور 7.97",
+        "محرک گزارش: شکست معتبر باکس بیت‌کوین؛ آلت‌کوین‌ها فقط بخش‌های تکمیلی هستند",
         "",
         f"{marker} {primary['direction']} | {primary['symbol']}",
         f"نوع باکس: {box_kind} | رنگ: {box_color}",
@@ -1051,7 +1051,7 @@ def _build_alert_message(
         "",
         "فهرست شامل تمام نمادهای دارای رویداد جدید است؛ محدودیت تعداد برای متن گزارش وجود ندارد.",
         "تکنیکال ریت صرفاً اطلاعاتی است و هیچ نقشی در تأیید یا رد شکست SMC ندارد.",
-        "این گزارش مستقل است و صدور یا عدم صدور سیگنال BTC در موتور 7.97 را تغییر نمی‌دهد.",
+        "گزارش فقط با شکست BTC صادر می‌شود؛ رویدادهای آلت‌کوین به‌تنهایی محرک گزارش نیستند و این گزارش مستقل از موتور سیگنال 7.97 است.",
     ])
     return "\n".join(lines).strip()
 
@@ -1142,29 +1142,32 @@ def _run_btc_smc_breakout_engine(
                 failures += 1
                 LOG.warning("Independent SMC scan skipped %s: %s", symbol, exc)
 
-    if not events:
+    # BTC is the mandatory SMC report trigger. Altcoin breakouts alone,
+    # including RIVER, must never create or replace a BTC-led report.
+    btc_event = next((event for event in events if event["symbol"] == BTC_SYMBOL), None)
+    if btc_event is None:
         LOG.info(
-            "Independent SMC cycle completed: %d symbols checked, %d errors, no new breakouts",
-            len(symbols) - failures, failures,
+            "SMC report suppressed: BTC has no new valid box breakout in the latest "
+            "three closed 15m candles; %d other-symbol events were observed",
+            len(events),
         )
         return False
 
     _attach_market_changes(events)
-    # Keep BTC first when it has a new event; otherwise rank all new events by
-    # absolute 24h movement. BUY and SELL events are both eligible.
+    # BTC is always primary; other symbols remain independent secondary events.
     events.sort(key=lambda item: (
         item["symbol"] != BTC_SYMBOL,
         item.get("change24h") is None,
         -abs(item["change24h"]) if item.get("change24h") is not None else 0.0,
         item["symbol"],
     ))
-    primary_event = events[0]
-    other_events = events[1:]
+    primary_event = btc_event
+    other_events = [event for event in events if event["symbol"] != BTC_SYMBOL]
 
     LOG.info(
-        "Independent SMC scan completed: %d/%d symbols checked; %d errors; %d new events "
-        "(BTC is not an authorization gate)",
-        len(symbols) - failures, len(symbols), failures, len(events),
+        "BTC-triggered SMC scan completed: %d/%d symbols checked; %d errors; "
+        "BTC breakout confirmed; %d secondary symbol events",
+        len(symbols) - failures, len(symbols), failures, len(other_events),
     )
 
     # The text report contains every new event. The first six also receive charts.
@@ -1278,11 +1281,11 @@ def run_smc_breakout_engine(
     save_state: Callable[[dict], None],
     state_lock,
 ) -> bool:
-    """Run the BTC-triggered market SMC engine; return True only after report delivery."""
+    """Run the BTC-triggered SMC report engine; return True only after report delivery."""
     try:
         return bool(_run_btc_smc_breakout_engine(state, save_state, state_lock))
     except Exception:
-        LOG.exception("BTC SMC engine failed")
+        LOG.exception("BTC-triggered SMC engine failed")
         return False
 
 
