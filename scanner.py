@@ -3474,8 +3474,8 @@ def run(manual_report: bool = False) -> int:
         scanner_state["signal_cooldowns_until"] = cooldowns
         scanner_state["pending_sqzmom15"] = pending15
         scanner_state["pending_rsi_fatigue"] = pending_rsi
-            scanner_state["pending_final_impulse1m"] = pending_final_1m
-            scanner_state["last_initial_sqzmom5_candle"] = last_initial
+        scanner_state["pending_final_impulse1m"] = pending_final_1m
+        scanner_state["last_initial_sqzmom5_candle"] = last_initial
         save_state(state)
         LOG.info("No final BUY/SELL signals after initial report; Telegram report suppressed.")
         return 0
@@ -3747,7 +3747,7 @@ def run(manual_report: bool = False) -> int:
         for item in ordered:
             symbol = str(item["symbol"]).upper()
             cooldowns[symbol] = sent_at_ms + SIGNAL_COOLDOWN_MS
-                    pending_final_1m.pop(symbol, None)
+            pending_final_1m.pop(symbol, None)
         scanner_state["daily_signal_history_date_tehran"] = today_tehran
         scanner_state["daily_signal_history"] = projected_history
         scanner_state["daily_signal_count_tehran_date"] = today_tehran
