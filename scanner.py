@@ -1436,7 +1436,7 @@ def _last_cycle_filter_report_text(scanner_state: dict[str, Any]) -> str:
             + " تهران"
         )
     lines.append("قاعده زنجیره: خروجی هر فیلتر، ورودی فیلتر بعدی است.")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def send_manual_daily_report() -> int:
