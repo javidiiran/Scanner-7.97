@@ -575,6 +575,16 @@ if __name__ == "__main__":
         assert _scanner_command(True, False)[-1] == "--manual-report"
         assert _scanner_command(True, True)[-1] == "--report-only"
         assert _scanner_command(False, False) == [sys.executable, "-u", str(SCANNER_PATH)]
+        manual_control = TelegramScanControl.__new__(TelegramScanControl)
+        manual_control.chat_id = "12345"
+        manual_control.manual_report_requested = threading.Event()
+        manual_control._handle_update({
+            "callback_query": {
+                "data": "scanner797_manual_report",
+                "message": {"chat": {"id": "12345"}},
+            }
+        })
+        assert manual_control.manual_report_requested.is_set()
         assert any(isinstance(value, str) and "23:50 Tehran daily report is due" in value for value in _queue_scheduled_daily_report.__code__.co_consts)
         assert "last_automatic_daily_report_date_tehran" in _mark_daily_report_sent.__code__.co_consts
         # The 23:50 Tehran exception must queue a report-only request exactly

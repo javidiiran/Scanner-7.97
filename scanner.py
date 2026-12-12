@@ -1414,10 +1414,24 @@ def _last_cycle_filter_report_text(scanner_state: dict[str, Any]) -> str:
         f"Spot نمادهای اسکن‌شده: {spot}",
         f"Futures نمادهای اسکن‌شده: {futures}",
     ]
+    validation = stats.get("filter_flow_validation", {})
+    if isinstance(validation, dict) and validation.get("status"):
+        lines.extend(["", f"اعتبارسنجی زنجیره فیلترها: {validation.get('status')}"])
+        for problem in validation.get("errors", [])[:12]:
+            lines.append(f"⚠ {problem}")
+
     market_flows = stats.get("filter_flow_by_market", {})
     if isinstance(market_flows, dict) and market_flows:
+        by_market = stats.get("by_market", {}) or {}
         for market, title in (("SPOT", "🟦 SPOT"), ("FUTURES", "🟨 FUTURES")):
-            lines.extend(["", title, "فیلتر | ورودی | ردشده | خروجی"])
+            market_stats = by_market.get(market, {}) or {}
+            lines.extend([
+                "",
+                title,
+                f"نمادهای ورودی بازار: {int(market_stats.get('symbols_scanned', 0) or 0)} | "
+                f"خطای داده: {int(market_stats.get('data_errors', 0) or 0)}",
+                "فیلتر | ورودی | ردشده | خروجی",
+            ])
             flow = market_flows.get(market, [])
             if not isinstance(flow, list):
                 flow = []
@@ -1435,12 +1449,12 @@ def _last_cycle_filter_report_text(scanner_state: dict[str, Any]) -> str:
         lines.extend([
             "",
             "منشأ ورودی صف ۱ دقیقه‌ای:",
-            f"Spot تازه: {int((stats.get('by_market', {}).get('SPOT', {}) or {}).get('final1m_fresh_input', 0) or 0)} | "
-            f"انتقالی: {int((stats.get('by_market', {}).get('SPOT', {}) or {}).get('final1m_carryover_input', 0) or 0)}",
-            f"Futures تازه: {int((stats.get('by_market', {}).get('FUTURES', {}) or {}).get('final1m_fresh_input', 0) or 0)} | "
-            f"انتقالی: {int((stats.get('by_market', {}).get('FUTURES', {}) or {}).get('final1m_carryover_input', 0) or 0)}",
+            f"Spot تازه: {int((by_market.get('SPOT', {}) or {}).get('final1m_fresh_input', 0) or 0)} | "
+            f"انتقالی: {int((by_market.get('SPOT', {}) or {}).get('final1m_carryover_input', 0) or 0)}",
+            f"Futures تازه: {int((by_market.get('FUTURES', {}) or {}).get('final1m_fresh_input', 0) or 0)} | "
+            f"انتقالی: {int((by_market.get('FUTURES', {}) or {}).get('final1m_carryover_input', 0) or 0)}",
             "ورودی صف ۱ دقیقه‌ای شامل نامزدهای چرخه جاری و موارد انتقال‌یافته از چرخه قبل است؛ "
-            "بنابراین الزاماً برابر خروجی MACD پنج‌دقیقه‌ای همین چرخه نیست.",
+            "به همین دلیل ورودی کل این مرحله می‌تواند از خروجی فیلتر قبلی بیشتر باشد.",
         ])
     else:
         lines.extend(["", "فیلتر | ورودی | ردشده | خروجی"])
@@ -1461,7 +1475,7 @@ def _last_cycle_filter_report_text(scanner_state: dict[str, Any]) -> str:
               .astimezone(REPORT_TIMEZONE).strftime("%Y-%m-%d %H:%M:%S")
             + " تهران",
         ])
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def send_manual_daily_report() -> int:
@@ -3051,12 +3065,13 @@ def _sequential_filter_flow(stage_counts: dict[str, Any], market_type: str | Non
 
 def _validate_filter_funnel(
     flow: list[tuple[str, int, int, int, int]],
+    stage_counts: dict[str, Any] | None = None,
     *,
     include_async_stages: bool = True,
 ) -> list[str]:
-    """Check synchronous conservation and adjacent-stage handoff without guessing counts."""
+    """Validate conservation and exact handoff for every stage in the real funnel."""
     problems: list[str] = []
-    synchronous_count = 10
+    synchronous_count = min(10, len(flow))
     for index, row in enumerate(flow[:synchronous_count]):
         label, entered, rejected, passed, waiting = row
         if entered != rejected + passed + waiting:
@@ -3067,18 +3082,40 @@ def _validate_filter_funnel(
             problems.append(
                 f"{label}: input {entered} != previous output {flow[index - 1][3]}"
             )
-    if include_async_stages and len(flow) >= 13:
-        label, entered, rejected, passed, waiting = flow[10]
-        if entered != rejected + passed + waiting:
+    if include_async_stages:
+        if len(flow) < 13:
+            problems.append(f"Expected 13 funnel stages; received {len(flow)}")
+        else:
+            for index in (10, 11, 12):
+                label, entered, rejected, passed, waiting = flow[index]
+                if entered != rejected + passed + waiting:
+                    problems.append(
+                        f"{label}: input {entered} != rejected {rejected} + passed {passed} + waiting {waiting}"
+                    )
+                if index > 10 and entered != flow[index - 1][3]:
+                    problems.append(
+                        f"{label}: input {entered} != previous output {flow[index - 1][3]}"
+                    )
+            if stage_counts is not None:
+                fresh = int(stage_counts.get("final1m_fresh_input", 0) or 0)
+                carryover = int(stage_counts.get("final1m_carryover_input", 0) or 0)
+                if fresh != flow[9][3]:
+                    problems.append(
+                        f"1m fresh input {fresh} != MACD 5m slope output {flow[9][3]}"
+                    )
+                if flow[10][1] != fresh + carryover:
+                    problems.append(
+                        f"1m total input {flow[10][1]} != fresh {fresh} + carry-over {carryover}"
+                    )
+    if stage_counts is not None and "symbols_scanned" in stage_counts:
+        scanned = int(stage_counts.get("symbols_scanned", 0) or 0)
+        data_errors = int(stage_counts.get("data_errors", 0) or 0)
+        expected_valid = max(0, scanned - data_errors)
+        actual_first_input = flow[0][1] if flow else 0
+        if actual_first_input != expected_valid:
             problems.append(
-                f"{label}: input {entered} != rejected {rejected} + confirmed {passed} + waiting {waiting}"
+                f"First filter input {actual_first_input} != scanned {scanned} - data errors {data_errors}"
             )
-        for index in (11, 12):
-            label, entered, rejected, passed, waiting = flow[index]
-            if entered != rejected + passed + waiting:
-                problems.append(
-                    f"{label}: input {entered} != rejected {rejected} + passed {passed} + waiting {waiting}"
-                )
     return problems
 
 
@@ -3724,6 +3761,15 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
     )
     stage_counts["data_errors"] = errors
     stage_counts["final_signals"] = len(final_signals)
+    for market in ("SPOT", "FUTURES"):
+        market_symbols = [symbol for symbol in symbols if market_types.get(symbol) == market]
+        market_errors = sum(
+            1 for symbol in market_symbols
+            if bundles.get(symbol, {}).get("reason") != "ok"
+        )
+        market_bucket = stage_counts["by_market"].setdefault(market, {})
+        market_bucket["symbols_scanned"] = len(market_symbols)
+        market_bucket["data_errors"] = market_errors
     stage_counts["filter_flow"] = [
         {"stage": label, "input": entered, "rejected": rejected,
          "passed": passed, "waiting": waiting}
@@ -3738,16 +3784,27 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
         ]
         for market in ("SPOT", "FUTURES")
     }
+    validation_errors: list[str] = []
+    market_validation: dict[str, list[str]] = {}
     for market in ("SPOT", "FUTURES"):
+        market_bucket = stage_counts["by_market"].get(market, {})
         market_flow = _sequential_filter_flow(stage_counts, market)
-        funnel_problems = _validate_filter_funnel(market_flow)
-        if funnel_problems:
-            LOG.error("Filter funnel reconciliation failed for %s: %s",
-                      market, " | ".join(funnel_problems))
-    aggregate_problems = _validate_filter_funnel(_sequential_filter_flow(stage_counts))
-    if aggregate_problems:
-        LOG.error("Aggregate filter funnel reconciliation failed: %s",
-                  " | ".join(aggregate_problems))
+        problems = _validate_filter_funnel(market_flow, market_bucket)
+        market_validation[market] = problems
+        validation_errors.extend(f"{market}: {problem}" for problem in problems)
+    aggregate_problems = _validate_filter_funnel(
+        _sequential_filter_flow(stage_counts), stage_counts
+    )
+    validation_errors.extend(f"TOTAL: {problem}" for problem in aggregate_problems)
+    stage_counts["filter_flow_validation"] = {
+        "status": "PASS" if not validation_errors else "FAIL",
+        "errors": validation_errors,
+        "by_market": market_validation,
+    }
+    if validation_errors:
+        LOG.error("Filter funnel reconciliation FAILED: %s", " | ".join(validation_errors))
+    else:
+        LOG.info("Filter funnel reconciliation PASSED for Spot, Futures and total scan.")
     scanner_state["last_cycle_filter_rejections"] = dict(stage_counts)
     scanner_state["last_cycle_filter_rejections_at_ms"] = now_ms
     LOG.info("Signal pipeline this cycle: %s", stage_counts)
@@ -4031,13 +4088,15 @@ def _self_test() -> None:
         ("macd_5m_slope", 1, 0, 1),
     ]
     for key, entered, rejected, passed in flow_fixture:
-        flow_test_counts[key+"_input"] = entered
-        flow_test_counts[key+"_rejected"] = rejected
-        flow_test_counts[key+"_passed"] = passed
+        flow_test_counts[key + "_input"] = entered
+        flow_test_counts[key + "_rejected"] = rejected
+        flow_test_counts[key + "_passed"] = passed
     flow_test_counts.update({
-        "final1m_input": 2, "final1m_rejected": 0, "final1m_confirmed": 1,
-        "final1m_waiting": 1, "cooldown_input": 1, "cooldown_blocked": 0,
-        "cooldown_passed": 1, "btc_technical_rating_4h_input": 1,
+        "final1m_input": 2, "final1m_fresh_input": 1,
+        "final1m_carryover_input": 1, "final1m_rejected": 0,
+        "final1m_confirmed": 1, "final1m_waiting": 1,
+        "cooldown_input": 1, "cooldown_blocked": 0, "cooldown_passed": 1,
+        "btc_technical_rating_4h_input": 1,
         "btc_technical_rating_4h_rejected": 0,
         "btc_technical_rating_4h_unavailable": 0,
         "btc_technical_rating_4h_passed": 1,
@@ -4047,31 +4106,59 @@ def _self_test() -> None:
     flow_test_counts["exhaustion_rejected"] = 1
     flow_test = _sequential_filter_flow(flow_test_counts)
     assert flow_test[0] == ("Impulse MACD 1h", 20, 2, 18, 0)
-    # Market buckets must remain disjoint and preserve the same three real counters.
-    market_flow_test = {"by_market": {"SPOT": {}, "FUTURES": {}}}
-    _record_funnel_count(market_flow_test, "impulse_1h_input", "SPOT", 7)
-    _record_funnel_count(market_flow_test, "symbol_impulse_1h_rejected", "SPOT", 2)
-    _record_funnel_count(market_flow_test, "impulse_1h_passed", "SPOT", 5)
-    _record_funnel_count(market_flow_test, "impulse_1h_input", "FUTURES", 11)
-    _record_funnel_count(market_flow_test, "symbol_impulse_1h_rejected", "FUTURES", 4)
-    _record_funnel_count(market_flow_test, "impulse_1h_passed", "FUTURES", 7)
-    spot_first = _sequential_filter_flow(market_flow_test, "SPOT")[0]
-    futures_first = _sequential_filter_flow(market_flow_test, "FUTURES")[0]
-    assert spot_first == ("Impulse MACD 1h", 7, 2, 5, 0)
-    assert futures_first == ("Impulse MACD 1h", 11, 4, 7, 0)
-    assert spot_first[1] == spot_first[2] + spot_first[3]
-    assert futures_first[1] == futures_first[2] + futures_first[3]
-    assert _validate_filter_funnel([
-        ("f1", 7, 2, 5, 0), ("f2", 5, 1, 4, 0),
-    ], include_async_stages=False) == []
-    assert _validate_filter_funnel([
-        ("f1", 7, 2, 5, 0), ("f2", 6, 1, 5, 0),
-    ], include_async_stages=False)
-    for index in range(1, len(flow_fixture)):
-        assert flow_test[index][1] == flow_test[index-1][3]
     assert flow_test[6] == ("SQZMOM 5m", 7, 5, 2, 0)
-    for row in flow_test:
-        assert row[1] == row[2] + row[3] + row[4]
+    assert _validate_filter_funnel(flow_test, flow_test_counts) == []
+    for index in range(1, 10):
+        assert flow_test[index][1] == flow_test[index - 1][3]
+    assert flow_test[10][1] == flow_test[10][2] + flow_test[10][3] + flow_test[10][4]
+    assert flow_test[11][1] == flow_test[10][3]
+    assert flow_test[12][1] == flow_test[11][3]
+
+    # Rejected candidates cannot be counted as the next filter's input.
+    broken_fixture = dict(flow_test_counts)
+    broken_fixture["crossover_input"] += 1
+    assert any("previous output" in problem
+               for problem in _validate_filter_funnel(
+                   _sequential_filter_flow(broken_fixture), broken_fixture))
+
+    # Spot and Futures are separate full funnels, not merged or estimated.
+    market_flow_test = {"by_market": {"SPOT": {}, "FUTURES": {}}}
+    for market, multiplier in (("SPOT", 1), ("FUTURES", 2)):
+        for key, value in flow_test_counts.items():
+            if isinstance(value, int) and value > 0:
+                _record_funnel_count(market_flow_test, key, market, value * multiplier)
+    spot_bucket = market_flow_test["by_market"]["SPOT"]
+    futures_bucket = market_flow_test["by_market"]["FUTURES"]
+    spot_flow = _sequential_filter_flow(market_flow_test, "SPOT")
+    futures_flow = _sequential_filter_flow(market_flow_test, "FUTURES")
+    assert spot_flow[0] == ("Impulse MACD 1h", 20, 2, 18, 0)
+    assert futures_flow[0] == ("Impulse MACD 1h", 40, 4, 36, 0)
+    assert _validate_filter_funnel(spot_flow, spot_bucket) == []
+    assert _validate_filter_funnel(futures_flow, futures_bucket) == []
+    broken_market = dict(spot_bucket)
+    broken_market["final1m_fresh_input"] += 1
+    assert _validate_filter_funnel(spot_flow, broken_market)
+
+    report_flows = {
+        market: [
+            {"stage": label, "input": entered, "rejected": rejected,
+             "passed": passed, "waiting": waiting}
+            for label, entered, rejected, passed, waiting in flow
+        ]
+        for market, flow in (("SPOT", spot_flow), ("FUTURES", futures_flow))
+    }
+    funnel_report = _last_cycle_filter_report_text({
+        "last_cycle_filter_rejections": {
+            "symbols_scanned": 60, "data_errors": 0,
+            "spot_symbols_scanned": 20, "futures_symbols_scanned": 40,
+            "by_market": market_flow_test["by_market"],
+            "filter_flow_by_market": report_flows,
+            "filter_flow_validation": {"status": "PASS", "errors": []},
+        }
+    })
+    assert "Impulse MACD 1h | 20 | 2 | 18" in funnel_report
+    assert "اعتبارسنجی زنجیره فیلترها: PASS" in funnel_report
+    assert "\\n" not in funnel_report and "\n" in funnel_report
     # Backfill examines the six latest closed candles available at activation,
     # including the latest closed candle rather than excluding it by trigger time.
     hist=[None,None,3.0,2.0,1.0,2.0,3.0,4.0,3.0,2.0,3.0]
