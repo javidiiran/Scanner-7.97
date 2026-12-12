@@ -46,6 +46,7 @@ jobs:
       - name: Test embedded Scanner 1 SMC gate
         run: python -u smc_runner.py --self-test
 
+# A push commit marked [manual-report] performs one full scan and sends the manual report.
   scan:
     if: ${{ github.event_name != 'push' || contains(github.event.head_commit.message, '[manual-report]') }}
     needs: validate
