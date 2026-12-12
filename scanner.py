@@ -2780,6 +2780,86 @@ def _market_phase_blocks_signal(phase: dict[str, Any], direction: str) -> bool:
     )
 
 
+def hourly_late_trend_flags(candles: list[Candle], direction: str) -> dict[str, bool]:
+    """Detect four independent 1h late-trend warnings using CLOSED candles only.
+
+    Momentum fade: three directionally aligned candle bodies shrink strictly,
+    with the latest body no more than half the first.
+    MACD compression: the signed MACD/Signal gap contracts on three bars and
+    the latest gap is <= 0.10 ATR(14).
+    Failed breakout: the latest bar pierces the prior 20-bar extreme but closes
+    back inside that range.
+    Weak-volume candle: volume falls on three bars, latest volume <=70% of the
+    first, and latest real body is <=25% of its full range.
+    """
+    flags = {
+        "momentum_deceleration": False,
+        "macd_gap_contraction": False,
+        "failed_breakout": False,
+        "weak_volume_candle": False,
+    }
+    if direction not in ("BUY", "SELL") or len(candles) < 35:
+        return flags
+
+    last3 = candles[-3:]
+    signed_bodies = [
+        (bar.close - bar.open) if direction == "BUY" else (bar.open - bar.close)
+        for bar in last3
+    ]
+    if (all(value > 0 for value in signed_bodies)
+            and signed_bodies[0] > signed_bodies[1] > signed_bodies[2]
+            and signed_bodies[2] <= 0.5 * signed_bodies[0]):
+        flags["momentum_deceleration"] = True
+
+    closes = [float(bar.close) for bar in candles]
+    fast, slow = ema(closes, 12), ema(closes, 26)
+    macd = [float(a) - float(b) for a, b in zip(fast, slow)]
+    signal = ema(macd, 9)
+    atr = atr_values(candles, 14)[-1]
+    if atr is not None and float(atr) > 0 and all(value is not None for value in signal[-3:]):
+        signed_gaps = [
+            ((macd[i] - float(signal[i])) if direction == "BUY"
+             else (float(signal[i]) - macd[i]))
+            for i in range(len(candles) - 3, len(candles))
+        ]
+        if (all(value > 0 for value in signed_gaps)
+                and signed_gaps[0] > signed_gaps[1] > signed_gaps[2]
+                and signed_gaps[2] <= 0.10 * float(atr)):
+            flags["macd_gap_contraction"] = True
+
+    previous_20 = candles[-21:-1]
+    if len(previous_20) == 20:
+        if direction == "BUY":
+            prior_extreme = max(bar.high for bar in previous_20)
+            flags["failed_breakout"] = (
+                candles[-1].high > prior_extreme and candles[-1].close < prior_extreme
+            )
+        else:
+            prior_extreme = min(bar.low for bar in previous_20)
+            flags["failed_breakout"] = (
+                candles[-1].low < prior_extreme and candles[-1].close > prior_extreme
+            )
+
+    volumes = [max(0.0, float(bar.volume)) for bar in last3]
+    latest_range = max(0.0, last3[-1].high - last3[-1].low)
+    latest_body = abs(last3[-1].close - last3[-1].open)
+    if (volumes[0] > 0 and volumes[0] > volumes[1] > volumes[2]
+            and volumes[2] <= 0.70 * volumes[0]
+            and latest_range > 0 and latest_body <= 0.25 * latest_range):
+        flags["weak_volume_candle"] = True
+    return flags
+
+
+def hourly_late_trend_blocks_signal(candles: list[Candle], direction: str) -> bool:
+    """Reject a failed breakout immediately, or two simultaneous late-trend warnings."""
+    flags = hourly_late_trend_flags(candles, direction)
+    return flags["failed_breakout"] or sum(
+        flags[name] for name in (
+            "momentum_deceleration", "macd_gap_contraction", "weak_volume_candle"
+        )
+    ) >= 2
+
+
 def hourly_trend_exhaustion_blocks_signal(candles: list[Candle], direction: str) -> bool:
     """Block only a signal that continues the same 1H trend after it is classified as exhausted.
 
@@ -3150,6 +3230,7 @@ def run(manual_report: bool = False) -> int:
     stage_counts = {
         "symbol_impulse_1h_rejected": 0, "symbol_macd_1h_crossover_rejected": 0,
         "btc_macd_1h_rejected": 0, "hourly_exhaustion_rejected": 0,
+        "hourly_late_trend_rejected": 0,
         "exhaustion_rejected": 0, "sqzmom15_confirmed": 0, "sqzmom15_rejected": 0,
         "sqzmom5_events": 0, "sqzmom5_rejected": 0, "adx_rejected": 0,
         "rsi_rejected": 0, "macd_5m_slope_rejected": 0,
@@ -3200,6 +3281,11 @@ def run(manual_report: bool = False) -> int:
         phase = analyze_hourly_market_phase(c1h)
         if hourly_trend_exhaustion_blocks_signal(c1h, direction):
             stage_counts["hourly_exhaustion_rejected"] += 1
+            continue
+        if hourly_late_trend_blocks_signal(c1h, direction):
+            stage_counts["hourly_late_trend_rejected"] += 1
+            LOG.info("1h late-trend warning filter rejected: %s %s flags=%s",
+                     symbol, direction, hourly_late_trend_flags(c1h, direction))
             continue
         if exhaustion_blocks_signal(c15, direction):
             stage_counts["exhaustion_rejected"] += 1
@@ -3645,6 +3731,7 @@ def run(manual_report: bool = False) -> int:
             ("symbol_macd_1h_crossover_rejected", "ردشده به‌علت نبود تقاطع هم‌جهت MACD یک‌ساعته در پنجره پنج‌کندلی"),
             ("btc_macd_1h_rejected", "ردشده به‌علت ناهم‌جهتی شیب MACD یک‌ساعته بیت‌کوین"),
             ("hourly_exhaustion_rejected", "ردشده در فیلتر فرسودگی روند یک‌ساعته"),
+            ("hourly_late_trend_rejected", "ردشده در افت شتاب/فشردگی MACD/شکست ناموفق/ضعف حجم یک‌ساعته"),
             ("exhaustion_rejected", "ردشده در فیلتر فرسودگی روند پانزده‌دقیقه"),
             ("sqzmom15_confirmed", "عبورکرده از رنگ و شیب SQZMOM پانزده‌دقیقه"),
             ("sqzmom15_rejected", "ردشده در رنگ یا شیب SQZMOM پانزده‌دقیقه"),
@@ -3966,6 +4053,18 @@ def _self_test() -> None:
     assert not _btc_4h_technical_rating_blocks_signal("SELL", "NEUTRAL")
     assert _btc_4h_technical_rating_blocks_signal("BUY", "N/A")
     assert _btc_4h_technical_rating_blocks_signal("SELL", "N/A")
+
+    late_trend_test = [
+        Candle(i * INTERVAL_1H_MS, 100.0, 101.0, 99.0, 100.0, 100.0)
+        for i in range(35)
+    ]
+    late_trend_test[-1] = Candle(
+        late_trend_test[-1].time, 100.0, 102.0, 99.0, 100.5, 50.0
+    )
+    late_flags = hourly_late_trend_flags(late_trend_test, "BUY")
+    assert late_flags["failed_breakout"]
+    assert hourly_late_trend_blocks_signal(late_trend_test, "BUY")
+    assert not hourly_late_trend_blocks_signal(late_trend_test[:20], "BUY")
 
     # The standard 1h MACD opportunity window counts five FULL closed bars
     # after the crossover candle; age 0 and age 6 are both invalid.
