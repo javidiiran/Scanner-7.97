@@ -3994,6 +3994,20 @@ def _self_test() -> None:
     flow_test_counts["exhaustion_rejected"] = 1
     flow_test = _sequential_filter_flow(flow_test_counts)
     assert flow_test[0] == ("Impulse MACD 1h", 20, 2, 18, 0)
+    # Market buckets must remain disjoint and preserve the same three real counters.
+    market_flow_test = {"by_market": {"SPOT": {}, "FUTURES": {}}}
+    _record_funnel_count(market_flow_test, "impulse_1h_input", "SPOT", 7)
+    _record_funnel_count(market_flow_test, "symbol_impulse_1h_rejected", "SPOT", 2)
+    _record_funnel_count(market_flow_test, "impulse_1h_passed", "SPOT", 5)
+    _record_funnel_count(market_flow_test, "impulse_1h_input", "FUTURES", 11)
+    _record_funnel_count(market_flow_test, "symbol_impulse_1h_rejected", "FUTURES", 4)
+    _record_funnel_count(market_flow_test, "impulse_1h_passed", "FUTURES", 7)
+    spot_first = _sequential_filter_flow(market_flow_test, "SPOT")[0]
+    futures_first = _sequential_filter_flow(market_flow_test, "FUTURES")[0]
+    assert spot_first == ("Impulse MACD 1h", 7, 2, 5, 0)
+    assert futures_first == ("Impulse MACD 1h", 11, 4, 7, 0)
+    assert spot_first[1] == spot_first[2] + spot_first[3]
+    assert futures_first[1] == futures_first[2] + futures_first[3]
     for index in range(1, len(flow_fixture)):
         assert flow_test[index][1] == flow_test[index-1][3]
     assert flow_test[6] == ("SQZMOM 5m", 7, 5, 2, 0)
