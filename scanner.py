@@ -2961,11 +2961,7 @@ def _downstream_filters(bundle: dict[str, Any], direction: str,
     if _adx_gate_blocks_signal(a5s, a15s, phase):
         metrics["adx_blocked"] = True
         return False, metrics
-    # Filter 3: BTC standard MACD main-line direction on 1h must align.
-    # This is a slope-direction check, not a crossover/recross requirement.
-    if btc_macd_1h_direction != direction:
-        metrics["btc_macd_1h_blocked"] = True
-        return False, metrics
+    # BTC 1h MACD direction alignment is intentionally not a signal gate.
     if exhaustion_blocks_signal(c15, direction):
         metrics["exhaustion_blocked"] = True
         return False, metrics
