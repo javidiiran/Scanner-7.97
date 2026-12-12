@@ -3866,7 +3866,7 @@ def run(manual_report: bool = False) -> int:
 # Small self-tests: run with `python scanner.py --self-test`.
 # ---------------------------------------------------------------------------
 def _self_test() -> None:
-    global STATE_PATH, SMC_GATE_PATH
+    global STATE_PATH, SMC_GATE_PATH, MANUAL_GATE_PATH
     original_gate_path = SMC_GATE_PATH
     try:
         with tempfile.TemporaryDirectory() as directory:
@@ -4341,10 +4341,11 @@ def _self_test() -> None:
         globals()["save_state"] = original_save_state
     # SMC first-filter entry is one hour; already-authorized candidates may
     # complete only until 30 minutes after that hour, never beyond 90 minutes.
-    original_gate_path = SMC_GATE_PATH
+    original_gate_path, original_manual_gate_path = SMC_GATE_PATH, MANUAL_GATE_PATH
     try:
         with tempfile.TemporaryDirectory() as directory:
             SMC_GATE_PATH = Path(directory) / "smc_state.json"
+            MANUAL_GATE_PATH = Path(directory) / "manual_gate.json"
             SMC_GATE_PATH.write_text(json.dumps({"smc":{
                 "last_reported_direction":"BUY",
                 "scanner797_last_triggered_ms":1000,
@@ -4361,8 +4362,29 @@ def _self_test() -> None:
             assert _load_smc_gate(5400999)["active"]
             assert not _load_smc_gate(5401000)["active"]
             assert grace_gate["report_number_tehran"] == 2
+
+            MANUAL_GATE_PATH.write_text(json.dumps({
+                "direction":"SELL", "triggered_at_ms":2000,
+                "active_until_ms":3602000, "based_on_report_id":"2026-12-11-2",
+            }), encoding="utf-8")
+            manual_gate = _load_smc_gate(2500)
+            assert manual_gate["source"] == "manual"
+            assert manual_gate["direction"] == "SELL"
+            assert manual_gate["triggered_at_ms"] == 2000
+
+            # A newer BTC SMC report overrides the manual authorization.
+            SMC_GATE_PATH.write_text(json.dumps({"smc":{
+                "last_reported_direction":"BUY",
+                "scanner797_last_triggered_ms":3000,
+                "scanner797_active_until_ms":3603000,
+                "scanner797_report_id":"2026-12-11-3",
+            }}), encoding="utf-8")
+            replacement_gate = _load_smc_gate(3500)
+            assert replacement_gate["source"] == "smc"
+            assert replacement_gate["direction"] == "BUY"
+            assert replacement_gate["triggered_at_ms"] == 3000
     finally:
-        SMC_GATE_PATH = original_gate_path
+        SMC_GATE_PATH, MANUAL_GATE_PATH = original_gate_path, original_manual_gate_path
 
     print("Scanner 7.97 self-tests: OK")
 
