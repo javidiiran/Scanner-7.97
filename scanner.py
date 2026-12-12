@@ -3916,6 +3916,30 @@ def run(manual_report: bool = False) -> int:
 # ---------------------------------------------------------------------------
 def _self_test() -> None:
     global STATE_PATH
+    flow_test = _sequential_filter_flow({
+        "symbol_impulse_1h_rejected": 2,
+        "symbol_macd_crossover_windows_rejected": 3,
+        "btc_macd_1h_rejected": 4,
+        "hourly_exhaustion_rejected": 1,
+        "hourly_late_trend_rejected": 2,
+        "exhaustion_rejected": 1,
+        "sqzmom5_rejected": 5,
+        "sqzmom5_events": 2,
+        "adx_rejected": 1,
+        "rsi_rejected": 0,
+        "macd_5m_slope_rejected": 0,
+        "final1m_confirmed": 1,
+        "final1m_waiting": 1,
+        "cooldown_blocked": 0,
+        "btc_technical_rating_4h_rejected": 0,
+        "btc_technical_rating_4h_unavailable": 0,
+    }, 20, 2, 1, 1, 1)
+    assert flow_test[0] == ("Impulse MACD 1h", 20, 2, 18, 0)
+    assert flow_test[1][1] == flow_test[0][3]
+    assert flow_test[6] == ("SQZMOM 5m", 7, 5, 2, 0)
+    assert flow_test[7][1] == flow_test[6][3]
+    assert flow_test[8][1] == flow_test[7][3]
+    assert flow_test[9][1] == flow_test[8][3]
     # Backfill examines the six latest closed candles available at activation,
     # including the latest closed candle rather than excluding it by trigger time.
     hist=[None,None,3.0,2.0,1.0,2.0,3.0,4.0,3.0,2.0,3.0]
