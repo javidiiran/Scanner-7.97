@@ -379,7 +379,7 @@ def run_session() -> int:
             smc_env=os.environ.copy()
             smc_env["SMC_STATE_PATH"]=str(SMC_GATE_PATH)
             smc_child=subprocess.Popen([sys.executable,"-u",str(SMC_RUNNER_PATH)],env=smc_env)
-            LOG.warning("Independent BTC SMC engine running (PID=%s).",smc_child.pid)
+            LOG.warning("Independent all-symbol SMC engine running (PID=%s).",smc_child.pid)
 
     def supervise_smc_child() -> None:
         while not smc_watchdog_stop.wait(5):
@@ -412,7 +412,7 @@ def run_session() -> int:
             smc_watchdog_thread.start()
             LOG.warning("Independent BTC SMC engine supervised; Telegram STOP affects 7.97 only.")
         else:
-            LOG.error("Independent BTC SMC runner is missing; Scanner 7.97 will continue without SMC reports.")
+            LOG.error("Independent SMC runner is missing; Scanner 7.97 will continue without SMC reports.")
         while time.monotonic() < deadline and not session_stop.is_set():
             if control and not control.wait_until_enabled(deadline):
                 break
