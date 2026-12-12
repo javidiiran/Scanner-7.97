@@ -590,7 +590,8 @@ if __name__ == "__main__":
         assert "_read_smc_gate" not in run_session.__code__.co_names
         assert "smc_gate_changed_during_cycle" not in run_session.__code__.co_varnames
         assert "ensure_smc_child" in run_session.__code__.co_cellvars
-        assert "SMC_RUNNER_PATH.is_file()" in run_session.__code__.co_consts
+        assert "SMC_RUNNER_PATH" in run_session.__code__.co_names
+        assert "is_file" in run_session.__code__.co_names
         assert "scanner797_manual_scan_hour" not in TelegramScanControl._handle_update.__code__.co_consts
         assert "scanner797_manual_scan_hour" not in TelegramScanControl.send_panel.__code__.co_consts
         assert "scanner797_clear_daily_signals" in TelegramScanControl._handle_update.__code__.co_consts
