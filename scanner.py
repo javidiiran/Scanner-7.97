@@ -1398,64 +1398,45 @@ def _clear_reported_daily_signals(report_date: str, reported_keys: set[tuple[str
 
 
 def _last_cycle_filter_report_text(scanner_state: dict[str, Any]) -> str:
-    """Render the persisted last-cycle funnel without starting a new market scan."""
+    """Render one row per filter with input, rejected and output counts."""
     stats = scanner_state.get("last_cycle_filter_rejections", {})
     if not isinstance(stats, dict) or not stats:
-        return "📊 آمار فیلترها: هنوز چرخه کامل اسکن برای ثبت آمار وجود ندارد."
+        return "📊 جدول فیلترها: هنوز چرخه کامل اسکن برای ثبت آمار وجود ندارد."
 
-    labels = (
-        ("symbols_scanned", "مجموع نمادهای بررسی‌شده"),
-        ("spot_symbols_scanned", "نمادهای بازار Spot"),
-        ("futures_symbols_scanned", "نمادهای بازار Futures"),
-        ("data_errors", "خطای دریافت داده / نمادهای ردشده به‌علت داده"),
-        ("symbol_impulse_1h_rejected", "ردشده به‌علت نبود جهت معتبر Impulse MACD یک‌ساعته خود ارز"),
-        ("symbol_macd_crossover_windows_rejected", "ردشده به‌علت برقرار نبودن هیچ‌یک از دو پنجره مستقل تقاطع MACD یک‌ساعته پنج‌کندلی یا پانزده‌دقیقه ده‌کندلی"),
-        ("btc_macd_1h_rejected", "ردشده به‌علت ناهم‌جهتی شیب MACD یک‌ساعته بیت‌کوین"),
-        ("hourly_exhaustion_rejected", "ردشده در فیلتر فرسودگی روند یک‌ساعته"),
-        ("hourly_late_trend_rejected", "ردشده در فیلتر افت شتاب/ضعف روند یک‌ساعته"),
-        ("exhaustion_rejected", "ردشده در فیلتر فرسودگی روند پانزده‌دقیقه"),
-        ("sqzmom5_events", "دارای چرخش تازه SQZMOM پنج‌دقیقه"),
-        ("sqzmom5_rejected", "ردشده در چرخش تازه SQZMOM پنج‌دقیقه"),
-        ("adx_rejected", "ردشده در ADX پنج و پانزده‌دقیقه"),
-        ("rsi_rejected", "حذف‌شده به‌علت RSI یک‌ساعته"),
-        ("macd_5m_slope_rejected", "ردشده به‌علت شیب ناهم‌جهت خط اصلی MACD پنج‌دقیقه"),
-        ("macd_5m_slope_confirmed", "تأییدشده با شیب هم‌جهت خط اصلی MACD پنج‌دقیقه"),
-        ("cooldown_blocked", "مسدودشده با محدودیت ۶۰ دقیقه‌ای"),
-        ("final1m_waiting", "در انتظار شیب هم‌جهت خط اصلی Impulse MACD یک‌دقیقه"),
-        ("final1m_confirmed", "تأییدشده با دو مقدار معتبر از پنج کندل بستهٔ اخیر یک‌دقیقه"),
-        ("btc_technical_rating_4h_rejected", "ردشده به‌علت مخالفت Technical Rating چهار‌ساعته بیت‌کوین"),
-        ("btc_technical_rating_4h_unavailable", "ردشده به‌علت نبود داده معتبر Technical Rating چهار‌ساعته بیت‌کوین"),
-        ("pending_15m", "در صف انتظار پانزده‌دقیقه"),
-        ("pending_final1m", "در صف انتظار تأیید نهایی یک‌دقیقه"),
-    )
-    lines = ["📊 آمار کامل فیلترهای آخرین چرخه اسکن"]
-    for key, label in labels:
-        lines.append(f"{label}: {int(stats.get(key, 0) or 0)}")
+    total = int(stats.get("symbols_scanned", 0) or 0)
+    errors = int(stats.get("data_errors", 0) or 0)
+    spot = int(stats.get("spot_symbols_scanned", 0) or 0)
+    futures = int(stats.get("futures_symbols_scanned", 0) or 0)
+    lines = [
+        "📊 جدول کامل فیلترهای آخرین چرخه",
+        "فیلتر | ورودی | ردشده | خروجی",
+        f"کل نمادها | {total} | — | {total}",
+        f"Spot (آمار بازار) | {spot} | — | {spot}",
+        f"Futures (آمار بازار) | {futures} | — | {futures}",
+        f"دریافت/اعتبار داده | {total} | {errors} | {max(0, total-errors)}",
+    ]
     flow = stats.get("filter_flow", [])
-    if isinstance(flow, list) and flow:
-        lines.append("")
-        lines.append("🔗 زنجیره واقعی فیلترها | ورودی هر مرحله = خروجی مرحله قبل")
-        for stage in flow:
-            if not isinstance(stage, dict):
+    if isinstance(flow, list):
+        for row in flow:
+            if not isinstance(row, dict):
                 continue
             lines.append(
-                f"{stage.get('stage', 'فیلتر')}: "
-                f"ورودی {int(stage.get('input', 0) or 0)} | "
-                f"رد {int(stage.get('rejected', 0) or 0)} | "
-                f"خروجی {int(stage.get('passed', 0) or 0)} | "
-                f"انتظار {int(stage.get('waiting', 0) or 0)}"
+                f"{row.get('stage', 'فیلتر')} | "
+                f"{int(row.get('input', 0) or 0)} | "
+                f"{int(row.get('rejected', 0) or 0)} | "
+                f"{int(row.get('passed', 0) or 0)}"
             )
-    final_count = int(stats.get("final_signals", 0) or 0)
-    lines.append(f"سیگنال‌های نهایی چرخه: {final_count}")
+    lines.append(f"سیگنال نهایی | — | — | {int(stats.get('final_signals', 0) or 0)}")
     stamp = scanner_state.get("last_cycle_filter_rejections_at_ms")
     if stamp:
         lines.append(
-            "زمان ثبت آمار: "
+            "زمان ثبت: "
             + datetime.fromtimestamp(int(stamp) / 1000, tz=timezone.utc)
               .astimezone(REPORT_TIMEZONE).strftime("%Y-%m-%d %H:%M:%S")
             + " تهران"
         )
-    return "\n".join(lines)
+    lines.append("قاعده زنجیره: خروجی هر فیلتر، ورودی فیلتر بعدی است.")
+    return "\\n".join(lines)
 
 
 def send_manual_daily_report() -> int:
@@ -3828,41 +3809,10 @@ def run(manual_report: bool = False) -> int:
                     current_prices[symbol] = None
                     LOG.warning("Manual-report current price skipped for %s: %s", symbol, exc)
         message += "\n\n" + _daily_signal_history_text(projected_history, current_prices)
-        message += "\n\n📊 آمار کامل فیلترهای آخرین چرخه اسکن"
-        filter_labels = (
-            ("symbols_scanned", "مجموع نمادهای بررسی‌شده"),
-            ("spot_symbols_scanned", "نمادهای بازار Spot"),
-            ("futures_symbols_scanned", "نمادهای بازار Futures"),
-            ("data_errors", "خطای دریافت داده / نمادهای ردشده به‌علت داده"),
-            ("symbol_impulse_1h_rejected", "ردشده به‌علت نبود جهت معتبر Impulse MACD یک‌ساعته خود ارز"),
-            ("symbol_macd_crossover_windows_rejected", "ردشده به‌علت برقرار نبودن هیچ‌یک از دو پنجره مستقل تقاطع MACD یک‌ساعته پنج‌کندلی یا پانزده‌دقیقه ده‌کندلی"),
-            ("btc_macd_1h_rejected", "ردشده به‌علت ناهم‌جهتی شیب MACD یک‌ساعته بیت‌کوین"),
-            ("hourly_exhaustion_rejected", "ردشده در فیلتر فرسودگی روند یک‌ساعته"),
-            ("hourly_late_trend_rejected", "ردشده در افت شتاب/فشردگی MACD/شکست ناموفق/ضعف حجم یک‌ساعته"),
-            ("exhaustion_rejected", "ردشده در فیلتر فرسودگی روند پانزده‌دقیقه"),
-            ("sqzmom5_events", "دارای چرخش تازه SQZMOM پنج‌دقیقه"),
-            ("sqzmom5_rejected", "ردشده در چرخش تازه SQZMOM پنج‌دقیقه"),
-            ("adx_rejected", "ردشده در ADX پنج و پانزده‌دقیقه"),
-            ("rsi_rejected", "حذف‌شده به‌علت RSI یک‌ساعته"),
-            ("macd_5m_slope_rejected", "ردشده به‌علت شیب ناهم‌جهت خط اصلی MACD پنج‌دقیقه"),
-            ("macd_5m_slope_confirmed", "تأییدشده با شیب هم‌جهت خط اصلی MACD پنج‌دقیقه"),
-            ("cooldown_blocked", "مسدودشده با محدودیت ۶۰ دقیقه‌ای"),
-            ("final1m_waiting", "در انتظار شیب هم‌جهت خط اصلی Impulse MACD یک‌دقیقه"),
-            ("final1m_confirmed", "تأییدشده با دو مقدار معتبر از پنج کندل بستهٔ اخیر یک‌دقیقه"),
-            ("btc_technical_rating_4h_rejected", "ردشده در آخرین فیلتر به‌علت مخالفت Technical Rating چهار‌ساعته بیت‌کوین"),
-            ("btc_technical_rating_4h_unavailable", "ردشده در آخرین فیلتر به‌علت نبود داده معتبر Technical Rating چهار‌ساعته بیت‌کوین"),
-            ("pending_final1m", "در صف انتظار تأیید نهایی یک‌دقیقه"),
-        )
-        for key, label in filter_labels:
-            message += f"\n{label}: {int(stage_counts.get(key, 0) or 0)}"
-        message += "\n\n🔗 پیوستگی واقعی فیلترها (ورودی | رد | عبور | انتظار)"
-        for row in stage_counts.get("filter_flow", []):
-            message += (
-                f"\n{row['stage']}: ورودی {row['input']} | رد {row['rejected']} | "
-                f"عبور {row['passed']} | انتظار {row['waiting']}"
-            )
-        message += f"\nسیگنال‌های نهایی این چرخه: {len(final_signals)}"
-        message += f"\nزمان ثبت آمار: {datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).astimezone(REPORT_TIMEZONE).strftime('%Y-%m-%d %H:%M:%S')} تهران"
+        message += "\\n\\n" + _last_cycle_filter_report_text({
+            "last_cycle_filter_rejections": stage_counts,
+            "last_cycle_filter_rejections_at_ms": now_ms,
+        })
 
     scanner_state["daily_signal_history_date_tehran"] = today_tehran
     scanner_state["daily_signal_history"] = projected_history
