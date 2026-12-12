@@ -2980,6 +2980,20 @@ def run(manual_report: bool = False) -> int:
     last_sqzmom5_turn = scanner_state.setdefault("last_sqzmom5_turn_candle", {})
     last_smc_backfill_trigger_ms = int(scanner_state.get("last_smc_backfill_trigger_ms",0) or 0)
     trigger_ms = int(gate.get("triggered_at_ms",0) or 0)
+    previous_gate_trigger_ms = int(scanner_state.get("last_smc_gate_triggered_at_ms", 0) or 0)
+    if previous_gate_trigger_ms != trigger_ms:
+        stale_pending = sum(len(queue) for queue in (pending15, pending_final, pending_technical_ratings, pending_final_1m))
+        pending15.clear()
+        pending_final.clear()
+        pending_technical_ratings.clear()
+        pending_final_1m.clear()
+        last_smc_backfill_trigger_ms = 0
+        scanner_state["last_smc_gate_triggered_at_ms"] = trigger_ms
+        scanner_state["last_smc_backfill_trigger_ms"] = 0
+        LOG.warning(
+            "SMC authorization replaced (source=%s, trigger=%s); discarded %d pending candidates from the previous authorization.",
+            gate.get("source"), trigger_ms, stale_pending,
+        )
     purged=_purge_opposite_pending_directions(
         [pending15,pending_final,pending_technical_ratings,pending_final_1m],allowed_direction
     )
@@ -3487,6 +3501,7 @@ def run(manual_report: bool = False) -> int:
         final_signals=[
             item for item in final_signals
             if str(item.get("direction","")).upper()==latest_direction
+            and int(item.get("smc_triggered_at_ms", 0) or 0) == int(latest_gate.get("triggered_at_ms", 0) or 0)
             and int(item.get("smc_completion_deadline_ms", 0) or 0) > int(time.time()*1000)
             and int(item.get("confirmed_at", 0) or 0) <= int(item.get("smc_completion_deadline_ms", 0) or 0)
             and int(item.get("smc_triggered_at_ms", 0) or 0) > 0
