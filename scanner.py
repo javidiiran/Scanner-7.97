@@ -3044,6 +3044,39 @@ def _sequential_filter_flow(stage_counts: dict[str, Any], market_type: str | Non
     return flow
 
 
+def _validate_filter_funnel(
+    flow: list[tuple[str, int, int, int, int]],
+    *,
+    include_async_stages: bool = True,
+) -> list[str]:
+    """Check synchronous conservation and adjacent-stage handoff without guessing counts."""
+    problems: list[str] = []
+    synchronous_count = 10
+    for index, row in enumerate(flow[:synchronous_count]):
+        label, entered, rejected, passed, waiting = row
+        if entered != rejected + passed + waiting:
+            problems.append(
+                f"{label}: input {entered} != rejected {rejected} + passed {passed} + waiting {waiting}"
+            )
+        if index and entered != flow[index - 1][3]:
+            problems.append(
+                f"{label}: input {entered} != previous output {flow[index - 1][3]}"
+            )
+    if include_async_stages and len(flow) >= 13:
+        label, entered, rejected, passed, waiting = flow[10]
+        if entered != rejected + passed + waiting:
+            problems.append(
+                f"{label}: input {entered} != rejected {rejected} + confirmed {passed} + waiting {waiting}"
+            )
+        for index in (11, 12):
+            label, entered, rejected, passed, waiting = flow[index]
+            if entered != rejected + passed + waiting:
+                problems.append(
+                    f"{label}: input {entered} != rejected {rejected} + passed {passed} + waiting {waiting}"
+                )
+    return problems
+
+
 def _weekly_change_pct(candles: list[Candle], current_price: Any) -> float | None:
     """Current price versus the close seven daily candles before the latest close."""
     if len(candles) < 8:
@@ -3695,6 +3728,16 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
         ]
         for market in ("SPOT", "FUTURES")
     }
+    for market in ("SPOT", "FUTURES"):
+        market_flow = _sequential_filter_flow(stage_counts, market)
+        funnel_problems = _validate_filter_funnel(market_flow)
+        if funnel_problems:
+            LOG.error("Filter funnel reconciliation failed for %s: %s",
+                      market, " | ".join(funnel_problems))
+    aggregate_problems = _validate_filter_funnel(_sequential_filter_flow(stage_counts))
+    if aggregate_problems:
+        LOG.error("Aggregate filter funnel reconciliation failed: %s",
+                  " | ".join(aggregate_problems))
     scanner_state["last_cycle_filter_rejections"] = dict(stage_counts)
     scanner_state["last_cycle_filter_rejections_at_ms"] = now_ms
     LOG.info("Signal pipeline this cycle: %s", stage_counts)
@@ -4008,6 +4051,12 @@ def _self_test() -> None:
     assert futures_first == ("Impulse MACD 1h", 11, 4, 7, 0)
     assert spot_first[1] == spot_first[2] + spot_first[3]
     assert futures_first[1] == futures_first[2] + futures_first[3]
+    assert _validate_filter_funnel([
+        ("f1", 7, 2, 5, 0), ("f2", 5, 1, 4, 0),
+    ], include_async_stages=False) == []
+    assert _validate_filter_funnel([
+        ("f1", 7, 2, 5, 0), ("f2", 6, 1, 5, 0),
+    ], include_async_stages=False)
     for index in range(1, len(flow_fixture)):
         assert flow_test[index][1] == flow_test[index-1][3]
     assert flow_test[6] == ("SQZMOM 5m", 7, 5, 2, 0)
