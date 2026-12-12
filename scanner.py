@@ -2969,8 +2969,24 @@ def _ordered_signals(items: list[dict[str, Any]], btc_direction: str | None = No
     return sort_signals(items, "N/A")
 
 
-def _sequential_filter_flow(stage_counts: dict[str, int]) -> list[tuple[str, int, int, int, int]]:
-    """Return only counters recorded at the actual entry/reject/exit points."""
+def _record_funnel_count(stage_counts: dict[str, Any], key: str, market_type: str, amount: int = 1) -> None:
+    """Record a real gate event globally and in its independent Spot/Futures bucket."""
+    amount = int(amount)
+    if amount <= 0:
+        return
+    stage_counts[key] = int(stage_counts.get(key, 0) or 0) + amount
+    market = "SPOT" if str(market_type).upper() == "SPOT" else "FUTURES"
+    by_market = stage_counts.setdefault("by_market", {"SPOT": {}, "FUTURES": {}})
+    bucket = by_market.setdefault(market, {})
+    bucket[key] = int(bucket.get(key, 0) or 0) + amount
+
+
+def _sequential_filter_flow(stage_counts: dict[str, Any], market_type: str | None = None) -> list[tuple[str, int, int, int, int]]:
+    """Return only counters recorded at actual gate entry/reject/exit points."""
+    if market_type is not None:
+        stage_counts = (stage_counts.get("by_market", {}) or {}).get(
+            "SPOT" if str(market_type).upper() == "SPOT" else "FUTURES", {}
+        )
     stages = [
         ("Impulse MACD 1h", "impulse_1h", "symbol_impulse_1h_rejected"),
         ("MACD crossover windows", "crossover", "symbol_macd_crossover_windows_rejected"),
@@ -3303,6 +3319,7 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
                 })
 
     stage_counts = {
+        "by_market": {"SPOT": {}, "FUTURES": {}},
         "symbol_impulse_1h_rejected": 0, "symbol_macd_crossover_windows_rejected": 0,
         "btc_macd_1h_rejected": 0, "hourly_exhaustion_rejected": 0,
         "hourly_late_trend_rejected": 0, "exhaustion_rejected": 0,
@@ -3336,15 +3353,15 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
             continue
 
         # FILTER 1 — every valid bundle enters here and nowhere else.
-        stage_counts["impulse_1h_input"] += 1
+        _record_funnel_count(stage_counts, "impulse_1h_input", market_types.get(symbol, "FUTURES"))
         direction = str(data.get("macd_1h_direction") or "").upper()
         if direction not in ("BUY", "SELL"):
-            stage_counts["symbol_impulse_1h_rejected"] += 1
+            _record_funnel_count(stage_counts, "symbol_impulse_1h_rejected", market_types.get(symbol, "FUTURES"))
             continue
-        stage_counts["impulse_1h_passed"] += 1
+        _record_funnel_count(stage_counts, "impulse_1h_passed", market_types.get(symbol, "FUTURES"))
 
         # FILTER 2 — only FILTER 1 passers enter.
-        stage_counts["crossover_input"] += 1
+        _record_funnel_count(stage_counts, "crossover_input", market_types.get(symbol, "FUTURES"))
         crossover_age_1h = standard_macd_crossover_age(
             data.get("c1h") or [], direction, INTERVAL_1H_MS, opportunity_bars=5
         )
@@ -3352,87 +3369,87 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
             data.get("c15") or [], direction, INTERVAL_15M_MS, opportunity_bars=10
         )
         if crossover_age_1h is None and crossover_age_15m is None:
-            stage_counts["symbol_macd_crossover_windows_rejected"] += 1
+            _record_funnel_count(stage_counts, "symbol_macd_crossover_windows_rejected", market_types.get(symbol, "FUTURES"))
             continue
-        stage_counts["crossover_passed"] += 1
+        _record_funnel_count(stage_counts, "crossover_passed", market_types.get(symbol, "FUTURES"))
 
         # FILTER 3 — only FILTER 2 passers enter.
-        stage_counts["btc_macd_1h_input"] += 1
+        _record_funnel_count(stage_counts, "btc_macd_1h_input", market_types.get(symbol, "FUTURES"))
         if btc_macd_1h_direction != direction:
-            stage_counts["btc_macd_1h_rejected"] += 1
+            _record_funnel_count(stage_counts, "btc_macd_1h_rejected", market_types.get(symbol, "FUTURES"))
             continue
-        stage_counts["btc_macd_1h_passed"] += 1
+        _record_funnel_count(stage_counts, "btc_macd_1h_passed", market_types.get(symbol, "FUTURES"))
 
         # FILTER 5 — reject late/exhausted moves on the symbol's 1h and 15m.
         c1h = data.get("c1h") or []
         c15 = data.get("c15") or []
         phase = analyze_hourly_market_phase(c1h)
-        stage_counts["hourly_exhaustion_input"] += 1
+        _record_funnel_count(stage_counts, "hourly_exhaustion_input", market_types.get(symbol, "FUTURES"))
         if hourly_trend_exhaustion_blocks_signal(c1h, direction):
-            stage_counts["hourly_exhaustion_rejected"] += 1
+            _record_funnel_count(stage_counts, "hourly_exhaustion_rejected", market_types.get(symbol, "FUTURES"))
             continue
-        stage_counts["hourly_exhaustion_passed"] += 1
-        stage_counts["hourly_late_trend_input"] += 1
+        _record_funnel_count(stage_counts, "hourly_exhaustion_passed", market_types.get(symbol, "FUTURES"))
+        _record_funnel_count(stage_counts, "hourly_late_trend_input", market_types.get(symbol, "FUTURES"))
         if hourly_late_trend_blocks_signal(c1h, direction):
-            stage_counts["hourly_late_trend_rejected"] += 1
+            _record_funnel_count(stage_counts, "hourly_late_trend_rejected", market_types.get(symbol, "FUTURES"))
             LOG.info("1h late-trend warning filter rejected: %s %s flags=%s",
                      symbol, direction, hourly_late_trend_flags(c1h, direction))
             continue
-        stage_counts["hourly_late_trend_passed"] += 1
-        stage_counts["exhaustion_15m_input"] += 1
+        _record_funnel_count(stage_counts, "hourly_late_trend_passed", market_types.get(symbol, "FUTURES"))
+        _record_funnel_count(stage_counts, "exhaustion_15m_input", market_types.get(symbol, "FUTURES"))
         if exhaustion_blocks_signal(c15, direction):
-            stage_counts["exhaustion_rejected"] += 1
+            _record_funnel_count(stage_counts, "exhaustion_rejected", market_types.get(symbol, "FUTURES"))
             continue
-        stage_counts["exhaustion_15m_passed"] += 1
+        _record_funnel_count(stage_counts, "exhaustion_15m_passed", market_types.get(symbol, "FUTURES"))
 
         # SQZMOM 15m is calculated for chart/report visualization only; it is not a signal gate.
 
         # FILTER 6 — a fresh direction-matching SQZMOM turn in the six latest
         # closed 5m candles; only a newly observed turn can create a candidate.
-        stage_counts["sqzmom5_input"] += 1
+        _record_funnel_count(stage_counts, "sqzmom5_input", market_types.get(symbol, "FUTURES"))
         c5 = data.get("c5") or []
         historical_turn = _find_recent_sqzmom_turn(
             sqzmom_histogram(c5), [int(c.time) for c in c5],
             direction, now_ms, lookback=6
         )
         if historical_turn is None:
-            stage_counts["sqzmom5_rejected"] += 1
+            _record_funnel_count(stage_counts, "sqzmom5_rejected", market_types.get(symbol, "FUTURES"))
             continue
         turn_direction, pattern, candle_time = historical_turn
         previous_time = int(last_sqzmom5_turn.get(symbol, 0) or 0)
         if turn_direction != direction or candle_time <= previous_time:
-            stage_counts["sqzmom5_rejected"] += 1
+            _record_funnel_count(stage_counts, "sqzmom5_rejected", market_types.get(symbol, "FUTURES"))
             continue
         last_sqzmom5_turn[symbol] = candle_time
-        stage_counts["sqzmom5_events"] += 1
-        stage_counts["sqzmom5_passed"] += 1
+        _record_funnel_count(stage_counts, "sqzmom5_events", market_types.get(symbol, "FUTURES"))
+        _record_funnel_count(stage_counts, "sqzmom5_passed", market_types.get(symbol, "FUTURES"))
 
         # FILTER 7 — ADX 5m and 15m. Market phase only adjusts the early-trend
         # ADX threshold; market regime itself is not a separate rejection gate.
-        stage_counts["adx_input"] += 1
+        _record_funnel_count(stage_counts, "adx_input", market_types.get(symbol, "FUTURES"))
         a5s, a15s = adx_values(c5), adx_values(c15)
         if _adx_gate_blocks_signal(a5s, a15s, phase):
-            stage_counts["adx_rejected"] += 1
+            _record_funnel_count(stage_counts, "adx_rejected", market_types.get(symbol, "FUTURES"))
             continue
-        stage_counts["adx_passed"] += 1
+        _record_funnel_count(stage_counts, "adx_passed", market_types.get(symbol, "FUTURES"))
 
         # FILTER 8 — only ADX passers enter.
-        stage_counts["rsi_input"] += 1
+        _record_funnel_count(stage_counts, "rsi_input", market_types.get(symbol, "FUTURES"))
         if data.get("rsi_1h") is None or _rsi_is_fatigued(data.get("rsi_1h"), direction):
-            stage_counts["rsi_rejected"] += 1
+            _record_funnel_count(stage_counts, "rsi_rejected", market_types.get(symbol, "FUTURES"))
             LOG.info("Signal rejected permanently by 1h RSI: %s %s RSI=%s",
                      symbol, direction, data.get("rsi_1h"))
             continue
-        stage_counts["rsi_passed"] += 1
+        _record_funnel_count(stage_counts, "rsi_passed", market_types.get(symbol, "FUTURES"))
 
         # FILTER 9 — standard 5m MACD main-line slope must agree.
-        stage_counts["macd_5m_slope_input"] += 1
+        _record_funnel_count(stage_counts, "macd_5m_slope_input", market_types.get(symbol, "FUTURES"))
         if not macd_line_slope_confirms(c5, direction, SQZ_INTERVAL_MS):
-            stage_counts["macd_5m_slope_rejected"] += 1
+            _record_funnel_count(stage_counts, "macd_5m_slope_rejected", market_types.get(symbol, "FUTURES"))
             LOG.info("5m MACD main-line slope rejected: %s %s", symbol, direction)
             continue
-        stage_counts["macd_5m_slope_confirmed"] += 1
-        stage_counts["macd_5m_slope_passed"] += 1
+        _record_funnel_count(stage_counts, "macd_5m_slope_confirmed", market_types.get(symbol, "FUTURES"))
+        _record_funnel_count(stage_counts, "macd_5m_slope_passed", market_types.get(symbol, "FUTURES"))
 
         final_candidates[symbol] = {
             "symbol": symbol,
@@ -3472,25 +3489,26 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
             }
 
     final_signals = []
+    fresh_final1m_symbols = set(final_candidates)
     for symbol, entry in list(pending_final_1m.items()):
         if not isinstance(entry, dict):
-            stage_counts["final1m_input"] += 1
+            _record_funnel_count(stage_counts, "final1m_input", market_types.get(symbol, "FUTURES"))
             pending_final_1m.pop(symbol, None)
-            stage_counts["final1m_rejected"] += 1
+            _record_funnel_count(stage_counts, "final1m_rejected", market_types.get(symbol, "FUTURES"))
             continue
         if symbol not in signal_symbols:
             continue
-        stage_counts["final1m_input"] += 1
+        _record_funnel_count(stage_counts, "final1m_input", market_types.get(symbol, "FUTURES"))
         direction = str(entry.get("direction", "")).upper()
         candidate = entry.get("candidate")
         if direction not in ("BUY", "SELL") or not isinstance(candidate, dict):
             pending_final_1m.pop(symbol, None)
-            stage_counts["final1m_rejected"] += 1
+            _record_funnel_count(stage_counts, "final1m_rejected", market_types.get(symbol, "FUTURES"))
             continue
         completion_deadline = int(entry.get("expires_at", 0) or 0)
         if completion_deadline <= 0 or int(time.time() * 1000) >= completion_deadline:
             pending_final_1m.pop(symbol, None)
-            stage_counts["final1m_rejected"] += 1
+            _record_funnel_count(stage_counts, "final1m_rejected", market_types.get(symbol, "FUTURES"))
             LOG.info("Final 1m confirmation queue expired after its 60-minute window: %s %s", symbol, direction)
             continue
         confirmed_at = entry.get("confirmed_at")
@@ -3501,7 +3519,7 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
             try:
                 candles_1m = fetch_candles(symbol, "1m", INTERVAL_1M_MS)
                 if len(candles_1m) < IMPULSE_LENGTH + IMPULSE_SIGNAL_LENGTH + 2 or candle_is_stale(candles_1m[-1], INTERVAL_1M_MS):
-                    stage_counts["final1m_waiting"] += 1
+                    _record_funnel_count(stage_counts, "final1m_waiting", market_types.get(symbol, "FUTURES"))
                     continue
                 md_1m, signal_1m = impulse_macd_series(candles_1m)
                 if confirmed_at is None:
@@ -3510,7 +3528,7 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
                         int(entry.get("created_at", now_ms) or now_ms), int(time.time() * 1000),
                     )
                     if confirmed_at is None:
-                        stage_counts["final1m_waiting"] += 1
+                        _record_funnel_count(stage_counts, "final1m_waiting", market_types.get(symbol, "FUTURES"))
                         latest_direction = impulse_direction_from_values(md_1m, signal_1m, candles_1m[-1].close)
                         LOG.info("Final 1m Impulse MACD direction still pending: %s %s latest=%s",
                                  symbol, direction, latest_direction or "NEUTRAL")
@@ -3521,13 +3539,13 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
                 matching = next((bar for bar in candles_1m
                                  if int(bar.time) + INTERVAL_1M_MS == confirmed_at), None)
                 if matching is None:
-                    stage_counts["final1m_waiting"] += 1
+                    _record_funnel_count(stage_counts, "final1m_waiting", market_types.get(symbol, "FUTURES"))
                     LOG.warning("Confirmed 1m candle not present for %s at %s; retaining pending signal",
                                 symbol, confirmed_at)
                     continue
                 signal_price = float(matching.close)
                 if not math.isfinite(signal_price) or signal_price <= 0:
-                    stage_counts["final1m_waiting"] += 1
+                    _record_funnel_count(stage_counts, "final1m_waiting", market_types.get(symbol, "FUTURES"))
                     LOG.warning("Invalid confirmed 1m close for %s at %s; retaining pending signal",
                                 symbol, confirmed_at)
                     continue
@@ -3536,20 +3554,20 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
                 LOG.info("Final 1m Impulse MACD confirmation price secured: %s %s at %s price=%s",
                          symbol, direction, confirmed_at, signal_price)
             except Exception as exc:
-                stage_counts["final1m_waiting"] += 1
+                _record_funnel_count(stage_counts, "final1m_waiting", market_types.get(symbol, "FUTURES"))
                 LOG.warning("Final 1m Impulse check unavailable for %s; keep waiting: %s", symbol, exc)
                 continue
         try:
             confirmed_at = int(confirmed_at)
             signal_price = float(signal_price)
         except (TypeError, ValueError, OverflowError):
-            stage_counts["final1m_waiting"] += 1
+            _record_funnel_count(stage_counts, "final1m_waiting", market_types.get(symbol, "FUTURES"))
             LOG.warning("Final signal missing timestamp/price; retaining pending entry: %s", symbol)
             continue
         if (not math.isfinite(signal_price) or signal_price <= 0 or confirmed_at <= 0
                 or confirmed_at > completion_deadline):
             pending_final_1m.pop(symbol, None)
-            stage_counts["final1m_rejected"] += 1
+            _record_funnel_count(stage_counts, "final1m_rejected", market_types.get(symbol, "FUTURES"))
             LOG.warning("Final signal has invalid timestamp/price; discarding invalid pending entry: %s", symbol)
             continue
         candidate["confirmed_at"] = confirmed_at
@@ -3558,19 +3576,25 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
         # Confirmation is a one-shot transition: consume the 1m queue entry
         # immediately so the same signal cannot be emitted again next cycle.
         pending_final_1m.pop(symbol, None)
-        stage_counts["final1m_confirmed"] += 1
+        _record_funnel_count(stage_counts, "final1m_confirmed", market_types.get(symbol, "FUTURES"))
 
     # FILTER 11 — per-symbol cooldown is checked only after final 1m confirmation.
-    signals_before_cooldown = len(final_signals)
-    stage_counts["cooldown_input"] = signals_before_cooldown
+    signals_before_cooldown = list(final_signals)
     final_signals = _filter_signals_by_cooldown(final_signals, cooldowns)
-    stage_counts["cooldown_blocked"] = signals_before_cooldown - len(final_signals)
-    stage_counts["cooldown_passed"] = len(final_signals)
+    cooldown_passed_symbols = {str(item.get("symbol", "")).upper() for item in final_signals}
+    for item in signals_before_cooldown:
+        sym = str(item.get("symbol", "")).upper()
+        mkt = market_types.get(sym, "FUTURES")
+        _record_funnel_count(stage_counts, "cooldown_input", mkt)
+        _record_funnel_count(stage_counts, "cooldown_passed" if sym in cooldown_passed_symbols else "cooldown_blocked", mkt)
 
     # FILTER 12 — the final signal gate: BTC 4h Overall Technical Rating.
     # It is calculated once per cycle from closed 4h BTC candles and applied
     # to every signal after all symbol-specific confirmations and cooldown.
-    stage_counts["btc_technical_rating_4h_input"] = len(final_signals)
+    btc4h_input_signals = list(final_signals)
+    for item in btc4h_input_signals:
+        _record_funnel_count(stage_counts, "btc_technical_rating_4h_input",
+                             market_types.get(str(item.get("symbol", "")).upper(), "FUTURES"))
     btc_4h_technical_rating = "N/A"
     if final_signals:
         try:
@@ -3588,7 +3612,9 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
             LOG.warning("Final BTC 4h Technical Rating fetch/calculation failed: %s", exc)
 
         if btc_4h_technical_rating not in ("BUY", "SELL", "NEUTRAL"):
-            stage_counts["btc_technical_rating_4h_unavailable"] = len(final_signals)
+            for item in final_signals:
+                _record_funnel_count(stage_counts, "btc_technical_rating_4h_unavailable",
+                                     market_types.get(str(item.get("symbol", "")).upper(), "FUTURES"))
             LOG.warning("All final signals rejected: BTC 4h Technical Rating is unavailable")
             final_signals = []
             stage_counts["btc_technical_rating_4h_passed"] = 0
@@ -3597,14 +3623,16 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
             for item in final_signals:
                 direction = str(item.get("direction", "")).upper()
                 if _btc_4h_technical_rating_blocks_signal(direction, btc_4h_technical_rating):
-                    stage_counts["btc_technical_rating_4h_rejected"] += 1
+                    _record_funnel_count(stage_counts, "btc_technical_rating_4h_rejected", market_types.get(symbol, "FUTURES"))
                     LOG.info("Final signal rejected by BTC 4h Technical Rating: %s %s BTC_4H=%s",
                              item.get("symbol"), direction, btc_4h_technical_rating)
                     continue
                 item["btc_technical_rating_4h"] = btc_4h_technical_rating
                 passed_btc_4h.append(item)
             final_signals = passed_btc_4h
-            stage_counts["btc_technical_rating_4h_passed"] = len(final_signals)
+            for item in final_signals:
+                _record_funnel_count(stage_counts, "btc_technical_rating_4h_passed",
+                                     market_types.get(str(item.get("symbol", "")).upper(), "FUTURES"))
             LOG.info("Final BTC 4h Technical Rating gate: rating=%s passed=%d rejected=%d",
                      btc_4h_technical_rating, len(final_signals),
                      stage_counts["btc_technical_rating_4h_rejected"])
@@ -3634,6 +3662,15 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
          "passed": passed, "waiting": waiting}
         for label, entered, rejected, passed, waiting in _sequential_filter_flow(stage_counts)
     ]
+    stage_counts["filter_flow_by_market"] = {
+        market: [
+            {"stage": label, "input": entered, "rejected": rejected,
+             "passed": passed, "waiting": waiting}
+            for label, entered, rejected, passed, waiting
+            in _sequential_filter_flow(stage_counts, market)
+        ]
+        for market in ("SPOT", "FUTURES")
+    }
     scanner_state["last_cycle_filter_rejections"] = dict(stage_counts)
     scanner_state["last_cycle_filter_rejections_at_ms"] = now_ms
     LOG.info("Signal pipeline this cycle: %s", stage_counts)
@@ -3831,7 +3868,7 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
                     current_prices[symbol] = None
                     LOG.warning("Manual-report current price skipped for %s: %s", symbol, exc)
         message += "\n\n" + _daily_signal_history_text(projected_history, current_prices)
-        message += "\\n\\n" + _last_cycle_filter_report_text({
+        message += "\n\n" + _last_cycle_filter_report_text({
             "last_cycle_filter_rejections": stage_counts,
             "last_cycle_filter_rejections_at_ms": now_ms,
         })
