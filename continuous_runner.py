@@ -614,7 +614,8 @@ def run_session() -> int:
                         control.scheduled_daily_report_date = None
                         LOG.info("Automatic 23:50 Tehran daily report marked delivered for %s.", report_date)
                 else:
-                    LOG.error("Scanner 7.97 cycle %d exited with code %d; continuing", cycle, return_code)
+                    LOG.error("Scanner 7.97 cycle %d exited with code %d; continuing after a 30s recovery pause", cycle, return_code)
+                    time.sleep(30)
             except KeyboardInterrupt:
                 LOG.info("Stop requested by keyboard; ending continuous session")
                 if child is not None and child.poll() is None:
