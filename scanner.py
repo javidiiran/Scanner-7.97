@@ -326,27 +326,15 @@ def histogram_colors(histogram: list[float | None]) -> list[str | None]:
     return colors
 
 
-def sqzmom_direction_from_line(last_bars: list[float | None]) -> str | None:
-    """Detect a fresh slope reversal over three or four CLOSED SQZMOM bars.
+def sqzmom_color_direction(color: str | None) -> str | None:
+    """Legacy SQZMOM color combination only; no histogram-slope calculation.
 
-    BUY requires a prior falling segment followed by a rising latest segment;
-    SELL requires a prior rising segment followed by a falling latest segment.
-    The histogram's position relative to zero is irrelevant.
+    BUY: DARK_RED or LIGHT_GREEN.
+    SELL: DARK_GREEN or LIGHT_RED.
     """
-    if len(last_bars) not in (3, 4) or any(value is None for value in last_bars):
-        return None
-    try:
-        values = [float(value) for value in last_bars]
-    except (TypeError, ValueError, OverflowError):
-        return None
-    if not all(math.isfinite(value) for value in values):
-        return None
-    slopes = [right-left for left,right in zip(values,values[1:])]
-    # The reversal must be on the newest segment: prior segments may be
-    # opposite or flat, but must not already have turned back earlier.
-    if slopes[-1] > 0 and all(slope <= 0 for slope in slopes[:-1]) and any(slope < 0 for slope in slopes[:-1]):
+    if color in ("DARK_RED", "LIGHT_GREEN"):
         return "BUY"
-    if slopes[-1] < 0 and all(slope >= 0 for slope in slopes[:-1]) and any(slope > 0 for slope in slopes[:-1]):
+    if color in ("DARK_GREEN", "LIGHT_RED"):
         return "SELL"
     return None
 
@@ -406,16 +394,14 @@ def adx_values(candles: list[Candle], length: int = ADX_LENGTH) -> list[float | 
 
 
 def detect_sqzmom_signal(candles: list[Candle]) -> tuple[str | None, list[str] | None, str | None]:
-    """Use a fresh three/four-bar LazyBear slope reversal; zero-line position is irrelevant."""
+    """Use only the established LazyBear histogram color combination."""
     histogram = sqzmom_histogram(candles)
-    sample = histogram[-4:] if len(histogram) >= 4 else histogram[-3:]
-    direction = sqzmom_direction_from_line(sample)
-    if direction is None and len(sample) == 4:
-        direction = sqzmom_direction_from_line(sample[-3:])
+    colors = histogram_colors(histogram)
+    color = colors[-1] if colors else None
+    direction = sqzmom_color_direction(color)
     if direction is None:
         return None, None, None
-    pattern = ["DOWN", "VALLEY", "UP"] if direction == "BUY" else ["UP", "PEAK", "DOWN"]
-    return direction, pattern, None
+    return direction, [str(color)], None
 
 
 
@@ -3025,7 +3011,6 @@ def _sequential_filter_flow(stage_counts: dict[str, Any], market_type: str | Non
     stages = [
         ("Impulse MACD 1h", "impulse_1h", "symbol_impulse_1h_rejected"),
         ("MACD crossover windows", "crossover", "symbol_macd_crossover_windows_rejected"),
-        ("BTC MACD 1h", "btc_macd_1h", "btc_macd_1h_rejected"),
         ("1h exhaustion", "hourly_exhaustion", "hourly_exhaustion_rejected"),
         ("1h late-trend", "hourly_late_trend", "hourly_late_trend_rejected"),
         ("15m exhaustion", "exhaustion_15m", "exhaustion_rejected"),
@@ -3071,7 +3056,7 @@ def _validate_filter_funnel(
 ) -> list[str]:
     """Validate conservation and exact handoff for every stage in the real funnel."""
     problems: list[str] = []
-    synchronous_count = min(10, len(flow))
+    synchronous_count = min(9, len(flow))
     for index, row in enumerate(flow[:synchronous_count]):
         label, entered, rejected, passed, waiting = row
         if entered != rejected + passed + waiting:
@@ -3083,10 +3068,10 @@ def _validate_filter_funnel(
                 f"{label}: input {entered} != previous output {flow[index - 1][3]}"
             )
     if include_async_stages:
-        if len(flow) < 13:
-            problems.append(f"Expected 13 funnel stages; received {len(flow)}")
+        if len(flow) < 12:
+            problems.append(f"Expected 12 funnel stages; received {len(flow)}")
         else:
-            for index in (10, 11, 12):
+            for index in (9, 10, 11):
                 label, entered, rejected, passed, waiting = flow[index]
                 if entered != rejected + passed + waiting:
                     problems.append(
@@ -3099,9 +3084,9 @@ def _validate_filter_funnel(
             if stage_counts is not None:
                 fresh = int(stage_counts.get("final1m_fresh_input", 0) or 0)
                 carryover = int(stage_counts.get("final1m_carryover_input", 0) or 0)
-                if fresh != flow[9][3]:
+                if fresh != flow[8][3]:
                     problems.append(
-                        f"1m fresh input {fresh} != MACD 5m slope output {flow[9][3]}"
+                        f"1m fresh input {fresh} != MACD 5m slope output {flow[8][3]}"
                     )
                 if flow[10][1] != fresh + carryover:
                     problems.append(
@@ -3237,25 +3222,17 @@ def _find_recent_sqzmom_turn(
     trigger_ms: int,
     lookback: int = 6,
 ) -> tuple[str, list[str], int] | None:
-    """Find the newest 3-bar slope reversal whose turn is inside the 5m lookback."""
-    if allowed_direction not in ("BUY","SELL") or lookback <= 0:
+    """Find the newest allowed legacy color inside the latest closed 5m lookback."""
+    if allowed_direction not in ("BUY", "SELL") or lookback <= 0:
         return None
-    # Caller supplies only CLOSED 5m candles. The lookback is exclusively a
-    # 5m rule; scan every possible three-bar turn ending within the last N bars.
-    eligible=list(range(len(candle_times)))
-    for index in reversed(eligible[-lookback:]):
-        if index < 2:
+    colors = histogram_colors(histogram)
+    for index in reversed(range(max(0, len(candle_times) - lookback), len(candle_times))):
+        if index >= len(colors):
             continue
-        direction = (
-            sqzmom_direction_from_line(histogram[index-3:index+1])
-            if index >= 3 else None
-        )
-        if direction is None:
-            direction=sqzmom_direction_from_line(histogram[index-2:index+1])
-        if direction != allowed_direction:
-            continue
-        pattern=["DOWN","VALLEY","UP"] if direction=="BUY" else ["UP","PEAK","DOWN"]
-        return direction,pattern,int(candle_times[index])
+        color = colors[index]
+        direction = sqzmom_color_direction(color)
+        if direction == allowed_direction:
+            return direction, [str(color)], int(candle_times[index])
     return None
 
 def _purge_opposite_pending_directions(queues: list[dict], allowed_direction: str) -> int:
@@ -3412,13 +3389,13 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
     stage_counts = {
         "by_market": {"SPOT": {}, "FUTURES": {}},
         "symbol_impulse_1h_rejected": 0, "symbol_macd_crossover_windows_rejected": 0,
-        "btc_macd_1h_rejected": 0, "hourly_exhaustion_rejected": 0,
+        "hourly_exhaustion_rejected": 0,
         "hourly_late_trend_rejected": 0, "exhaustion_rejected": 0,
         "sqzmom5_events": 0, "sqzmom5_rejected": 0, "adx_rejected": 0,
         "rsi_rejected": 0, "macd_5m_slope_rejected": 0,
         "macd_5m_slope_confirmed": 0, "cooldown_blocked": 0,
         **{key + suffix: 0 for key in (
-            "impulse_1h", "crossover", "btc_macd_1h", "hourly_exhaustion",
+            "impulse_1h", "crossover", "hourly_exhaustion",
             "hourly_late_trend", "exhaustion_15m", "sqzmom5", "adx", "rsi",
             "macd_5m_slope"
         ) for suffix in ("_input", "_passed")},
@@ -3435,8 +3412,7 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
     # or constrain the 7.97 signal engine.
     final_candidates: dict[str, dict[str, Any]] = {}
     btc_bundle = bundles.get(btc_symbol, {})
-    btc_c1h = btc_bundle.get("c1h", []) if btc_bundle.get("reason") == "ok" else []
-    btc_macd_1h_direction = macd_line_slope_direction(btc_c1h, INTERVAL_1H_MS)
+    # The former BTC 1h MACD direction-alignment gate has been removed.
 
     # Every symbol advances through the same strictly sequential filter chain.
     for symbol, data in bundles.items():
@@ -3465,13 +3441,8 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
         _record_funnel_count(stage_counts, "crossover_passed", market_types.get(symbol, "FUTURES"))
 
         # FILTER 3 — only FILTER 2 passers enter.
-        _record_funnel_count(stage_counts, "btc_macd_1h_input", market_types.get(symbol, "FUTURES"))
-        if btc_macd_1h_direction != direction:
-            _record_funnel_count(stage_counts, "btc_macd_1h_rejected", market_types.get(symbol, "FUTURES"))
-            continue
-        _record_funnel_count(stage_counts, "btc_macd_1h_passed", market_types.get(symbol, "FUTURES"))
-
-        # FILTER 5 — reject late/exhausted moves on the symbol's 1h and 15m.
+        # BTC 1h MACD direction alignment is intentionally not a signal gate.
+        # FILTER 4 — reject late/exhausted moves on the symbol's 1h and 15m.
         c1h = data.get("c1h") or []
         c15 = data.get("c15") or []
         phase = analyze_hourly_market_phase(c1h)
@@ -4090,7 +4061,7 @@ def _self_test() -> None:
     flow_test_counts = {}
     flow_fixture = [
         ("impulse_1h", 20, 2, 18), ("crossover", 18, 3, 15),
-        ("btc_macd_1h", 15, 4, 11), ("hourly_exhaustion", 11, 1, 10),
+        ("hourly_exhaustion", 15, 1, 14),
         ("hourly_late_trend", 10, 2, 8), ("exhaustion_15m", 8, 1, 7),
         ("sqzmom5", 7, 5, 2), ("adx", 2, 1, 1), ("rsi", 1, 0, 1),
         ("macd_5m_slope", 1, 0, 1),
@@ -4114,13 +4085,13 @@ def _self_test() -> None:
     flow_test_counts["exhaustion_rejected"] = 1
     flow_test = _sequential_filter_flow(flow_test_counts)
     assert flow_test[0] == ("Impulse MACD 1h", 20, 2, 18, 0)
-    assert flow_test[6] == ("SQZMOM 5m", 7, 5, 2, 0)
+    assert flow_test[5] == ("SQZMOM 5m", 7, 5, 2, 0)
     assert _validate_filter_funnel(flow_test, flow_test_counts) == []
-    for index in range(1, 10):
+    for index in range(1, 9):
         assert flow_test[index][1] == flow_test[index - 1][3]
-    assert flow_test[10][1] == flow_test[10][2] + flow_test[10][3] + flow_test[10][4]
+    assert flow_test[9][1] == flow_test[9][2] + flow_test[9][3] + flow_test[9][4]
+    assert flow_test[10][1] == flow_test[9][3]
     assert flow_test[11][1] == flow_test[10][3]
-    assert flow_test[12][1] == flow_test[11][3]
 
     # Rejected candidates cannot be counted as the next filter's input.
     broken_fixture = dict(flow_test_counts)
@@ -4167,27 +4138,18 @@ def _self_test() -> None:
     assert "Impulse MACD 1h | 20 | 2 | 18" in funnel_report
     assert "اعتبارسنجی زنجیره فیلترها: PASS" in funnel_report
     assert "\\n" not in funnel_report and "\n" in funnel_report
-    # Backfill examines the six latest closed candles available at activation,
-    # including the latest closed candle rather than excluding it by trigger time.
-    hist=[None,None,3.0,2.0,1.0,2.0,3.0,4.0,3.0,2.0,3.0]
-    stamps=[i*SQZ_INTERVAL_MS for i in range(len(hist))]
-    assert _find_recent_sqzmom_turn(hist,stamps,"BUY",7*SQZ_INTERVAL_MS,lookback=6) == (
-        "BUY",["DOWN","VALLEY","UP"],10*SQZ_INTERVAL_MS
+    # SQZMOM uses only the established color combinations; histogram slope is irrelevant.
+    assert sqzmom_color_direction("DARK_RED") == "BUY"
+    assert sqzmom_color_direction("LIGHT_GREEN") == "BUY"
+    assert sqzmom_color_direction("DARK_GREEN") == "SELL"
+    assert sqzmom_color_direction("LIGHT_RED") == "SELL"
+    assert sqzmom_color_direction("NEUTRAL") is None
+    color_hist = [-3.0, -2.0, -1.0, -0.5]
+    color_stamps = [i * SQZ_INTERVAL_MS for i in range(len(color_hist))]
+    assert _find_recent_sqzmom_turn(color_hist, color_stamps, "BUY", 0, lookback=1) is None
+    assert _find_recent_sqzmom_turn(color_hist, color_stamps, "SELL", 0, lookback=1) == (
+        "SELL", ["LIGHT_RED"], 3 * SQZ_INTERVAL_MS
     )
-    assert _find_recent_sqzmom_turn(hist,stamps,"SELL",7*SQZ_INTERVAL_MS,lookback=6) == (
-        "SELL",["UP","PEAK","DOWN"],8*SQZ_INTERVAL_MS
-    )
-    assert _find_recent_sqzmom_turn(hist,stamps,"BUY",4*SQZ_INTERVAL_MS,lookback=1) == (
-        "BUY",["DOWN","VALLEY","UP"],10*SQZ_INTERVAL_MS
-    )
-    assert sqzmom_direction_from_line([2.0, 1.0, 2.0]) == "BUY"
-    assert sqzmom_direction_from_line([-2.0, -1.0, -2.0]) == "SELL"
-    assert sqzmom_direction_from_line([4.0, 3.0, 3.0, 3.5]) == "BUY"
-    assert sqzmom_direction_from_line([5.0, 4.0, 5.0, 6.0]) is None
-    assert sqzmom_direction_from_line([1.0, 2.0, 2.0, 1.5]) == "SELL"
-    assert sqzmom_direction_from_line([2.0, 1.0, 0.5]) is None
-    assert sqzmom_direction_from_line([-2.0, -1.0, -0.5]) is None
-    assert sqzmom_direction_from_line([4.0, 3.0, 2.0, 1.0]) is None
     assert _impulse_15m_confirms("BUY", "BUY")
     assert _impulse_15m_confirms("SELL", "SELL")
     assert not _impulse_15m_confirms("N/A", "BUY")
