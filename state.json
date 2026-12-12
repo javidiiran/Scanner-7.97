@@ -4152,6 +4152,7 @@
       "symbol_macd_1h_crossover_rejected": 191,
       "btc_macd_1h_rejected": 9,
       "hourly_exhaustion_rejected": 0,
+      "hourly_late_trend_rejected": 0,
       "exhaustion_rejected": 0,
       "sqzmom15_confirmed": 0,
       "sqzmom15_rejected": 5,
@@ -4173,7 +4174,7 @@
       "pending_15m": 0,
       "pending_final1m": 0
     },
-    "last_cycle_filter_rejections_at_ms": 1797061508523,
+    "last_cycle_filter_rejections_at_ms": 1797062051955,
     "final_confirmation_pipeline_version": 7,
     "daily_signal_history_reset_generation": 2,
     "last_sqzmom5_turn_candle": {
