@@ -25,7 +25,8 @@ permissions:
 
 concurrency:
   group: scanner797-continuous-runner
-  cancel-in-progress: true
+  # Never cancel a running scan because a scheduled/manual continuation was queued.
+  cancel-in-progress: false
 
 jobs:
   scan:
@@ -38,58 +39,7 @@ jobs:
         with:
           persist-credentials: true
 
-      - name: Delete all previous completed Actions runs
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          python - <<'PY'
-          import os
-          import requests
-
-          repository = os.environ["REPOSITORY"]
-          token = os.environ["GH_TOKEN"]
-          api = f"https://api.github.com/repos/{repository}/actions/runs"
-          headers = {
-              "Accept": "application/vnd.github+json",
-              "Authorization": f"Bearer {token}",
-              "X-GitHub-Api-Version": "2022-11-28",
-          }
-          session = requests.Session()
-          session.headers.update(headers)
-
-          # Collect IDs before deleting: deleting during pagination can shift pages.
-          completed_runs = []
-          page = 1
-          while True:
-              response = session.get(
-                  api, params={"per_page": 100, "page": page}, timeout=30
-              )
-              response.raise_for_status()
-              runs = response.json().get("workflow_runs", [])
-              if not runs:
-                  break
-              completed_runs.extend(
-                  run["id"] for run in runs if run.get("status") == "completed"
-              )
-              if len(runs) < 100:
-                  break
-              page += 1
-
-          deleted = 0
-          for run_id in completed_runs:
-              response = session.delete(f"{api}/{run_id}", timeout=30)
-              if response.status_code in (204, 404):
-                  deleted += 1
-              else:
-                  response.raise_for_status()
-
-          print(
-              f"Deleted {deleted} previous completed Actions runs. "
-              "All non-completed runs were preserved."
-          )
-          PY
-
+      # Keep completed run history and logs for diagnosing scanner interruptions.
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
@@ -105,12 +55,15 @@ jobs:
           python -c "import matplotlib; print('Matplotlib version:', matplotlib.__version__)"
 
       - name: Test Scanner 7.97 engine
+        id: test_engine
         run: python -u scanner.py --self-test
 
       - name: Test continuous runner
+        id: test_runner
         run: python -u continuous_runner.py --self-test
 
       - name: Test embedded Scanner 1 SMC gate
+        id: test_smc_runner
         run: python -u smc_runner.py --self-test
 
       - name: Run Scanner 7.97 Continuous Runner
@@ -164,7 +117,7 @@ jobs:
       # Queue the next run after this session, including while scan is paused.
       # The persisted scan_control.json keeps it paused across Actions sessions.
       - name: Queue the next Scanner 7.97 session
-        if: ${{ always() && steps.scan_session.outcome == 'success' }}
+        if: ${{ always() && steps.test_engine.outcome == 'success' && steps.test_runner.outcome == 'success' && steps.test_smc_runner.outcome == 'success' && (steps.scan_session.outcome == 'success' || steps.scan_session.outcome == 'failure') }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_REF: ${{ github.ref_name }}
