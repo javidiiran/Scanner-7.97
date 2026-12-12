@@ -308,6 +308,26 @@ def sqzmom_histogram(candles: list[Candle]) -> list[float | None]:
     return linreg_endpoint(source, KC_LENGTH)
 
 
+def sqzmom_15m_four_tip_slope(histogram: list[float | None]) -> tuple[str | None, float | None]:
+    """Classify the linear slope across the tips of the four latest CLOSED 15m histogram bars."""
+    if len(histogram) < 4:
+        return None, None
+    values = histogram[-4:]
+    if any(value is None for value in values):
+        return None, None
+    ys = [float(value) for value in values]
+    x_mean = 1.5
+    y_mean = sum(ys) / 4.0
+    denominator = sum((x - x_mean) ** 2 for x in range(4))
+    slope = sum((x - x_mean) * (ys[x] - y_mean) for x in range(4)) / denominator
+    tolerance = max(1e-12, max(abs(value) for value in ys) * 1e-9)
+    if slope > tolerance:
+        return "BUY", slope
+    if slope < -tolerance:
+        return "SELL", slope
+    return None, slope
+
+
 def histogram_color(value: float, previous: float) -> str:
     # Pine: val>0 ? (val>nz(val[1]) ? lime : green)
     #                 : (val<nz(val[1]) ? red : maroon)
@@ -1054,7 +1074,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
                   include_signal_technical_details: bool = True) -> str:
     """Build the complete 7.97 text report. Telegram supports emphasis, not font colors."""
     lines = ["🔷 Scanner 7.97 | Kraken Spot + Futures",
-             "SQZMOM 15m chart only | SQZMOM 5m turn → BTC 1h MACD direction + market/ADX/exhaustion → standard MACD 5m main-line slope → final 1m Impulse MACD main-line slope (two available closed bars in latest five)"]
+             "SQZMOM 15m four-bar histogram-tip slope → market/ADX/exhaustion → standard MACD 5m main-line slope → final 1m Impulse MACD main-line slope (two available closed bars in latest five)"]
     btc_direction = btc_data.get("macd_30m_direction") or "N/A"
     btc_has_final_signal = any(item.get("symbol") == btc_symbol for item in signals)
     btc_status = "FINAL SIGNAL" if btc_has_final_signal else "NO CONFIRMED SIGNAL"
@@ -1063,7 +1083,7 @@ def build_report(report_number: int, btc_symbol: str, btc_data: dict[str, Any],
         btc_market = {}
     lines.extend(["", "━━ BTC STATUS ━━",
                   f"BTC: {btc_symbol} | {btc_status} | SQZMOM 15m line slope: {btc_data.get('sqz15_slope','N/A')}",
-                  f"BTC standard MACD 1h slope (filter 3): {btc_data.get('macd_1h_filter_direction','N/A')}",
+                  f"BTC standard MACD 1h slope (report-only; no direction-alignment gate): {btc_data.get('macd_1h_filter_direction','N/A')}",
                   f"BTC Impulse MACD 1h (report-only): {btc_data.get('macd_1h_direction','N/A')}",
                   f"BTC Impulse MACD 30m (report-only): {btc_direction}",
                   f"BTC ADX 15m: {fmt_num(btc_data.get('adx_15m'))} | ER 15m: {fmt_num(btc_data.get('er_15m'))}",
@@ -1540,7 +1560,7 @@ def load_state() -> dict:
         state = {"schema_version":797, STATE_KEY:{
             "signal_cooldowns_until":{}, "pending_rsi_fatigue":{},
             "pending_final_impulse1m":{},
-            "final_confirmation_pipeline_version":7, "last_initial_sqzmom5_candle":{}, "last_sqzmom5_turn_candle":{},
+            "final_confirmation_pipeline_version":7, "last_initial_sqzmom5_candle":{}, "last_sqzmom5_turn_candle":{}, "last_sqzmom15_slope_candle":{},
             "last_smc_backfill_trigger_ms":0, "daily_signal_history_date_tehran":None,
             "daily_signal_history":[], "daily_signal_history_reset_generation":0, "last_cycle_filter_rejections":{},
             "last_cycle_filter_rejections_at_ms":None, "report_date_tehran":None,
@@ -1583,7 +1603,7 @@ def load_state() -> dict:
         data.pop(legacy_key, None)
     defaults={"signal_cooldowns_until":{}, "pending_rsi_fatigue":{},
         "pending_final_impulse1m":{},
-        "final_confirmation_pipeline_version":0, "last_initial_sqzmom5_candle":{}, "last_sqzmom5_turn_candle":{},
+        "final_confirmation_pipeline_version":0, "last_initial_sqzmom5_candle":{}, "last_sqzmom5_turn_candle":{}, "last_sqzmom15_slope_candle":{},
         "last_smc_backfill_trigger_ms":0, "daily_signal_history_date_tehran":None,
         "daily_signal_history":[], "daily_signal_history_reset_generation":0, "last_cycle_filter_rejections":{},
         "last_cycle_filter_rejections_at_ms":None, "report_date_tehran":None,
@@ -1603,7 +1623,7 @@ def load_state() -> dict:
         data["final_confirmation_pipeline_version"] = 7
     for key in ("signal_cooldowns_until","pending_rsi_fatigue",
         "pending_final_impulse1m",
-        "last_initial_sqzmom5_candle","last_sqzmom5_turn_candle"):
+        "last_initial_sqzmom5_candle","last_sqzmom5_turn_candle","last_sqzmom15_slope_candle"):
         if not isinstance(data.get(key),dict): data[key]={}
     if not isinstance(data.get("daily_signal_history"),list): data["daily_signal_history"]=[]
     if not isinstance(data.get("last_cycle_filter_rejections"),dict): data["last_cycle_filter_rejections"]={}
@@ -2938,9 +2958,8 @@ def _adx_gate_blocks_signal(a5s: list[float | None], a15s: list[float | None],
     return a5 <= ADX_MINIMUM or a15 <= ADX_MINIMUM
 
 
-def _downstream_filters(bundle: dict[str, Any], direction: str,
-                        btc_macd_1h_direction: str | None = None) -> tuple[bool, dict[str, Any]]:
-    """Apply the BTC 1h MACD direction and existing market/ADX/exhaustion gates."""
+def _downstream_filters(bundle: dict[str, Any], direction: str) -> tuple[bool, dict[str, Any]]:
+    """Apply the symbol's market, ADX, and exhaustion gates; BTC 1h MACD is not a gate."""
     c5, c15, c1h = bundle["c5"], bundle["c15"], bundle["c1h"]
     phase = analyze_hourly_market_phase(c1h)
     a5s, a15s = adx_values(c5), adx_values(c15)
@@ -2950,9 +2969,8 @@ def _downstream_filters(bundle: dict[str, Any], direction: str,
         "adx_5m": round(a5,4) if a5 is not None else None,
         "adx_15m": round(a15,4) if a15 is not None else None,
         "market_regime": phase.get("regime"), "market_phase": phase.get("phase"),
-        "btc_macd_1h_direction": btc_macd_1h_direction or "N/A",
         "market_direction_blocked": False, "hourly_exhaustion_blocked": False,
-        "adx_blocked": False, "btc_macd_1h_blocked": False, "exhaustion_blocked": False,
+        "adx_blocked": False, "exhaustion_blocked": False,
     }
     # Market regime/phase is informational only and never rejects a signal.
     if hourly_trend_exhaustion_blocks_signal(c1h, direction):
@@ -2961,7 +2979,7 @@ def _downstream_filters(bundle: dict[str, Any], direction: str,
     if _adx_gate_blocks_signal(a5s, a15s, phase):
         metrics["adx_blocked"] = True
         return False, metrics
-    # BTC 1h MACD direction alignment is intentionally not a signal gate.
+    # BTC 1h MACD direction alignment is not part of this filter chain.
     if exhaustion_blocks_signal(c15, direction):
         metrics["exhaustion_blocked"] = True
         return False, metrics
@@ -3010,7 +3028,7 @@ def _sequential_filter_flow(stage_counts: dict[str, Any], market_type: str | Non
         ("1h exhaustion", "hourly_exhaustion", "hourly_exhaustion_rejected"),
         ("1h late-trend", "hourly_late_trend", "hourly_late_trend_rejected"),
         ("15m exhaustion", "exhaustion_15m", "exhaustion_rejected"),
-        ("SQZMOM 5m", "sqzmom5", "sqzmom5_rejected"),
+        ("SQZMOM 15m four-tip slope", "sqzmom15", "sqzmom15_rejected"),
         ("ADX 5m/15m", "adx", "adx_rejected"),
         ("RSI 1h", "rsi", "rsi_rejected"),
         ("MACD 5m slope", "macd_5m_slope", "macd_5m_slope_rejected"),
@@ -3218,16 +3236,14 @@ def _find_recent_sqzmom_turn(
     trigger_ms: int,
     lookback: int = 6,
 ) -> tuple[str, list[str], int] | None:
-    """Apply the legacy color combination to the latest CLOSED 5m bar only."""
-    if allowed_direction not in ("BUY", "SELL") or not histogram or not candle_times:
+    """Compatibility helper using the active four-tip 15m histogram slope rule."""
+    if allowed_direction not in ("BUY", "SELL") or len(histogram) < 4 or len(candle_times) < 4:
         return None
-    colors = histogram_colors(histogram)
-    index = min(len(colors), len(candle_times)) - 1
-    color = colors[index]
-    direction = sqzmom_color_direction(color)
-    if direction != allowed_direction:
+    direction, slope = sqzmom_15m_four_tip_slope(histogram)
+    if direction != allowed_direction or slope is None:
         return None
-    return direction, [str(color)], int(candle_times[index])
+    index = min(len(histogram), len(candle_times)) - 1
+    return direction, [f"15m_FOUR_TIP_SLOPE_{slope:+.8g}"], int(candle_times[index])
 
 def _purge_opposite_pending_directions(queues: list[dict], allowed_direction: str) -> int:
     removed=0
@@ -3254,7 +3270,7 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
         scanner_state["daily_signal_history_date_tehran"] = today_tehran
         scanner_state["daily_signal_history"] = []
     last_initial = scanner_state.setdefault("last_initial_sqzmom5_candle", {})
-    last_sqzmom5_turn = scanner_state.setdefault("last_sqzmom5_turn_candle", {})
+    last_sqzmom15_slope = scanner_state.setdefault("last_sqzmom15_slope_candle", {})
 
     market_scope = normalize_market_scope(os.getenv("SCAN_MARKET_SCOPE", "futures_spot"))
     futures_instruments = get_instruments()
@@ -3385,12 +3401,12 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
         "symbol_impulse_1h_rejected": 0, "symbol_macd_crossover_windows_rejected": 0,
         "hourly_exhaustion_rejected": 0,
         "hourly_late_trend_rejected": 0, "exhaustion_rejected": 0,
-        "sqzmom5_events": 0, "sqzmom5_rejected": 0, "adx_rejected": 0,
+        "sqzmom15_events": 0, "sqzmom15_rejected": 0, "adx_rejected": 0,
         "rsi_rejected": 0, "macd_5m_slope_rejected": 0,
         "macd_5m_slope_confirmed": 0, "cooldown_blocked": 0,
         **{key + suffix: 0 for key in (
             "impulse_1h", "crossover", "hourly_exhaustion",
-            "hourly_late_trend", "exhaustion_15m", "sqzmom5", "adx", "rsi",
+            "hourly_late_trend", "exhaustion_15m", "sqzmom15", "adx", "rsi",
             "macd_5m_slope"
         ) for suffix in ("_input", "_passed")},
         "final1m_input": 0, "cooldown_input": 0, "cooldown_passed": 0,
@@ -3458,27 +3474,21 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
             continue
         _record_funnel_count(stage_counts, "exhaustion_15m_passed", market_types.get(symbol, "FUTURES"))
 
-        # SQZMOM 15m is calculated for chart/report visualization only; it is not a signal gate.
-
-        # FILTER 6 — a fresh direction-matching SQZMOM turn in the six latest
-        # closed 5m candles; only a newly observed turn can create a candidate.
-        _record_funnel_count(stage_counts, "sqzmom5_input", market_types.get(symbol, "FUTURES"))
-        c5 = data.get("c5") or []
-        historical_turn = _find_recent_sqzmom_turn(
-            sqzmom_histogram(c5), [int(c.time) for c in c5],
-            direction, now_ms, lookback=6
-        )
-        if historical_turn is None:
-            _record_funnel_count(stage_counts, "sqzmom5_rejected", market_types.get(symbol, "FUTURES"))
+        # FILTER 6 — one SQZMOM gate: connect the tips of the four latest
+        # closed 15m histogram bars and classify the resulting linear slope.
+        _record_funnel_count(stage_counts, "sqzmom15_input", market_types.get(symbol, "FUTURES"))
+        histogram15 = sqzmom_histogram(c15)
+        sqzmom_direction, sqzmom_slope = sqzmom_15m_four_tip_slope(histogram15)
+        candle_time = int(c15[-1].time) if c15 else 0
+        previous_time = int(last_sqzmom15_slope.get(symbol, 0) or 0)
+        if (sqzmom_direction is None or sqzmom_direction != direction
+                or candle_time <= previous_time):
+            _record_funnel_count(stage_counts, "sqzmom15_rejected", market_types.get(symbol, "FUTURES"))
             continue
-        turn_direction, pattern, candle_time = historical_turn
-        previous_time = int(last_sqzmom5_turn.get(symbol, 0) or 0)
-        if turn_direction != direction or candle_time <= previous_time:
-            _record_funnel_count(stage_counts, "sqzmom5_rejected", market_types.get(symbol, "FUTURES"))
-            continue
-        last_sqzmom5_turn[symbol] = candle_time
-        _record_funnel_count(stage_counts, "sqzmom5_events", market_types.get(symbol, "FUTURES"))
-        _record_funnel_count(stage_counts, "sqzmom5_passed", market_types.get(symbol, "FUTURES"))
+        pattern = [f"15m_FOUR_TIP_SLOPE_{sqzmom_slope:+.8g}"]
+        last_sqzmom15_slope[symbol] = candle_time
+        _record_funnel_count(stage_counts, "sqzmom15_events", market_types.get(symbol, "FUTURES"))
+        _record_funnel_count(stage_counts, "sqzmom15_passed", market_types.get(symbol, "FUTURES"))
 
         # FILTER 7 — ADX 5m and 15m. Market phase only adjusts the early-trend
         # ADX threshold; market regime itself is not a separate rejection gate.
@@ -3511,7 +3521,7 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
             "symbol": symbol,
             "direction": direction,
             "market_type": market_types.get(symbol, market_type_for_symbol(symbol)),
-            "sqzmom5_pattern": pattern,
+            "sqzmom15_pattern": pattern,
             "candle_time": candle_time,
             "change1h": change_1h(c15),
             "hourly_macd_crossover_age": (
@@ -3779,6 +3789,7 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
         scanner_state["pending_rsi_fatigue"] = pending_rsi
         scanner_state["pending_final_impulse1m"] = pending_final_1m
         scanner_state["last_initial_sqzmom5_candle"] = last_initial
+        scanner_state["last_sqzmom15_slope_candle"] = last_sqzmom15_slope
         save_state(state)
         LOG.info("No final BUY/SELL signals after initial report; Telegram report suppressed.")
         return 0
@@ -4040,6 +4051,7 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
     scanner_state["pending_rsi_fatigue"] = pending_rsi
     scanner_state["pending_final_impulse1m"] = pending_final_1m
     scanner_state["last_initial_sqzmom5_candle"] = last_initial
+    scanner_state["last_sqzmom15_slope_candle"] = last_sqzmom15_slope
     save_state(state)
     if manual_report and not delivered:
         LOG.error("Manual report was not delivered; returning failure so the runner retries the full manual-report scan.")
@@ -4057,7 +4069,7 @@ def _self_test() -> None:
         ("impulse_1h", 20, 2, 18), ("crossover", 18, 3, 15),
         ("hourly_exhaustion", 15, 1, 14),
         ("hourly_late_trend", 14, 2, 12), ("exhaustion_15m", 12, 1, 11),
-        ("sqzmom5", 11, 5, 6), ("adx", 6, 1, 5), ("rsi", 5, 0, 5),
+        ("sqzmom15", 11, 5, 6), ("adx", 6, 1, 5), ("rsi", 5, 0, 5),
         ("macd_5m_slope", 5, 0, 5),
     ]
     for key, entered, rejected, passed in flow_fixture:
@@ -4079,7 +4091,7 @@ def _self_test() -> None:
     flow_test_counts["exhaustion_rejected"] = 1
     flow_test = _sequential_filter_flow(flow_test_counts)
     assert flow_test[0] == ("Impulse MACD 1h", 20, 2, 18, 0)
-    assert flow_test[5] == ("SQZMOM 5m", 11, 5, 6, 0)
+    assert flow_test[5] == ("SQZMOM 15m four-tip slope", 11, 5, 6, 0)
     assert _validate_filter_funnel(flow_test, flow_test_counts) == []
     for index in range(1, 9):
         assert flow_test[index][1] == flow_test[index - 1][3]
@@ -4132,18 +4144,17 @@ def _self_test() -> None:
     assert "Impulse MACD 1h | 20 | 2 | 18" in funnel_report
     assert "اعتبارسنجی زنجیره فیلترها: PASS" in funnel_report
     assert "\\n" not in funnel_report and "\n" in funnel_report
-    # SQZMOM uses only the established color combinations; histogram slope is irrelevant.
-    assert sqzmom_color_direction("DARK_RED") == "BUY"
-    assert sqzmom_color_direction("LIGHT_GREEN") == "BUY"
-    assert sqzmom_color_direction("DARK_GREEN") == "SELL"
-    assert sqzmom_color_direction("LIGHT_RED") == "SELL"
-    assert sqzmom_color_direction("NEUTRAL") is None
-    color_hist = [-3.0, -2.0, -1.0, -2.0]
-    color_stamps = [i * SQZ_INTERVAL_MS for i in range(len(color_hist))]
-    assert _find_recent_sqzmom_turn(color_hist, color_stamps, "BUY", 0, lookback=1) is None
-    assert _find_recent_sqzmom_turn(color_hist, color_stamps, "SELL", 0, lookback=1) == (
-        "SELL", ["LIGHT_RED"], 3 * SQZ_INTERVAL_MS
+    # SQZMOM direction comes from the line connecting the four latest 15m histogram tips.
+    assert sqzmom_15m_four_tip_slope([1.0, 2.0, 3.0, 4.0])[0] == "BUY"
+    assert sqzmom_15m_four_tip_slope([4.0, 3.0, 2.0, 1.0])[0] == "SELL"
+    assert sqzmom_15m_four_tip_slope([2.0, 2.0, 2.0, 2.0])[0] is None
+    assert sqzmom_15m_four_tip_slope([1.0, 3.0, 2.0, 4.0])[0] == "BUY"
+    assert sqzmom_15m_four_tip_slope([1.0, None, 2.0, 3.0])[0] is None
+    slope_stamps = [i * INTERVAL_15M_MS for i in range(4)]
+    assert _find_recent_sqzmom_turn([1.0, 2.0, 3.0, 4.0], slope_stamps, "BUY", 0) == (
+        "BUY", ["15m_FOUR_TIP_SLOPE_1"], 3 * INTERVAL_15M_MS
     )
+    assert _find_recent_sqzmom_turn([4.0, 3.0, 2.0, 1.0], slope_stamps, "BUY", 0) is None
     assert _impulse_15m_confirms("BUY", "BUY")
     assert _impulse_15m_confirms("SELL", "SELL")
     assert not _impulse_15m_confirms("N/A", "BUY")
