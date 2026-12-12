@@ -1431,6 +1431,20 @@ def _last_cycle_filter_report_text(scanner_state: dict[str, Any]) -> str:
     lines = ["📊 آمار کامل فیلترهای آخرین چرخه اسکن"]
     for key, label in labels:
         lines.append(f"{label}: {int(stats.get(key, 0) or 0)}")
+    flow = stats.get("filter_flow", [])
+    if isinstance(flow, list) and flow:
+        lines.append("")
+        lines.append("🔗 زنجیره واقعی فیلترها | ورودی هر مرحله = خروجی مرحله قبل")
+        for stage in flow:
+            if not isinstance(stage, dict):
+                continue
+            lines.append(
+                f"{stage.get('stage', 'فیلتر')}: "
+                f"ورودی {int(stage.get('input', 0) or 0)} | "
+                f"رد {int(stage.get('rejected', 0) or 0)} | "
+                f"خروجی {int(stage.get('passed', 0) or 0)} | "
+                f"انتظار {int(stage.get('waiting', 0) or 0)}"
+            )
     final_count = int(stats.get("final_signals", 0) or 0)
     lines.append(f"سیگنال‌های نهایی چرخه: {final_count}")
     stamp = scanner_state.get("last_cycle_filter_rejections_at_ms")
@@ -3422,7 +3436,9 @@ def run(manual_report: bool = False) -> int:
             "sqzmom5_pattern": pattern,
             "candle_time": candle_time,
             "change1h": change_1h(c15),
-            "hourly_macd_crossover_age": crossover_age,
+            "hourly_macd_crossover_age": (
+                crossover_age_1h if crossover_age_1h is not None else crossover_age_15m
+            ),
             "rsi_1h": data.get("rsi_1h"),
             "market_regime": phase.get("regime"),
             "market_phase": phase.get("phase"),
