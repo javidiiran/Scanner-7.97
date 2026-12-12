@@ -3867,10 +3867,11 @@ def run(manual_report: bool = False) -> int:
 # ---------------------------------------------------------------------------
 def _self_test() -> None:
     global STATE_PATH, SMC_GATE_PATH, MANUAL_GATE_PATH
-    original_gate_path = SMC_GATE_PATH
+    original_gate_path, original_manual_gate_path = SMC_GATE_PATH, MANUAL_GATE_PATH
     try:
         with tempfile.TemporaryDirectory() as directory:
             SMC_GATE_PATH = Path(directory) / "smc_state.json"
+            MANUAL_GATE_PATH = Path(directory) / "manual_gate.json"
             SMC_GATE_PATH.write_text(json.dumps({"smc":{"last_reported_direction":"BUY","scanner797_active_until_ms":2000}}), encoding="utf-8")
             SMC_GATE_PATH.write_text(json.dumps({"smc":{"last_reported_direction":"BUY","scanner797_last_triggered_ms":900,"scanner797_active_until_ms":2000}}), encoding="utf-8")
             assert _load_smc_gate(1000)["direction"] == "BUY"
@@ -3900,7 +3901,7 @@ def _self_test() -> None:
             )
             assert _smc_gate_allows_signals({"active":True,"direction":"SELL"}, [], now_ms=2000)
     finally:
-        SMC_GATE_PATH = original_gate_path
+        SMC_GATE_PATH, MANUAL_GATE_PATH = original_gate_path, original_manual_gate_path
     # Backfill examines the six latest closed candles available at activation,
     # including the latest closed candle rather than excluding it by trigger time.
     hist=[None,None,3.0,2.0,1.0,2.0,3.0,4.0,3.0,2.0,3.0]
