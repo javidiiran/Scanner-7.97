@@ -68,7 +68,7 @@ def _mark_daily_report_sent(report_date: str) -> None:
                 state[STATE_KEY] = data
             data["last_automatic_daily_report_date_tehran"] = report_date
             temporary = STATE_PATH.with_suffix(STATE_PATH.suffix + ".tmp")
-            temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+            temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             temporary.replace(STATE_PATH)
         finally:
             fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
