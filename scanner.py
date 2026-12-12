@@ -3885,8 +3885,11 @@ def run(manual_report: bool = False, report_only: bool = False) -> int:
 
     # BTC 4h Technical Rating was already applied as the final signal gate.
     # This helper now supplies the remaining BTC reporting timeframes.
+    btc_existing_ratings = fetch_technical_ratings(
+        [btc_symbol], bundles
+    ).get(btc_symbol, {})
     btc_report_ratings = fetch_btc_reporting_technical_ratings(
-        btc_symbol, btc_data, ratings.get(btc_symbol, {})
+        btc_symbol, btc_data, btc_existing_ratings
     )
 
     # BTC reporting-only Impulse MACD timeframes and RSI warning.
