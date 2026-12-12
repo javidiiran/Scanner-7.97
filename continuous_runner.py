@@ -539,6 +539,7 @@ def run_session() -> int:
                 child_env = os.environ.copy()
                 child_env["SCAN_MARKET_SCOPE"] = market_scope
                 child_env["SMC_GATE_PATH"] = str(SMC_GATE_PATH)
+                child_env["MANUAL_GATE_PATH"] = str(MANUAL_GATE_PATH)
                 LOG.info("Launching scanner with market scope: %s; SMC direction=%s; trigger=%s; first-filter-until=%s; completion-until=%s",
                          market_scope.upper(),cycle_direction or "manual",cycle_triggered_at_ms,
                          gate.get("active_until_ms"),gate.get("completion_until_ms"))
