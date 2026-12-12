@@ -47,7 +47,7 @@ jobs:
         run: python -u smc_runner.py --self-test
 
   scan:
-    if: ${{ github.event_name != 'push' }}
+    if: ${{ github.event_name != 'push' || contains(github.event.head_commit.message, '[manual-report]') }}
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -76,6 +76,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           PYTHONUNBUFFERED: "1"
+          SCANNER_MANUAL_REPORT_ON_START: ${{ contains(github.event.head_commit.message, '[manual-report]') && '1' || '0' }}
         run: python -u continuous_runner.py
       - name: Persist Scanner 7.97 state and scan control
         if: always()
