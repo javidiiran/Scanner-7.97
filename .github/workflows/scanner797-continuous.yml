@@ -137,9 +137,6 @@ jobs:
           if [ -f scan_control.json ]; then
             git add scan_control.json
           fi
-          if [ -f manual_gate.json ]; then
-            git add manual_gate.json
-          fi
           if [ -f smc_state.json ]; then
             git add smc_state.json
           fi
