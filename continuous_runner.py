@@ -437,9 +437,12 @@ def run_session() -> int:
             if control and not control.wait_until_enabled(deadline):
                 break
 
-            manual_report = bool(control and control.manual_report_requested.is_set())
+            manual_report = bool(
+                manual_report_on_start
+                or (control and control.manual_report_requested.is_set())
+            )
             scheduled_report = bool(manual_report and control and control.scheduled_daily_report_date)
-            if manual_report and control:
+            if control and control.manual_report_requested.is_set():
                 control.manual_report_requested.clear()
 
             # Scanner 7.97 runs independently; the SMC child only publishes
