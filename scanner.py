@@ -1440,7 +1440,7 @@ def _last_cycle_filter_report_text(scanner_state: dict[str, Any]) -> str:
               .astimezone(REPORT_TIMEZONE).strftime("%Y-%m-%d %H:%M:%S")
             + " تهران"
         )
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def send_manual_daily_report() -> int:
@@ -1467,7 +1467,7 @@ def send_manual_daily_report() -> int:
                 current_prices[symbol] = None
                 LOG.warning("Manual report price lookup failed for %s: %s", symbol, exc)
     history_text = _daily_signal_history_text(history, current_prices)
-    count_match = re.search(r"تعداد:\\s*(\\d+)", history_text)
+    count_match = re.search(r"تعداد:\s*(\d+)", history_text)
     reported_count = int(count_match.group(1)) if count_match else (0 if "هنوز سیگنالی" in history_text else -1)
     if reported_count != len(expected_keys):
         LOG.error(
@@ -1485,7 +1485,7 @@ def send_manual_daily_report() -> int:
         "",
         "تاریخچه سیگنال‌ها پس از گزارش دستی حفظ شد؛ حذف فقط با دکمه حذف سیگنال‌های روزانه انجام می‌شود.",
     ]
-    delivered = send_telegram("\\n".join(lines))
+    delivered = send_telegram("\n".join(lines))
     if not delivered:
         LOG.error("Manual report delivery was not confirmed; daily history was preserved.")
         return 1
@@ -3542,6 +3542,7 @@ def run(manual_report: bool = False) -> int:
         if isinstance(entry, dict) and entry.get("confirmed_at") is None
     )
     stage_counts["data_errors"] = errors
+    stage_counts["final_signals"] = len(final_signals)
     scanner_state["last_cycle_filter_rejections"] = dict(stage_counts)
     scanner_state["last_cycle_filter_rejections_at_ms"] = now_ms
     LOG.info("Signal pipeline this cycle: %s", stage_counts)
