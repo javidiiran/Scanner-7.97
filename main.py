@@ -18,8 +18,8 @@ PHASE_FA = {
 
 
 
-TECHNICAL_TIMEFRAMES = ("1m", "5m", "15m", "30m", "1h", "4h")
-TF_LOOKBACK_HOURS = {"1m": 24, "5m": 72, "15m": 120, "30m": 240, "1h": 480, "4h": 1440}
+TECHNICAL_TIMEFRAMES = ("5m", "15m", "30m", "1h", "4h", "1d")
+TF_LOOKBACK_HOURS = {"5m": 72, "15m": 120, "30m": 240, "1h": 480, "4h": 1440, "1d": 1440}
 
 
 def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]]:
@@ -27,9 +27,9 @@ def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]
     from nexus.market_data import KrakenPublicClient
     client = KrakenPublicClient()
     fetchers = {
-        "1m": client.get_many_1m, "5m": client.get_many_5m,
-        "15m": client.get_many_15m, "30m": client.get_many_30m,
-        "1h": client.get_many_1h, "4h": client.get_many_4h,
+        "5m": client.get_many_5m, "15m": client.get_many_15m,
+        "30m": client.get_many_30m, "1h": client.get_many_1h,
+        "4h": client.get_many_4h, "1d": client.get_many_1d,
     }
     raw_by_tf: dict[str, dict[str, list[dict]]] = {}
     for tf, fetch in fetchers.items():
@@ -69,19 +69,19 @@ def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]
 
 
 def format_six_tf_line(analysis: dict[str, Any]) -> str:
-    pieces = []
+    """Return only six compact rating dots, ordered by TECHNICAL_TIMEFRAMES."""
+    dots = []
     for tf in TECHNICAL_TIMEFRAMES:
         item = analysis.get(tf) or {}
         if item.get("status") != "ok":
-            pieces.append(f"{tf.upper()}: داده ناکافی")
+            dots.append("⚪")
         else:
-            icon = "🟢" if item["direction"] == "صعودی" else "🔴" if item["direction"] == "نزولی" else "⚪"
-            macd_icon = "↑" if item["macd_direction"] == "صعودی" else "↓" if item["macd_direction"] == "نزولی" else "↔"
-            pieces.append(f"{tf.upper()} {icon}{item['direction']} | MACD{macd_icon} {item['macd_line']:.5g}/Sig {item['signal_line']:.5g} | RSI {item.get('rsi14', 'N/A')}")
-    return " | ".join(pieces)
+            direction = item.get("direction")
+            dots.append("🟢" if direction == "صعودی" else "🔴" if direction == "نزولی" else "⚪")
+    return " ".join(dots)
 
 
-def build_engine1_report(context: dict[str, Any]) -> str:
+def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None) -> str:
     market = context.get("market") or {}
     btc = context.get("btc") or {}
     btc_tf = btc.get("timeframes") or {}
@@ -99,11 +99,15 @@ def build_engine1_report(context: dict[str, Any]) -> str:
         f"1H: {(btc_tf.get('1h') or {}).get('direction', 'نامشخص')} | قدرت {(btc_tf.get('1h') or {}).get('trend_score', 'ناموجود')}",
         f"4H: {(btc_tf.get('4h') or {}).get('direction', 'نامشخص')} | قدرت {(btc_tf.get('4h') or {}).get('trend_score', 'ناموجود')}",
         f"روند روزانه: {btc_daily.get('direction', 'نامشخص')} | مرحله: {btc_daily.get('trend_stage', 'نامشخص')}",
+        f"BTC | تکنیکال ریت (5m، 15m، 30m، 1h، 4h، 1d): {format_six_tf_line((six_tf or {}).get('PF_XBTUSD', {}))}",
+        f"طلا XAUT | تکنیکال ریت (5m، 15m، 30m، 1h، 4h، 1d): {format_six_tf_line((six_tf or {}).get('PF_XAUTUSD', {}))}",
         "",
         "رهبران قدرت نسبی در برابر BTC:",
     ]
     for item in (context.get("leaders") or [])[:8]:
-        lines.append(f"• {item.get('symbol', '?')} | اختلاف مومنتوم: {((item.get('relative_strength_vs_btc') or {}).get('momentum_24h_difference_pct'))}")
+        symbol = item.get("symbol", "?")
+        dots = format_six_tf_line((six_tf or {}).get(symbol, {}))
+        lines.append(f"• {symbol} | تکنیکال ریت: {dots} | اختلاف مومنتوم: {((item.get('relative_strength_vs_btc') or {}).get('momentum_24h_difference_pct'))}")
     lines.extend(["", "این موتور فقط وضعیت و زمینه بازار را تحلیل می‌کند و سیگنال ورود صادر نمی‌کند."])
     return "\n".join(lines)
 
@@ -124,7 +128,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         "",
         "وضعیت تکنیکال BTC و طلا XAUT | شش تایم‌فریم:",
     ] + [
-        f"{label}: " + format_six_tf_line((six_tf or {}).get(symbol, {}))
+        f"{label} | تکنیکال ریت: " + format_six_tf_line((six_tf or {}).get(symbol, {}))
         for label, symbol in (("BTC", "PF_XBTUSD"), ("طلا XAUT", "PF_XAUTUSD"))
     ] + [
         "",
@@ -165,7 +169,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         lines.extend([
             f"{item.get('rank', '-')}. {'🟢' if item.get('direction') == 'bullish' else '🔴' if item.get('direction') == 'bearish' else '⚪'} {item.get('symbol', 'نامشخص')} | {direction} | امتیاز {item.get('score', 0):.1f}/100",
             f"مرحله: {phase}",
-            "MACD شش‌تایم‌فریم: " + format_six_tf_line((six_tf or {}).get(item.get("symbol", ""), {})),
+            "تکنیکال ریت (5m، 15m، 30m، 1h، 4h، 1d): " + format_six_tf_line((six_tf or {}).get(item.get("symbol", ""), {})),
             f"هفته: ADX {fmt(adx)} | ER7 {fmt(er7)} | ER14 {fmt(er14)} | ثبات جهت {fmt(consistency * 100 if consistency is not None else None, '%')} | بازده ۷روزه {fmt(ret7, '%')}",
             f"تایم‌فریم: 1H {hourly.get('direction', 'نامشخص')} | 4H {hourly.get('four_hour_direction', 'نامشخص')} | ATR روزانه {fmt(atr, '%')}",
             "دلایل: " + ("؛ ".join(reasons) if reasons else "هم‌جهتی و امتیاز ترکیبی روند"),
@@ -178,7 +182,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     return "\n".join(lines)
 
 
-def build_entry_report(result: dict[str, Any]) -> str:
+def build_entry_report(result: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None) -> str:
     lines = [
         "🎯 NEXUS FUTURES | موتور سوم: برنامه ورود و معامله",
         f"نامزد بررسی‌شده: {result.get('candidate_count', 0)} | سطوح ورود/SL/TP محاسبه‌شده: {result.get('planned_level_count', 0)} | ستاپ تأییدشده: {result.get('setup_ready_count', 0)} | منتظر تأیید 5M: {result.get('waiting_confirmation_count', 0)}",
@@ -193,7 +197,9 @@ def build_entry_report(result: dict[str, Any]) -> str:
         lines.append("موتور دوم نامزدی برای بررسی ورود انتخاب نکرده است.")
     for index, plan in enumerate(plans, 1):
         direction = "خرید 🟢" if plan.get("side") == "long" else "فروش 🔴" if plan.get("side") == "short" else "بدون جهت"
-        lines.append(f"{index}. {plan.get('symbol', 'نامشخص')} | {direction} | وضعیت: {plan.get('status', 'نامشخص')}")
+        symbol = plan.get("symbol", "نامشخص")
+        dots = format_six_tf_line((six_tf or {}).get(symbol, {}))
+        lines.append(f"{index}. {symbol} | تکنیکال ریت: {dots} | {direction} | وضعیت: {plan.get('status', 'نامشخص')}")
         if plan.get("entry") is not None and plan.get("stop_loss") is not None and plan.get("targets"):
             targets = plan.get("targets") or {}
             margin = plan.get("estimated_margin_gain_pct_at_10x") or {}
@@ -297,7 +303,7 @@ def send_telegram_photo(path: str, caption: str, token: str, chat_id: str) -> No
         raise last_error
 
 
-def send_engine2_charts(manifest: dict[str, Any], ranked: dict[str, Any], token: str, chat_id: str) -> None:
+def send_engine2_charts(manifest: dict[str, Any], ranked: dict[str, Any], six_tf: dict[str, dict[str, Any]], token: str, chat_id: str) -> None:
     for item in ranked.get("selected_top_10") or []:
         symbol = item.get("symbol", "")
         chart = manifest.get(symbol) or {}
@@ -306,11 +312,12 @@ def send_engine2_charts(manifest: dict[str, Any], ranked: dict[str, Any], token:
             raise RuntimeError(f"Chart image missing for Engine 2 asset {symbol}")
         direction = "صعودی" if item.get("direction") == "bullish" else "نزولی"
         phase = PHASE_FA.get(item.get("phase"), item.get("phase", "نامشخص"))
-        caption = f"🧠 موتور دوم | {item.get('rank', '-')}. {symbol} | {direction} | {phase} | امتیاز {item.get('score', 0):.1f}/100"
+        dots = format_six_tf_line(six_tf.get(symbol, {}))
+        caption = f"🧠 موتور دوم | {item.get('rank', '-')}. {symbol} | تکنیکال ریت: {dots} | {direction} | {phase} | امتیاز {item.get('score', 0):.1f}/100"
         send_telegram_photo(path, caption, token, chat_id)
 
 
-def send_engine3_charts(manifest: dict[str, Any], entry_result: dict[str, Any], token: str, chat_id: str) -> None:
+def send_engine3_charts(manifest: dict[str, Any], entry_result: dict[str, Any], six_tf: dict[str, dict[str, Any]], token: str, chat_id: str) -> None:
     for plan in entry_result.get("plans") or []:
         symbol = plan.get("symbol", "")
         chart = manifest.get(symbol) or {}
@@ -318,7 +325,8 @@ def send_engine3_charts(manifest: dict[str, Any], entry_result: dict[str, Any], 
         if not path or not os.path.isfile(path):
             raise RuntimeError(f"Chart image missing for Engine 3 asset {symbol}")
         status = plan.get("status", "نامشخص")
-        caption = f"🎯 موتور سوم | {symbol} | وضعیت: {status}"
+        dots = format_six_tf_line(six_tf.get(symbol, {}))
+        caption = f"🎯 موتور سوم | {symbol} | تکنیکال ریت: {dots} | وضعیت: {status}"
         if plan.get("entry") is not None and plan.get("stop_loss") is not None:
             targets = plan.get("targets") or {}
             caption += (
@@ -373,9 +381,9 @@ def main():
     chart_manifest_path = os.path.join(args.output_dir, "chart_manifest.json")
     with open(chart_manifest_path, "w", encoding="utf-8") as f:
         json.dump(chart_manifest, f, ensure_ascii=False, indent=2)
-    engine1_report = build_engine1_report(context)
+    engine1_report = build_engine1_report(context, six_tf_analysis)
     report = build_telegram_report(ranked, six_tf_analysis, context)
-    entry_report = build_entry_report(entry_result)
+    entry_report = build_entry_report(entry_result, six_tf_analysis)
     engine1_report_path = os.path.join(args.output_dir, "engine1_telegram_report.txt")
     with open(engine1_report_path, "w", encoding="utf-8") as f:
         f.write(engine1_report)
@@ -392,9 +400,9 @@ def main():
             raise RuntimeError(f"Market context chart image missing for {symbol}")
         send_telegram_photo(path, f"🌍 نمای کلی بازار | {label} | پیش از فهرست ده ارز منتخب", token, chat_id)
     send_telegram_report(report, token, chat_id)
-    send_engine2_charts(chart_manifest, ranked, token, chat_id)
+    send_engine2_charts(chart_manifest, ranked, six_tf_analysis, token, chat_id)
     send_telegram_report(entry_report, token, chat_id)
-    send_engine3_charts(chart_manifest, entry_result, token, chat_id)
+    send_engine3_charts(chart_manifest, entry_result, six_tf_analysis, token, chat_id)
     send_telegram_report(
         "✅ اسکن کامل NEXUS به پایان رسید. گزارش موتور اول، ۱۰ ارز برتر موتور دوم و نقاط ورود موتور سوم ارسال شدند.",
         token, chat_id,
