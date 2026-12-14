@@ -5,7 +5,7 @@ from nexus.signal_archive import build_recommendation_events, merge_archive
 
 
 class RecommendationArchiveTests(unittest.TestCase):
-    def test_builds_first_seen_recommendation_with_live_proposal_price(self):
+    def test_builds_four_field_recommendation_with_live_proposal_price(self):
         ranked = {
             "generated_at": "2026-12-14T10:00:00+00:00",
             "selected_top_10": [
@@ -19,24 +19,38 @@ class RecommendationArchiveTests(unittest.TestCase):
         }}
         events = build_recommendation_events(ranked, context)
         self.assertEqual(len(events), 1)
-        self.assertEqual(events[0]["proposal_price"], 90000)
-        self.assertEqual(events[0]["proposal_price_source"], "last")
+        self.assertEqual(events[0], {
+            "symbol": "PF_XBTUSD", "direction": "bullish",
+            "proposal_price": 90000.0, "proposed_at": "2026-12-14T10:00:00+00:00",
+        })
+        self.assertEqual(set(events[0]), {"symbol", "direction", "proposal_price", "proposed_at"})
 
-    def test_merge_deduplicates_by_tehran_day_symbol_and_direction(self):
-        stamp = "2026-12-14T10:00:00+00:00"
-        event = {"event_id": "2026-12-14:PF_XBTUSD:bullish", "proposed_at": stamp,
-                 "symbol": "PF_XBTUSD", "direction": "bullish", "proposal_price": 90000}
-        archive = merge_archive({"events": [event]}, [dict(event, proposal_price=91000)],
-                                now=datetime(2026, 12, 14, 11, tzinfo=timezone.utc))
+    def test_every_later_snapshot_is_archived_even_for_same_symbol_and_direction(self):
+        first = {"symbol": "PF_XBTUSD", "direction": "bullish", "proposal_price": 90000,
+                 "proposed_at": "2026-12-14T10:00:00+00:00"}
+        second = dict(first, proposal_price=91000, proposed_at="2026-12-14T10:05:00+00:00")
+        archive = merge_archive({"events": [first]}, [second])
+        self.assertEqual(len(archive["events"]), 2)
+        self.assertEqual(set(archive["events"][0]), {"symbol", "direction", "proposal_price", "proposed_at"})
+
+    def test_exact_retry_is_idempotent(self):
+        event = {"symbol": "PF_XBTUSD", "direction": "bullish", "proposal_price": 90000,
+                 "proposed_at": "2026-12-14T10:00:00+00:00"}
+        archive = merge_archive({"events": [event]}, [dict(event)])
         self.assertEqual(len(archive["events"]), 1)
-        self.assertEqual(archive["events"][0]["proposal_price"], 90000)
 
-    def test_merge_expires_events_older_than_seven_days(self):
+    def test_migrates_legacy_records_and_never_expires_them(self):
         now = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
-        old = {"event_id": "old", "proposed_at": (now - timedelta(days=8)).isoformat()}
-        fresh = {"event_id": "fresh", "proposed_at": (now - timedelta(days=2)).isoformat()}
-        archive = merge_archive({"events": [old, fresh]}, [], now=now)
-        self.assertEqual([x["event_id"] for x in archive["events"]], ["fresh"])
+        old = {"event_id": "old", "event_type": "legacy", "proposed_at": (now - timedelta(days=800)).isoformat(),
+               "symbol": "PF_OLD", "direction": "bearish", "rank": 3,
+               "proposal_price": 1.25, "proposal_price_source": "last"}
+        archive = merge_archive({"events": [old]}, [], now=now)
+        self.assertEqual(len(archive["events"]), 1)
+        self.assertEqual(archive["events"][0], {
+            "symbol": "PF_OLD", "direction": "bearish", "proposal_price": 1.25,
+            "proposed_at": old["proposed_at"],
+        })
+        self.assertEqual(set(archive), {"events"})
 
 
 if __name__ == "__main__":
