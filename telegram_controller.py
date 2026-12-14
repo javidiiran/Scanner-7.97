@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import time
 import zipfile
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from typing import Any
 
 import requests
@@ -135,6 +138,94 @@ def send_report_bundle(filename: str, fallback: str, report_label: str) -> None:
         if not payload.get("ok"):
             raise RuntimeError(f"Telegram sendPhoto failed for {symbol}: {payload}")
 
+def current_futures_prices(symbols: list[str]) -> dict[str, float]:
+    """Fetch live last prices for the archived Kraken Futures recommendation symbols."""
+    response = requests.get(
+        "https://futures.kraken.com/derivatives/api/v3/tickers",
+        headers={"Accept": "application/json", "User-Agent": "NEXUS-FUTURES/2.0"},
+        timeout=TIMEOUT,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    wanted = set(symbols)
+    prices: dict[str, float] = {}
+    for ticker in payload.get("tickers", []):
+        symbol = str(ticker.get("symbol") or "").upper()
+        if symbol not in wanted:
+            continue
+        for key in ("last", "lastPrice", "markPrice"):
+            try:
+                price = float(ticker.get(key))
+            except (TypeError, ValueError):
+                continue
+            if price > 0:
+                prices[symbol] = price
+                break
+    return prices
+
+
+def build_manual_recommendation_report(archive: dict[str, Any],
+                                       prices: dict[str, float]) -> str:
+    events = sorted(
+        archive.get("events") or [],
+        key=lambda item: (item.get("proposed_at") or "", item.get("rank") or 999,
+                          item.get("symbol") or ""),
+    )
+    lines = [
+        "📚 گزارش دستی Scanner 7.97 | همه پیشنهادهای ثبت‌شده",
+        "بازه آرشیو: ۷ روز اخیر | ترتیب: زمان اولین پیشنهاد",
+        "🟩 حرکت هم‌جهت سیگنال | 🟥 حرکت خلاف جهت سیگنال | ⬜ قیمت زنده ناموجود",
+        "",
+    ]
+    if not events:
+        lines.append("در آرشیو هفت‌روزه هنوز پیشنهادی ثبت نشده است.")
+        return "\\n".join(lines)
+    tehran = ZoneInfo("Asia/Tehran")
+    for index, event in enumerate(events, 1):
+        symbol = str(event.get("symbol") or "نامشخص")
+        direction = event.get("direction")
+        direction_fa = "خرید" if direction == "bullish" else "فروش" if direction == "bearish" else "نامشخص"
+        proposed = event.get("proposal_price")
+        current = prices.get(symbol)
+        if isinstance(proposed, (int, float)) and proposed > 0 and current is not None:
+            change = (current / proposed - 1.0) * 100.0
+            aligned = (change >= 0) if direction == "bullish" else (change <= 0) if direction == "bearish" else False
+            square = "🟩" if aligned else "🟥"
+            change_text = f"{change:+.2f}%"
+            proposed_text = f"{proposed:.8g}"
+            current_text = f"{current:.8g}"
+        else:
+            square = "⬜"
+            change_text = "ناموجود"
+            proposed_text = f"{proposed:.8g}" if isinstance(proposed, (int, float)) else "ناموجود"
+            current_text = "ناموجود"
+        stamp = event.get("proposed_at") or ""
+        try:
+            moment = datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(tehran)
+            time_text = moment.strftime("%m-%d %H:%M")
+        except (TypeError, ValueError):
+            time_text = "زمان نامشخص"
+        lines.append(
+            f"{index}. {square} {symbol} | {direction_fa} | {time_text} تهران"
+        )
+        lines.append(
+            f"   قیمت پیشنهاد: {proposed_text} | قیمت فعلی: {current_text} | تغییر: {change_text}"
+        )
+    return "\\n".join(lines)
+
+
+def send_manual_recommendation_report() -> None:
+    raw = latest_report(
+        "signal_archive.json",
+        '{"events": []}',
+    )
+    archive = json.loads(raw)
+    events = archive.get("events") or []
+    symbols = sorted({str(item.get("symbol")) for item in events if item.get("symbol")})
+    prices = current_futures_prices(symbols) if symbols else {}
+    send_report(build_manual_recommendation_report(archive, prices))
+
+
 def trigger_full_scan() -> None:
     response = requests.post(
         f"{GITHUB_API}/repos/{REPO}/actions/workflows/{WORKFLOW}/dispatches",
@@ -206,6 +297,8 @@ def handle_update(update: dict[str, Any]) -> bool:
                 "هنوز گزارش موتور سوم در خروجی ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید.",
                 "موتور سوم",
             )
+        elif action == "manual_report":
+            send_manual_recommendation_report()
         else:
             telegram("sendMessage", {
                 "chat_id": CHAT_ID, "text": "فرمان ناشناخته است؛ از منوی زیر استفاده کنید.",
@@ -227,6 +320,7 @@ def keyboard() -> dict[str, Any]:
         [{"text": "📊 نمایش ۱۰ ارز برتر", "callback_data": "show_top10"}],
         [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
         [{"text": "🎯 گزارش نقاط ورود", "callback_data": "entry_report"}],
+        [{"text": "📚 گزارش دستی همه پیشنهادها", "callback_data": "manual_report"}],
     ]}
 
 
