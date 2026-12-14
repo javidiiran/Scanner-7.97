@@ -177,7 +177,7 @@ def build_manual_recommendation_report(archive: dict[str, Any],
     ]
     if not events:
         lines.append("هنوز پیشنهادی در آرشیو ثبت نشده است.")
-        return "\\n".join(lines)
+        return "\n".join(lines)
     tehran = ZoneInfo("Asia/Tehran")
     for index, event in enumerate(events, 1):
         symbol = str(event.get("symbol") or "نامشخص")
@@ -207,7 +207,7 @@ def build_manual_recommendation_report(archive: dict[str, Any],
         lines.append(
             f"   قیمت پیشنهاد: {proposed_text} | قیمت فعلی: {current_text} | تغییر: {change_text}"
         )
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 def send_manual_recommendation_report() -> None:
     try:
