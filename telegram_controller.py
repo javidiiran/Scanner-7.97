@@ -193,11 +193,24 @@ def main() -> None:
     print("Telegram long-poll listener started")
     # Keep a real long-poll listener alive for most of the five-minute schedule interval.
     # A zero-timeout one-shot poll exits before most users can click the Telegram menu.
+    consecutive_errors = 0
     while time.monotonic() < deadline:
-        pending = telegram("getUpdates", {
-            "offset": offset, "timeout": LONG_POLL_SECONDS,
-            "allowed_updates": allowed_updates,
-        })
+        try:
+            pending = telegram("getUpdates", {
+                "offset": offset, "timeout": LONG_POLL_SECONDS,
+                "allowed_updates": allowed_updates,
+            })
+            consecutive_errors = 0
+        except requests.RequestException as exc:
+            consecutive_errors += 1
+            delay = min(10, 2 ** min(consecutive_errors, 3))
+            print(
+                f"Telegram getUpdates network error ({consecutive_errors}); "
+                f"retrying in {delay}s: {type(exc).__name__}: {exc}",
+                flush=True,
+            )
+            time.sleep(delay)
+            continue
         for item in sorted(pending, key=lambda value: value["update_id"]):
             handle_update(item)
             offset = item["update_id"] + 1
