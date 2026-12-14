@@ -43,6 +43,21 @@ class TelegramControllerTests(unittest.TestCase):
         latest.assert_called_once_with()
         send.assert_called_once_with("گزارش ده ارز")
 
+
+    @patch("telegram_controller.time.sleep")
+    @patch("telegram_controller.telegram", side_effect=[
+        __import__("requests").ConnectionError("temporary connection reset"),
+        [],
+    ])
+    def test_poller_retries_transient_telegram_network_error(self, tg, sleep):
+        with patch("telegram_controller.BOT_TOKEN", "token"), \
+             patch("telegram_controller.CHAT_ID", "123"), \
+             patch("telegram_controller.GITHUB_TOKEN", "gh"), \
+             patch("telegram_controller.time.monotonic", side_effect=[0, 0, 231]):
+            poller_main()
+        self.assertEqual(tg.call_count, 2)
+        sleep.assert_called_once()
+
     def test_engine1_report_is_readable_multiline_summary(self):
         report = build_engine1_report({
             "generated_at": "2026-12-14T00:00:00Z",
