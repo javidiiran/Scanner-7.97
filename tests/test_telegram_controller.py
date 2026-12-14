@@ -23,6 +23,15 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertTrue(any(call.args[0] == "sendMessage" for call in tg.call_args_list))
 
     @patch("telegram_controller.telegram")
+    def test_start_command_sends_menu(self, tg):
+        update = {"message": {"text": "/start", "chat": {"id": 123}}}
+        with patch("telegram_controller.CHAT_ID", "123"):
+            self.assertTrue(handle_update(update))
+        tg.assert_called_once()
+        self.assertEqual(tg.call_args.args[0], "sendMessage")
+        self.assertEqual(tg.call_args.args[1]["reply_markup"], keyboard())
+
+    @patch("telegram_controller.telegram")
     def test_entry_report_does_not_invent_trade_setup(self, tg):
         update = {"callback_query": {"id": "q2", "data": "entry_report",
                   "message": {"chat": {"id": 123}}}}

@@ -77,6 +77,18 @@ def trigger_full_scan() -> None:
 
 def handle_update(update: dict[str, Any]) -> bool:
     """Return True only after the update is safely handled and may be acknowledged."""
+    message_update = update.get("message") or {}
+    if message_update:
+        chat_id = str((message_update.get("chat") or {}).get("id", ""))
+        command = (message_update.get("text") or "").strip().split(" ", 1)[0].lower()
+        if chat_id == CHAT_ID and command in ("/start", "/menu"):
+            telegram("sendMessage", {
+                "chat_id": CHAT_ID,
+                "text": "NEXUS FUTURES | کنترل اسکنر\\nیکی از فرمان‌های زیر را انتخاب کنید:",
+                "reply_markup": keyboard(),
+            })
+        return True
+
     callback = update.get("callback_query")
     if not callback:
         return True
@@ -130,7 +142,7 @@ def main() -> None:
     if not BOT_TOKEN or not CHAT_ID or not GITHUB_TOKEN:
         raise RuntimeError("Missing TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, or GITHUB_TOKEN")
     offset = 0
-    updates = telegram("getUpdates", {"offset": offset, "timeout": 0, "allowed_updates": ["callback_query"]})
+    updates = telegram("getUpdates", {"offset": offset, "timeout": 0, "allowed_updates": ["callback_query", "message"]})
     pending = sorted(updates, key=lambda item: item["update_id"])
     for item in pending:
         if handle_update(item):
