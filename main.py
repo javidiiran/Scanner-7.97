@@ -173,10 +173,11 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
 def build_entry_report(result: dict[str, Any]) -> str:
     lines = [
         "🎯 NEXUS FUTURES | موتور سوم: برنامه ورود و معامله",
-        f"نامزد بررسی‌شده: {result.get('candidate_count', 0)} | ستاپ آماده: {result.get('setup_ready_count', 0)}",
+        f"نامزد بررسی‌شده: {result.get('candidate_count', 0)} | سطوح ورود/SL/TP محاسبه‌شده: {result.get('planned_level_count', 0)} | ستاپ تأییدشده: {result.get('setup_ready_count', 0)} | منتظر تأیید 5M: {result.get('waiting_confirmation_count', 0)}",
         "قیمت‌ها بر پایه آخرین کندل بسته‌شده‌اند؛ پیش از اجرا باید قیمت زنده و اعتبار ساختار دوباره بررسی شود.",
         "اهرم 25x فقط مقایسه‌ای است؛ موتور ضریب پیشنهادی را با توجه به فاصله SL محاسبه می‌کند.",
-        "قیمت ورود، Limit محاسبه‌شده نزدیک کف/سقف اصلاح است؛ تا رسیدن قیمت، وضعیت انتظار است.",
+        "خرید: ورود Limit نزدیک کف اصلاح، حد ضرر پشت کف؛ فروش: ورود Limit نزدیک سقف اصلاح، حد ضرر پشت سقف. حد سودها بر پایه 1R/2R/3R محاسبه می‌شوند.",
+        "حتی بدون تأیید ستاپ 5M، در صورت کفایت داده و معتبر بودن جهت 1H، سطوح اولیه برای برنامه‌ریزی نمایش داده می‌شوند؛ وضعیت انتظار به معنی سیگنال قطعی نیست.",
         "",
     ]
     plans = result.get("plans") or []
