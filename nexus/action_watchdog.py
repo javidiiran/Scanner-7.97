@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from typing import Any
 
 import requests
@@ -60,12 +61,17 @@ def main() -> int:
         request("POST", f"{base}/actions/runs/{run_id}/cancel", token)
         print(f"Cancelled stale queued run #{run_number} (id={run_id}).")
         # GitHub only permits deleting a run after it has reached completed/cancelled.
-        state = request("GET", f"{base}/actions/runs/{run_id}", token).json()
+        state = {}
+        for attempt in range(5):
+            state = request("GET", f"{base}/actions/runs/{run_id}", token).json()
+            if state.get("status") == "completed" and state.get("conclusion") == "cancelled":
+                break
+            time.sleep(2)
         if state.get("status") == "completed" and state.get("conclusion") == "cancelled":
             request("DELETE", f"{base}/actions/runs/{run_id}", token)
             print(f"Deleted cancelled stale run #{run_number} (id={run_id}).")
         else:
-            print(f"Run #{run_number} is still transitioning; deletion deferred to a later watchdog pass.")
+            print(f"Run #{run_number} has not finished cancelling; it will remain as a cancelled history record.")
 
     print(f"Watchdog complete: kept 1 newest queued run; processed {len(stale)} older queued run(s).")
     return 0
