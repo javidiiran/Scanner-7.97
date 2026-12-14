@@ -1,4 +1,5 @@
 name: NEXUS FUTURES
+# [nexus-engine3-run] Validate the full three-engine scan after the schedule update.
 
 on:
   push:
