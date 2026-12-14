@@ -5,7 +5,7 @@ import requests
 from nexus.engine1 import MarketIntelligenceEngine, write_report
 from nexus.engine2 import TrendIntelligenceEngine
 from nexus.engine3 import EntryTradePlanner
-from nexus.chart_reports import build_market_charts
+from nexus.chart_reports import build_market_charts, closed_candles, macd_lines, rsi_series
 
 PHASE_FA = {
     "leader_wave2_early": "شروع موج دوم پس از بازیابی از فرسودگی",
@@ -14,6 +14,68 @@ PHASE_FA = {
     "healthy_mid_trend": "میانه سالم روند",
     "early_confirmation": "تأیید اولیه روند",
 }
+
+
+
+TECHNICAL_TIMEFRAMES = ("1m", "5m", "15m", "30m", "1h", "4h")
+TF_LOOKBACK_HOURS = {"1m": 24, "5m": 72, "15m": 120, "30m": 240, "1h": 480, "4h": 1440}
+
+
+def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]]:
+    """Calculate descriptive MACD/RSI/EMA direction for six closed-candle timeframes."""
+    from nexus.market_data import KrakenPublicClient
+    client = KrakenPublicClient()
+    fetchers = {
+        "1m": client.get_many_1m, "5m": client.get_many_5m,
+        "15m": client.get_many_15m, "30m": client.get_many_30m,
+        "1h": client.get_many_1h, "4h": client.get_many_4h,
+    }
+    raw_by_tf: dict[str, dict[str, list[dict]]] = {}
+    for tf, fetch in fetchers.items():
+        raw_by_tf[tf], _ = fetch(symbols, lookback_hours=TF_LOOKBACK_HOURS[tf])
+    intervals = {"1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400}
+    now_ms = int(__import__("datetime").datetime.now(__import__("datetime").timezone.utc).timestamp() * 1000)
+    output: dict[str, dict[str, Any]] = {}
+    for symbol in symbols:
+        output[symbol] = {}
+        for tf in TECHNICAL_TIMEFRAMES:
+            candles = closed_candles(raw_by_tf[tf].get(symbol, []), tf, now_ms)
+            if len(candles) < 35:
+                output[symbol][tf] = {"status": "insufficient_data", "direction": "نامشخص"}
+                continue
+            closes = [x["close"] for x in candles]
+            macd, signal = macd_lines(closes)
+            line, sig = macd[-1], signal[-1]
+            if line is None or sig is None:
+                output[symbol][tf] = {"status": "insufficient_data", "direction": "نامشخص"}
+                continue
+            direction = "صعودی" if line > sig else "نزولی" if line < sig else "خنثی"
+            rsi_values = rsi_series(closes, 14)
+            rsi = rsi_values[-1]
+            ema20 = sum(closes[-20:]) / 20
+            ema50 = sum(closes[-50:]) / 50 if len(closes) >= 50 else None
+            output[symbol][tf] = {
+                "status": "ok", "direction": direction,
+                "macd_line": round(line, 8), "signal_line": round(sig, 8),
+                "histogram": round(line - sig, 8),
+                "rsi14": round(rsi, 2) if rsi is not None else None,
+                "ema20": round(ema20, 8),
+                "ema50": round(ema50, 8) if ema50 is not None else None,
+                "closed_candles": len(candles),
+            }
+    return output
+
+
+def format_six_tf_line(analysis: dict[str, Any]) -> str:
+    pieces = []
+    for tf in TECHNICAL_TIMEFRAMES:
+        item = analysis.get(tf) or {}
+        if item.get("status") != "ok":
+            pieces.append(f"{tf.upper()}: داده ناکافی")
+        else:
+            icon = "🟢" if item["direction"] == "صعودی" else "🔴" if item["direction"] == "نزولی" else "⚪"
+            pieces.append(f"{tf.upper()} {icon}{item['direction']} (MACD {item['macd_line']:.5g}/Sig {item['signal_line']:.5g})")
+    return " | ".join(pieces)
 
 
 def build_engine1_report(context: dict[str, Any]) -> str:
@@ -43,7 +105,7 @@ def build_engine1_report(context: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def build_telegram_report(ranked: dict[str, Any]) -> str:
+def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None, market_context: dict[str, Any] | None = None) -> str:
     """Create a concise Persian Telegram report with evidence for every selected asset."""
     selected = ranked.get("selected_top_10") or []
     lines = [
@@ -53,6 +115,15 @@ def build_telegram_report(ranked: dict[str, Any]) -> str:
         "",
         "معیار انتخاب: سابقه روند جهت‌دار و کم‌نوسان هفته، شروع موج تازه، هم‌جهتی 1H/4H و نقدشوندگی.",
         "توجه: این فهرست نامزد بررسی ورود است، نه دستور معامله.",
+        "",
+        "🌍 وضعیت روند BTC و طلا (XAUT) | شش تایم‌فریم:",
+    ] + [
+        f"{label}: " + format_six_tf_line((six_tf or {}).get(symbol, {}))
+        for label, symbol in (("BTC", "PF_XBTUSD"), ("طلا XAUT", "PF_XAUTUSD"))
+    ] + [
+        "",
+        "تحلیل تکنیکال هر ارز منتخب | MACD و خط Signal در شش تایم‌فریم:",
+    ]
         "",
     ]
     if not selected:
@@ -86,6 +157,7 @@ def build_telegram_report(ranked: dict[str, Any]) -> str:
         lines.extend([
             f"{item.get('rank', '-')}. {item.get('symbol', 'نامشخص')} | {direction} | امتیاز {item.get('score', 0):.1f}/100",
             f"مرحله: {phase}",
+            "MACD شش‌تایم‌فریم: " + format_six_tf_line((six_tf or {}).get(item.get("symbol", ""), {})),
             f"هفته: ADX {fmt(adx)} | ER7 {fmt(er7)} | ER14 {fmt(er14)} | ثبات جهت {fmt(consistency * 100 if consistency is not None else None, '%')} | بازده ۷روزه {fmt(ret7, '%')}",
             f"تایم‌فریم: 1H {hourly.get('direction', 'نامشخص')} | 4H {hourly.get('four_hour_direction', 'نامشخص')} | ATR روزانه {fmt(atr, '%')}",
             "دلایل: " + ("؛ ".join(reasons) if reasons else "هم‌جهتی و امتیاز ترکیبی روند"),
@@ -247,11 +319,16 @@ def main():
     chart_dir = os.path.join(args.output_dir, "charts")
     chart_symbols = [x.get("symbol") for x in ranked.get("selected_top_10", []) if x.get("symbol")]
     chart_manifest = build_market_charts(chart_symbols, chart_dir)
+    technical_symbols = sorted(set(chart_symbols) | {"PF_XBTUSD", "PF_XAUTUSD"})
+    six_tf_analysis = build_six_timeframe_analysis(technical_symbols)
+    six_tf_path = os.path.join(args.output_dir, "six_timeframe_technical.json")
+    with open(six_tf_path, "w", encoding="utf-8") as f:
+        json.dump(six_tf_analysis, f, ensure_ascii=False, indent=2)
     chart_manifest_path = os.path.join(args.output_dir, "chart_manifest.json")
     with open(chart_manifest_path, "w", encoding="utf-8") as f:
         json.dump(chart_manifest, f, ensure_ascii=False, indent=2)
     engine1_report = build_engine1_report(context)
-    report = build_telegram_report(ranked)
+    report = build_telegram_report(ranked, six_tf_analysis, context)
     entry_report = build_entry_report(entry_result)
     engine1_report_path = os.path.join(args.output_dir, "engine1_telegram_report.txt")
     with open(engine1_report_path, "w", encoding="utf-8") as f:
@@ -280,7 +357,7 @@ def main():
         "top_symbols": [x["symbol"] for x in ranked["selected_top_10"]],
         "engine1_output": context_path, "engine2_output": trend_path,
         "engine3_output": entry_path, "entry_report": entry_report_path,
-        "chart_manifest": chart_manifest_path, "chart_count": len(chart_manifest),
+        "chart_manifest": chart_manifest_path, "chart_count": len(chart_manifest),\n        "six_tf_analysis": six_tf_path,
         "telegram_report": telegram_path,
     }, ensure_ascii=False))
 
