@@ -76,7 +76,7 @@ def send_report(text: str) -> None:
         telegram("sendMessage", payload)
 
 
-def latest_report(filename: str, fallback: str) -> str:
+def latest_report_bundle(filename: str, fallback: str) -> tuple[str, list[tuple[str, bytes]]]:
     runs = github_get(f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs?status=success&per_page=30")
     for run in runs.get("workflow_runs", []):
         if run.get("head_branch") != "main":
@@ -95,24 +95,45 @@ def latest_report(filename: str, fallback: str) -> str:
         response.raise_for_status()
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
             candidates = [name for name in archive.namelist() if name.endswith(filename)]
-            if candidates:
-                return archive.read(candidates[0]).decode("utf-8")
-    return fallback
+            if not candidates:
+                continue
+            report_text = archive.read(candidates[0]).decode("utf-8")
+            images = [
+                (name, archive.read(name))
+                for name in archive.namelist()
+                if name.lower().endswith(".png") and "/charts/" in f"/{name.lower()}"
+            ]
+            images.sort(key=lambda item: item[0])
+            return report_text, images
+    return fallback, []
 
 
-def latest_top10_report() -> str:
-    return latest_report(
-        "engine2_telegram_report.txt",
-        "هنوز گزارش موفقی از موتور دوم ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید.",
-    )
+def latest_report(filename: str, fallback: str) -> str:
+    return latest_report_bundle(filename, fallback)[0]
 
 
-def latest_entry_report() -> str:
-    return latest_report(
-        "engine3_entry_report.txt",
-        "هنوز گزارش موتور سوم در خروجی ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید.",
-    )
-
+def send_report_bundle(filename: str, fallback: str, report_label: str) -> None:
+    report_text, images = latest_report_bundle(filename, fallback)
+    send_report(report_text)
+    if not images:
+        telegram("sendMessage", {
+            "chat_id": CHAT_ID,
+            "text": "⚠️ برای این گزارش هنوز تصویر نمودار در بسته خروجی وجود ندارد. یک اسکن کامل تازه اجرا کنید.",
+            "reply_markup": keyboard(),
+        })
+        return
+    for name, image_bytes in images:
+        symbol = name.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        response = requests.post(
+            f"{API}/bot{BOT_TOKEN}/sendPhoto",
+            data={"chat_id": CHAT_ID, "caption": f"📈 {report_label} | {symbol} | 1H/30M/15M MACD + 1H RSI + 15M SMC"},
+            files={"photo": (symbol + ".png", io.BytesIO(image_bytes), "image/png")},
+            timeout=45,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if not payload.get("ok"):
+            raise RuntimeError(f"Telegram sendPhoto failed for {symbol}: {payload}")
 
 def trigger_full_scan() -> None:
     response = requests.post(
@@ -167,7 +188,7 @@ def handle_update(update: dict[str, Any]) -> bool:
     try:
         telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ درخواست دریافت شد؛ در حال پردازش است.", "reply_markup": keyboard()})
         if action == "show_top10":
-            send_report(latest_top10_report())
+            send_report_bundle(\n                "engine2_telegram_report.txt",\n                "هنوز گزارش موفقی از موتور دوم ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید.",\n                "موتور دوم",\n            )
         elif action == "full_scan":
             trigger_full_scan()
             telegram("sendMessage", {
@@ -176,7 +197,7 @@ def handle_update(update: dict[str, Any]) -> bool:
                 "reply_markup": keyboard(),
             })
         elif action == "entry_report":
-            send_report(latest_entry_report())
+            send_report_bundle(\n                "engine3_entry_report.txt",\n                "هنوز گزارش موتور سوم در خروجی ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید.",\n                "موتور سوم",\n            )
         else:
             telegram("sendMessage", {
                 "chat_id": CHAT_ID, "text": "فرمان ناشناخته است؛ از منوی زیر استفاده کنید.",
