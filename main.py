@@ -279,7 +279,8 @@ def main():
         "selected": ranked["selected_count"], "entry_ready": entry_result["setup_ready_count"],
         "top_symbols": [x["symbol"] for x in ranked["selected_top_10"]],
         "engine1_output": context_path, "engine2_output": trend_path,
-        "engine3_output": entry_path, "entry_report": entry_report_path,\n        "chart_manifest": chart_manifest_path, "chart_count": len(chart_manifest),
+        "engine3_output": entry_path, "entry_report": entry_report_path,
+        "chart_manifest": chart_manifest_path, "chart_count": len(chart_manifest),
         "telegram_report": telegram_path,
     }, ensure_ascii=False))
 
