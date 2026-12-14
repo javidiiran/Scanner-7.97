@@ -11,6 +11,7 @@ import requests
 API = "https://api.github.com"
 WORKFLOW = "nexus-futures.yml"
 TIMEOUT = 20
+TELEGRAM_API = "https://api.telegram.org"
 
 
 def newest_run(runs: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -75,15 +76,73 @@ def _cancel_and_delete_stale_queued(base: str, token: str,
     return len(stale)
 
 
+def check_telegram_connection(token: str) -> None:
+    """Verify bot credentials every guardian cycle and remove conflicting webhooks."""
+    if not token:
+        raise RuntimeError("Missing TELEGRAM_BOT_TOKEN; Telegram buttons cannot be monitored.")
+    response = requests.get(f"{TELEGRAM_API}/bot{token}/getMe", timeout=TIMEOUT)
+    if response.status_code != 200 or not response.json().get("ok"):
+        raise RuntimeError(f"Telegram getMe health check failed: HTTP {response.status_code}")
+    webhook = requests.get(f"{TELEGRAM_API}/bot{token}/getWebhookInfo", timeout=TIMEOUT)
+    if webhook.status_code != 200 or not webhook.json().get("ok"):
+        raise RuntimeError(f"Telegram getWebhookInfo health check failed: HTTP {webhook.status_code}")
+    webhook_url = (webhook.json().get("result") or {}).get("url") or ""
+    if webhook_url:
+        repaired = requests.post(
+            f"{TELEGRAM_API}/bot{token}/deleteWebhook",
+            json={"drop_pending_updates": False},
+            timeout=TIMEOUT,
+        )
+        if repaired.status_code != 200 or not repaired.json().get("ok"):
+            raise RuntimeError("Telegram webhook conflict detected but automatic removal failed.")
+        print("Removed conflicting Telegram webhook; pending button updates were preserved.")
+    print("Telegram bot API connection is healthy.")
+
+
+def repair_failed_telegram_listener(base: str, token: str) -> None:
+    """Rerun the latest failed listener job without rerunning the market engines."""
+    runs = request(
+        "GET", f"{base}/actions/workflows/{WORKFLOW}/runs", token,
+        params={"per_page": 10, "branch": "main"},
+    ).json().get("workflow_runs", [])
+    for run in runs:
+        jobs = request(
+            "GET", f"{base}/actions/runs/{run['id']}/jobs", token,
+            params={"per_page": 100},
+        ).json().get("jobs", [])
+        listener = next((job for job in jobs if job.get("name") == "telegram-listener"), None)
+        if not listener:
+            continue
+        if listener.get("status") in ("in_progress", "queued"):
+            print(f"Telegram listener is active (job {listener['id']}).")
+            return
+        if listener.get("conclusion") == "failure":
+            request("POST", f"{base}/actions/jobs/{listener['id']}/rerun", token)
+            print(f"Automatically restarted failed Telegram listener job {listener['id']}.")
+            return
+        if listener.get("conclusion") == "success":
+            print(f"Latest Telegram listener completed successfully (job {listener['id']}).")
+            return
+    print("No recent Telegram listener job found; scheduled listener remains responsible for polling.")
+
+
 def main() -> int:
     token = os.environ.get("GITHUB_TOKEN")
     repository = os.environ.get("GITHUB_REPOSITORY")
     guardian_mode = os.environ.get("NEXUS_GUARDIAN") == "1"
+    telegram_token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     if not token or not repository:
         print("Missing GITHUB_TOKEN or GITHUB_REPOSITORY; watchdog did not make changes.")
         return 2
 
     base = f"{API}/repos/{repository}"
+    if guardian_mode:
+        try:
+            check_telegram_connection(telegram_token)
+            repair_failed_telegram_listener(base, token)
+        except Exception as exc:
+            print(f"TELEGRAM BUTTON HEALTH WARNING: {type(exc).__name__}: {exc}", flush=True)
+            # Telegram failure must not stop the independent engine watchdog.
     queued = _list_runs(base, "queued", token)
     in_progress = _list_runs(base, "in_progress", token)
     stale_count = _cancel_and_delete_stale_queued(base, token, queued)
