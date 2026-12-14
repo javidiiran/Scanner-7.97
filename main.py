@@ -5,6 +5,7 @@ import requests
 from nexus.engine1 import MarketIntelligenceEngine, write_report
 from nexus.engine2 import TrendIntelligenceEngine
 from nexus.engine3 import EntryTradePlanner
+from nexus.chart_reports import build_market_charts
 
 PHASE_FA = {
     "leader_wave2_early": "شروع موج دوم پس از بازیابی از فرسودگی",
@@ -173,6 +174,58 @@ def send_telegram_report(message: str, token: str, chat_id: str) -> None:
             raise RuntimeError(f"Telegram API rejected report: {payload}")
 
 
+def send_telegram_photo(path: str, caption: str, token: str, chat_id: str) -> None:
+    if not token or not chat_id:
+        raise RuntimeError("Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID repository secrets")
+    with open(path, "rb") as photo:
+        response = requests.post(
+            f"https://api.telegram.org/bot{token}/sendPhoto",
+            data={"chat_id": chat_id, "caption": caption[:1000]},
+            files={"photo": photo},
+            timeout=45,
+        )
+    response.raise_for_status()
+    payload = response.json()
+    if not payload.get("ok"):
+        raise RuntimeError(f"Telegram sendPhoto failed: {payload}")
+
+
+def send_engine2_charts(manifest: dict[str, Any], ranked: dict[str, Any], token: str, chat_id: str) -> None:
+    for item in ranked.get("selected_top_10") or []:
+        symbol = item.get("symbol", "")
+        chart = manifest.get(symbol) or {}
+        path = chart.get("path")
+        if not path or not os.path.isfile(path):
+            raise RuntimeError(f"Chart image missing for Engine 2 asset {symbol}")
+        direction = "صعودی" if item.get("direction") == "bullish" else "نزولی"
+        phase = PHASE_FA.get(item.get("phase"), item.get("phase", "نامشخص"))
+        caption = f"🧠 موتور دوم | {item.get('rank', '-')}. {symbol} | {direction} | {phase} | امتیاز {item.get('score', 0):.1f}/100"
+        send_telegram_photo(path, caption, token, chat_id)
+
+
+def send_engine3_charts(manifest: dict[str, Any], entry_result: dict[str, Any], token: str, chat_id: str) -> None:
+    for plan in entry_result.get("plans") or []:
+        symbol = plan.get("symbol", "")
+        chart = manifest.get(symbol) or {}
+        path = chart.get("path")
+        if not path or not os.path.isfile(path):
+            raise RuntimeError(f"Chart image missing for Engine 3 asset {symbol}")
+        status = plan.get("status", "نامشخص")
+        caption = f"🎯 موتور سوم | {symbol} | وضعیت: {status}"
+        if status == "setup_ready":
+            caption += (
+                f" | Entry: {plan.get('entry', 0):.8g}"
+                f" | SL: {plan.get('stop_loss', 0):.8g}"
+                f" | TP1: {plan.get('targets', {}).get('tp1', 0):.8g}"
+                f" | TP2: {plan.get('targets', {}).get('tp2', 0):.8g}"
+                f" | TP3: {plan.get('targets', {}).get('tp3', 0):.8g}"
+                f" | Leverage: {plan.get('recommended_leverage', 0)}x"
+            )
+        else:
+            caption += f" | {plan.get('reason', 'ستاپ معتبر تشکیل نشده است.')}"
+        send_telegram_photo(path, caption, token, chat_id)
+
+
 def main():
     parser = argparse.ArgumentParser(description="NEXUS FUTURES — Engines 1, 2 and 3")
     parser.add_argument("--output-dir", default="output")
@@ -191,6 +244,12 @@ def main():
     entry_result = EntryTradePlanner().run(ranked)
     with open(entry_path, "w", encoding="utf-8") as f:
         json.dump(entry_result, f, ensure_ascii=False, indent=2)
+    chart_dir = os.path.join(args.output_dir, "charts")
+    chart_symbols = [x.get("symbol") for x in ranked.get("selected_top_10", []) if x.get("symbol")]
+    chart_manifest = build_market_charts(chart_symbols, chart_dir)
+    chart_manifest_path = os.path.join(args.output_dir, "chart_manifest.json")
+    with open(chart_manifest_path, "w", encoding="utf-8") as f:
+        json.dump(chart_manifest, f, ensure_ascii=False, indent=2)
     engine1_report = build_engine1_report(context)
     report = build_telegram_report(ranked)
     entry_report = build_entry_report(entry_result)
@@ -204,7 +263,9 @@ def main():
     token, chat_id = os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_CHAT_ID", "")
     send_telegram_report(engine1_report, token, chat_id)
     send_telegram_report(report, token, chat_id)
+    send_engine2_charts(chart_manifest, ranked, token, chat_id)
     send_telegram_report(entry_report, token, chat_id)
+    send_engine3_charts(chart_manifest, entry_result, token, chat_id)
     send_telegram_report(
         "✅ اسکن کامل NEXUS به پایان رسید. گزارش موتور اول، ۱۰ ارز برتر موتور دوم و نقاط ورود موتور سوم ارسال شدند.",
         token, chat_id,
@@ -218,7 +279,7 @@ def main():
         "selected": ranked["selected_count"], "entry_ready": entry_result["setup_ready_count"],
         "top_symbols": [x["symbol"] for x in ranked["selected_top_10"]],
         "engine1_output": context_path, "engine2_output": trend_path,
-        "engine3_output": entry_path, "entry_report": entry_report_path,
+        "engine3_output": entry_path, "entry_report": entry_report_path,\n        "chart_manifest": chart_manifest_path, "chart_count": len(chart_manifest),
         "telegram_report": telegram_path,
     }, ensure_ascii=False))
 
