@@ -21,38 +21,40 @@ Kraken Futures market-intelligence and trend-ranking system.
 - Liquidity influences ranking but cannot make a poor trend qualify by itself.
 - Full per-asset decisions and rejection reasons remain in the output, not just the selected ten.
 
-## Run
+## Engine 3 — Entry & Trade Planner
 
-\`\`\`bash
+Engine 3 evaluates only the candidates selected by Engine 2. It revalidates the 1H direction, then checks closed 5M candles for a breakout, pullback-reclaim or healthy pullback continuation with volume confirmation. A ready plan contains a calculated structural limit-entry zone, stop-loss, TP1/TP2/TP3 at 1R/2R/3R, and a leverage estimate based on stop distance. If the setup is absent, invalidated, or lacks data, it reports that state instead of inventing a trade. Prices are based on closed candles and are not live execution quotes.
+
+## Run locally
+
+```bash
 pip install -r requirements.txt
 python -m unittest discover -s tests -v
 python main.py --output-dir output
-\`\`\`
+```
 
-The workflow tests on push and can be manually dispatched to produce Engine 1 context and Engine 2 top-ten JSON artifacts. It is not a continuous 24/7 service. Kraken public market data only; no order execution.
+Kraken public market data only; no order execution.
 
+## Telegram reports and controls
 
-## Telegram report
+The market-snapshot workflow runs Engines 1, 2 and 3 and sends the Engine 1 market report, Engine 2 ranked candidates, Engine 3 entry plans, then a completion message. It stores all report files as the `nexus-daily-market-and-top10` artifact (7-day retention).
 
-The daily scheduled/manual market snapshot sends a Persian Telegram report containing the selected up-to-ten candidates, direction, phase, score, weekly ADX/ER/persistence, 1h/4h alignment, ATR and selection reasons. It does not send an entry order or claim a live trade setup.
+Three Telegram buttons are provided:
+- **📊 نمایش ۱۰ ارز برتر** reads the latest successful Engine 2 report.
+- **🔄 اسکن کامل بازار** dispatches a fresh market-snapshot run.
+- **🎯 گزارش نقاط ورود** reads the latest successful Engine 3 entry report.
 
-Configure these GitHub Actions repository secrets before enabling Telegram delivery:
+### Persistent Telegram webhook (Render)
+
+The Telegram buttons use a persistent HTTPS webhook service instead of a five-minute GitHub Actions polling job. The Render blueprint is in `render.yaml`; deploy it from this repository.
+
+Configure these Render environment variables:
 - `TELEGRAM_BOT_TOKEN`: Telegram bot token.
-- `TELEGRAM_CHAT_ID`: destination chat or channel ID. The bot must be allowed to post there.
+- `TELEGRAM_CHAT_ID`: allowed destination chat ID.
+- `TELEGRAM_WEBHOOK_SECRET`: a long random secret; Render can generate it from the blueprint.
+- `GITHUB_TOKEN`: a GitHub fine-grained personal access token for this repository with **Actions: Read and write** (to read report artifacts and dispatch a new scan).
+- `GITHUB_REPOSITORY`: `javidiiran/Scanner-7.97`.
 
-The workflow saves the exact sent report as `engine2_telegram_report.txt` alongside the JSON artifacts. If the secrets are missing or Telegram rejects the message, the snapshot job fails visibly instead of silently claiming delivery.
+The service registers its webhook automatically on startup and exposes `/health`. It validates Telegram's webhook secret header and acknowledges incoming HTTP updates before processing them. Keep the Render service running; do not enable a second getUpdates poller for the same bot.
 
-
-## Telegram control buttons (experimental)
-
-The report includes three inline buttons:
-- **Show Top 10** reads the latest successful market-snapshot artifact; it does not start a new scan.
-- **Full market scan** dispatches the existing workflow to run Engines 1 and 2.
-- **Entry report** clearly reports that Engine 3 is not active yet.
-
-A scheduled GitHub Actions poller checks Telegram callback queries every five minutes. It uses the repository's `GITHUB_TOKEN` with `actions: write` only for workflow dispatch. Configure repository Actions secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Polling has up to roughly five minutes of response latency and is experimental; it requires GitHub Actions schedules to be enabled.
-
-
-## Engine 3 — Entry & Trade Planner
-
-Engine 3 evaluates only the candidates selected by Engine 2. It revalidates the 1H direction, then checks closed 5M candles for a breakout or pullback-reclaim trigger with volume confirmation. A ready plan contains a reference entry, a structure-based stop with an ATR buffer, TP1/TP2/TP3 at 1R/2R/3R, and approximate 25x margin-return figures. If the setup is absent, invalidated, or lacks data, it reports that state instead of inventing a trade. Prices are based on closed candles and are not live execution quotes.
+The scheduled GitHub Actions workflow remains responsible for market scans and queue watchdog duties. Telegram button delivery is handled by Render, not by scheduled polling.
