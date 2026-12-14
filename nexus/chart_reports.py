@@ -191,8 +191,13 @@ def render_asset_chart(symbol: str, candles_by_tf: dict[str, list[dict]], output
             if start > x1:
                 continue
             color = "#16a34a" if zone["side"] == "bullish" else "#dc2626"
-            price_ax.axhspan(zone["low"], zone["high"], xmin=0, xmax=1,
-                             color=color, alpha=0.08, linewidth=0)
+            start_num = mdates.date2num(start)
+            end_num = mdates.date2num(x1)
+            price_ax.add_patch(Rectangle(
+                (start_num, zone["low"]), max(0.001, end_num - start_num),
+                zone["high"] - zone["low"], facecolor=color, edgecolor=color,
+                alpha=0.12, linewidth=0.8,
+            ))
             price_ax.text(start, zone["high"], f"15M {zone['side']} OB",
                           fontsize=6, color=color, va="bottom")
         price_ax.legend(
