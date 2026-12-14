@@ -398,7 +398,8 @@ def main():
         path = chart.get("path")
         if not path or not os.path.isfile(path):
             raise RuntimeError(f"Market context chart image missing for {symbol}")
-        send_telegram_photo(path, f"🌍 نمای کلی بازار | {label} | پیش از فهرست ده ارز منتخب", token, chat_id)
+        dots = format_six_tf_line(six_tf_analysis.get(symbol, {}))
+        send_telegram_photo(path, f"🌍 نمای کلی بازار | {label} | تکنیکال ریت: {dots} | پیش از فهرست ده ارز منتخب", token, chat_id)
     send_telegram_report(report, token, chat_id)
     send_engine2_charts(chart_manifest, ranked, six_tf_analysis, token, chat_id)
     send_telegram_report(entry_report, token, chat_id)
