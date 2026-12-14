@@ -67,8 +67,8 @@ class TelegramControllerTests(unittest.TestCase):
         report = build_manual_recommendation_report(
             archive, {"PF_BUY": 105, "PF_SELL": 105}
         )
-        self.assertIn("🟩 PF_BUY", report)
-        self.assertIn("🟥 PF_SELL", report)
+        self.assertIn("🟢 PF_BUY | 🟩", report)
+        self.assertIn("🔴 PF_SELL | 🟥", report)
         self.assertIn("قیمت پیشنهاد: 100", report)
         self.assertIn("قیمت فعلی: 105", report)
         self.assertIn("+5.00%", report)
