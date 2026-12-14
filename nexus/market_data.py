@@ -61,3 +61,9 @@ class KrakenPublicClient:
 
     def get_many_5m(self,symbols:list[str],lookback_hours:int=72):
         return self._many(symbols,"5m",lookback_hours)
+
+    def get_many_30m(self,symbols:list[str],lookback_hours:int=120):
+        return self._many(symbols,"30m",lookback_hours)
+
+    def get_many_15m(self,symbols:list[str],lookback_hours:int=60):
+        return self._many(symbols,"15m",lookback_hours)
