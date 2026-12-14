@@ -7,7 +7,7 @@ from telegram_controller import build_manual_recommendation_report
 
 
 class TelegramControllerTests(unittest.TestCase):
-    def test_keyboard_has_three_real_callback_actions(self):
+    def test_keyboard_has_four_real_callback_actions(self):
         rows = keyboard()["inline_keyboard"]
         self.assertEqual([row[0]["callback_data"] for row in rows],
                          ["show_top10", "full_scan", "entry_report", "manual_report"])
@@ -72,6 +72,8 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("قیمت پیشنهاد: 100", report)
         self.assertIn("قیمت فعلی: 105", report)
         self.assertIn("+5.00%", report)
+        self.assertIn("جهت: صعودی", report)
+        self.assertIn("تمام پیشنهادهای ثبت‌شده", report)
 
     @patch("telegram_controller.time.sleep")
     @patch("telegram_controller.telegram", side_effect=[
