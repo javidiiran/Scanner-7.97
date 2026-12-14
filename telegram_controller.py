@@ -167,23 +167,22 @@ def build_manual_recommendation_report(archive: dict[str, Any],
                                        prices: dict[str, float]) -> str:
     events = sorted(
         archive.get("events") or [],
-        key=lambda item: (item.get("proposed_at") or "", item.get("rank") or 999,
-                          item.get("symbol") or ""),
+        key=lambda item: (item.get("proposed_at") or "", item.get("symbol") or ""),
     )
     lines = [
-        "📚 گزارش دستی Scanner 7.97 | همه پیشنهادهای ثبت‌شده",
-        "بازه آرشیو: ۷ روز اخیر | ترتیب: زمان اولین پیشنهاد",
-        "🟩 حرکت هم‌جهت سیگنال | 🟥 حرکت خلاف جهت سیگنال | ⬜ قیمت زنده ناموجود",
+        "📚 گزارش دستی NEXUS FUTURES | تمام پیشنهادهای ثبت‌شده",
+        "آرشیو دائمی | ترتیب: زمان پیشنهاد",
+        "🟩 حرکت هم‌جهت | 🟥 حرکت خلاف جهت | ⬜ قیمت زنده ناموجود یا بدون تغییر",
         "",
     ]
     if not events:
-        lines.append("در آرشیو هفت‌روزه هنوز پیشنهادی ثبت نشده است.")
-        return "\n".join(lines)
+        lines.append("هنوز پیشنهادی در آرشیو ثبت نشده است.")
+        return "\\n".join(lines)
     tehran = ZoneInfo("Asia/Tehran")
     for index, event in enumerate(events, 1):
         symbol = str(event.get("symbol") or "نامشخص")
         direction = event.get("direction")
-        direction_fa = "خرید" if direction == "bullish" else "فروش" if direction == "bearish" else "نامشخص"
+        direction_fa = "صعودی" if direction == "bullish" else "نزولی" if direction == "bearish" else "نامشخص"
         proposed = event.get("proposal_price")
         current = prices.get(symbol)
         if isinstance(proposed, (int, float)) and proposed > 0 and current is not None:
@@ -201,17 +200,14 @@ def build_manual_recommendation_report(archive: dict[str, Any],
         stamp = event.get("proposed_at") or ""
         try:
             moment = datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(tehran)
-            time_text = moment.strftime("%m-%d %H:%M")
+            time_text = moment.strftime("%Y-%m-%d %H:%M:%S")
         except (TypeError, ValueError):
             time_text = "زمان نامشخص"
-        lines.append(
-            f"{index}. {square} {symbol} | {direction_fa} | {time_text} تهران"
-        )
+        lines.append(f"{index}. {square} {symbol} | جهت: {direction_fa} | {time_text} تهران")
         lines.append(
             f"   قیمت پیشنهاد: {proposed_text} | قیمت فعلی: {current_text} | تغییر: {change_text}"
         )
-    return "\n".join(lines)
-
+    return "\\n".join(lines)
 
 def send_manual_recommendation_report() -> None:
     try:
