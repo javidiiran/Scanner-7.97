@@ -146,7 +146,8 @@ def handle_update(update: dict[str, Any]) -> bool:
         _answer_callback(callback, "این دکمه برای این گفتگو مجاز نیست.")
         return True
 
-    _answer_callback(callback, "در حال پردازش درخواست…")
+    _answer_callback(callback, "درخواست دریافت شد؛ در حال پردازش…")
+    telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ درخواست دریافت شد؛ در حال پردازش است.", "reply_markup": keyboard()})
     action = callback.get("data")
     try:
         if action == "show_top10":
