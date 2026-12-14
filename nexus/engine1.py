@@ -241,7 +241,6 @@ def _snapshot(symbol: str, c1: list[dict], c4: list[dict], btc_ret: list[float],
             "bearish" if e20 and e50 and e20 < e50 and (mom6 or 0) < 0 else "neutral")
         trend_score = 0
         trend_score += 25 if direction == "bullish" else -25 if direction == "bearish" else 0
-        trend_score += 15 if e20 and e50 and e20 > e50 else -15 if e20 and e50 and e20 < e50 else 0
         trend_score += 15 if dmi["adx"] is not None and dmi["adx"] >= 25 and dmi["plus_di"] > dmi["minus_di"] else (
             -15 if dmi["adx"] is not None and dmi["adx"] >= 25 and dmi["minus_di"] > dmi["plus_di"] else 0)
         trend_score += 10 if macd["histogram"] is not None and macd["histogram"] > 0 else (
