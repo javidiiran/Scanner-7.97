@@ -95,6 +95,16 @@ def rsi_series(values: list[float], period: int = 14) -> list[float | None]:
     return output
 
 
+
+def sma_series(values: list[float | None], period: int = 9) -> list[float | None]:
+    result: list[float | None] = [None] * len(values)
+    for i in range(period - 1, len(values)):
+        window = values[i - period + 1:i + 1]
+        if all(x is not None for x in window):
+            result[i] = sum(window) / period
+    return result
+
+
 def find_15m_order_blocks(candles: list[dict]) -> list[dict]:
     """Conservative displacement-based OB approximation, using closed 15M bars."""
     found: list[dict] = []
@@ -172,11 +182,11 @@ def render_asset_chart(symbol: str, candles_by_tf: dict[str, list[dict]], output
     data = {tf: closed_candles(candles_by_tf.get(tf, []), tf, now_ms)
             for tf in ("1h", "30m", "15m")}
     fig, axes = plt.subplots(
-        5, 1, figsize=(15, 13), sharex=False,
-        gridspec_kw={"height_ratios": [2.4, 1.1, 1.1, 1.1, 1.0]},
+        5, 1, figsize=(15, 15), sharex=False,
+        gridspec_kw={"height_ratios": [1.0, 2.4, 1.1, 1.1, 1.1]},
     )
     fig.suptitle(f"{symbol} | NEXUS multi-timeframe technical chart", fontsize=15, fontweight="bold")
-    price_ax, macd1_ax, macd30_ax, macd15_ax, rsi_ax = axes
+    rsi_ax, price_ax, macd1_ax, macd30_ax, macd15_ax = axes
     h1 = data["1h"]
     _plot_candles(price_ax, h1)
     price_ax.set_title("1H price | last 50 closed candles | 15M SMC order-block zones", loc="left", fontsize=10)
@@ -217,7 +227,9 @@ def render_asset_chart(symbol: str, candles_by_tf: dict[str, list[dict]], output
         values = [x["close"] for x in h1]
         rsi = rsi_series(values)[-len(h1_shown):]
         dates = [datetime.fromtimestamp(x["time"] / 1000, tz=timezone.utc) for x in h1_shown]
+        rsi_signal = sma_series(rsi_series(values), 9)[-len(h1_shown):]
         rsi_ax.plot(dates, rsi, label="RSI 14", linewidth=1.25)
+        rsi_ax.plot(dates, rsi_signal, label="RSI Signal 9", linewidth=1.1, linestyle="--")
         rsi_ax.axhline(70, linestyle="--", linewidth=0.7)
         rsi_ax.axhline(30, linestyle="--", linewidth=0.7)
         rsi_ax.set_ylim(0, 100)
@@ -226,7 +238,7 @@ def render_asset_chart(symbol: str, candles_by_tf: dict[str, list[dict]], output
     else:
         rsi_ax.text(0.5, 0.5, "1H RSI unavailable", ha="center", va="center",
                     transform=rsi_ax.transAxes)
-    rsi_ax.set_title("RSI 1H (14) | last 50 candles", loc="left", fontsize=9)
+    rsi_ax.set_title("RSI 1H (14) + Signal (SMA 9) | last 50 candles", loc="left", fontsize=9)
     for ax in axes:
         ax.grid(True, alpha=0.18)
         ax.xaxis.set_major_formatter(mdates.DateFormatter("%m-%d %H:%M", tz=timezone.utc))
