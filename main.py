@@ -29,7 +29,7 @@ def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]
     fetchers = {
         "5m": client.get_many_5m, "15m": client.get_many_15m,
         "30m": client.get_many_30m, "1h": client.get_many_1h,
-        "4h": client.get_many_4h, "1d": client.get_many_1d,
+        "4h": client.get_many_4h, "1d": lambda syms, lookback_hours: client.get_many_1d(syms, lookback_days=max(1, lookback_hours // 24)),
     }
     raw_by_tf: dict[str, dict[str, list[dict]]] = {}
     for tf, fetch in fetchers.items():
