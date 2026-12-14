@@ -33,14 +33,13 @@ def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]
     raw_by_tf: dict[str, dict[str, list[dict]]] = {}
     for tf, fetch in fetchers.items():
         raw_by_tf[tf], _ = fetch(symbols, lookback_hours=TF_LOOKBACK_HOURS[tf])
-    intervals = {"1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400}
     now_ms = int(__import__("datetime").datetime.now(__import__("datetime").timezone.utc).timestamp() * 1000)
     output: dict[str, dict[str, Any]] = {}
     for symbol in symbols:
         output[symbol] = {}
         for tf in TECHNICAL_TIMEFRAMES:
             candles = closed_candles(raw_by_tf[tf].get(symbol, []), tf, now_ms)
-            if len(candles) < 35:
+            if len(candles) < 50:
                 output[symbol][tf] = {"status": "insufficient_data", "direction": "نامشخص"}
                 continue
             closes = [x["close"] for x in candles]
@@ -49,13 +48,15 @@ def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]
             if line is None or sig is None:
                 output[symbol][tf] = {"status": "insufficient_data", "direction": "نامشخص"}
                 continue
-            direction = "صعودی" if line > sig else "نزولی" if line < sig else "خنثی"
+            macd_direction = "صعودی" if line > sig else "نزولی" if line < sig else "خنثی"
             rsi_values = rsi_series(closes, 14)
             rsi = rsi_values[-1]
             ema20 = sum(closes[-20:]) / 20
-            ema50 = sum(closes[-50:]) / 50 if len(closes) >= 50 else None
+            ema50 = sum(closes[-50:]) / 50
+            direction = "صعودی" if closes[-1] > ema20 > ema50 and line > sig else (
+                "نزولی" if closes[-1] < ema20 < ema50 and line < sig else "ترکیبی")
             output[symbol][tf] = {
-                "status": "ok", "direction": direction,
+                "status": "ok", "direction": direction, "macd_direction": macd_direction,
                 "macd_line": round(line, 8), "signal_line": round(sig, 8),
                 "histogram": round(line - sig, 8),
                 "rsi14": round(rsi, 2) if rsi is not None else None,
@@ -74,7 +75,8 @@ def format_six_tf_line(analysis: dict[str, Any]) -> str:
             pieces.append(f"{tf.upper()}: داده ناکافی")
         else:
             icon = "🟢" if item["direction"] == "صعودی" else "🔴" if item["direction"] == "نزولی" else "⚪"
-            pieces.append(f"{tf.upper()} {icon}{item['direction']} (MACD {item['macd_line']:.5g}/Sig {item['signal_line']:.5g}, RSI {item.get('rsi14', 'N/A')})")
+            macd_icon = "↑" if item["macd_direction"] == "صعودی" else "↓" if item["macd_direction"] == "نزولی" else "↔"
+            pieces.append(f"{tf.upper()} {icon}{item['direction']} | MACD{macd_icon} {item['macd_line']:.5g}/Sig {item['signal_line']:.5g} | RSI {item.get('rsi14', 'N/A')}")
     return " | ".join(pieces)
 
 
