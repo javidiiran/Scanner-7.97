@@ -41,3 +41,13 @@ Configure these GitHub Actions repository secrets before enabling Telegram deliv
 - `TELEGRAM_CHAT_ID`: destination chat or channel ID. The bot must be allowed to post there.
 
 The workflow saves the exact sent report as `engine2_telegram_report.txt` alongside the JSON artifacts. If the secrets are missing or Telegram rejects the message, the snapshot job fails visibly instead of silently claiming delivery.
+
+
+## Telegram control buttons (experimental)
+
+The report includes three inline buttons:
+- **Show Top 10** reads the latest successful market-snapshot artifact; it does not start a new scan.
+- **Full market scan** dispatches the existing workflow to run Engines 1 and 2.
+- **Entry report** clearly reports that Engine 3 is not active yet.
+
+A scheduled GitHub Actions poller checks Telegram callback queries every five minutes. It uses the repository's `GITHUB_TOKEN` with `actions: write` only for workflow dispatch. Configure repository Actions secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Polling has up to roughly five minutes of response latency and is experimental; it requires GitHub Actions schedules to be enabled.

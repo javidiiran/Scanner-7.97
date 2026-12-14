@@ -5,6 +5,7 @@ on:
     branches: [main]
   schedule:
     - cron: "15 0 * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
       run_market_snapshot:
@@ -16,8 +17,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: nexus-futures-main
+  cancel-in-progress: false
+
 jobs:
   tests:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,7 +34,7 @@ jobs:
       - run: python -m unittest discover -s tests -v
 
   market-snapshot:
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_market_snapshot)
+    if: github.event.schedule == '15 0 * * *' || (github.event_name == 'workflow_dispatch' && inputs.run_market_snapshot)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -46,3 +52,26 @@ jobs:
           name: nexus-daily-market-and-top10
           path: output/*
           retention-days: 7
+
+  telegram-poller:
+    if: github.event.schedule == '*/5 * * * *'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    concurrency:
+      group: nexus-telegram-poller
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Receive Telegram button callbacks
+        run: python telegram_controller.py
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}

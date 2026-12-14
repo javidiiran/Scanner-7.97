@@ -73,6 +73,14 @@ def build_telegram_report(ranked: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def telegram_keyboard() -> dict[str, Any]:
+    return {"inline_keyboard": [
+        [{"text": "📊 نمایش ۱۰ ارز برتر", "callback_data": "show_top10"}],
+        [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
+        [{"text": "🎯 گزارش نقاط ورود", "callback_data": "entry_report"}],
+    ]}
+
+
 def send_telegram_report(message: str, token: str, chat_id: str) -> None:
     if not token or not chat_id:
         raise RuntimeError("Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID repository secrets")
@@ -89,10 +97,13 @@ def send_telegram_report(message: str, token: str, chat_id: str) -> None:
         remaining = remaining[split:].lstrip()
     if remaining:
         chunks.append(remaining)
-    for chunk in chunks:
+    for index, chunk in enumerate(chunks):
+        payload = {"chat_id": chat_id, "text": chunk, "disable_web_page_preview": True}
+        if index == len(chunks) - 1:
+            payload["reply_markup"] = telegram_keyboard()
         response = requests.post(
             f"https://api.telegram.org/bot{token}/sendMessage",
-            json={"chat_id": chat_id, "text": chunk, "disable_web_page_preview": True},
+            json=payload,
             timeout=20,
         )
         response.raise_for_status()
