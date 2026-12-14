@@ -1,5 +1,5 @@
 import unittest
-from nexus.engine1 import _closed_candles, _correlation, _trend_snapshot, _structure
+from nexus.engine1 import _closed_candles, _correlation, _trend_snapshot, _structure, _asset_snapshot
 
 
 class EngineOneTests(unittest.TestCase):
@@ -14,8 +14,7 @@ class EngineOneTests(unittest.TestCase):
         self.assertEqual(rows[0]["close"], 11.0)
 
     def test_correlation(self):
-        self.assertAlmostEqual(_correlation([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-                                            [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24]), 1.0)
+        self.assertAlmostEqual(_correlation(list(range(1, 13)), [2 * x for x in range(1, 13)]), 1.0)
 
     def test_trend_snapshot_has_direction(self):
         candles = []
@@ -33,6 +32,12 @@ class EngineOneTests(unittest.TestCase):
             close = 100 + i
             candles.append({"time": i, "open": close, "high": close + 1, "low": close - 1, "close": close, "volume": 1})
         self.assertEqual(_structure(candles), "higher_highs_higher_lows")
+
+    def test_missing_candles_still_produce_symbol_message(self):
+        result = _asset_snapshot("PF_TESTUSD", [], [], None, {"volumeQuote": "123"})
+        self.assertEqual(result["symbol"], "PF_TESTUSD")
+        self.assertEqual(result["data_status"], "candle_fetch_failed_or_empty")
+        self.assertIsNone(result["direction"] if result["direction"] == "unknown" else None)
 
 
 if __name__ == "__main__":
