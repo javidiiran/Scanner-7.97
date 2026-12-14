@@ -336,7 +336,8 @@ def send_engine3_charts(manifest: dict[str, Any], entry_result: dict[str, Any], 
                 f" | TP1: {targets.get('tp1', 0):.8g}"
                 f" | TP2: {targets.get('tp2', 0):.8g}"
                 f" | TP3: {targets.get('tp3', 0):.8g}"
-                f" | Status: {status}"
+                + (f" | TP4: {targets['tp4']:.8g}" if "tp4" in targets else "")
+                + f" | Status: {status}"
             )
         else:
             caption += f" | {plan.get('reason', 'داده کافی برای محاسبه سطوح وجود ندارد.')}"
