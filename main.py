@@ -175,7 +175,7 @@ def build_entry_report(result: dict[str, Any]) -> str:
         "🎯 NEXUS FUTURES | موتور سوم: برنامه ورود و معامله",
         f"نامزد بررسی‌شده: {result.get('candidate_count', 0)} | سطوح ورود/SL/TP محاسبه‌شده: {result.get('planned_level_count', 0)} | ستاپ تأییدشده: {result.get('setup_ready_count', 0)} | منتظر تأیید 5M: {result.get('waiting_confirmation_count', 0)}",
         "قیمت‌ها بر پایه آخرین کندل بسته‌شده‌اند؛ پیش از اجرا باید قیمت زنده و اعتبار ساختار دوباره بررسی شود.",
-        "اهرم 25x فقط مقایسه‌ای است؛ موتور ضریب پیشنهادی را با توجه به فاصله SL محاسبه می‌کند.",
+        "اهرم پایه برنامه 10x است؛ اگر فاصله حد ضرر ریسک مارجین را از سقف 30٪ عبور دهد، ستاپ در 10x رد می‌شود.",
         "خرید: ورود Limit نزدیک کف اصلاح، حد ضرر پشت کف؛ فروش: ورود Limit نزدیک سقف اصلاح، حد ضرر پشت سقف. حد سودها بر پایه 1R/2R/3R محاسبه می‌شوند.",
         "حتی بدون تأیید ستاپ 5M، در صورت کفایت داده و معتبر بودن جهت 1H، سطوح اولیه برای برنامه‌ریزی نمایش داده می‌شوند؛ وضعیت انتظار به معنی سیگنال قطعی نیست.",
         "",
@@ -188,7 +188,7 @@ def build_entry_report(result: dict[str, Any]) -> str:
         lines.append(f"{index}. {plan.get('symbol', 'نامشخص')} | {direction} | وضعیت: {plan.get('status', 'نامشخص')}")
         if plan.get("entry") is not None and plan.get("stop_loss") is not None and plan.get("targets"):
             targets = plan.get("targets") or {}
-            margin = plan.get("estimated_margin_gain_pct_at_25x") or {}
+            margin = plan.get("estimated_margin_gain_pct_at_10x") or {}
             planned = plan.get("plan_status") == "provisional_structural_plan"
             lines.extend([
                 f"وضعیت برنامه: {'سطوح محاسبه شده؛ هنوز تأیید ورود صادر نشده' if planned else plan.get('plan_status', 'محاسبه شده')}",
@@ -205,7 +205,7 @@ def build_entry_report(result: dict[str, Any]) -> str:
                 gains = plan["estimated_margin_gain_pct_at_recommended_leverage"]
                 lines.append(f"بازده مارجین در اهرم پیشنهادی: TP1 {gains.get('tp1', 0):.1f}% | TP2 {gains.get('tp2', 0):.1f}% | TP3 {gains.get('tp3', 0):.1f}%")
             if margin:
-                lines.append(f"مقایسه بازده در 25x: TP1 {margin.get('tp1', 0):.1f}% | TP2 {margin.get('tp2', 0):.1f}% | TP3 {margin.get('tp3', 0):.1f}%")
+                lines.append(f"بازده مارجین در اهرم ثابت 10x: TP1 {margin.get('tp1', 0):.1f}% | TP2 {margin.get('tp2', 0):.1f}% | TP3 {margin.get('tp3', 0):.1f}%")
             lines.append(f"تأیید 5M: روند {'تأیید' if plan.get('five_minute_trend_confirmed') else 'تأیید نشده'} | حجم {'تأیید' if plan.get('five_minute_volume_confirmed') else 'تأیید نشده'} | محرک: {plan.get('trigger') or 'هنوز تشکیل نشده'}")
             if plan.get("risk_warning"):
                 lines.append("⚠️ " + plan["risk_warning"])
