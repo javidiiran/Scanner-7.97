@@ -85,23 +85,49 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         trend_5m = e20 > e50 and last_close > e20
         reclaim = (lows[-1] <= e20 * 1.002 and last_close > e20
                    and previous_close <= e20_prev and last_close > last_open)
+        # A healthy continuation pullback may touch the EMA20/EMA50 area over
+        # several closed candles, then resume upward without requiring a full
+        # close back below EMA20 on the immediately preceding candle.
+        recent_touch = any(
+            lows[i] <= e20 * 1.006 and closes[i] >= e50 * 0.995
+            for i in range(max(0, len(m5) - 6), len(m5) - 1)
+        )
+        pullback_continuation = (
+            recent_touch and last_close > last_open
+            and last_close > previous_close and last_close > e20
+            and lows[-1] >= e50 * 0.995
+        )
     else:
         trend_5m = e20 < e50 and last_close < e20
         reclaim = (highs[-1] >= e20 * 0.998 and last_close < e20
                    and previous_close >= e20_prev and last_close < last_open)
+        recent_touch = any(
+            highs[i] >= e20 * 0.994 and closes[i] <= e50 * 1.005
+            for i in range(max(0, len(m5) - 6), len(m5) - 1)
+        )
+        pullback_continuation = (
+            recent_touch and last_close < last_open
+            and last_close < previous_close and last_close < e20
+            and highs[-1] <= e50 * 1.005
+        )
 
     recent_volumes = [v for v in volumes[-21:-1] if v is not None]
     last_volume = volumes[-1]
     volume_ratio = (last_volume / (sum(recent_volumes) / len(recent_volumes))
                     if last_volume is not None and recent_volumes and sum(recent_volumes) > 0 else None)
-    volume_ok = volume_ratio is not None and volume_ratio >= 1.0
-    trigger = "breakout" if breakout else "pullback_reclaim" if reclaim else None
+    # Breakouts need normal/strong participation. A controlled pullback often
+    # contracts in volume, so continuation confirmation uses a modest 0.80x floor.
+    trigger = ("breakout" if breakout else
+               "pullback_reclaim" if reclaim else
+               "healthy_pullback_continuation" if pullback_continuation else None)
+    volume_floor = 0.80 if trigger == "healthy_pullback_continuation" else 1.0
+    volume_ok = volume_ratio is not None and volume_ratio >= volume_floor
     result.update({
         "last_closed_5m_ms": m5[-1]["time"],
         "entry_reference": last_close,
         "ema20_5m": e20, "ema50_5m": e50, "atr14_5m": atr,
         "volume_ratio_5m": volume_ratio,
-        "breakout_confirmed": breakout, "pullback_reclaim_confirmed": reclaim,
+        "breakout_confirmed": breakout, "pullback_reclaim_confirmed": reclaim,\n        "healthy_pullback_continuation_confirmed": pullback_continuation,\n        "volume_confirmation_floor": volume_floor,
     })
     if not trend_5m or trigger is None or not volume_ok:
         reasons = []
@@ -129,7 +155,7 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
     risk_pct = risk / entry * 100.0
     target_pct = {key: abs(value / entry - 1.0) * 100.0 for key, value in targets.items()}
     result.update({
-        "status": "setup_ready", "reason": "1H direction remains valid; 5M trigger and volume confirmed.",
+        "status": "setup_ready", "reason": ("1H direction remains valid; healthy 5M pullback resumed with volume confirmation."\n                   if trigger == "healthy_pullback_continuation" else\n                   "1H direction remains valid; 5M trigger and volume confirmed."),
         "trigger": trigger, "entry": entry, "stop_loss": stop, "risk_distance": risk,
         "risk_pct_price": risk_pct, "targets": targets,
         "risk_reward": {"tp1": "1:1", "tp2": "1:2", "tp3": "1:3"},
@@ -176,7 +202,7 @@ class EntryTradePlanner:
             "setup_ready_count": len(ready),
             "plans": plans,
             "policy": {
-                "entry_timeframe": "5m", "trend_validation_timeframe": "1h",
+                "entry_timeframe": "5m", "trend_validation_timeframe": "1h",\n                "entry_setups": ["breakout", "pullback_reclaim", "healthy_pullback_continuation"],\n                "healthy_pullback_rule": "EMA20/EMA50 aligned; a recent closed candle tests the EMA20/EMA50 area without losing EMA50 structure; latest closed candle resumes in trend direction; volume ratio >= 0.80."
                 "stop_method": "recent_8_bar_structure_with_0.2_ATR_buffer",
                 "targets": {"tp1": "1R", "tp2": "2R", "tp3": "3R"},
                 "leverage_assumption": LEVERAGE,
