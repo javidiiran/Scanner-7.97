@@ -238,7 +238,7 @@ def _daily_trend_profile(candles: list[dict]) -> dict[str, Any]:
     extension_atr = abs(last - ema20) / atr if ema20 and atr else None
     rsi = _rsi(closes, 14)
     adx_value = adx.get("adx")
-    range_like = (er14 is not None and er14 < 0.18 and (adx_value is None or adx_value < 20))
+    range_like = (er14 is not None and er14 < 0.18 and er7 is not None and er7 < 0.20 and (adx_value is None or adx_value < 20))
     late = bool(extension_atr is not None and extension_atr > 3.0 and
                 ((direction == "bullish" and (rsi or 0) >= 72) or
                  (direction == "bearish" and (rsi or 100) <= 28)))

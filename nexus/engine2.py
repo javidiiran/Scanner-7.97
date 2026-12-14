@@ -18,19 +18,26 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float) -> dict[str, An
     h4 = (asset.get("timeframes") or {}).get("4h") or {}
     quote_volume = (asset.get("derivatives") or {}).get("quote_volume_24h")
     reasons, rejects = [], []
-    direction = daily.get("direction", "unknown")
+    daily_direction = daily.get("direction", "unknown")
+    h1dir = h1.get("direction", "unknown")
+    h4dir = h4.get("direction", "unknown")
+    er7 = daily.get("efficiency_ratio_7d") or 0.0
+    emerging = (daily_direction not in ("bullish", "bearish")
+                and h1dir in ("bullish", "bearish") and h4dir == h1dir and er7 >= 0.30)
+    direction = daily_direction if daily_direction in ("bullish", "bearish") else (
+        h1dir if emerging else "unknown")
     if asset.get("data_status") != "ok" or daily.get("status") != "ok":
         rejects.append("insufficient_daily_or_hourly_history")
     if direction not in ("bullish", "bearish"):
-        rejects.append("no_confirmed_daily_direction")
+        rejects.append("no_daily_or_emerging_aligned_direction")
     if daily.get("range_like"):
         rejects.append("daily_market_is_range_or_choppy")
     if daily.get("late_or_extended"):
         rejects.append("daily_trend_is_late_or_overextended")
     if h1.get("status") != "ok" or h4.get("status") != "ok":
         rejects.append("insufficient_1h_or_4h_confirmation")
-    h1dir = h1.get("direction", "unknown")
-    h4dir = h4.get("direction", "unknown")
+    if emerging:
+        reasons.append("emerging_1h_4h_trend_allowed_before_daily_confirmation")
     if h1dir not in (direction, "neutral"):
         rejects.append("1h_direction_conflicts_with_daily_trend")
     if h4dir not in (direction, "neutral"):
@@ -58,8 +65,8 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float) -> dict[str, An
     directional_h1 = h1_score if direction == "bullish" else -h1_score
     if aligned_1h:
         if 25 <= directional_h1 < 65:
-            timing = 20.0
-            phase = "early_trend"
+            timing = 20.0 if not emerging else 17.0
+            phase = "emerging_trend" if emerging else "early_trend"
             reasons.append("1h_trend_is_developing_in_daily_direction")
         elif directional_h1 >= 65:
             timing = 14.0

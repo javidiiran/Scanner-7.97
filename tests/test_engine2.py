@@ -43,6 +43,15 @@ class EngineTwoTests(unittest.TestCase):
         a["timeframes"]["1h"]["direction"]="bearish"
         self.assertFalse(_asset_score(a,1_000_000)["eligible"])
 
+    def test_allows_new_aligned_1h_4h_trend_before_daily_direction_confirms(self):
+        a=candidate(score=45)
+        a["daily_trend"]["direction"]="neutral"
+        a["daily_trend"]["efficiency_ratio_7d"]=0.42
+        result=_asset_score(a,1_000_000)
+        self.assertTrue(result["eligible"])
+        self.assertEqual(result["direction"],"bullish")
+        self.assertEqual(result["phase"],"emerging_trend")
+
     def test_allows_early_and_healthy_midtrend(self):
         early=_asset_score(candidate(score=45),1_000_000)
         mid=_asset_score(candidate(score=75),1_000_000)
