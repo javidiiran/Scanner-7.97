@@ -22,7 +22,7 @@ class EngineThreeTests(unittest.TestCase):
         self.assertEqual(result["status"], "invalidated")
 
     def test_no_setup_is_not_fabricated_when_trigger_missing(self):
-        h1 = [candle(self.now - (100-i)*3600000, 100+i) for i in range(90)]
+        h1 = [candle(self.now - (100-i)*3600000, 100+i*0.01) for i in range(90)]
         m5 = [candle(self.now - (100-i)*300000, 100+i*0.01) for i in range(90)]
         result = _plan_one(self.candidate, h1, m5, self.now)
         self.assertIn(result["status"], ("waiting_confirmation", "setup_ready"))
@@ -36,7 +36,7 @@ class EngineThreeTests(unittest.TestCase):
 
     def test_detects_healthy_midtrend_pullback_continuation(self):
         # Strong rising hourly context.
-        h1 = [candle(self.now - (100-i)*3600000, 100+i*0.5) for i in range(90)]
+        h1 = [candle(self.now - (100-i)*3600000, 100+i*0.08) for i in range(90)]
         # 5M uptrend, a shallow pullback toward EMA20, then bullish resumption.
         values = [100 + i*0.08 for i in range(90)]
         m5 = [candle(self.now - (100-i)*300000, value, 1000) for i, value in enumerate(values)]
@@ -89,7 +89,7 @@ class EngineThreeTests(unittest.TestCase):
             "symbol": "PF_TESTUSD", "direction": "bearish",
             "hourly": {"four_hour_direction": "bearish"},
         }
-        h1 = [candle(self.now - (100-i)*3600000, 200-i*0.5) for i in range(90)]
+        h1 = [candle(self.now - (100-i)*3600000, 120-i*0.08) for i in range(90)]
         m5 = [candle(self.now - (100-i)*300000, 120-i*0.08, 1000) for i in range(90)]
         result = _plan_one(candidate, h1, m5, self.now)
         self.assertEqual(result["status"], "waiting_confirmation")
