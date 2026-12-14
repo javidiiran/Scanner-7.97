@@ -1,5 +1,5 @@
 from __future__ import annotations
-import argparse, json, os
+import argparse, json, os, time
 from typing import Any
 import requests
 from nexus.engine1 import MarketIntelligenceEngine, write_report
@@ -268,17 +268,33 @@ def send_telegram_report(message: str, token: str, chat_id: str) -> None:
 def send_telegram_photo(path: str, caption: str, token: str, chat_id: str) -> None:
     if not token or not chat_id:
         raise RuntimeError("Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID repository secrets")
-    with open(path, "rb") as photo:
-        response = requests.post(
-            f"https://api.telegram.org/bot{token}/sendPhoto",
-            data={"chat_id": chat_id, "caption": caption[:1000]},
-            files={"photo": photo},
-            timeout=45,
-        )
-    response.raise_for_status()
-    payload = response.json()
-    if not payload.get("ok"):
-        raise RuntimeError(f"Telegram sendPhoto failed: {payload}")
+    last_error: Exception | None = None
+    for attempt in range(3):
+        try:
+            with open(path, "rb") as photo:
+                response = requests.post(
+                    f"https://api.telegram.org/bot{token}/sendPhoto",
+                    data={"chat_id": chat_id, "caption": caption[:1000]},
+                    files={"photo": photo},
+                    timeout=45,
+                )
+            if response.status_code == 429 and attempt < 2:
+                retry_after = response.json().get("parameters", {}).get("retry_after", 2)
+                time.sleep(min(10, max(1, int(retry_after))))
+                continue
+            response.raise_for_status()
+            payload = response.json()
+            if not payload.get("ok"):
+                raise RuntimeError(f"Telegram sendPhoto failed: {payload}")
+            return
+        except requests.RequestException as exc:
+            last_error = exc
+            if attempt < 2:
+                time.sleep(2 ** attempt)
+                continue
+            raise
+    if last_error:
+        raise last_error
 
 
 def send_engine2_charts(manifest: dict[str, Any], ranked: dict[str, Any], token: str, chat_id: str) -> None:
