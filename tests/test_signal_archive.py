@@ -18,11 +18,9 @@ class RecommendationArchiveTests(unittest.TestCase):
             "PF_ETHUSD": {"last_closed_price": 3000},
         }}
         events = build_recommendation_events(ranked, context)
-        self.assertEqual(len(events), 2)
+        self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["proposal_price"], 90000)
-        self.assertEqual(events[0]["proposal_price_source"], "ticker_last")
-        self.assertEqual(events[1]["proposal_price"], 3000)
-        self.assertEqual(events[1]["proposal_price_source"], "last_closed_1h_fallback")
+        self.assertEqual(events[0]["proposal_price_source"], "live_ticker_at_recommendation")
 
     def test_merge_deduplicates_by_tehran_day_symbol_and_direction(self):
         stamp = "2026-12-14T10:00:00+00:00"
