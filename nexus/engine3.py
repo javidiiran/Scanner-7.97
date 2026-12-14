@@ -142,13 +142,29 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         result["reason"] = "; ".join(reasons) + "."
         return result
 
-    entry = last_close
-    swing = min(lows[-8:]) if side == "long" else max(highs[-8:])
-    stop = swing - 0.20 * atr if side == "long" else swing + 0.20 * atr
+    # Estimate a patient limit entry at the nearest meaningful pullback zone.
+    # Use closed-candle structure only; never chase the current/last close.
+    structure_lows = lows[-13:-1]
+    structure_highs = highs[-13:-1]
+    if side == "long":
+        swing = min(structure_lows)
+        raw_entry = min(e20 - 0.15 * atr, last_close - 0.10 * atr)
+        entry = max(swing + 0.20 * atr, raw_entry)
+        # Keep the proposed buy limit below market and above structural invalidation.
+        entry = min(entry, last_close - 0.10 * atr)
+        stop = swing - 0.20 * atr
+        entry_zone = {"low": max(swing, entry - 0.15 * atr), "high": entry + 0.10 * atr}
+    else:
+        swing = max(structure_highs)
+        raw_entry = max(e20 + 0.15 * atr, last_close + 0.10 * atr)
+        entry = min(swing - 0.20 * atr, raw_entry)
+        entry = max(entry, last_close + 0.10 * atr)
+        stop = swing + 0.20 * atr
+        entry_zone = {"low": entry - 0.10 * atr, "high": min(swing, entry + 0.15 * atr)}
     risk = entry - stop if side == "long" else stop - entry
-    if risk <= 0:
+    if risk <= 0 or (side == "long" and entry >= last_close) or (side == "short" and entry <= last_close):
         result["status"] = "invalidated"
-        result["reason"] = "Structural stop is on the wrong side of the entry."
+        result["reason"] = "Could not calculate a structurally valid limit entry below/above market."
         return result
 
     sign = 1.0 if side == "long" else -1.0
@@ -156,22 +172,36 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
                for i, multiple in ((1, 1.0), (2, 2.0), (3, 3.0))}
     risk_pct = risk / entry * 100.0
     target_pct = {key: abs(value / entry - 1.0) * 100.0 for key, value in targets.items()}
+    recommended_leverage = min(10.0, 20.0 / risk_pct) if risk_pct > 0 else 1.0
+    recommended_leverage = max(1.0, round(recommended_leverage, 2))
+    entry_reached = (last_close <= entry_zone["high"] if side == "long"
+                     else last_close >= entry_zone["low"])
     result.update({
-        "status": "setup_ready", "reason": ("1H direction remains valid; healthy 5M pullback resumed with volume confirmation."
-                   if trigger == "healthy_pullback_continuation" else
-                   "1H direction remains valid; 5M trigger and volume confirmed."),
-        "trigger": trigger, "entry": entry, "stop_loss": stop, "risk_distance": risk,
+        "status": "setup_ready",
+        "entry_status": "entry_zone_reached_waiting_live_confirmation" if entry_reached else "waiting_for_limit_entry",
+        "reason": "A calculated pullback limit zone is ready; wait for price to reach it and re-confirm the structure before execution.",
+        "trigger": trigger, "entry": entry, "limit_entry": entry,
+        "entry_zone": entry_zone, "entry_basis": "calculated_structural_pullback_limit",
+        "current_reference_price": last_close,
+        "distance_to_entry_pct": abs(last_close / entry - 1.0) * 100.0,
+        "stop_loss": stop, "risk_distance": risk,
         "risk_pct_price": risk_pct, "targets": targets,
         "risk_reward": {"tp1": "1:1", "tp2": "1:2", "tp3": "1:3"},
         "leverage_assumption": LEVERAGE,
+        "recommended_leverage": recommended_leverage,
+        "recommended_leverage_cap": 10.0,
+        "margin_loss_pct_at_recommended_leverage": risk_pct * recommended_leverage,
         "estimated_margin_loss_pct_at_25x": risk_pct * LEVERAGE,
         "estimated_margin_gain_pct_at_25x": {
             key: value * LEVERAGE for key, value in target_pct.items()
         },
-        "execution_note": "Reference prices use closed candles; live price, fees, slippage and funding can change execution results.",
+        "estimated_margin_gain_pct_at_recommended_leverage": {
+            key: value * recommended_leverage for key, value in target_pct.items()
+        },
+        "execution_note": "Limit entry is an estimated pullback level, not a guaranteed future low/high. Wait for live touch and confirmation; fees, slippage and funding are excluded.",
     })
-    if risk_pct * LEVERAGE >= 50:
-        result["risk_warning"] = "Stop distance implies at least 50% of notional margin at 25x, before fees and slippage."
+    if risk_pct * LEVERAGE >= 30:
+        result["risk_warning"] = "25x would expose at least 30% of notional margin to the stop distance; use the lower recommended leverage."
     return result
 
 
@@ -207,9 +237,11 @@ class EntryTradePlanner:
             "plans": plans,
             "policy": {
                 "entry_timeframe": "5m", "trend_validation_timeframe": "1h",
-                "entry_setups": ["breakout", "pullback_reclaim", "healthy_pullback_continuation"],
+                "entry_setups": ["breakout", "pullback_reclaim", "healthy_pullback_continuation", "calculated_pullback_limit"],
                 "healthy_pullback_rule": "EMA20/EMA50 aligned; a recent closed candle tests the EMA20/EMA50 area without losing EMA50 structure; latest closed candle resumes in trend direction; volume ratio >= 0.80.",
-                "stop_method": "recent_8_bar_structure_with_0.2_ATR_buffer",
+                "entry_method": "estimated_structural_pullback_limit_below_market_for_long_above_market_for_short",
+                "stop_method": "recent_12_closed_bar_swing_with_0.2_ATR_buffer",
+                "recommended_leverage_policy": "min(10x, 20% margin-loss-budget / stop-distance-percent)",
                 "targets": {"tp1": "1R", "tp2": "2R", "tp3": "3R"},
                 "leverage_assumption": LEVERAGE,
                 "no_setup_policy": "Never fabricate an entry; report waiting, invalidated or insufficient-data states.",
