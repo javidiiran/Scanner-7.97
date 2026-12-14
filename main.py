@@ -39,7 +39,7 @@ def build_engine1_report(context: dict[str, Any]) -> str:
     for item in (context.get("leaders") or [])[:8]:
         lines.append(f"• {item.get('symbol', '?')} | اختلاف مومنتوم: {((item.get('relative_strength_vs_btc') or {}).get('momentum_24h_difference_pct'))}")
     lines.extend(["", "این موتور فقط وضعیت و زمینه بازار را تحلیل می‌کند و سیگنال ورود صادر نمی‌کند."])
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def build_telegram_report(ranked: dict[str, Any]) -> str:
