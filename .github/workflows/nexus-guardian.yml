@@ -1,0 +1,30 @@
+name: NEXUS FUTURES Guardian
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: nexus-futures-guardian
+  cancel-in-progress: false
+
+jobs:
+  guard-engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Check the main NEXUS action and restart only when idle
+        run: python -m nexus.action_watchdog
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          NEXUS_GUARDIAN: "1"
