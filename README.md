@@ -44,20 +44,21 @@ Three Telegram buttons are provided:
 - **🔄 اسکن کامل بازار** dispatches a fresh market-snapshot run.
 - **🎯 گزارش نقاط ورود** reads the latest successful Engine 3 entry report.
 
-### Persistent Telegram webhook (Render)
+### Telegram buttons through GitHub Actions
 
-The Telegram buttons use a persistent HTTPS webhook service instead of a five-minute GitHub Actions polling job. The Render blueprint is in `render.yaml`; deploy it from this repository.
+Telegram buttons use the same GitHub Actions workflow as the market scanner; no Render service or separate hosting is required.
 
-Configure these Render environment variables:
+- The five-minute scheduled run starts a Telegram long-poll listener for about 230 seconds.
+- The listener receives `/start`, `/menu`, and all three button callbacks.
+- The listener uses the workflow's `GITHUB_TOKEN` to read the latest report artifact and dispatch a fresh full scan.
+- Pending Telegram updates are preserved between listener runs; the listener removes any stale webhook registration before polling.
+- The listener job has Actions write permission; the market-snapshot job remains responsible for running Engines 1, 2 and 3.
+
+Required repository secrets:
 - `TELEGRAM_BOT_TOKEN`: Telegram bot token.
 - `TELEGRAM_CHAT_ID`: allowed destination chat ID.
-- `TELEGRAM_WEBHOOK_SECRET`: a long random secret; Render can generate it from the blueprint.
-- `GITHUB_TOKEN`: a GitHub fine-grained personal access token for this repository with **Actions: Read and write** (to read report artifacts and dispatch a new scan).
-- `GITHUB_REPOSITORY`: `javidiiran/Scanner-7.97`.
 
-The service registers its webhook automatically on startup and exposes `/health`. It validates Telegram's webhook secret header and acknowledges incoming HTTP updates before processing them. Keep the Render service running; do not enable a second getUpdates poller for the same bot.
-
-The scheduled GitHub Actions workflow remains responsible for market scans and queue watchdog duties. Telegram button delivery is handled by Render, not by scheduled polling.
+GitHub's scheduled jobs can start late. Therefore button callbacks are handled during the listener's polling window and any pending click is picked up by the next scheduled listener. This is the simple GitHub-only approach; it is not a continuously running 24/7 process.
 
 ## Multi-timeframe chart images in Engine 2 and Engine 3 reports
 
