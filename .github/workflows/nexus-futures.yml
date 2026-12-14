@@ -87,8 +87,10 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
-      - name: Run Engines 1, 2 and 3 and send Telegram reports
-        run: python main.py --output-dir output
+      - name: Alternate full market scan and technical completion cycle
+        run: >-
+          python main.py --output-dir output
+          --cycle-mode "${{ github.event_name == 'schedule' && 'auto' || 'scan' }}"
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
