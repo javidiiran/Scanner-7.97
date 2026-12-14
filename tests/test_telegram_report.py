@@ -30,8 +30,11 @@ class TelegramReportTests(unittest.TestCase):
         report = build_telegram_report(ranked)
         self.assertIn("🟢 PF_TESTUSD", report)
         self.assertIn("شروع موج دوم", report)
-        self.assertIn("ER7", report)
-        self.assertIn("دلایل:", report)
+        self.assertIn("تکنیکال ریت:", report)
+        self.assertNotIn("ER7", report)
+        self.assertNotIn("ADX", report)
+        self.assertNotIn("RSI", report)
+        self.assertNotIn("دلایل:", report)
         self.assertIn("۱ساعته", report)
 
     def test_six_timeframe_rating_is_only_six_dots_without_indicator_details(self):
@@ -43,7 +46,18 @@ class TelegramReportTests(unittest.TestCase):
             "4h": {"status": "ok", "direction": "نزولی"},
             "1d": {"status": "insufficient_data"},
         }
-        self.assertEqual(format_six_tf_line(analysis), "🟢 🔴 ⚪ 🟢 🔴 ⚪")
+        self.assertEqual(format_six_tf_line(analysis), "🟢 🔴 🟡 🟢 🔴 ⚪")
+
+    def test_neutral_is_yellow_and_missing_data_is_white(self):
+        analysis = {
+            "5m": {"status": "ok", "direction": "ترکیبی"},
+            "15m": {"status": "ok", "direction": "خنثی"},
+            "30m": {"status": "insufficient_data", "direction": "نامشخص"},
+            "1h": {"status": "fetch_error", "direction": "نامشخص"},
+            "4h": {"status": "ok", "direction": "نزولی"},
+            "1d": {"status": "ok", "direction": "صعودی"},
+        }
+        self.assertEqual(format_six_tf_line(analysis), "🟡 🟡 ⚪ ⚪ 🔴 🟢")
 
     def test_engine2_and_engine3_reports_show_dots_not_indicator_breakdown(self):
         six_tf = {"PF_TESTUSD": {
