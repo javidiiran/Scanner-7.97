@@ -27,7 +27,7 @@ class TelegramReportTests(unittest.TestCase):
             }],
         }
         report = build_telegram_report(ranked)
-        self.assertIn("PF_TESTUSD", report)
+        self.assertIn("🟢 PF_TESTUSD", report)
         self.assertIn("شروع موج دوم", report)
         self.assertIn("ER7", report)
         self.assertIn("دلایل:", report)
