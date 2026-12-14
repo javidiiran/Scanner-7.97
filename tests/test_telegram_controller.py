@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from telegram_controller import handle_update, keyboard, main as poller_main
+from main import build_engine1_report
 
 
 class TelegramControllerTests(unittest.TestCase):
@@ -30,6 +31,29 @@ class TelegramControllerTests(unittest.TestCase):
         tg.assert_called_once()
         self.assertEqual(tg.call_args.args[0], "sendMessage")
         self.assertEqual(tg.call_args.args[1]["reply_markup"], keyboard())
+
+    @patch("telegram_controller.telegram")
+    @patch("telegram_controller.send_report")
+    @patch("telegram_controller.latest_top10_report", return_value="گزارش ده ارز")
+    def test_top10_button_sends_engine2_report(self, latest, send, tg):
+        update = {"callback_query": {"id": "q-top", "data": "show_top10",
+                  "message": {"chat": {"id": 123}}}}
+        with patch("telegram_controller.CHAT_ID", "123"):
+            self.assertTrue(handle_update(update))
+        latest.assert_called_once_with()
+        send.assert_called_once_with("گزارش ده ارز")
+
+    def test_engine1_report_is_readable_multiline_summary(self):
+        report = build_engine1_report({
+            "generated_at": "2026-12-14T00:00:00Z",
+            "market": {"perpetual_universe_count": 100, "regime": "mixed_or_range"},
+            "btc": {"timeframes": {"1h": {"direction": "bullish", "trend_score": 50}},
+                    "daily_trend": {"direction": "bullish", "trend_stage": "developing"}},
+            "leaders": [{"symbol": "BTC", "relative_strength_vs_btc": {"momentum_24h_difference_pct": 0.0}}],
+        })
+        self.assertIn("موتور اول: گزارش", report)
+        self.assertIn("\\n", report)
+        self.assertIn("BTC", report)
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.latest_entry_report", return_value="گزارش آزمایشی موتور سوم")
