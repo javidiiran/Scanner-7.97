@@ -3,13 +3,14 @@ from unittest.mock import patch
 
 from telegram_controller import handle_update, keyboard, main as poller_main
 from main import build_engine1_report
+from telegram_controller import build_manual_recommendation_report
 
 
 class TelegramControllerTests(unittest.TestCase):
     def test_keyboard_has_three_real_callback_actions(self):
         rows = keyboard()["inline_keyboard"]
         self.assertEqual([row[0]["callback_data"] for row in rows],
-                         ["show_top10", "full_scan", "entry_report"])
+                         ["show_top10", "full_scan", "entry_report", "manual_report"])
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.trigger_full_scan")
@@ -45,6 +46,32 @@ class TelegramControllerTests(unittest.TestCase):
             "موتور دوم",
         )
 
+
+
+    @patch("telegram_controller.telegram")
+    @patch("telegram_controller.send_manual_recommendation_report")
+    def test_manual_report_callback_sends_archived_recommendation_report(self, manual, tg):
+        update = {"callback_query": {"id": "q-manual", "data": "manual_report",
+                  "message": {"chat": {"id": 123}}}}
+        with patch("telegram_controller.CHAT_ID", "123"):
+            self.assertTrue(handle_update(update))
+        manual.assert_called_once_with()
+
+    def test_manual_report_marks_directional_move_and_shows_both_prices(self):
+        archive = {"events": [
+            {"symbol": "PF_BUY", "direction": "bullish",
+             "proposed_at": "2026-12-14T10:00:00+00:00", "proposal_price": 100},
+            {"symbol": "PF_SELL", "direction": "bearish",
+             "proposed_at": "2026-12-14T11:00:00+00:00", "proposal_price": 100},
+        ]}
+        report = build_manual_recommendation_report(
+            archive, {"PF_BUY": 105, "PF_SELL": 105}
+        )
+        self.assertIn("🟩 PF_BUY", report)
+        self.assertIn("🟥 PF_SELL", report)
+        self.assertIn("قیمت پیشنهاد: 100", report)
+        self.assertIn("قیمت فعلی: 105", report)
+        self.assertIn("+5.00%", report)
 
     @patch("telegram_controller.time.sleep")
     @patch("telegram_controller.telegram", side_effect=[
