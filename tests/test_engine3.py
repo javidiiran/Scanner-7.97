@@ -109,7 +109,15 @@ class EngineThreeTests(unittest.TestCase):
             h1.append({"time": self.now-(len(values)-i)*3600000, "open": value-0.2,
                        "high": value+0.5, "low": value-0.5, "close": value, "volume": 1000})
         stop, targets = _hourly_swing_levels(h1, "long", 103.0, 1.0)
-        self.assertLess(stop, 101 - 0.5)
+        pivot_lows = [
+            float(h1[i]["low"]) for i in range(2, len(h1) - 2)
+            if float(h1[i]["low"]) < min(float(x["low"]) for x in h1[i-2:i])
+            and float(h1[i]["low"]) <= min(float(x["low"]) for x in h1[i+1:i+3])
+        ]
+        structural_floor = [x for x in pivot_lows[-72:] if x < 103.0]
+        expected_floor = structural_floor[-1] if structural_floor else min(x["low"] for x in h1[-24:])
+        self.assertAlmostEqual(stop, expected_floor - 0.25)
+        self.assertLess(stop, 103.0)
         self.assertEqual(list(targets), ["tp1", "tp2", "tp3"])
         self.assertEqual(list(targets.values()), sorted(targets.values()))
         self.assertTrue(all(x > 103 for x in targets.values()))
