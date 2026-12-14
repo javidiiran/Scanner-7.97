@@ -56,7 +56,7 @@ jobs:
           retention-days: 7
 
   telegram-poller:
-    if: github.event.schedule == '*/5 * * * *' || (github.event_name == 'workflow_dispatch' && inputs.run_telegram_poller)
+    if: github.event.schedule == '*/5 * * * *' || (github.event_name == 'workflow_dispatch' && inputs.run_telegram_poller) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[telegram-poller-test]'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
