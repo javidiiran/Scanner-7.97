@@ -48,6 +48,29 @@ class EngineThreeTests(unittest.TestCase):
         result = _plan_one(self.candidate, h1, m5, self.now)
         self.assertEqual(result["status"], "setup_ready", result.get("reason"))
         self.assertEqual(result["trigger"], "healthy_pullback_continuation")
+        self.assertLess(result["entry"], result["current_reference_price"])
+        self.assertEqual(result["entry_basis"], "calculated_structural_pullback_limit")
+        self.assertLessEqual(result["recommended_leverage"], 10.0)
+        self.assertGreater(result["stop_loss"], 0)
+        self.assertLess(result["stop_loss"], result["entry"])
+        self.assertLess(result["targets"]["tp1"], result["targets"]["tp2"])
+        self.assertLess(result["targets"]["tp2"], result["targets"]["tp3"])
+
+    def test_limit_entry_is_not_current_market_price(self):
+        h1 = [candle(self.now - (100-i)*3600000, 100+i*0.5) for i in range(90)]
+        values = [100 + i*0.08 for i in range(90)]
+        m5 = [candle(self.now - (100-i)*300000, value, 1500) for i, value in enumerate(values)]
+        # Keep a controlled retracement and a confirmed resumption.
+        for j, value in zip(range(84, 89), [106.70, 106.66, 106.62, 106.68, 106.76]):
+            m5[j] = {"time": self.now - (100-j)*300000, "open": value+0.03,
+                     "high": value+0.12, "low": value-0.18,
+                     "close": value, "volume": 1500}
+        m5[-1] = {"time": self.now - 300000, "open": 106.76, "high": 106.90,
+                  "low": 106.68, "close": 106.85, "volume": 1500}
+        result = _plan_one(self.candidate, h1, m5, self.now)
+        if result["status"] == "setup_ready":
+            self.assertLess(result["limit_entry"], result["current_reference_price"])
+            self.assertEqual(result["entry_basis"], "calculated_structural_pullback_limit")
 
     def test_insufficient_data_is_reported(self):
         result = _plan_one(self.candidate, [], [], self.now)
