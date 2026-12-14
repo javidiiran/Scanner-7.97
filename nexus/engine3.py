@@ -208,7 +208,7 @@ class EntryTradePlanner:
             "policy": {
                 "entry_timeframe": "5m", "trend_validation_timeframe": "1h",
                 "entry_setups": ["breakout", "pullback_reclaim", "healthy_pullback_continuation"],
-                "healthy_pullback_rule": "EMA20/EMA50 aligned; a recent closed candle tests the EMA20/EMA50 area without losing EMA50 structure; latest closed candle resumes in trend direction; volume ratio >= 0.80."
+                "healthy_pullback_rule": "EMA20/EMA50 aligned; a recent closed candle tests the EMA20/EMA50 area without losing EMA50 structure; latest closed candle resumes in trend direction; volume ratio >= 0.80.",
                 "stop_method": "recent_8_bar_structure_with_0.2_ATR_buffer",
                 "targets": {"tp1": "1R", "tp2": "2R", "tp3": "3R"},
                 "leverage_assumption": LEVERAGE,
