@@ -34,7 +34,7 @@ def merge_technical_results(
             old = ((previous.get(symbol) or {}).get(timeframe) or {})
             if fresh.get("status") == "ok":
                 merged[symbol][timeframe] = fresh
-            elif old.get("status") == "ok":
+            elif old.get("status") in ("ok", "stale"):
                 merged[symbol][timeframe] = {
                     **old,
                     "status": "stale",
