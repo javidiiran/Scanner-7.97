@@ -26,10 +26,9 @@ def _dt(value: str | None) -> datetime | None:
 
 
 def build_recommendation_events(ranked: dict[str, Any], context: dict[str, Any]) -> list[dict[str, Any]]:
-    """Create one first-seen recommendation per Tehran calendar day, symbol and direction."""
+    """Build the current recommendation snapshot; transitions become archived events."""
     generated_at = ranked.get("generated_at") or context.get("generated_at")
     moment = _dt(generated_at) or datetime.now(timezone.utc)
-    local_day = moment.astimezone(TEHRAN).date().isoformat()
     assets = context.get("assets") or {}
     events = []
     for item in ranked.get("selected_top_10") or []:
@@ -44,13 +43,13 @@ def build_recommendation_events(ranked: dict[str, Any], context: dict[str, Any])
             price = asset.get("last_closed_price")
             price_source = "last_closed_1h_fallback"
         if not isinstance(price, (int, float)) or price <= 0:
-            # Do not create a recommendation record with a fabricated/missing proposal price.
+            # Never create a recommendation record with a fabricated proposal price.
             continue
+        stamp = moment.isoformat()
         events.append({
-            "event_id": f"{local_day}:{symbol}:{direction}",
+            "event_id": f"{stamp}:{symbol}:{direction}",
             "event_type": "engine2_recommendation",
-            "proposed_at": moment.isoformat(),
-            "tehran_date": local_day,
+            "proposed_at": stamp,
             "symbol": symbol,
             "direction": direction,
             "rank": item.get("rank"),
@@ -60,8 +59,9 @@ def build_recommendation_events(ranked: dict[str, Any], context: dict[str, Any])
     return events
 
 
-def merge_archive(existing: dict[str, Any] | None, new_events: list[dict[str, Any]],
+def merge_archive(existing: dict[str, Any] | None, current_recommendations: list[dict[str, Any]],
                   now: datetime | None = None) -> dict[str, Any]:
+    """Archive only entry/side-change transitions, not every repeated five-minute snapshot."""
     now = now or datetime.now(timezone.utc)
     cutoff = now - timedelta(days=RETENTION_DAYS)
     by_id: dict[str, dict[str, Any]] = {}
@@ -69,10 +69,20 @@ def merge_archive(existing: dict[str, Any] | None, new_events: list[dict[str, An
         stamp = _dt(event.get("proposed_at"))
         if stamp and stamp >= cutoff and event.get("event_id"):
             by_id[event["event_id"]] = event
-    for event in new_events:
-        stamp = _dt(event.get("proposed_at"))
-        if stamp and stamp >= cutoff and event.get("event_id"):
-            by_id.setdefault(event["event_id"], event)
+
+    previous_active = (existing or {}).get("active_recommendations") or {}
+    current_active: dict[str, str] = {}
+    for recommendation in current_recommendations:
+        symbol = recommendation.get("symbol")
+        direction = recommendation.get("direction")
+        if not symbol or direction not in ("bullish", "bearish"):
+            continue
+        current_active[symbol] = direction
+        if previous_active.get(symbol) != direction:
+            stamp = _dt(recommendation.get("proposed_at"))
+            if stamp and stamp >= cutoff and recommendation.get("event_id"):
+                by_id.setdefault(recommendation["event_id"], recommendation)
+
     ordered = sorted(by_id.values(), key=lambda item: (
         _dt(item.get("proposed_at")) or datetime.min.replace(tzinfo=timezone.utc),
         item.get("rank") or 999,
@@ -82,6 +92,7 @@ def merge_archive(existing: dict[str, Any] | None, new_events: list[dict[str, An
         "schema_version": "scanner-7.97.recommendation-archive.v1",
         "retention_days": RETENTION_DAYS,
         "updated_at": now.astimezone(timezone.utc).isoformat(),
+        "active_recommendations": current_active,
         "events": ordered,
     }
 
@@ -109,7 +120,8 @@ def load_merge_and_persist(new_events: list[dict[str, Any]], token: str, reposit
     archive = merge_archive(existing, new_events, now=now)
     old_ids = {x.get("event_id") for x in (existing or {}).get("events", [])}
     new_ids = {x.get("event_id") for x in archive["events"]}
-    if sha is None or old_ids != new_ids:
+    old_active = (existing or {}).get("active_recommendations") or {}
+    if sha is None or old_ids != new_ids or old_active != archive["active_recommendations"]:
         body = {
             "message": "Maintain Scanner 7.97 seven-day recommendation archive",
             "content": base64.b64encode(
