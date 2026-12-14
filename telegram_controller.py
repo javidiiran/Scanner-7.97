@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import io
 import json
 import os
@@ -215,11 +216,14 @@ def build_manual_recommendation_report(archive: dict[str, Any],
 
 
 def send_manual_recommendation_report() -> None:
-    raw = latest_report(
-        "signal_archive.json",
-        '{"events": []}',
-    )
-    archive = json.loads(raw)
+    try:
+        payload = github_get(f"/repos/{REPO}/contents/data/signal_archive.json?ref=main")
+        raw = base64.b64decode(payload.get("content", "")).decode("utf-8")
+        archive = json.loads(raw)
+    except requests.HTTPError as exc:
+        if exc.response is None or exc.response.status_code != 404:
+            raise
+        archive = {"events": []}
     events = archive.get("events") or []
     symbols = sorted({str(item.get("symbol")) for item in events if item.get("symbol")})
     prices = current_futures_prices(symbols) if symbols else {}
