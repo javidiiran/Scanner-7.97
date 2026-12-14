@@ -7,6 +7,7 @@ from nexus.engine2 import TrendIntelligenceEngine
 from nexus.engine3 import EntryTradePlanner
 from nexus.chart_reports import build_market_charts, closed_candles, macd_lines, rsi_series
 from nexus.signal_archive import build_recommendation_events, load_merge_and_persist
+from nexus.cycle_state import (load_cycle_state, save_cycle_state, resolve_cycle_mode, merge_technical_results)
 
 PHASE_FA = {
     "leader_wave2_early": "شروع موج دوم پس از بازیابی از فرسودگی",
@@ -359,12 +360,97 @@ def send_engine3_charts(manifest: dict[str, Any], entry_result: dict[str, Any], 
         send_telegram_photo(path, caption, token, chat_id)
 
 
+def build_technical_completion_report(
+    analysis: dict[str, dict[str, Any]], symbols: list[str]
+) -> str:
+    lines = [
+        "🔄 NEXUS FUTURES | چرخه تکمیل اطلاعات تکنیکال",
+        "این چرخه فقط فهرست چرخه اسکن قبلی را به‌روزرسانی کرده است؛ اسکن بازار و انتخاب ارز جدید اجرا نشده است.",
+        f"تعداد ارزهای در حال تکمیل: {len(symbols)}",
+        "ترتیب دایره‌ها: 5m، 15m، 30m، 1h، 4h، 1d | 🟢 صعودی | 🔴 نزولی | 🟡 ترکیبی/خنثی | ⚪ ناقص یا نیازمند به‌روزرسانی",
+        "",
+    ]
+    complete_symbols = 0
+    complete_cells = 0
+    total_cells = len(symbols) * len(TECHNICAL_TIMEFRAMES)
+    for symbol in symbols:
+        item = analysis.get(symbol) or {}
+        valid = sum((item.get(tf) or {}).get("status") == "ok" for tf in TECHNICAL_TIMEFRAMES)
+        complete_cells += valid
+        if valid == len(TECHNICAL_TIMEFRAMES):
+            complete_symbols += 1
+        missing = [tf for tf in TECHNICAL_TIMEFRAMES if (item.get(tf) or {}).get("status") != "ok"]
+        lines.append(
+            f"• {symbol} | {format_six_tf_line(item)} | تکمیل: {valid}/6"
+            + (f" | ناقص: {', '.join(missing)}" if missing else " | کامل")
+        )
+    lines.extend([
+        "",
+        f"جمع‌بندی: {complete_symbols}/{len(symbols)} ارز با هر شش تایم‌فریم کامل | داده معتبر: {complete_cells}/{total_cells}",
+        "⚪ یعنی داده معتبر در این چرخه دریافت نشده یا آخرین داده معتبر نیازمند تازه‌سازی است؛ به‌عنوان خنثی تفسیر نمی‌شود.",
+    ])
+    return "\n".join(lines)
+
+
 def main():
-    parser = argparse.ArgumentParser(description="NEXUS FUTURES — Engines 1, 2 and 3")
+    parser = argparse.ArgumentParser(description="NEXUS FUTURES — alternating scan and technical completion")
     parser.add_argument("--output-dir", default="output")
+    parser.add_argument("--cycle-mode", choices=("auto", "scan", "complete"), default="auto")
     args = parser.parse_args()
-    context = MarketIntelligenceEngine().run()
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
+    github_token = os.environ.get("GITHUB_TOKEN", "")
+    repository = os.environ.get("GITHUB_REPOSITORY", "")
     os.makedirs(args.output_dir, exist_ok=True)
+
+    cycle_state, state_sha = load_cycle_state(github_token, repository)
+    cycle_mode = resolve_cycle_mode(args.cycle_mode, cycle_state)
+    if cycle_mode == "complete":
+        symbols = list(dict.fromkeys(cycle_state.get("previous_scan_symbols") or []))
+        if not symbols:
+            if args.cycle_mode == "complete":
+                raise RuntimeError("No previous scan symbol list exists; run a full scan to initialize the completion cycle.")
+            cycle_mode = "scan"
+        else:
+            refreshed = build_six_timeframe_analysis(symbols)
+            six_tf_analysis = merge_technical_results(
+                cycle_state.get("technical_analysis") or {},
+                refreshed,
+                symbols,
+                TECHNICAL_TIMEFRAMES,
+            )
+            six_tf_path = os.path.join(args.output_dir, "six_timeframe_technical.json")
+            with open(six_tf_path, "w", encoding="utf-8") as f:
+                json.dump(six_tf_analysis, f, ensure_ascii=False, indent=2)
+            report = build_technical_completion_report(six_tf_analysis, symbols)
+            report_path = os.path.join(args.output_dir, "technical_completion_report.txt")
+            with open(report_path, "w", encoding="utf-8") as f:
+                f.write(report)
+            next_state = {
+                **cycle_state,
+                "schema_version": "nexus.technical-cycle.v1",
+                "last_cycle_type": "complete",
+                "last_cycle_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+                "previous_scan_symbols": symbols,
+                "technical_analysis": six_tf_analysis,
+            }
+            state_sha = save_cycle_state(next_state, state_sha, github_token, repository)
+            send_telegram_report(report, token, chat_id)
+            print(json.dumps({
+                "status": "ok", "cycle": "technical_completion",
+                "market_scan_executed": False, "engines_executed": [],
+                "symbols_refreshed": len(symbols),
+                "complete_symbols": sum(
+                    all((six_tf_analysis.get(s) or {}).get(tf, {}).get("status") == "ok"
+                        for tf in TECHNICAL_TIMEFRAMES) for s in symbols
+                ),
+                "technical_completion_report": report_path,
+                "six_tf_analysis": six_tf_path,
+                "state_sha": state_sha,
+            }, ensure_ascii=False))
+            return
+
+    context = MarketIntelligenceEngine().run()
     context_path = os.path.join(args.output_dir, "engine1_context.json")
     trend_path = os.path.join(args.output_dir, "engine2_top10.json")
     telegram_path = os.path.join(args.output_dir, "engine2_telegram_report.txt")
@@ -373,11 +459,7 @@ def main():
     write_report(context, context_path)
     ranked = TrendIntelligenceEngine().run(context)
     recommendation_events = build_recommendation_events(ranked, context)
-    signal_archive = load_merge_and_persist(
-        recommendation_events,
-        os.environ.get("GITHUB_TOKEN", ""),
-        os.environ.get("GITHUB_REPOSITORY", ""),
-    )
+    signal_archive = load_merge_and_persist(recommendation_events, github_token, repository)
     archive_output_path = os.path.join(args.output_dir, "signal_archive.json")
     with open(archive_output_path, "w", encoding="utf-8") as f:
         json.dump(signal_archive, f, ensure_ascii=False, indent=2)
@@ -390,7 +472,7 @@ def main():
     chart_symbols = [x.get("symbol") for x in ranked.get("selected_top_10", []) if x.get("symbol")]
     context_chart_symbols = ["PF_XBTUSD", "PF_XAUTUSD"]
     chart_manifest = build_market_charts(list(dict.fromkeys(context_chart_symbols + chart_symbols)), chart_dir)
-    technical_symbols = sorted(set(chart_symbols) | {"PF_XBTUSD", "PF_XAUTUSD"})
+    technical_symbols = list(dict.fromkeys(context_chart_symbols + chart_symbols))
     six_tf_analysis = build_six_timeframe_analysis(technical_symbols)
     six_tf_path = os.path.join(args.output_dir, "six_timeframe_technical.json")
     with open(six_tf_path, "w", encoding="utf-8") as f:
@@ -398,6 +480,17 @@ def main():
     chart_manifest_path = os.path.join(args.output_dir, "chart_manifest.json")
     with open(chart_manifest_path, "w", encoding="utf-8") as f:
         json.dump(chart_manifest, f, ensure_ascii=False, indent=2)
+
+    # The next scheduled invocation is reserved exclusively for this exact list.
+    next_state = {
+        "schema_version": "nexus.technical-cycle.v1",
+        "last_cycle_type": "scan",
+        "last_cycle_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+        "previous_scan_symbols": technical_symbols,
+        "technical_analysis": six_tf_analysis,
+    }
+    state_sha = save_cycle_state(next_state, state_sha, github_token, repository)
+
     engine1_report = build_engine1_report(context, six_tf_analysis)
     report = build_telegram_report(ranked, six_tf_analysis, context)
     entry_report = build_entry_report(entry_result, six_tf_analysis)
@@ -408,13 +501,12 @@ def main():
         f.write(report)
     with open(entry_report_path, "w", encoding="utf-8") as f:
         f.write(entry_report)
-    token, chat_id = os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_CHAT_ID", "")
     send_telegram_report(engine1_report, token, chat_id)
     for symbol, label in (("PF_XBTUSD", "BTC"), ("PF_XAUTUSD", "طلا XAUT")):
         chart = chart_manifest.get(symbol) or {}
         path = chart.get("path")
         if not path or not os.path.isfile(path):
-            raise RuntimeError(f"Market context chart image missing for {symbol}")
+            raise RuntimeError(f"Market context chart missing for {symbol}")
         dots = format_six_tf_line(six_tf_analysis.get(symbol, {}))
         send_telegram_photo(path, f"🌍 نمای کلی بازار | {label} | تکنیکال ریت: {dots} | پیش از فهرست ده ارز منتخب", token, chat_id)
     send_telegram_report(report, token, chat_id)
@@ -422,11 +514,12 @@ def main():
     send_telegram_report(entry_report, token, chat_id)
     send_engine3_charts(chart_manifest, entry_result, six_tf_analysis, token, chat_id)
     send_telegram_report(
-        "✅ اسکن کامل NEXUS به پایان رسید. گزارش موتور اول، ۱۰ ارز برتر موتور دوم و نقاط ورود موتور سوم ارسال شدند.",
+        "✅ اسکن کامل NEXUS به پایان رسید. گزارش موتور اول، ۱۰ ارز برتر موتور دوم و نقاط ورود موتور سوم ارسال شدند. چرخه بعد فقط اطلاعات تکنیکال همین فهرست را تکمیل می‌کند.",
         token, chat_id,
     )
     print(json.dumps({
-        "status": "ok", "telegram_status": "sent",
+        "status": "ok", "cycle": "market_scan", "next_cycle": "technical_completion",
+        "telegram_status": "sent",
         "engine1_schema": context["schema_version"],
         "engine2_schema": ranked["schema_version"],
         "engine3_schema": entry_result["schema_version"],
@@ -437,7 +530,7 @@ def main():
         "engine3_output": entry_path, "entry_report": entry_report_path,
         "chart_manifest": chart_manifest_path, "chart_count": len(chart_manifest),
         "six_tf_analysis": six_tf_path, "signal_archive": archive_output_path,
-        "telegram_report": telegram_path,
+        "telegram_report": telegram_path, "state_sha": state_sha,
     }, ensure_ascii=False))
 
 
