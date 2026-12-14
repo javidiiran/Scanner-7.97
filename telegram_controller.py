@@ -189,8 +189,8 @@ def build_manual_recommendation_report(archive: dict[str, Any],
         current = prices.get(symbol)
         if isinstance(proposed, (int, float)) and proposed > 0 and current is not None:
             change = (current / proposed - 1.0) * 100.0
-            aligned = (change >= 0) if direction == "bullish" else (change <= 0) if direction == "bearish" else False
-            square = "🟩" if aligned else "🟥"
+            aligned = (change > 0) if direction == "bullish" else (change < 0) if direction == "bearish" else False
+            square = "🟩" if aligned else "🟥" if change != 0 else "⬜"
             change_text = f"{change:+.2f}%"
             proposed_text = f"{proposed:.8g}"
             current_text = f"{current:.8g}"
