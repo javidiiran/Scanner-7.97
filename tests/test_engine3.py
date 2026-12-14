@@ -41,15 +41,13 @@ class EngineThreeTests(unittest.TestCase):
             m5[j] = {"time": self.now - (100-j)*300000, "open": value+0.03,
                      "high": value+0.12, "low": value-0.18,
                      "close": value, "volume": 900}
-        last = m5[-1]
-        last.update({"open": last["close"]-0.10, "close": last["close"]+0.20,
-                     "high": last["close"]+0.25, "low": last["close"]-0.08,
-                     "volume": 900})
+        # Resume upward, but stay below the prior 12-bar high so this is
+        # specifically a continuation-pullback entry, not a breakout.
+        m5[-1] = {"time": self.now - 300000, "open": 106.76, "high": 106.90,
+                  "low": 106.68, "close": 106.85, "volume": 900}
         result = _plan_one(self.candidate, h1, m5, self.now)
-        self.assertIn(result["status"], ("setup_ready", "no_setup"))
-        if result["status"] == "setup_ready":
-            self.assertIn(result["trigger"], ("breakout", "pullback_reclaim",
-                                              "healthy_pullback_continuation"))
+        self.assertEqual(result["status"], "setup_ready", result.get("reason"))
+        self.assertEqual(result["trigger"], "healthy_pullback_continuation")
 
     def test_insufficient_data_is_reported(self):
         result = _plan_one(self.candidate, [], [], self.now)
