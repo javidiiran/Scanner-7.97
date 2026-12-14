@@ -51,7 +51,7 @@ jobs:
       - run: python -m unittest discover -s tests -v
 
   market-snapshot:
-    if: github.event.schedule == '15 0 * * *' || (github.event_name == 'workflow_dispatch' && inputs.run_market_snapshot) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[nexus-engine3-run]'))
+    if: github.event.schedule == '*/5 * * * *' || github.event.schedule == '15 0 * * *' || (github.event_name == 'workflow_dispatch' && inputs.run_market_snapshot) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[nexus-engine3-run]'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
