@@ -13,15 +13,9 @@ on:
         required: false
         type: boolean
         default: true
-      run_telegram_poller:
-        description: "Run one Telegram button-receiver test"
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
-
 
 jobs:
   action-watchdog:
@@ -65,7 +59,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
-      - name: Run Engines 1 and 2 and send Telegram report
+      - name: Run Engines 1, 2 and 3 and send Telegram reports
         run: python main.py --output-dir output
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -75,27 +69,3 @@ jobs:
           name: nexus-daily-market-and-top10
           path: output/*
           retention-days: 7
-
-  telegram-poller:
-    if: github.event.schedule == '*/5 * * * *' || (github.event_name == 'workflow_dispatch' && inputs.run_telegram_poller) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[telegram-poller-live]'))
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: write
-    concurrency:
-      group: nexus-telegram-poller
-      cancel-in-progress: false
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - run: pip install -r requirements.txt
-      - name: Receive Telegram button callbacks
-        run: python telegram_controller.py
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
