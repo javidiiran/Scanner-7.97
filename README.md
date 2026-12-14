@@ -30,3 +30,14 @@ python main.py --output-dir output
 \`\`\`
 
 The workflow tests on push and can be manually dispatched to produce Engine 1 context and Engine 2 top-ten JSON artifacts. It is not a continuous 24/7 service. Kraken public market data only; no order execution.
+
+
+## Telegram report
+
+The daily scheduled/manual market snapshot sends a Persian Telegram report containing the selected up-to-ten candidates, direction, phase, score, weekly ADX/ER/persistence, 1h/4h alignment, ATR and selection reasons. It does not send an entry order or claim a live trade setup.
+
+Configure these GitHub Actions repository secrets before enabling Telegram delivery:
+- `TELEGRAM_BOT_TOKEN`: Telegram bot token.
+- `TELEGRAM_CHAT_ID`: destination chat or channel ID. The bot must be allowed to post there.
+
+The workflow saves the exact sent report as `engine2_telegram_report.txt` alongside the JSON artifacts. If the secrets are missing or Telegram rejects the message, the snapshot job fails visibly instead of silently claiming delivery.
