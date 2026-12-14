@@ -103,16 +103,16 @@ class EngineThreeTests(unittest.TestCase):
 
     def test_targets_are_next_hourly_swing_levels_not_fixed_r_multiples(self):
         # Alternating confirmed hourly pivots above the long entry.
-        values = [100, 103, 101, 106, 102, 109, 104, 112, 107, 115, 110, 118, 113]
+        values = [100, 102, 101, 100, 104, 102, 101, 106, 104, 103, 108, 106, 105, 110]
         h1 = []
         for i, value in enumerate(values):
             h1.append({"time": self.now-(len(values)-i)*3600000, "open": value-0.2,
                        "high": value+0.5, "low": value-0.5, "close": value, "volume": 1000})
-        stop, targets = _hourly_swing_levels(h1, "long", 108.0, 1.0)
+        stop, targets = _hourly_swing_levels(h1, "long", 103.0, 1.0)
         self.assertLess(stop, min(x["low"] for x in h1[-24:]))
         self.assertEqual(list(targets), ["tp1", "tp2", "tp3"])
         self.assertEqual(list(targets.values()), sorted(targets.values()))
-        self.assertTrue(all(x > 108 for x in targets.values()))
+        self.assertTrue(all(x > 103 for x in targets.values()))
 
     def test_insufficient_data_is_reported(self):
         result = _plan_one(self.candidate, [], [], self.now)
