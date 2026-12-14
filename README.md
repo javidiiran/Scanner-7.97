@@ -58,3 +58,15 @@ Configure these Render environment variables:
 The service registers its webhook automatically on startup and exposes `/health`. It validates Telegram's webhook secret header and acknowledges incoming HTTP updates before processing them. Keep the Render service running; do not enable a second getUpdates poller for the same bot.
 
 The scheduled GitHub Actions workflow remains responsible for market scans and queue watchdog duties. Telegram button delivery is handled by Render, not by scheduled polling.
+
+## Multi-timeframe chart images in Engine 2 and Engine 3 reports
+
+Every Engine 2 selected asset (up to ten) and every Engine 3 candidate receives its own PNG chart in Telegram. The same images are included in the downloadable workflow artifact and are sent again by the corresponding report button.
+
+Each per-asset image contains:
+- 1H price candlesticks: latest 50 closed candles.
+- MACD 1H, 30M and 15M: latest 50 candles per timeframe, with both MACD and signal lines.
+- RSI 1H (14): latest 50 candles, with 70/30 reference levels.
+- 15M SMC-style bullish/bearish order-block zones projected onto the 1H price chart.
+
+Indicator warm-up uses the full candle history fetched for each timeframe, while only the latest 50 closed candles are displayed. The SMC zones are algorithmically identified from 15M displacement and the preceding opposing candle; they are analytical zones, not exchange-verified order blocks. If a symbol's data is incomplete, its chart is still generated with the unavailable panel clearly marked.
