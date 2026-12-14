@@ -24,40 +24,63 @@ def _ema_series(values: list[float], period: int) -> list[float]:
 
 
 def _hourly_swing_levels(candles: list[dict], side: str, entry: float, atr: float) -> tuple[float | None, dict[str, float]]:
-    """Return a 1H structural stop and up to four forward swing targets."""
+    """Build 1H supply/demand zones and return their intact first-touch edges."""
     if len(candles) < 7 or atr <= 0:
         return None, {}
     highs = [float(x["high"]) for x in candles]
     lows = [float(x["low"]) for x in candles]
+    opens = [float(x["open"]) for x in candles]
+    closes = [float(x["close"]) for x in candles]
     pivot_highs, pivot_lows = [], []
     for i in range(2, len(candles) - 2):
         if highs[i] > max(highs[i-2:i]) and highs[i] >= max(highs[i+1:i+3]):
-            pivot_highs.append(highs[i])
+            pivot_highs.append(i)
         if lows[i] < min(lows[i-2:i]) and lows[i] <= min(lows[i+1:i+3]):
-            pivot_lows.append(lows[i])
+            pivot_lows.append(i)
+
     if side == "long":
-        floors = [x for x in pivot_lows[-72:] if x < entry]
+        floors = [lows[i] for i in pivot_lows[-72:] if lows[i] < entry]
         floor = floors[-1] if floors else min(lows[-24:])
-        levels = sorted(x for x in pivot_highs if x > entry)
         stop = floor - 0.25 * atr
-        targets = []
-        for level in levels:
-            if not targets or level - targets[-1] > 0.25 * atr:
-                targets.append(level)
+        zones = []
+        for i in pivot_highs:
+            zone_low, zone_high = max(opens[i], closes[i]), highs[i]
+            if zone_low <= entry:
+                continue
+            if any(closes[j] > zone_high for j in range(i + 1, len(candles))):
+                continue
+            zones.append((zone_low, zone_high))
+        zones.sort(key=lambda z: z[0])
+        merged = []
+        for low, high in zones:
+            if not merged or low > merged[-1][1] + 0.25 * atr:
+                merged.append([low, high])
             else:
-                targets[-1] = min(targets[-1], level)
+                merged[-1][0] = min(merged[-1][0], low)
+                merged[-1][1] = max(merged[-1][1], high)
+        values = [zone[0] for zone in merged]
     else:
-        ceilings = [x for x in pivot_highs[-72:] if x > entry]
+        ceilings = [highs[i] for i in pivot_highs[-72:] if highs[i] > entry]
         ceiling = ceilings[-1] if ceilings else max(highs[-24:])
-        levels = sorted((x for x in pivot_lows if x < entry), reverse=True)
         stop = ceiling + 0.25 * atr
-        targets = []
-        for level in levels:
-            if not targets or targets[-1] - level > 0.25 * atr:
-                targets.append(level)
+        zones = []
+        for i in pivot_lows:
+            zone_low, zone_high = lows[i], min(opens[i], closes[i])
+            if zone_high >= entry:
+                continue
+            if any(closes[j] < zone_low for j in range(i + 1, len(candles))):
+                continue
+            zones.append((zone_low, zone_high))
+        zones.sort(key=lambda z: z[1], reverse=True)
+        merged = []
+        for low, high in zones:
+            if not merged or high < merged[-1][0] - 0.25 * atr:
+                merged.append([low, high])
             else:
-                targets[-1] = max(targets[-1], level)
-    return stop, {f"tp{i}": value for i, value in enumerate(targets[:4], 1)}
+                merged[-1][0] = min(merged[-1][0], low)
+                merged[-1][1] = max(merged[-1][1], high)
+        values = [zone[1] for zone in merged]
+    return stop, {f"tp{i}": value for i, value in enumerate(values[:4], 1)}
 
 
 def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
@@ -213,7 +236,6 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         result["reason"] = "The 1H structural stop is on the wrong side of the entry."
         return result
     risk_pct = risk / entry * 100.0
-    target_pct = {key: abs(value / entry - 1.0) * 100.0 for key, value in targets.items()}
     distance_from_swing = (entry - swing) if side == "long" else (swing - entry)
     structural_plan = {
         "entry": entry, "limit_entry": entry, "entry_zone": entry_zone,
@@ -228,7 +250,7 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         "stop_loss": stop, "stop_reference": "below_1h_structural_floor" if side == "long" else "above_1h_structural_ceiling",
         "stop_structure_timeframe": "1h",
         "risk_distance": risk, "risk_pct_price": risk_pct, "targets": targets,
-        "target_method": "next_confirmed_1h_swing_resistances_for_long_or_supports_for_short_no_fixed_R_multiple",
+        "target_method": "intact_1h_supply_demand_zone_first_touch_edges_after_breakout_validation_no_fixed_multiple",
         "target_timeframe": "1h",
         "trigger": trigger, "volume_ratio_5m": volume_ratio,
         "five_minute_trend_confirmed": trend_5m,
@@ -278,13 +300,7 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         "leverage_formula": "fixed 10x; estimated margin PnL = price move percent × 10",
         "margin_loss_pct_at_recommended_leverage": risk_pct * recommended_leverage,
         "estimated_margin_loss_pct_at_10x": risk_pct * LEVERAGE,
-        "estimated_margin_gain_pct_at_10x": {
-            key: value * LEVERAGE for key, value in target_pct.items()
-        },
         "leverage_risk_status": "within_20pct_budget" if risk_pct * LEVERAGE <= stop_margin_budget_pct else "above_20pct_budget_below_30pct_ceiling",
-        "estimated_margin_gain_pct_at_recommended_leverage": {
-            key: value * recommended_leverage for key, value in target_pct.items()
-        },
         "execution_note": "Limit entry is an estimated pullback level, not a guaranteed future low/high. Wait for live touch and confirmation; fees, slippage and funding are excluded.",
     })
     if risk_pct * LEVERAGE > stop_margin_budget_pct:
@@ -333,7 +349,7 @@ class EntryTradePlanner:
                 "entry_method": "estimated_structural_pullback_limit_below_market_for_long_above_market_for_short",
                 "stop_method": "confirmed_1h_structural_floor_or_ceiling_with_0.25_ATR_buffer",
                 "recommended_leverage_policy": "fixed 10x; reject a plan if stop-distance exposure exceeds 30% of initial margin; warn above 20%; these are planning estimates, not liquidation guarantees",
-                "targets": "next confirmed 1H swing resistance/support levels, up to four displayed, with no fixed R-multiple or percentage target",
+                "targets": "first-touch edges of intact 1H supply/demand zones; discard zones after confirmed hourly breakout/breakdown; up to four, no fixed multiple or percentage target",
                 "leverage_assumption": LEVERAGE,
                 "no_setup_policy": "Never fabricate an entry; report waiting, invalidated or insufficient-data states.",
             },
