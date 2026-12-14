@@ -76,7 +76,8 @@ class TelegramControllerTests(unittest.TestCase):
     def test_poller_drains_new_batches_without_discarding_updates(self, handle, tg):
         with patch("telegram_controller.BOT_TOKEN", "token"), \
              patch("telegram_controller.CHAT_ID", "123"), \
-             patch("telegram_controller.GITHUB_TOKEN", "gh"):
+             patch("telegram_controller.GITHUB_TOKEN", "gh"), \
+             patch("telegram_controller.time.monotonic", side_effect=[0, 0, 1, 2, 231]):
             poller_main()
         self.assertEqual(handle.call_count, 2)
         self.assertEqual([call.args[1]["offset"] for call in tg.call_args_list], [0, 11, 12])
