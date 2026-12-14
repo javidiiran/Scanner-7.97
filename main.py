@@ -19,11 +19,11 @@ PHASE_FA = {
 
 
 TECHNICAL_TIMEFRAMES = ("5m", "15m", "30m", "1h", "4h", "1d")
-TF_LOOKBACK_HOURS = {"5m": 72, "15m": 120, "30m": 240, "1h": 480, "4h": 1440, "1d": 1440}
+TF_LOOKBACK_HOURS = {"5m": 72, "15m": 120, "30m": 240, "1h": 480, "4h": 1440, "1d": 2880}
 
 
 def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]]:
-    """Calculate descriptive MACD/RSI/EMA direction for six closed-candle timeframes."""
+    """Refresh six timeframe summaries on every scan cycle, retrying missing feeds."""
     from nexus.market_data import KrakenPublicClient
     client = KrakenPublicClient()
     fetchers = {
@@ -32,8 +32,21 @@ def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]
         "4h": client.get_many_4h, "1d": lambda syms, lookback_hours: client.get_many_1d(syms, lookback_days=max(1, lookback_hours // 24)),
     }
     raw_by_tf: dict[str, dict[str, list[dict]]] = {}
+    fetch_failures: dict[str, set[str]] = {}
     for tf, fetch in fetchers.items():
-        raw_by_tf[tf], _ = fetch(symbols, lookback_hours=TF_LOOKBACK_HOURS[tf])
+        raw, failures = fetch(symbols, lookback_hours=TF_LOOKBACK_HOURS[tf])
+        failed = set(failures)
+        # Retry failed/empty symbol feeds in this same scan cycle; never reuse old ratings.
+        for _ in range(2):
+            retry_symbols = sorted(symbol for symbol in symbols if symbol in failed or not raw.get(symbol))
+            if not retry_symbols:
+                break
+            retry_raw, retry_failures = fetch(retry_symbols, lookback_hours=TF_LOOKBACK_HOURS[tf])
+            raw.update(retry_raw)
+            failed = set(retry_failures)
+            failed.update(symbol for symbol in retry_symbols if not retry_raw.get(symbol))
+        raw_by_tf[tf] = raw
+        fetch_failures[tf] = failed
     now_ms = int(__import__("datetime").datetime.now(__import__("datetime").timezone.utc).timestamp() * 1000)
     output: dict[str, dict[str, Any]] = {}
     for symbol in symbols:
@@ -41,7 +54,11 @@ def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]
         for tf in TECHNICAL_TIMEFRAMES:
             candles = closed_candles(raw_by_tf[tf].get(symbol, []), tf, now_ms)
             if len(candles) < 50:
-                output[symbol][tf] = {"status": "insufficient_data", "direction": "نامشخص"}
+                output[symbol][tf] = {
+                    "status": "fetch_error" if symbol in fetch_failures[tf] else "insufficient_data",
+                    "direction": "نامشخص", "closed_candles": len(candles),
+                    "updated_at": now_ms,
+                }
                 continue
             closes = [x["close"] for x in candles]
             macd, signal = macd_lines(closes)
@@ -57,13 +74,8 @@ def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]
             direction = "صعودی" if closes[-1] > ema20 > ema50 and line > sig else (
                 "نزولی" if closes[-1] < ema20 < ema50 and line < sig else "ترکیبی")
             output[symbol][tf] = {
-                "status": "ok", "direction": direction, "macd_direction": macd_direction,
-                "macd_line": round(line, 8), "signal_line": round(sig, 8),
-                "histogram": round(line - sig, 8),
-                "rsi14": round(rsi, 2) if rsi is not None else None,
-                "ema20": round(ema20, 8),
-                "ema50": round(ema50, 8) if ema50 is not None else None,
-                "closed_candles": len(candles),
+                "status": "ok", "direction": direction,
+                "closed_candles": len(candles), "updated_at": now_ms,
             }
     return output
 
@@ -77,7 +89,7 @@ def format_six_tf_line(analysis: dict[str, Any]) -> str:
             dots.append("⚪")
         else:
             direction = item.get("direction")
-            dots.append("🟢" if direction == "صعودی" else "🔴" if direction == "نزولی" else "⚪")
+            dots.append("🟢" if direction == "صعودی" else "🔴" if direction == "نزولی" else "🟡")
     return " ".join(dots)
 
 
@@ -107,7 +119,7 @@ def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, An
     for item in (context.get("leaders") or [])[:8]:
         symbol = item.get("symbol", "?")
         dots = format_six_tf_line((six_tf or {}).get(symbol, {}))
-        lines.append(f"• {symbol} | تکنیکال ریت: {dots} | اختلاف مومنتوم: {((item.get('relative_strength_vs_btc') or {}).get('momentum_24h_difference_pct'))}")
+        lines.append(f"• {symbol} | تکنیکال ریت: {dots}")
     lines.extend(["", "این موتور فقط وضعیت و زمینه بازار را تحلیل می‌کند و سیگنال ورود صادر نمی‌کند."])
     return "\n".join(lines)
 
@@ -169,10 +181,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         lines.extend([
             f"{item.get('rank', '-')}. {'🟢' if item.get('direction') == 'bullish' else '🔴' if item.get('direction') == 'bearish' else '⚪'} {item.get('symbol', 'نامشخص')} | {direction} | امتیاز {item.get('score', 0):.1f}/100",
             f"مرحله: {phase}",
-            "تکنیکال ریت (5m، 15m، 30m، 1h، 4h، 1d): " + format_six_tf_line((six_tf or {}).get(item.get("symbol", ""), {})),
-            f"هفته: ADX {fmt(adx)} | ER7 {fmt(er7)} | ER14 {fmt(er14)} | ثبات جهت {fmt(consistency * 100 if consistency is not None else None, '%')} | بازده ۷روزه {fmt(ret7, '%')}",
-            f"تایم‌فریم: 1H {hourly.get('direction', 'نامشخص')} | 4H {hourly.get('four_hour_direction', 'نامشخص')} | ATR روزانه {fmt(atr, '%')}",
-            "دلایل: " + ("؛ ".join(reasons) if reasons else "هم‌جهتی و امتیاز ترکیبی روند"),
+            "تکنیکال ریت: " + format_six_tf_line((six_tf or {}).get(item.get("symbol", ""), {})),
             "",
         ])
     lines.extend([
