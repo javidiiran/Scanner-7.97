@@ -75,7 +75,8 @@ def build_entry_report(result: dict[str, Any]) -> str:
         "🎯 NEXUS FUTURES | موتور سوم: برنامه ورود و معامله",
         f"نامزد بررسی‌شده: {result.get('candidate_count', 0)} | ستاپ آماده: {result.get('setup_ready_count', 0)}",
         "قیمت‌ها بر پایه آخرین کندل بسته‌شده‌اند؛ پیش از اجرا باید قیمت زنده و اعتبار ساختار دوباره بررسی شود.",
-        "اهرم فرضی: 25x | فاصله واقعی SL/TP با اهرم تغییر نمی‌کند.",
+        "اهرم 25x فقط مقایسه‌ای است؛ موتور ضریب پیشنهادی را با توجه به فاصله SL محاسبه می‌کند.",
+        "قیمت ورود، Limit محاسبه‌شده نزدیک کف/سقف اصلاح است؛ تا رسیدن قیمت، وضعیت انتظار است.",
         "",
     ]
     plans = result.get("plans") or []
@@ -88,10 +89,14 @@ def build_entry_report(result: dict[str, Any]) -> str:
             targets = plan.get("targets") or {}
             margin = plan.get("estimated_margin_gain_pct_at_25x") or {}
             lines.extend([
-                f"ورود مرجع: {plan['entry']:.8g}",
-                f"حد ضرر: {plan['stop_loss']:.8g} | ریسک قیمت: {plan['risk_pct_price']:.2f}%",
+                f"قیمت فعلی مرجع: {plan.get('current_reference_price', plan['entry']):.8g}",
+                f"محدوده ورود Limit: {plan.get('entry_zone', {}).get('low', plan['entry']):.8g} تا {plan.get('entry_zone', {}).get('high', plan['entry']):.8g}",
+                f"قیمت ورود محاسبه‌شده: {plan['entry']:.8g} | وضعیت: {plan.get('entry_status', 'منتظر بررسی')}",
+                f"حد ضرر ساختاری: {plan['stop_loss']:.8g} | فاصله ریسک قیمت: {plan['risk_pct_price']:.2f}%",
                 f"TP1: {targets['tp1']:.8g} | TP2: {targets['tp2']:.8g} | TP3: {targets['tp3']:.8g}",
-                f"بازده تقریبی مارجین در 25x: TP1 {margin['tp1']:.1f}% | TP2 {margin['tp2']:.1f}% | TP3 {margin['tp3']:.1f}%",
+                f"اهرم پیشنهادی: {plan.get('recommended_leverage', 10)}x | زیان مارجین تا SL: {plan.get('margin_loss_pct_at_recommended_leverage', 0):.1f}%",
+                f"بازده مارجین در اهرم پیشنهادی: TP1 {plan.get('estimated_margin_gain_pct_at_recommended_leverage', {}).get('tp1', 0):.1f}% | TP2 {plan.get('estimated_margin_gain_pct_at_recommended_leverage', {}).get('tp2', 0):.1f}% | TP3 {plan.get('estimated_margin_gain_pct_at_recommended_leverage', {}).get('tp3', 0):.1f}%",
+                f"مقایسه بازده در 25x: TP1 {margin['tp1']:.1f}% | TP2 {margin['tp2']:.1f}% | TP3 {margin['tp3']:.1f}%",
                 f"محرک 5M: {plan.get('trigger')} | نسبت ریسک/بازده: 1:1 / 1:2 / 1:3",
             ])
             if plan.get("risk_warning"):
