@@ -234,6 +234,9 @@ def main() -> None:
     if not BOT_TOKEN or not CHAT_ID or not GITHUB_TOKEN:
         raise RuntimeError("Missing TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, or GITHUB_TOKEN")
     allowed_updates = ["callback_query", "message"]
+    # GitHub Actions uses Telegram long polling; remove any stale webhook registration
+    # without discarding pending button clicks.
+    telegram("deleteWebhook", {"drop_pending_updates": False})
     offset = 0
     deadline = time.monotonic() + POLL_WINDOW_SECONDS
     print("Telegram long-poll listener started; live button validation enabled", flush=True)
@@ -258,8 +261,28 @@ def main() -> None:
             time.sleep(delay)
             continue
         for item in sorted(pending, key=lambda value: value["update_id"]):
-            handle_update(item)
+            try:
+                handled = handle_update(item)
+            except Exception as exc:
+                # Keep this update pending; the next scheduled listener can retry it.
+                print(
+                    f"Telegram update {item.get('update_id')} failed and remains pending: "
+                    f"{type(exc).__name__}: {exc}",
+                    flush=True,
+                )
+                break
+            if not handled:
+                break
             offset = item["update_id"] + 1
+
+    # Confirm the last successfully handled update before this short-lived Actions
+    # listener exits. Any newer update remains pending for the next five-minute run.
+    try:
+        telegram("getUpdates", {
+            "offset": offset, "timeout": 0, "allowed_updates": allowed_updates,
+        })
+    except requests.RequestException as exc:
+        print(f"Telegram final offset confirmation failed: {exc}", flush=True)
 
 
 if __name__ == "__main__":
