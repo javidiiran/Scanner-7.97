@@ -1,5 +1,5 @@
 import unittest
-from main import build_telegram_report
+from main import build_telegram_report, telegram_keyboard
 
 
 class TelegramReportTests(unittest.TestCase):
@@ -28,6 +28,10 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("ER7", report)
         self.assertIn("دلایل:", report)
         self.assertIn("۱ساعته", report)
+
+    def test_automatic_report_keyboard_includes_manual_archive_action(self):
+        actions = [row[0]["callback_data"] for row in telegram_keyboard()["inline_keyboard"]]
+        self.assertIn("manual_report", actions)
 
     def test_empty_selection_is_reported_without_filling_with_bad_assets(self):
         report = build_telegram_report({"universe_count": 80, "eligible_count": 0,
