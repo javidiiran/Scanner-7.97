@@ -61,7 +61,7 @@ class EngineThreeTests(unittest.TestCase):
         self.assertGreater(result["stop_loss"], 0)
         self.assertLess(result["stop_loss"], result["entry"])
         self.assertEqual(result["stop_reference"], "below_1h_structural_floor")
-        self.assertEqual(result["target_method"], "next_confirmed_1h_swing_resistances_for_long_or_supports_for_short_no_fixed_R_multiple")
+        self.assertEqual(result["target_method"], "intact_1h_supply_demand_zone_first_touch_edges_after_breakout_validation_no_fixed_multiple")
         target_values = list(result["targets"].values())
         self.assertLessEqual(len(target_values), 4)
         self.assertTrue(all(x > result["entry"] for x in target_values))
@@ -101,26 +101,25 @@ class EngineThreeTests(unittest.TestCase):
         self.assertTrue(all(x < result["entry"] for x in target_values))
         self.assertEqual(target_values, sorted(target_values, reverse=True))
 
-    def test_targets_are_next_hourly_swing_levels_not_fixed_r_multiples(self):
-        # Alternating confirmed hourly pivots above the long entry.
-        values = [100, 102, 101, 100, 104, 102, 101, 106, 104, 103, 108, 106, 105, 110]
-        h1 = []
-        for i, value in enumerate(values):
-            h1.append({"time": self.now-(len(values)-i)*3600000, "open": value-0.2,
-                       "high": value+0.5, "low": value-0.5, "close": value, "volume": 1000})
-        stop, targets = _hourly_swing_levels(h1, "long", 103.0, 1.0)
-        pivot_lows = [
-            float(h1[i]["low"]) for i in range(2, len(h1) - 2)
-            if float(h1[i]["low"]) < min(float(x["low"]) for x in h1[i-2:i])
-            and float(h1[i]["low"]) <= min(float(x["low"]) for x in h1[i+1:i+3])
+    def test_targets_use_intact_hourly_resistance_zone_edges_and_ignore_broken_zones(self):
+        values = [100, 110, 105, 100, 108, 104, 99, 106, 102, 98,
+                  104, 100, 97, 102, 99, 96, 100, 98, 95, 99]
+        h1 = [
+            {"time": self.now-(len(values)-i)*3600000, "open": value-0.2,
+             "high": value+0.5, "low": value-0.5, "close": value, "volume": 1000}
+            for i, value in enumerate(values)
         ]
-        structural_floor = [x for x in pivot_lows[-72:] if x < 103.0]
-        expected_floor = structural_floor[-1] if structural_floor else min(x["low"] for x in h1[-24:])
-        self.assertAlmostEqual(stop, expected_floor - 0.25)
-        self.assertLess(stop, 103.0)
-        self.assertEqual(list(targets), ["tp1", "tp2", "tp3"])
-        self.assertEqual(list(targets.values()), sorted(targets.values()))
-        self.assertTrue(all(x > 103 for x in targets.values()))
+        stop, targets = _hourly_swing_levels(h1, "long", 101.0, 1.0)
+        self.assertLess(stop, 101.0)
+        self.assertEqual(list(targets), ["tp1", "tp2", "tp3", "tp4"])
+        self.assertEqual(list(targets.values()), [102.0, 104.0, 106.0, 108.0])
+        self.assertTrue(all(x > 101.0 for x in targets.values()))
+
+        broken = list(h1)
+        broken[-1] = {**broken[-1], "open": 111.0, "high": 112.0,
+                      "low": 110.5, "close": 111.5}
+        _, remaining = _hourly_swing_levels(broken, "long", 101.0, 1.0)
+        self.assertNotIn(110.0, remaining.values())
 
     def test_insufficient_data_is_reported(self):
         result = _plan_one(self.candidate, [], [], self.now)
