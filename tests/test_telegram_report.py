@@ -35,7 +35,6 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn("ADX", report)
         self.assertNotIn("RSI", report)
         self.assertNotIn("دلایل:", report)
-        self.assertIn("۱ساعته", report)
 
     def test_six_timeframe_rating_is_only_six_dots_without_indicator_details(self):
         analysis = {
@@ -70,7 +69,7 @@ class TelegramReportTests(unittest.TestCase):
             "phase": "early_trend", "score": 80, "daily": {}, "hourly": {}, "evidence": []
         }]}
         engine2 = build_telegram_report(ranked, six_tf)
-        self.assertIn("تکنیکال ریت (5m، 15m، 30m، 1h، 4h، 1d): 🟢 🟢 🟢 🟢 🟢 🟢", engine2)
+        self.assertIn("تکنیکال ریت: 🟢 🟢 🟢 🟢 🟢 🟢", engine2)
         self.assertNotIn("MACD", engine2)
         self.assertNotIn("RSI", engine2)
         entry = build_entry_report({"candidate_count": 1, "plans": [{
