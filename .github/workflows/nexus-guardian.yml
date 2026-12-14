@@ -3,6 +3,9 @@ name: NEXUS FUTURES Guardian
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "data/technical_cycle_state.json"
+      - "data/signal_archive.json"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
