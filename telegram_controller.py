@@ -154,14 +154,12 @@ def current_futures_prices(symbols: list[str]) -> dict[str, float]:
         symbol = str(ticker.get("symbol") or "").upper()
         if symbol not in wanted:
             continue
-        for key in ("last", "lastPrice", "markPrice"):
-            try:
-                price = float(ticker.get(key))
-            except (TypeError, ValueError):
-                continue
-            if price > 0:
-                prices[symbol] = price
-                break
+        try:
+            price = float(ticker.get("last"))
+        except (TypeError, ValueError):
+            continue
+        if price > 0:
+            prices[symbol] = price
     return prices
 
 
