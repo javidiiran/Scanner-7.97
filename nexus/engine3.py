@@ -153,8 +153,8 @@ class EntryTradePlanner:
         candidates = ranked.get("selected_top_10") or []
         symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-        raw_1h, fail_1h = self.client._many(symbols, "1h", 240)
-        raw_5m, fail_5m = self.client._many(symbols, "5m", 72)
+        raw_1h, fail_1h = self.client.get_many_1h(symbols, lookback_hours=240)
+        raw_5m, fail_5m = self.client.get_many_5m(symbols, lookback_hours=72)
         plans = []
         for candidate in candidates:
             symbol = candidate.get("symbol", "unknown")

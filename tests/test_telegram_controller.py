@@ -15,10 +15,8 @@ class TelegramControllerTests(unittest.TestCase):
     def test_full_scan_callback_dispatches_scan(self, dispatch, tg):
         update = {"callback_query": {"id": "q1", "data": "full_scan",
                   "message": {"chat": {"id": 123}}}}
-        with patch.dict("os.environ", {"TELEGRAM_CHAT_ID": "123"}):
-            # Module-level CHAT_ID is loaded at import; patch it explicitly.
-            with patch("telegram_controller.CHAT_ID", "123"):
-                self.assertTrue(handle_update(update))
+        with patch("telegram_controller.CHAT_ID", "123"):
+            self.assertTrue(handle_update(update))
         dispatch.assert_called_once_with()
         self.assertTrue(any(call.args[0] == "sendMessage" for call in tg.call_args_list))
 
@@ -32,14 +30,16 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual(tg.call_args.args[1]["reply_markup"], keyboard())
 
     @patch("telegram_controller.telegram")
-    def test_entry_report_does_not_invent_trade_setup(self, tg):
+    @patch("telegram_controller.latest_entry_report", return_value="گزارش آزمایشی موتور سوم")
+    def test_entry_report_button_sends_saved_engine3_report(self, latest, tg):
         update = {"callback_query": {"id": "q2", "data": "entry_report",
                   "message": {"chat": {"id": 123}}}}
         with patch("telegram_controller.CHAT_ID", "123"):
             self.assertTrue(handle_update(update))
+        latest.assert_called_once_with()
         sent = [call.args[1].get("text", "") for call in tg.call_args_list
                 if call.args[0] == "sendMessage"]
-        self.assertTrue(any("هنوز پیاده‌سازی" in text for text in sent))
+        self.assertTrue(any("گزارش آزمایشی موتور سوم" in text for text in sent))
 
 
 if __name__ == "__main__":
