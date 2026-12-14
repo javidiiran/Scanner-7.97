@@ -52,27 +52,38 @@ class EngineTwoTests(unittest.TestCase):
         self.assertEqual(result["direction"],"bullish")
         self.assertEqual(result["phase"],"emerging_trend")
 
-    def test_daily_leader_pause_is_marked_for_wave2_review(self):
+    def test_daily_leader_must_recover_and_start_early_next_wave(self):
         a = candidate(score=20)
         a["daily_trend"]["return_24h_pct"] = 12.5
-        a["timeframes"]["1h"]["direction"] = "neutral"
-        a["timeframes"]["1h"]["trend_score"] = 0
+        a["timeframes"]["1h"]["direction"] = "bullish"
+        a["timeframes"]["1h"]["trend_score"] = 40
+        a["timeframes"]["4h"]["direction"] = "bullish"
+        a["daily_trend"]["direction"] = "bullish"
+        a["daily_trend"]["late_or_extended"] = False
         result = _asset_score(a, 1_000_000, daily_leader=True)
         self.assertTrue(result["eligible"])
-        self.assertEqual(result["phase"], "leader_wave2_watch")
+        self.assertEqual(result["phase"], "leader_wave2_early")
         self.assertTrue(result["wave2_review"])
 
-    def test_daily_leader_can_remain_on_wave2_watch_after_cooling(self):
-        a = candidate(score=0)
-        a["daily_trend"]["late_or_extended"] = True
-        a["daily_trend"]["extension_from_ema20_atr"] = 3.4
+    def test_daily_leader_pause_is_not_selected_before_next_wave_starts(self):
+        a = candidate(score=20)
         a["timeframes"]["1h"]["direction"] = "neutral"
         a["timeframes"]["1h"]["trend_score"] = 0
         result = _asset_score(a, 1_000_000, daily_leader=True)
-        self.assertTrue(result["eligible"])
-        self.assertEqual(result["phase"], "leader_wave2_watch")
-        self.assertIn("daily_leader_extended_but_1h_has_cooled_and_4h_trend_remains_intact",
-                      result["evidence"])
+        self.assertFalse(result["eligible"])
+        self.assertIn("daily_leader_has_not_started_its_next_directional_wave",
+                      result["rejection_reasons"])
+
+    def test_daily_leader_cannot_qualify_while_exhausted(self):
+        a = candidate(score=20)
+        a["daily_trend"]["late_or_extended"] = True
+        a["timeframes"]["1h"]["direction"] = "bullish"
+        a["timeframes"]["1h"]["trend_score"] = 40
+        a["timeframes"]["4h"]["direction"] = "bullish"
+        a["daily_trend"]["direction"] = "bullish"
+        result = _asset_score(a, 1_000_000, daily_leader=True)
+        self.assertFalse(result["eligible"])
+        self.assertIn("daily_trend_is_late_or_overextended", result["rejection_reasons"])
 
     def test_allows_early_and_healthy_midtrend(self):
         early=_asset_score(candidate(score=45),1_000_000)

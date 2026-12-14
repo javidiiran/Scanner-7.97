@@ -33,15 +33,10 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         rejects.append("no_daily_or_emerging_aligned_direction")
     if daily.get("range_like"):
         rejects.append("daily_market_is_range_or_choppy")
-    leader_cooldown_watch = bool(
-        daily_leader and daily.get("late_or_extended") and h1dir == "neutral"
-        and daily_direction in ("bullish", "bearish") and h4dir == daily_direction
-        and not daily.get("range_like")
-    )
-    if daily.get("late_or_extended") and not leader_cooldown_watch:
+    if daily.get("late_or_extended"):
         rejects.append("daily_trend_is_late_or_overextended")
-    elif leader_cooldown_watch:
-        reasons.append("daily_leader_extended_but_1h_has_cooled_and_4h_trend_remains_intact")
+    if daily_leader and daily.get("late_or_extended"):
+        reasons.append("daily_leader_is_not_yet_recovered_from_first_wave_exhaustion")
     if h1.get("status") != "ok" or h4.get("status") != "ok":
         rejects.append("insufficient_1h_or_4h_confirmation")
     if emerging:
@@ -61,11 +56,12 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     if quote_volume is None or quote_volume <= 0:
         rejects.append("quote_volume_unavailable_or_zero")
 
-    # Score components are capped by independent evidence families.
-    daily_strength = 12 * _clamp(adx / 35.0)
-    efficiency = 12 * _clamp((0.55 * er7 + 0.45 * er14) / 0.55)
-    persistence = 10 * _clamp((consistency - 0.40) / 0.60)
-    daily_quality = daily_strength + efficiency + persistence  # /34
+    # Weekly path quality receives the strongest historical weight.
+    # ER measures net directional travel / total path, so choppy zig-zags score poorly.
+    daily_strength = 8 * _clamp(adx / 35.0)
+    efficiency = 16 * _clamp((0.70 * er7 + 0.30 * er14) / 0.55)
+    persistence = 16 * _clamp((consistency - 0.40) / 0.60)
+    daily_quality = daily_strength + efficiency + persistence  # /40
 
     aligned_1h = h1dir == direction
     aligned_4h = h4dir == direction
@@ -91,12 +87,19 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     else:
         timing = 0.0
         phase = "not_qualified"
-    if daily_leader and h1dir == "neutral" and aligned_4h and direction in ("bullish", "bearish"):
-        phase = "leader_wave2_watch"
-        timing = max(timing, 13.0)
-        reasons.append("daily_leader_first_wave_paused_while_4h_direction_remains_intact")
+    if daily_leader:
+        if aligned_4h and aligned_1h and 25 <= directional_h1 < 65 and not daily.get("late_or_extended"):
+            phase = "leader_wave2_early"
+            timing = max(timing, 22.0)
+            reasons.append("daily_leader_recovered_from_exhaustion_and_new_wave_is_early")
+        elif h1dir == "neutral" and aligned_4h:
+            phase = "leader_waiting_for_next_wave"
+            timing = 0.0
+            rejects.append("daily_leader_has_not_started_its_next_directional_wave")
+        else:
+            rejects.append("daily_leader_next_wave_not_aligned_or_not_early")
 
-    smoothness = 8 * _clamp((0.55 * er7 + 0.45 * consistency) / 0.75)
+    smoothness = 12 * _clamp((0.60 * er7 + 0.40 * consistency) / 0.75)
     atr_pct = daily.get("atr_pct")
     volatility_penalty = 0.0
     if atr_pct is not None:
@@ -105,10 +108,10 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     extension_penalty = 8 * _clamp(((extension or 0.0) - 1.4) / 2.2)
     if extension is not None and extension > 2.0:
         reasons.append("daily_price_is_extended_from_ema20")
-    liquidity = 10 * (log1p(max(0.0, quote_volume or 0.0)) / log1p(max_quote_volume)) if max_quote_volume > 0 else 0.0
+    liquidity = 7 * (log1p(max(0.0, quote_volume or 0.0)) / log1p(max_quote_volume)) if max_quote_volume > 0 else 0.0
     rs = (asset.get("relative_strength_vs_btc") or {}).get("momentum_24h_difference_pct")
     rs_score = 5 * _clamp(0.5 + (rs or 0.0) / 4.0)
-    wave2_bonus = 4.0 if daily_leader and direction in ("bullish", "bearish") and aligned_4h and h1dir in (direction, "neutral") else 0.0
+    wave2_bonus = 5.0 if daily_leader and phase == "leader_wave2_early" else 0.0
     total = max(0.0, min(100.0, daily_quality + timing + smoothness + liquidity + rs_score
                          + wave2_bonus - volatility_penalty - extension_penalty))
     if direction in ("bullish", "bearish") and not rejects:
@@ -119,23 +122,23 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         "symbol": symbol, "direction": direction, "phase": phase, "score": round(total, 2),
         "eligible": not rejects, "rejection_reasons": rejects, "evidence": reasons,
         "components": {
-            "daily_strength_and_efficiency": round(daily_quality, 2),
-            "1h_entry_phase": round(timing, 2), "smoothness": round(smoothness, 2),
+            "weekly_directional_quality": round(daily_quality, 2),
+            "early_wave_timing": round(timing, 2), "weekly_smoothness": round(smoothness, 2),
             "liquidity": round(liquidity, 2), "relative_strength": round(rs_score, 2),
             "volatility_penalty": round(volatility_penalty, 2),
             "extension_penalty": round(extension_penalty, 2),
-            "daily_leader_wave2_bonus": round(wave2_bonus, 2),
+            "daily_leader_next_wave_bonus": round(wave2_bonus, 2),
         },
         "daily": {k: daily.get(k) for k in (
             "adx14", "efficiency_ratio_7d", "efficiency_ratio_14d",
-            "directional_consistency_7d", "return_3d_pct", "return_5d_pct",
+            "directional_consistency_7d", "directional_days_last_7", "return_3d_pct", "return_5d_pct",
             "return_7d_pct", "atr_pct", "extension_from_ema20_atr", "trend_stage")},
         "hourly": {"direction": h1dir, "trend_score": h1_score,
                    "four_hour_direction": h4dir},
         "quote_volume_24h": quote_volume,
         "daily_return_24h_pct": daily_return_24h,
         "daily_leader": daily_leader,
-        "wave2_review": daily_leader and direction in ("bullish", "bearish"),
+        "wave2_review": daily_leader and phase == "leader_wave2_early",
     }
 
 
@@ -182,10 +185,10 @@ class TrendIntelligenceEngine:
             "selected_count": len(selected),
             "selected_top_10": selected,
             "daily_leader_review": {
-                "policy": "Review the top 10 positive and top 10 negative 24h movers for next-wave setups; mover status alone never qualifies an entry.",
+                "policy": "Review top 10 positive and negative 24h movers; only recovered leaders with a fresh aligned early 1h wave can qualify. Exhausted or merely paused leaders are excluded.",
                 "gainers": [{"symbol": sym, "return_24h_pct": ret} for sym, ret in top_gainers],
                 "losers": [{"symbol": sym, "return_24h_pct": ret} for sym, ret in top_losers],
-                "wave2_watchlist": [x for x in selected if x.get("phase") == "leader_wave2_watch"],
+                "wave2_watchlist": [x for x in selected if x.get("phase") == "leader_wave2_early"],
             },
             "all_asset_evaluations": evaluations,
             "handoff_to_engine3": {
