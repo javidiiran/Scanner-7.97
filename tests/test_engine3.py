@@ -50,7 +50,8 @@ class EngineThreeTests(unittest.TestCase):
         if result["status"] == "setup_ready":
             self.assertIn(result["trigger"], ("breakout", "pullback_reclaim",
                                               "healthy_pullback_continuation"))
-\n    def test_insufficient_data_is_reported(self):
+
+    def test_insufficient_data_is_reported(self):
         result = _plan_one(self.candidate, [], [], self.now)
         self.assertEqual(result["status"], "insufficient_data")
 
