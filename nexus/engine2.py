@@ -81,13 +81,13 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         timing = 10.0
         phase = "pullback_watch"
         reasons.append("4h_daily_alignment_with_1h_pause_watch")
+    else:
+        timing = 0.0
+        phase = "not_qualified"
     if daily_leader and h1dir == "neutral" and aligned_4h and direction in ("bullish", "bearish"):
         phase = "leader_wave2_watch"
         timing = max(timing, 13.0)
         reasons.append("daily_leader_first_wave_paused_while_4h_direction_remains_intact")
-    else:
-        timing = 0.0
-        phase = "not_qualified"
 
     smoothness = 8 * _clamp((0.55 * er7 + 0.45 * consistency) / 0.75)
     atr_pct = daily.get("atr_pct")
