@@ -38,13 +38,10 @@ def build_recommendation_events(ranked: dict[str, Any], context: dict[str, Any])
             continue
         asset = assets.get(symbol) or {}
         price = asset.get("last_price")
-        price_source = "ticker_last"
         if not isinstance(price, (int, float)) or price <= 0:
-            price = asset.get("last_closed_price")
-            price_source = "last_closed_1h_fallback"
-        if not isinstance(price, (int, float)) or price <= 0:
-            # Never create a recommendation record with a fabricated proposal price.
+            # A closed-candle price is not the exact proposal-time price; skip rather than fabricate it.
             continue
+        price_source = "live_ticker_at_recommendation"
         stamp = moment.isoformat()
         events.append({
             "event_id": f"{stamp}:{symbol}:{direction}",
