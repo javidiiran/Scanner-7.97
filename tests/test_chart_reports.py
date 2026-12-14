@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from nexus.chart_reports import (
-    VISIBLE_BARS, closed_candles, macd_lines, render_asset_chart, rsi_series,
+    VISIBLE_BARS, closed_candles, macd_lines, render_asset_chart, rsi_series, sma_series,
 )
 
 
@@ -35,6 +35,14 @@ class ChartReportTests(unittest.TestCase):
         self.assertEqual(len(result), len(values))
         self.assertGreaterEqual(result[-1], 0)
         self.assertLessEqual(result[-1], 100)
+
+
+    def test_rsi_signal_line_is_calculated(self):
+        values = [None] * 14 + [40.0 + i * 0.4 for i in range(60)]
+        signal = sma_series(values, 9)
+        self.assertEqual(len(signal), len(values))
+        self.assertIsNone(signal[21])
+        self.assertAlmostEqual(signal[-1], sum(values[-9:]) / 9)
 
     def test_closed_candles_excludes_current_open_bar(self):
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
