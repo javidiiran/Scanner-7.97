@@ -11,9 +11,9 @@ API = "https://api.telegram.org"
 GITHUB_API = "https://api.github.com"
 REPO = os.environ.get("GITHUB_REPOSITORY", "javidiiran/Scanner-7.97")
 WORKFLOW = "nexus-futures.yml"
-BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
-CHAT_ID = str(os.environ["TELEGRAM_CHAT_ID"])
-GITHUB_TOKEN = os.environ["GITHUB_TOKEN"]
+BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+CHAT_ID = str(os.environ.get("TELEGRAM_CHAT_ID", ""))
+GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")
 TIMEOUT = 25
 
 
@@ -127,6 +127,8 @@ def keyboard() -> dict[str, Any]:
 
 
 def main() -> None:
+    if not BOT_TOKEN or not CHAT_ID or not GITHUB_TOKEN:
+        raise RuntimeError("Missing TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, or GITHUB_TOKEN")
     offset = 0
     updates = telegram("getUpdates", {"offset": offset, "timeout": 0, "allowed_updates": ["callback_query"]})
     pending = sorted(updates, key=lambda item: item["update_id"])
