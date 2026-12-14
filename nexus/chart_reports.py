@@ -18,7 +18,6 @@ from matplotlib.patches import Rectangle
 
 
 INTERVAL_MS = {
-    "1m": 60_000,
     "5m": 300_000,
     "15m": 900_000,
     "30m": 1_800_000,
