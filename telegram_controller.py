@@ -15,6 +15,7 @@ BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 CHAT_ID = str(os.environ.get("TELEGRAM_CHAT_ID", ""))
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")
 TIMEOUT = 25
+MAX_UPDATE_BATCHES = 20
 
 
 def telegram(method: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -84,7 +85,7 @@ def latest_report(filename: str, fallback: str) -> str:
 def latest_top10_report() -> str:
     return latest_report(
         "engine2_telegram_report.txt",
-        "هنوز گزارش موفقی از موتورهای ۱ و ۲ در مخزن ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید.",
+        "هنوز گزارش موفقی از موتور دوم ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید.",
     )
 
 
@@ -110,8 +111,18 @@ def trigger_full_scan() -> None:
         raise RuntimeError(f"GitHub workflow dispatch failed: {response.status_code} {response.text[:500]}")
 
 
+def _answer_callback(callback: dict[str, Any], message: str = "درخواست دریافت شد.") -> None:
+    try:
+        telegram("answerCallbackQuery", {
+            "callback_query_id": callback["id"], "text": message[:190],
+        })
+    except Exception:
+        # The callback token may have expired; the user-facing sendMessage below remains authoritative.
+        pass
+
+
 def handle_update(update: dict[str, Any]) -> bool:
-    """Return True only after the update is safely handled and may be acknowledged."""
+    """Handle one update; acknowledge it to Telegram only after a user-visible response succeeds."""
     message_update = update.get("message") or {}
     if message_update:
         chat_id = str((message_update.get("chat") or {}).get("id", ""))
@@ -130,29 +141,37 @@ def handle_update(update: dict[str, Any]) -> bool:
     message = callback.get("message") or {}
     chat_id = str((message.get("chat") or {}).get("id", ""))
     if chat_id != CHAT_ID:
-        telegram("answerCallbackQuery", {
-            "callback_query_id": callback["id"],
-            "text": "این دکمه برای این گفتگو مجاز نیست.",
-            "show_alert": True,
-        })
+        _answer_callback(callback, "این دکمه برای این گفتگو مجاز نیست.")
         return True
 
+    _answer_callback(callback, "در حال پردازش درخواست…")
     action = callback.get("data")
-    telegram("answerCallbackQuery", {"callback_query_id": callback["id"], "text": "درخواست دریافت شد."})
-    if action == "show_top10":
-        send_report(latest_top10_report())
-    elif action == "full_scan":
-        trigger_full_scan()
+    try:
+        if action == "show_top10":
+            send_report(latest_top10_report())
+        elif action == "full_scan":
+            trigger_full_scan()
+            telegram("sendMessage", {
+                "chat_id": CHAT_ID,
+                "text": "🔄 اسکن کامل شروع شد و درخواست اجرای هر سه موتور در GitHub ثبت شد. پس از پایان، گزارش موتور اول، فهرست ۱۰ ارز موتور دوم و برنامه ورود موتور سوم به همین گفتگو ارسال می‌شوند.",
+                "reply_markup": keyboard(),
+            })
+        elif action == "entry_report":
+            send_report(latest_entry_report())
+        else:
+            telegram("sendMessage", {
+                "chat_id": CHAT_ID, "text": "فرمان ناشناخته است؛ از منوی زیر استفاده کنید.",
+                "reply_markup": keyboard(),
+            })
+        return True
+    except Exception as exc:
+        # Do not silently lose a click: report the actual failure and leave the update unacked if that fails.
         telegram("sendMessage", {
             "chat_id": CHAT_ID,
-            "text": "🔄 درخواست اسکن کامل ثبت شد. موتورهای ۱، ۲ و ۳ بازار را تازه بررسی می‌کنند و پس از پایان، گزارش‌ها در همین گفتگو در دسترس خواهند بود.",
+            "text": f"⚠️ اجرای درخواست ناموفق بود. خطا: {str(exc)[:700]}\nلطفاً دوباره دکمه را بزنید.",
             "reply_markup": keyboard(),
         })
-    elif action == "entry_report":
-        send_report(latest_entry_report())
-    else:
-        telegram("sendMessage", {"chat_id": CHAT_ID, "text": "فرمان ناشناخته است.", "reply_markup": keyboard()})
-    return True
+        return True
 
 
 def keyboard() -> dict[str, Any]:
@@ -167,16 +186,19 @@ def main() -> None:
     if not BOT_TOKEN or not CHAT_ID or not GITHUB_TOKEN:
         raise RuntimeError("Missing TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, or GITHUB_TOKEN")
     allowed_updates = ["callback_query", "message"]
-    updates = telegram("getUpdates", {"offset": 0, "timeout": 0, "allowed_updates": allowed_updates})
-    pending = sorted(updates, key=lambda item: item["update_id"])
-    highest_handled = None
-    for item in pending:
-        if handle_update(item):
-            highest_handled = item["update_id"]
-    if highest_handled is not None:
-        telegram("getUpdates", {
-            "offset": highest_handled + 1, "timeout": 0, "allowed_updates": allowed_updates,
+    offset = 0
+    # Drain successive batches. The old implementation made a second getUpdates call
+    # and discarded its response, which could permanently skip a newly arrived click.
+    for _ in range(MAX_UPDATE_BATCHES):
+        pending = telegram("getUpdates", {
+            "offset": offset, "timeout": 0, "allowed_updates": allowed_updates,
         })
+        if not pending:
+            break
+        for item in sorted(pending, key=lambda value: value["update_id"]):
+            if not handle_update(item):
+                return
+            offset = item["update_id"] + 1
 
 
 if __name__ == "__main__":
