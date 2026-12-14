@@ -51,3 +51,8 @@ The report includes three inline buttons:
 - **Entry report** clearly reports that Engine 3 is not active yet.
 
 A scheduled GitHub Actions poller checks Telegram callback queries every five minutes. It uses the repository's `GITHUB_TOKEN` with `actions: write` only for workflow dispatch. Configure repository Actions secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Polling has up to roughly five minutes of response latency and is experimental; it requires GitHub Actions schedules to be enabled.
+
+
+## Engine 3 — Entry & Trade Planner
+
+Engine 3 evaluates only the candidates selected by Engine 2. It revalidates the 1H direction, then checks closed 5M candles for a breakout or pullback-reclaim trigger with volume confirmation. A ready plan contains a reference entry, a structure-based stop with an ATR buffer, TP1/TP2/TP3 at 1R/2R/3R, and approximate 25x margin-return figures. If the setup is absent, invalidated, or lacks data, it reports that state instead of inventing a trade. Prices are based on closed candles and are not live execution quotes.
