@@ -31,23 +31,29 @@ def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]
         "30m": client.get_many_30m, "1h": client.get_many_1h,
         "4h": client.get_many_4h, "1d": lambda syms, lookback_hours: client.get_many_1d(syms, lookback_days=max(1, lookback_hours // 24)),
     }
+    now_ms = int(__import__("datetime").datetime.now(__import__("datetime").timezone.utc).timestamp() * 1000)
     raw_by_tf: dict[str, dict[str, list[dict]]] = {}
     fetch_failures: dict[str, set[str]] = {}
     for tf, fetch in fetchers.items():
         raw, failures = fetch(symbols, lookback_hours=TF_LOOKBACK_HOURS[tf])
         failed = set(failures)
-        # Retry failed/empty symbol feeds in this same scan cycle; never reuse old ratings.
+        # Give partial feeds two more chances. A non-empty response with too few
+        # closed candles is still incomplete and must not be treated as completed.
         for _ in range(2):
-            retry_symbols = sorted(symbol for symbol in symbols if symbol in failed or not raw.get(symbol))
+            retry_symbols = sorted(
+                symbol for symbol in symbols
+                if symbol in failed
+                or len(closed_candles(raw.get(symbol, []), tf, now_ms)) < 50
+            )
             if not retry_symbols:
                 break
             retry_raw, retry_failures = fetch(retry_symbols, lookback_hours=TF_LOOKBACK_HOURS[tf])
             raw.update(retry_raw)
-            failed = set(retry_failures)
+            failed.difference_update(retry_symbols)
+            failed.update(retry_failures)
             failed.update(symbol for symbol in retry_symbols if not retry_raw.get(symbol))
         raw_by_tf[tf] = raw
         fetch_failures[tf] = failed
-    now_ms = int(__import__("datetime").datetime.now(__import__("datetime").timezone.utc).timestamp() * 1000)
     output: dict[str, dict[str, Any]] = {}
     for symbol in symbols:
         output[symbol] = {}
