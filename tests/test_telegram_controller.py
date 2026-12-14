@@ -52,7 +52,7 @@ class TelegramControllerTests(unittest.TestCase):
             "leaders": [{"symbol": "BTC", "relative_strength_vs_btc": {"momentum_24h_difference_pct": 0.0}}],
         })
         self.assertIn("موتور اول: گزارش", report)
-        self.assertIn("\\n", report)
+        self.assertIn("\n", report)
         self.assertIn("BTC", report)
 
     @patch("telegram_controller.telegram")
