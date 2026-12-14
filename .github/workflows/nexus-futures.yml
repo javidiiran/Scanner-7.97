@@ -47,7 +47,7 @@ jobs:
       contents: read
     concurrency:
       group: nexus-telegram-listener
-      cancel-in-progress: true
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
