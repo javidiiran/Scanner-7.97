@@ -31,6 +31,10 @@ class TechnicalCycleTests(unittest.TestCase):
         self.assertEqual(result["PF_TEST"]["15m"]["status"], "stale")
         self.assertEqual(result["PF_TEST"]["15m"]["direction"], "نزولی")
         self.assertEqual(result["PF_TEST"]["15m"]["last_refresh_status"], "fetch_error")
+        again = merge_technical_results(result, {"PF_TEST": {"15m": {"status": "fetch_error"}}},
+                                        ["PF_TEST"], ("15m",))
+        self.assertEqual(again["PF_TEST"]["15m"]["status"], "stale")
+        self.assertEqual(again["PF_TEST"]["15m"]["direction"], "نزولی")
 
     def test_missing_data_does_not_become_neutral(self):
         result = merge_technical_results({}, {"PF_TEST": {"5m": {"status": "insufficient_data"}}},
