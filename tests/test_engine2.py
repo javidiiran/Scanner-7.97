@@ -62,6 +62,18 @@ class EngineTwoTests(unittest.TestCase):
         self.assertEqual(result["phase"], "leader_wave2_watch")
         self.assertTrue(result["wave2_review"])
 
+    def test_daily_leader_can_remain_on_wave2_watch_after_cooling(self):
+        a = candidate(score=0)
+        a["daily_trend"]["late_or_extended"] = True
+        a["daily_trend"]["extension_from_ema20_atr"] = 3.4
+        a["timeframes"]["1h"]["direction"] = "neutral"
+        a["timeframes"]["1h"]["trend_score"] = 0
+        result = _asset_score(a, 1_000_000, daily_leader=True)
+        self.assertTrue(result["eligible"])
+        self.assertEqual(result["phase"], "leader_wave2_watch")
+        self.assertIn("daily_leader_extended_but_1h_has_cooled_and_4h_trend_remains_intact",
+                      result["evidence"])
+
     def test_allows_early_and_healthy_midtrend(self):
         early=_asset_score(candidate(score=45),1_000_000)
         mid=_asset_score(candidate(score=75),1_000_000)

@@ -33,8 +33,15 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         rejects.append("no_daily_or_emerging_aligned_direction")
     if daily.get("range_like"):
         rejects.append("daily_market_is_range_or_choppy")
-    if daily.get("late_or_extended"):
+    leader_cooldown_watch = bool(
+        daily_leader and daily.get("late_or_extended") and h1dir == "neutral"
+        and daily_direction in ("bullish", "bearish") and h4dir == daily_direction
+        and not daily.get("range_like")
+    )
+    if daily.get("late_or_extended") and not leader_cooldown_watch:
         rejects.append("daily_trend_is_late_or_overextended")
+    elif leader_cooldown_watch:
+        reasons.append("daily_leader_extended_but_1h_has_cooled_and_4h_trend_remains_intact")
     if h1.get("status") != "ok" or h4.get("status") != "ok":
         rejects.append("insufficient_1h_or_4h_confirmation")
     if emerging:
