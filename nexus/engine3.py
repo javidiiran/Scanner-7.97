@@ -8,7 +8,7 @@ from .engine1 import _closed_candles, _ema, _atr
 from .market_data import KrakenPublicClient
 
 SCHEMA_VERSION = "nexus.engine3.entry-plan.v1"
-LEVERAGE = 25.0
+LEVERAGE = 10.0
 
 
 def _ema_series(values: list[float], period: int) -> list[float]:
@@ -188,19 +188,25 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         "five_minute_volume_confirmed": volume_ok,
     }
     result.update(structural_plan)
-    if risk_pct > 20.0:
-        result["status"] = "invalidated"
-        result["reason"] = "Stop distance is too wide: even 1x would exceed the 20% margin-loss planning budget."
-        result["plan_status"] = "risk_too_wide"
-        return result
-
-    # Keep modeled stop-loss exposure at or below 20% of initial margin,
-    # leaving a 10 percentage-point buffer versus the user's 30% liquidation-risk ceiling.
-    # This is a conservative planning cap, not an exchange liquidation-price calculation.
+    # Fixed planning leverage requested by the user: 10x.
+    # Stop exposure is measured as price-stop distance (%) multiplied by leverage.
+    # This is a planning estimate, not Kraken's exact liquidation calculation.
     stop_margin_budget_pct = 20.0
     liquidation_risk_ceiling_pct = 30.0
-    leverage_by_stop = stop_margin_budget_pct / risk_pct if risk_pct > 0 else 1.0
-    recommended_leverage = max(1.0, round(min(10.0, leverage_by_stop), 2))
+    recommended_leverage = LEVERAGE
+    margin_loss_at_leverage = risk_pct * LEVERAGE
+    if margin_loss_at_leverage > liquidation_risk_ceiling_pct:
+        result.update({
+            "status": "invalidated",
+            "plan_status": "risk_too_wide_for_10x",
+            "leverage_assumption": LEVERAGE,
+            "recommended_leverage": LEVERAGE,
+            "margin_loss_pct_at_recommended_leverage": margin_loss_at_leverage,
+            "stop_margin_budget_pct": stop_margin_budget_pct,
+            "liquidation_risk_ceiling_pct": liquidation_risk_ceiling_pct,
+            "reason": "Stop distance would exceed the 30% margin-loss planning ceiling at fixed 10x; no 10x setup is approved.",
+        })
+        return result
     entry_reached = (last_close <= entry_zone["high"] if side == "long"
                      else last_close >= entry_zone["low"])
     confirmation_ok = trend_5m and trigger is not None and volume_ok
@@ -222,19 +228,20 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         "recommended_leverage_cap": 10.0,
         "stop_margin_budget_pct": stop_margin_budget_pct,
         "liquidation_risk_ceiling_pct": liquidation_risk_ceiling_pct,
-        "leverage_formula": "min(10x, 20% / stop_distance_pct)",
+        "leverage_formula": "fixed 10x; estimated margin PnL = price move percent × 10",
         "margin_loss_pct_at_recommended_leverage": risk_pct * recommended_leverage,
-        "estimated_margin_loss_pct_at_25x": risk_pct * LEVERAGE,
-        "estimated_margin_gain_pct_at_25x": {
+        "estimated_margin_loss_pct_at_10x": risk_pct * LEVERAGE,
+        "estimated_margin_gain_pct_at_10x": {
             key: value * LEVERAGE for key, value in target_pct.items()
         },
+        "leverage_risk_status": "within_20pct_budget" if risk_pct * LEVERAGE <= stop_margin_budget_pct else "above_20pct_budget_below_30pct_ceiling",
         "estimated_margin_gain_pct_at_recommended_leverage": {
             key: value * recommended_leverage for key, value in target_pct.items()
         },
         "execution_note": "Limit entry is an estimated pullback level, not a guaranteed future low/high. Wait for live touch and confirmation; fees, slippage and funding are excluded.",
     })
-    if risk_pct * LEVERAGE >= 30:
-        result["risk_warning"] = "25x would expose at least 30% of notional margin to the stop distance; use the lower recommended leverage."
+    if risk_pct * LEVERAGE > stop_margin_budget_pct:
+        result["risk_warning"] = "At fixed 10x, the stop distance exceeds the 20% margin-loss planning budget but remains below the 30% rejection ceiling. Fees, slippage and maintenance margin are excluded."
     return result
 
 
@@ -278,7 +285,7 @@ class EntryTradePlanner:
                 "healthy_pullback_rule": "EMA20/EMA50 aligned; a recent closed candle tests the EMA20/EMA50 area without losing EMA50 structure; latest closed candle resumes in trend direction; volume ratio >= 0.80.",
                 "entry_method": "estimated_structural_pullback_limit_below_market_for_long_above_market_for_short",
                 "stop_method": "recent_12_closed_bar_swing_with_0.2_ATR_buffer",
-                "recommended_leverage_policy": "min(10x, 20% margin-loss-budget / stop-distance-percent); 30% is a hard planning ceiling, not a liquidation guarantee",
+                "recommended_leverage_policy": "fixed 10x; reject a plan if stop-distance exposure exceeds 30% of initial margin; warn above 20%; these are planning estimates, not liquidation guarantees",
                 "targets": {"tp1": "1R", "tp2": "2R", "tp3": "3R"},
                 "leverage_assumption": LEVERAGE,
                 "no_setup_policy": "Never fabricate an entry; report waiting, invalidated or insufficient-data states.",
