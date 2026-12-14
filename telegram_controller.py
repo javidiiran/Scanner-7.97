@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import os
+import time
 import zipfile
 from typing import Any
 
@@ -14,8 +15,9 @@ WORKFLOW = "nexus-futures.yml"
 BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 CHAT_ID = str(os.environ.get("TELEGRAM_CHAT_ID", ""))
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")
-TIMEOUT = 25
-MAX_UPDATE_BATCHES = 20
+TIMEOUT = 35
+POLL_WINDOW_SECONDS = 230
+LONG_POLL_SECONDS = 25
 
 
 def telegram(method: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -187,17 +189,16 @@ def main() -> None:
         raise RuntimeError("Missing TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, or GITHUB_TOKEN")
     allowed_updates = ["callback_query", "message"]
     offset = 0
-    # Drain successive batches. The old implementation made a second getUpdates call
-    # and discarded its response, which could permanently skip a newly arrived click.
-    for _ in range(MAX_UPDATE_BATCHES):
+    deadline = time.monotonic() + POLL_WINDOW_SECONDS
+    # Keep a real long-poll listener alive for most of the five-minute schedule interval.
+    # A zero-timeout one-shot poll exits before most users can click the Telegram menu.
+    while time.monotonic() < deadline:
         pending = telegram("getUpdates", {
-            "offset": offset, "timeout": 0, "allowed_updates": allowed_updates,
+            "offset": offset, "timeout": LONG_POLL_SECONDS,
+            "allowed_updates": allowed_updates,
         })
-        if not pending:
-            break
         for item in sorted(pending, key=lambda value: value["update_id"]):
-            if not handle_update(item):
-                return
+            handle_update(item)
             offset = item["update_id"] + 1
 
 
