@@ -127,7 +127,9 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         "entry_reference": last_close,
         "ema20_5m": e20, "ema50_5m": e50, "atr14_5m": atr,
         "volume_ratio_5m": volume_ratio,
-        "breakout_confirmed": breakout, "pullback_reclaim_confirmed": reclaim,\n        "healthy_pullback_continuation_confirmed": pullback_continuation,\n        "volume_confirmation_floor": volume_floor,
+        "breakout_confirmed": breakout, "pullback_reclaim_confirmed": reclaim,
+        "healthy_pullback_continuation_confirmed": pullback_continuation,
+        "volume_confirmation_floor": volume_floor,
     })
     if not trend_5m or trigger is None or not volume_ok:
         reasons = []
@@ -155,7 +157,9 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
     risk_pct = risk / entry * 100.0
     target_pct = {key: abs(value / entry - 1.0) * 100.0 for key, value in targets.items()}
     result.update({
-        "status": "setup_ready", "reason": ("1H direction remains valid; healthy 5M pullback resumed with volume confirmation."\n                   if trigger == "healthy_pullback_continuation" else\n                   "1H direction remains valid; 5M trigger and volume confirmed."),
+        "status": "setup_ready", "reason": ("1H direction remains valid; healthy 5M pullback resumed with volume confirmation."
+                   if trigger == "healthy_pullback_continuation" else
+                   "1H direction remains valid; 5M trigger and volume confirmed."),
         "trigger": trigger, "entry": entry, "stop_loss": stop, "risk_distance": risk,
         "risk_pct_price": risk_pct, "targets": targets,
         "risk_reward": {"tp1": "1:1", "tp2": "1:2", "tp3": "1:3"},
@@ -202,7 +206,9 @@ class EntryTradePlanner:
             "setup_ready_count": len(ready),
             "plans": plans,
             "policy": {
-                "entry_timeframe": "5m", "trend_validation_timeframe": "1h",\n                "entry_setups": ["breakout", "pullback_reclaim", "healthy_pullback_continuation"],\n                "healthy_pullback_rule": "EMA20/EMA50 aligned; a recent closed candle tests the EMA20/EMA50 area without losing EMA50 structure; latest closed candle resumes in trend direction; volume ratio >= 0.80."
+                "entry_timeframe": "5m", "trend_validation_timeframe": "1h",
+                "entry_setups": ["breakout", "pullback_reclaim", "healthy_pullback_continuation"],
+                "healthy_pullback_rule": "EMA20/EMA50 aligned; a recent closed candle tests the EMA20/EMA50 area without losing EMA50 structure; latest closed candle resumes in trend direction; volume ratio >= 0.80."
                 "stop_method": "recent_8_bar_structure_with_0.2_ATR_buffer",
                 "targets": {"tp1": "1R", "tp2": "2R", "tp3": "3R"},
                 "leverage_assumption": LEVERAGE,
