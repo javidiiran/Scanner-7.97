@@ -48,7 +48,9 @@ class TelegramControllerTests(unittest.TestCase):
 
     @patch("telegram_controller.time.sleep")
     @patch("telegram_controller.telegram", side_effect=[
+        True,
         __import__("requests").ConnectionError("temporary connection reset"),
+        [],
         [],
     ])
     def test_poller_retries_transient_telegram_network_error(self, tg, sleep):
@@ -57,7 +59,9 @@ class TelegramControllerTests(unittest.TestCase):
              patch("telegram_controller.GITHUB_TOKEN", "gh"), \
              patch("telegram_controller.time.monotonic", side_effect=[0, 0, 1, 231]):
             poller_main()
-        self.assertEqual(tg.call_count, 2)
+        self.assertEqual(tg.call_count, 4)
+        self.assertEqual(tg.call_args_list[0].args[0], "deleteWebhook")
+        self.assertEqual(tg.call_args_list[-1].args[1]["timeout"], 0)
         sleep.assert_called_once()
 
     def test_engine1_report_is_readable_multiline_summary(self):
@@ -86,8 +90,10 @@ class TelegramControllerTests(unittest.TestCase):
         )
 
     @patch("telegram_controller.telegram", side_effect=[
+        True,
         [{"update_id": 10, "message": {"text": "/menu", "chat": {"id": 123}}}],
         [{"update_id": 11, "message": {"text": "/menu", "chat": {"id": 123}}}],
+        [],
         [],
     ])
     @patch("telegram_controller.handle_update", return_value=True)
@@ -98,8 +104,10 @@ class TelegramControllerTests(unittest.TestCase):
              patch("telegram_controller.time.monotonic", side_effect=[0, 0, 1, 2, 231]):
             poller_main()
         self.assertEqual(handle.call_count, 2)
-        self.assertEqual([call.args[1]["offset"] for call in tg.call_args_list], [0, 11, 12])
-        self.assertEqual([call.args[1]["timeout"] for call in tg.call_args_list], [25, 25, 25])
+        update_calls = [call for call in tg.call_args_list if call.args[0] == "getUpdates"]
+        self.assertEqual([call.args[1]["offset"] for call in update_calls], [0, 11, 12, 12])
+        self.assertEqual([call.args[1]["timeout"] for call in update_calls], [25, 25, 25, 0])
+        self.assertEqual(tg.call_args_list[0].args[0], "deleteWebhook")
 
 
 if __name__ == "__main__":
