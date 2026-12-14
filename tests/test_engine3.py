@@ -1,5 +1,5 @@
 import unittest
-from nexus.engine3 import LEVERAGE, _plan_one
+from nexus.engine3 import LEVERAGE, _hourly_swing_levels, _plan_one
 
 
 def candle(ts, value, volume=1000):
@@ -28,8 +28,10 @@ class EngineThreeTests(unittest.TestCase):
         self.assertIn(result["status"], ("waiting_confirmation", "setup_ready"))
         self.assertIsNotNone(result.get("entry"))
         self.assertIsNotNone(result.get("stop_loss"))
-        self.assertEqual(set(result.get("targets", {})), {"tp1", "tp2", "tp3"})
-        self.assertEqual(result["risk_reward"], {"tp1": "1:1", "tp2": "1:2", "tp3": "1:3"})
+        self.assertLess(result["stop_loss"], result["entry"])
+        self.assertEqual(result["stop_structure_timeframe"], "1h")
+        self.assertEqual(result["target_timeframe"], "1h")
+        self.assertNotIn("risk_reward", result)
 
 
     def test_detects_healthy_midtrend_pullback_continuation(self):
@@ -58,8 +60,12 @@ class EngineThreeTests(unittest.TestCase):
         self.assertAlmostEqual(result["estimated_margin_loss_pct_at_10x"], result["risk_pct_price"] * 10.0)
         self.assertGreater(result["stop_loss"], 0)
         self.assertLess(result["stop_loss"], result["entry"])
-        self.assertLess(result["targets"]["tp1"], result["targets"]["tp2"])
-        self.assertLess(result["targets"]["tp2"], result["targets"]["tp3"])
+        self.assertEqual(result["stop_reference"], "below_1h_structural_floor")
+        self.assertEqual(result["target_method"], "next_confirmed_1h_swing_resistances_for_long_or_supports_for_short_no_fixed_R_multiple")
+        target_values = list(result["targets"].values())
+        self.assertLessEqual(len(target_values), 4)
+        self.assertTrue(all(x > result["entry"] for x in target_values))
+        self.assertEqual(target_values, sorted(target_values))
 
     def test_limit_entry_is_not_current_market_price(self):
         h1 = [candle(self.now - (100-i)*3600000, 100+i*0.5) for i in range(90)]
@@ -89,9 +95,24 @@ class EngineThreeTests(unittest.TestCase):
         self.assertEqual(result["status"], "waiting_confirmation")
         self.assertGreater(result["entry"], result["current_reference_price"])
         self.assertGreater(result["stop_loss"], result["swing_reference"])
-        self.assertLess(result["targets"]["tp1"], result["entry"])
-        self.assertLess(result["targets"]["tp2"], result["targets"]["tp1"])
-        self.assertLess(result["targets"]["tp3"], result["targets"]["tp2"])
+        self.assertEqual(result["stop_reference"], "above_1h_structural_ceiling")
+        target_values = list(result["targets"].values())
+        self.assertLessEqual(len(target_values), 4)
+        self.assertTrue(all(x < result["entry"] for x in target_values))
+        self.assertEqual(target_values, sorted(target_values, reverse=True))
+
+    def test_targets_are_next_hourly_swing_levels_not_fixed_r_multiples(self):
+        # Alternating confirmed hourly pivots above the long entry.
+        values = [100, 103, 101, 106, 102, 109, 104, 112, 107, 115, 110, 118, 113]
+        h1 = []
+        for i, value in enumerate(values):
+            h1.append({"time": self.now-(len(values)-i)*3600000, "open": value-0.2,
+                       "high": value+0.5, "low": value-0.5, "close": value, "volume": 1000})
+        stop, targets = _hourly_swing_levels(h1, "long", 108.0, 1.0)
+        self.assertLess(stop, min(x["low"] for x in h1[-24:]))
+        self.assertEqual(list(targets), ["tp1", "tp2", "tp3"])
+        self.assertEqual(list(targets.values()), sorted(targets.values()))
+        self.assertTrue(all(x > 108 for x in targets.values()))
 
     def test_insufficient_data_is_reported(self):
         result = _plan_one(self.candidate, [], [], self.now)
