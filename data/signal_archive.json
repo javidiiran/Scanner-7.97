@@ -1,119 +1,64 @@
 {
-  "schema_version": "scanner-7.97.recommendation-archive.v1",
-  "retention_days": 7,
-  "updated_at": "2026-12-14T19:39:37.254518+00:00",
-  "active_recommendations": {
-    "PF_LTCUSD": "bullish",
-    "PF_ONDOUSD": "bearish",
-    "PF_WUSD": "bearish",
-    "PF_LDOUSD": "bearish",
-    "PF_GOOGLXUSD": "bearish",
-    "PF_MANAUSD": "bearish",
-    "PF_FETUSD": "bearish",
-    "PF_TRXUSD": "bullish",
-    "PF_APTUSD": "bearish",
-    "PF_CHZUSD": "bearish"
-  },
   "events": [
     {
-      "event_id": "2026-12-14T19:39:36.967310+00:00:PF_LTCUSD:bullish",
-      "event_type": "engine2_recommendation",
-      "proposed_at": "2026-12-14T19:39:36.967310+00:00",
       "symbol": "PF_LTCUSD",
       "direction": "bullish",
-      "rank": 1,
       "proposal_price": 40.52,
-      "proposal_price_source": "last"
+      "proposed_at": "2026-12-14T19:39:36.967310+00:00"
     },
     {
-      "event_id": "2026-12-14T19:39:36.967310+00:00:PF_ONDOUSD:bearish",
-      "event_type": "engine2_recommendation",
-      "proposed_at": "2026-12-14T19:39:36.967310+00:00",
       "symbol": "PF_ONDOUSD",
       "direction": "bearish",
-      "rank": 2,
       "proposal_price": 0.2099,
-      "proposal_price_source": "last"
+      "proposed_at": "2026-12-14T19:39:36.967310+00:00"
     },
     {
-      "event_id": "2026-12-14T19:39:36.967310+00:00:PF_WUSD:bearish",
-      "event_type": "engine2_recommendation",
-      "proposed_at": "2026-12-14T19:39:36.967310+00:00",
       "symbol": "PF_WUSD",
       "direction": "bearish",
-      "rank": 3,
       "proposal_price": 0.006926,
-      "proposal_price_source": "last"
+      "proposed_at": "2026-12-14T19:39:36.967310+00:00"
     },
     {
-      "event_id": "2026-12-14T19:39:36.967310+00:00:PF_LDOUSD:bearish",
-      "event_type": "engine2_recommendation",
-      "proposed_at": "2026-12-14T19:39:36.967310+00:00",
       "symbol": "PF_LDOUSD",
       "direction": "bearish",
-      "rank": 4,
       "proposal_price": 0.1853,
-      "proposal_price_source": "last"
+      "proposed_at": "2026-12-14T19:39:36.967310+00:00"
     },
     {
-      "event_id": "2026-12-14T19:39:36.967310+00:00:PF_GOOGLXUSD:bearish",
-      "event_type": "engine2_recommendation",
-      "proposed_at": "2026-12-14T19:39:36.967310+00:00",
       "symbol": "PF_GOOGLXUSD",
       "direction": "bearish",
-      "rank": 5,
       "proposal_price": 268.67,
-      "proposal_price_source": "last"
+      "proposed_at": "2026-12-14T19:39:36.967310+00:00"
     },
     {
-      "event_id": "2026-12-14T19:39:36.967310+00:00:PF_MANAUSD:bearish",
-      "event_type": "engine2_recommendation",
-      "proposed_at": "2026-12-14T19:39:36.967310+00:00",
       "symbol": "PF_MANAUSD",
       "direction": "bearish",
-      "rank": 6,
       "proposal_price": 0.04873,
-      "proposal_price_source": "last"
+      "proposed_at": "2026-12-14T19:39:36.967310+00:00"
     },
     {
-      "event_id": "2026-12-14T19:39:36.967310+00:00:PF_FETUSD:bearish",
-      "event_type": "engine2_recommendation",
-      "proposed_at": "2026-12-14T19:39:36.967310+00:00",
       "symbol": "PF_FETUSD",
       "direction": "bearish",
-      "rank": 7,
       "proposal_price": 0.08374,
-      "proposal_price_source": "last"
+      "proposed_at": "2026-12-14T19:39:36.967310+00:00"
     },
     {
-      "event_id": "2026-12-14T19:39:36.967310+00:00:PF_TRXUSD:bullish",
-      "event_type": "engine2_recommendation",
-      "proposed_at": "2026-12-14T19:39:36.967310+00:00",
       "symbol": "PF_TRXUSD",
       "direction": "bullish",
-      "rank": 8,
       "proposal_price": 0.27801,
-      "proposal_price_source": "last"
+      "proposed_at": "2026-12-14T19:39:36.967310+00:00"
     },
     {
-      "event_id": "2026-12-14T19:39:36.967310+00:00:PF_APTUSD:bearish",
-      "event_type": "engine2_recommendation",
-      "proposed_at": "2026-12-14T19:39:36.967310+00:00",
       "symbol": "PF_APTUSD",
       "direction": "bearish",
-      "rank": 9,
       "proposal_price": 0.3282,
-      "proposal_price_source": "last"
+      "proposed_at": "2026-12-14T19:39:36.967310+00:00"
     },
     {
-      "event_id": "2026-12-14T19:39:36.967310+00:00:PF_CHZUSD:bearish",
-      "event_type": "engine2_recommendation",
-      "proposed_at": "2026-12-14T19:39:36.967310+00:00",
       "symbol": "PF_CHZUSD",
       "direction": "bearish",
-      "rank": 10,
       "proposal_price": 0.006645,
-      "proposal_price_source": "last"
+      "proposed_at": "2026-12-14T19:39:36.967310+00:00"
     }
   ]
 }
