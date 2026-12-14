@@ -21,12 +21,28 @@ LONG_POLL_SECONDS = 25
 
 
 def telegram(method: str, payload: dict[str, Any]) -> dict[str, Any]:
-    response = requests.post(f"{API}/bot{BOT_TOKEN}/{method}", json=payload, timeout=TIMEOUT)
-    response.raise_for_status()
-    data = response.json()
-    if not data.get("ok"):
-        raise RuntimeError(f"Telegram {method} failed: {data}")
-    return data["result"]
+    last_error: Exception | None = None
+    for attempt in range(3):
+        try:
+            response = requests.post(
+                f"{API}/bot{BOT_TOKEN}/{method}", json=payload, timeout=TIMEOUT
+            )
+            if response.status_code == 429 and attempt < 2:
+                retry_after = response.json().get("parameters", {}).get("retry_after", 2)
+                time.sleep(min(10, max(1, int(retry_after))))
+                continue
+            response.raise_for_status()
+            data = response.json()
+            if not data.get("ok"):
+                raise RuntimeError(f"Telegram {method} failed: {data}")
+            return data["result"]
+        except requests.RequestException as exc:
+            last_error = exc
+            if attempt < 2:
+                time.sleep(2 ** attempt)
+    if last_error:
+        raise last_error
+    raise RuntimeError(f"Telegram {method} failed after retries")
 
 
 def github_get(path: str) -> dict[str, Any]:
@@ -147,9 +163,9 @@ def handle_update(update: dict[str, Any]) -> bool:
         return True
 
     _answer_callback(callback, "درخواست دریافت شد؛ در حال پردازش…")
-    telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ درخواست دریافت شد؛ در حال پردازش است.", "reply_markup": keyboard()})
     action = callback.get("data")
     try:
+        telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ درخواست دریافت شد؛ در حال پردازش است.", "reply_markup": keyboard()})
         if action == "show_top10":
             send_report(latest_top10_report())
         elif action == "full_scan":
