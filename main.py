@@ -74,7 +74,7 @@ def format_six_tf_line(analysis: dict[str, Any]) -> str:
             pieces.append(f"{tf.upper()}: داده ناکافی")
         else:
             icon = "🟢" if item["direction"] == "صعودی" else "🔴" if item["direction"] == "نزولی" else "⚪"
-            pieces.append(f"{tf.upper()} {icon}{item['direction']} (MACD {item['macd_line']:.5g}/Sig {item['signal_line']:.5g})")
+            pieces.append(f"{tf.upper()} {icon}{item['direction']} (MACD {item['macd_line']:.5g}/Sig {item['signal_line']:.5g}, RSI {item.get('rsi14', 'N/A')})")
     return " | ".join(pieces)
 
 
@@ -123,8 +123,6 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     ] + [
         "",
         "تحلیل تکنیکال هر ارز منتخب | MACD و خط Signal در شش تایم‌فریم:",
-    ]
-        "",
     ]
     if not selected:
         lines.append("امروز ارزی واجد شرایط انتخاب نشد؛ برای تکمیل فهرست، ارز رنج یا فرسوده اضافه نشده است.")
@@ -357,7 +355,8 @@ def main():
         "top_symbols": [x["symbol"] for x in ranked["selected_top_10"]],
         "engine1_output": context_path, "engine2_output": trend_path,
         "engine3_output": entry_path, "entry_report": entry_report_path,
-        "chart_manifest": chart_manifest_path, "chart_count": len(chart_manifest),\n        "six_tf_analysis": six_tf_path,
+        "chart_manifest": chart_manifest_path, "chart_count": len(chart_manifest),
+        "six_tf_analysis": six_tf_path,
         "telegram_report": telegram_path,
     }, ensure_ascii=False))
 
