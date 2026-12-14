@@ -188,7 +188,11 @@ def handle_update(update: dict[str, Any]) -> bool:
     try:
         telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ درخواست دریافت شد؛ در حال پردازش است.", "reply_markup": keyboard()})
         if action == "show_top10":
-            send_report_bundle(\n                "engine2_telegram_report.txt",\n                "هنوز گزارش موفقی از موتور دوم ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید.",\n                "موتور دوم",\n            )
+            send_report_bundle(
+                "engine2_telegram_report.txt",
+                "هنوز گزارش موفقی از موتور دوم ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید.",
+                "موتور دوم",
+            )
         elif action == "full_scan":
             trigger_full_scan()
             telegram("sendMessage", {
@@ -197,7 +201,11 @@ def handle_update(update: dict[str, Any]) -> bool:
                 "reply_markup": keyboard(),
             })
         elif action == "entry_report":
-            send_report_bundle(\n                "engine3_entry_report.txt",\n                "هنوز گزارش موتور سوم در خروجی ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید.",\n                "موتور سوم",\n            )
+            send_report_bundle(
+                "engine3_entry_report.txt",
+                "هنوز گزارش موتور سوم در خروجی ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید.",
+                "موتور سوم",
+            )
         else:
             telegram("sendMessage", {
                 "chat_id": CHAT_ID, "text": "فرمان ناشناخته است؛ از منوی زیر استفاده کنید.",
