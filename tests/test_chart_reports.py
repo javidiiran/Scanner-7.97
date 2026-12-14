@@ -55,7 +55,7 @@ class ChartReportTests(unittest.TestCase):
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
         self.assertEqual(
             set(INTERVAL_MS),
-            {"1m", "5m", "15m", "30m", "1h", "4h"},
+            {"5m", "15m", "30m", "1h", "4h", "1d"},
         )
         for timeframe, interval in INTERVAL_MS.items():
             rows = candles(3, interval, now_ms - 4 * interval)
