@@ -172,6 +172,12 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
                for i, multiple in ((1, 1.0), (2, 2.0), (3, 3.0))}
     risk_pct = risk / entry * 100.0
     target_pct = {key: abs(value / entry - 1.0) * 100.0 for key, value in targets.items()}
+    if risk_pct > 20.0:
+        result["status"] = "invalidated"
+        result["reason"] = "Stop distance is too wide: even 1x would exceed the 20% margin-loss planning budget."
+        result["risk_pct_price"] = risk_pct
+        return result
+
     # Keep modeled stop-loss exposure at or below 20% of initial margin,
     # leaving a 10 percentage-point buffer versus the user's 30% liquidation-risk ceiling.
     # This is a conservative planning cap, not an exchange liquidation-price calculation.
