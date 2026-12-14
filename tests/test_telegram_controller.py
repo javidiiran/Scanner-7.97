@@ -53,7 +53,7 @@ class TelegramControllerTests(unittest.TestCase):
         with patch("telegram_controller.BOT_TOKEN", "token"), \
              patch("telegram_controller.CHAT_ID", "123"), \
              patch("telegram_controller.GITHUB_TOKEN", "gh"), \
-             patch("telegram_controller.time.monotonic", side_effect=[0, 0, 231]):
+             patch("telegram_controller.time.monotonic", side_effect=[0, 0, 1, 231]):
             poller_main()
         self.assertEqual(tg.call_count, 2)
         sleep.assert_called_once()
