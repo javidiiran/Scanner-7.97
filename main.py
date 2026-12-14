@@ -15,6 +15,33 @@ PHASE_FA = {
 }
 
 
+def build_engine1_report(context: dict[str, Any]) -> str:
+    market = context.get("market") or {}
+    btc = context.get("btc") or {}
+    btc_tf = btc.get("timeframes") or {}
+    btc_daily = btc.get("daily_trend") or {}
+    lines = [
+        "🌐 NEXUS FUTURES | موتور اول: گزارش هوشمندی بازار",
+        "✅ اسکن موتور اول کامل شد.",
+        f"زمان تولید: {context.get('generated_at', 'نامشخص')}",
+        f"تعداد قراردادهای دائمی: {market.get('perpetual_universe_count', 0)}",
+        f"داده 1H معتبر: {market.get('contracts_with_sufficient_1h_data', 0)} | داده ناکافی: {market.get('contracts_without_sufficient_1h_data', 0)}",
+        f"وضعیت کلی بازار: {market.get('regime', 'نامشخص')}",
+        f"پهنای بازار: صعودی {market.get('bullish_count', 0)} ({market.get('bullish_pct', 0)}%) | نزولی {market.get('bearish_count', 0)} ({market.get('bearish_pct', 0)}%) | خنثی {market.get('neutral_count', 0)}",
+        "",
+        "BTC:",
+        f"1H: {(btc_tf.get('1h') or {}).get('direction', 'نامشخص')} | قدرت {(btc_tf.get('1h') or {}).get('trend_score', 'ناموجود')}",
+        f"4H: {(btc_tf.get('4h') or {}).get('direction', 'نامشخص')} | قدرت {(btc_tf.get('4h') or {}).get('trend_score', 'ناموجود')}",
+        f"روند روزانه: {btc_daily.get('direction', 'نامشخص')} | مرحله: {btc_daily.get('trend_stage', 'نامشخص')}",
+        "",
+        "رهبران قدرت نسبی در برابر BTC:",
+    ]
+    for item in (context.get("leaders") or [])[:8]:
+        lines.append(f"• {item.get('symbol', '?')} | اختلاف مومنتوم: {((item.get('relative_strength_vs_btc') or {}).get('momentum_24h_difference_pct'))}")
+    lines.extend(["", "این موتور فقط وضعیت و زمینه بازار را تحلیل می‌کند و سیگنال ورود صادر نمی‌کند."])
+    return "\\n".join(lines)
+
+
 def build_telegram_report(ranked: dict[str, Any]) -> str:
     """Create a concise Persian Telegram report with evidence for every selected asset."""
     selected = ranked.get("selected_top_10") or []
@@ -164,15 +191,23 @@ def main():
     entry_result = EntryTradePlanner().run(ranked)
     with open(entry_path, "w", encoding="utf-8") as f:
         json.dump(entry_result, f, ensure_ascii=False, indent=2)
+    engine1_report = build_engine1_report(context)
     report = build_telegram_report(ranked)
     entry_report = build_entry_report(entry_result)
+    engine1_report_path = os.path.join(args.output_dir, "engine1_telegram_report.txt")
+    with open(engine1_report_path, "w", encoding="utf-8") as f:
+        f.write(engine1_report)
     with open(telegram_path, "w", encoding="utf-8") as f:
         f.write(report)
     with open(entry_report_path, "w", encoding="utf-8") as f:
         f.write(entry_report)
+    token, chat_id = os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_CHAT_ID", "")
+    send_telegram_report(engine1_report, token, chat_id)
+    send_telegram_report(report, token, chat_id)
+    send_telegram_report(entry_report, token, chat_id)
     send_telegram_report(
-        report, os.environ.get("TELEGRAM_BOT_TOKEN", ""),
-        os.environ.get("TELEGRAM_CHAT_ID", ""),
+        "✅ اسکن کامل NEXUS به پایان رسید. گزارش موتور اول، ۱۰ ارز برتر موتور دوم و نقاط ورود موتور سوم ارسال شدند.",
+        token, chat_id,
     )
     print(json.dumps({
         "status": "ok", "telegram_status": "sent",
