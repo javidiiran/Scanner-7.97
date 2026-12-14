@@ -71,3 +71,5 @@ Each per-asset image contains:
 - 15M SMC-style bullish/bearish order-block zones projected onto the 1H price chart.
 
 Indicator warm-up uses the full candle history fetched for each timeframe, while only the latest 50 closed candles are displayed. The SMC zones are algorithmically identified from 15M displacement and the preceding opposing candle; they are analytical zones, not exchange-verified order blocks. If a symbol's data is incomplete, its chart is still generated with the unavailable panel clearly marked.
+
+<!-- [nexus-engine3-run] verify the GitHub-only Telegram listener and three-engine workflow -->
