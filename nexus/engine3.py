@@ -131,16 +131,13 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         "healthy_pullback_continuation_confirmed": pullback_continuation,
         "volume_confirmation_floor": volume_floor,
     })
-    if not trend_5m or trigger is None or not volume_ok:
-        reasons = []
-        if not trend_5m:
-            reasons.append("5M EMA20/EMA50 trend alignment is not confirmed")
-        if trigger is None:
-            reasons.append("no 5M breakout or pullback-reclaim trigger")
-        if not volume_ok:
-            reasons.append("5M volume is unavailable or below its 20-bar average")
-        result["reason"] = "; ".join(reasons) + "."
-        return result
+    confirmation_reasons = []
+    if not trend_5m:
+        confirmation_reasons.append("5M EMA20/EMA50 trend alignment is not confirmed")
+    if trigger is None:
+        confirmation_reasons.append("no 5M breakout or pullback-reclaim trigger")
+    if not volume_ok:
+        confirmation_reasons.append("5M volume is unavailable or below its confirmation threshold")
 
     # Estimate a patient limit entry at the nearest meaningful pullback zone.
     # Use closed-candle structure only; never chase the current/last close.
@@ -172,10 +169,29 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
                for i, multiple in ((1, 1.0), (2, 2.0), (3, 3.0))}
     risk_pct = risk / entry * 100.0
     target_pct = {key: abs(value / entry - 1.0) * 100.0 for key, value in targets.items()}
+    distance_from_swing = (entry - swing) if side == "long" else (swing - entry)
+    structural_plan = {
+        "entry": entry, "limit_entry": entry, "entry_zone": entry_zone,
+        "entry_basis": "calculated_structural_pullback_limit",
+        "swing_reference": swing,
+        "swing_reference_type": "recent_5m_swing_low" if side == "long" else "recent_5m_swing_high",
+        "distance_entry_from_swing": distance_from_swing,
+        "distance_entry_from_swing_pct": distance_from_swing / swing * 100.0 if swing else None,
+        "distance_entry_from_swing_atr": distance_from_swing / atr,
+        "current_reference_price": last_close,
+        "distance_to_entry_pct": abs(last_close / entry - 1.0) * 100.0,
+        "stop_loss": stop, "stop_reference": "below_recent_swing_low" if side == "long" else "above_recent_swing_high",
+        "risk_distance": risk, "risk_pct_price": risk_pct, "targets": targets,
+        "risk_reward": {"tp1": "1:1", "tp2": "1:2", "tp3": "1:3"},
+        "trigger": trigger, "volume_ratio_5m": volume_ratio,
+        "five_minute_trend_confirmed": trend_5m,
+        "five_minute_volume_confirmed": volume_ok,
+    }
+    result.update(structural_plan)
     if risk_pct > 20.0:
         result["status"] = "invalidated"
         result["reason"] = "Stop distance is too wide: even 1x would exceed the 20% margin-loss planning budget."
-        result["risk_pct_price"] = risk_pct
+        result["plan_status"] = "risk_too_wide"
         return result
 
     # Keep modeled stop-loss exposure at or below 20% of initial margin,
@@ -187,17 +203,20 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
     recommended_leverage = max(1.0, round(min(10.0, leverage_by_stop), 2))
     entry_reached = (last_close <= entry_zone["high"] if side == "long"
                      else last_close >= entry_zone["low"])
+    confirmation_ok = trend_5m and trigger is not None and volume_ok
     result.update({
-        "status": "setup_ready",
-        "entry_status": "entry_zone_reached_waiting_live_confirmation" if entry_reached else "waiting_for_limit_entry",
-        "reason": "A calculated pullback limit zone is ready; wait for price to reach it and re-confirm the structure before execution.",
-        "trigger": trigger, "entry": entry, "limit_entry": entry,
-        "entry_zone": entry_zone, "entry_basis": "calculated_structural_pullback_limit",
-        "current_reference_price": last_close,
-        "distance_to_entry_pct": abs(last_close / entry - 1.0) * 100.0,
-        "stop_loss": stop, "risk_distance": risk,
-        "risk_pct_price": risk_pct, "targets": targets,
-        "risk_reward": {"tp1": "1:1", "tp2": "1:2", "tp3": "1:3"},
+        "status": "setup_ready" if confirmation_ok else "waiting_confirmation",
+        "plan_status": "confirmed_5m_trigger" if confirmation_ok else "provisional_structural_plan",
+        "entry_status": (
+            "entry_zone_reached_waiting_live_confirmation" if entry_reached
+            else "waiting_for_limit_entry"
+        ) if confirmation_ok else "wait_for_5m_confirmation_and_limit_touch",
+        "reason": (
+            "5M trigger and volume are confirmed. Wait for the calculated limit zone and live structural confirmation."
+            if confirmation_ok else
+            "Structural entry, stop and targets are calculated for planning only; " +
+            "; ".join(confirmation_reasons) + ". No confirmed entry signal yet."
+        ),
         "leverage_assumption": LEVERAGE,
         "recommended_leverage": recommended_leverage,
         "recommended_leverage_cap": 10.0,
@@ -241,6 +260,7 @@ class EntryTradePlanner:
                 continue
             plans.append(_plan_one(candidate, raw_1h.get(symbol, []), raw_5m.get(symbol, []), now_ms))
         ready = [x for x in plans if x.get("status") == "setup_ready"]
+        planned = [x for x in plans if x.get("entry") is not None and x.get("stop_loss") is not None]
         return {
             "schema_version": SCHEMA_VERSION,
             "engine": "entry_trade_planner",
@@ -248,10 +268,13 @@ class EntryTradePlanner:
             "source_engine2_schema": ranked.get("schema_version"),
             "candidate_count": len(candidates),
             "setup_ready_count": len(ready),
+            "planned_level_count": len(planned),
+            "waiting_confirmation_count": sum(1 for x in plans if x.get("status") == "waiting_confirmation"),
             "plans": plans,
             "policy": {
                 "entry_timeframe": "5m", "trend_validation_timeframe": "1h",
                 "entry_setups": ["breakout", "pullback_reclaim", "healthy_pullback_continuation", "calculated_pullback_limit"],
+                "planned_levels_policy": "Every candidate with valid 1H direction and sufficient 5M data receives a provisional structural limit entry, swing-based stop and 1R/2R/3R targets even before 5M trigger confirmation; status remains waiting_confirmation until trigger and volume align.",
                 "healthy_pullback_rule": "EMA20/EMA50 aligned; a recent closed candle tests the EMA20/EMA50 area without losing EMA50 structure; latest closed candle resumes in trend direction; volume ratio >= 0.80.",
                 "entry_method": "estimated_structural_pullback_limit_below_market_for_long_above_market_for_short",
                 "stop_method": "recent_12_closed_bar_swing_with_0.2_ATR_buffer",
