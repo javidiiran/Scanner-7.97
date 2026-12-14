@@ -231,6 +231,7 @@ def telegram_keyboard() -> dict[str, Any]:
         [{"text": "📊 نمایش ۱۰ ارز برتر", "callback_data": "show_top10"}],
         [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
         [{"text": "🎯 گزارش نقاط ورود", "callback_data": "entry_report"}],
+        [{"text": "📚 گزارش دستی همه پیشنهادها", "callback_data": "manual_report"}],
     ]}
 
 
