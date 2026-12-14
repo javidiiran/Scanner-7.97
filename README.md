@@ -37,19 +37,22 @@ Kraken public market data only; no order execution.
 
 ## Telegram reports and controls
 
-The market-snapshot workflow runs Engines 1, 2 and 3 and sends the Engine 1 market report, Engine 2 ranked candidates, Engine 3 entry plans, then a completion message. It stores all report files as the `nexus-daily-market-and-top10` artifact (7-day retention).
+The market-snapshot workflow runs Engines 1, 2 and 3 and sends the Engine 1 market report, Engine 2 ranked candidates, Engine 3 entry plans, then a completion message. It stores report files as the `nexus-daily-market-and-top10` artifact (7-day retention). Engine 2 recommendation entries, their first-seen timestamps, direction and live last-fill proposal prices are also kept chronologically in `data/signal_archive.json`; the archive rolls over after seven days and repeated five-minute snapshots do not create duplicate events.
 
-Three Telegram buttons are provided:
+Four Telegram buttons are provided:
 - **📊 نمایش ۱۰ ارز برتر** reads the latest successful Engine 2 report.
 - **🔄 اسکن کامل بازار** dispatches a fresh market-snapshot run.
 - **🎯 گزارش نقاط ورود** reads the latest successful Engine 3 entry report.
+- **📚 گزارش دستی همه پیشنهادها** lists every archived recommendation in chronological order with proposal-time price, live current last-fill price, percentage change, and a green square for movement in the recommendation direction or red for movement against it.
 
 ### Telegram buttons through GitHub Actions
 
 Telegram buttons use the same GitHub Actions workflow as the market scanner; no Render service or separate hosting is required.
 
-- The single five-minute schedule runs the three engines and starts a Telegram long-poll listener for about 230 seconds.
-- The listener receives `/start`, `/menu`, and all three button callbacks.
+- The main five-minute schedule runs the three engines and starts a Telegram long-poll listener for about 230 seconds.
+- An independent five-minute Guardian checks queued and in-progress main workflow runs. It keeps only the newest queued run, never interrupts a healthy in-progress run, and dispatches a fresh main run if none is queued or active.
+- Market snapshots are serialized so two engine scans do not run concurrently.
+- The listener receives `/start`, `/menu`, and all four button callbacks.
 - The listener uses the workflow's `GITHUB_TOKEN` to read the latest report artifact and dispatch a fresh full scan.
 - Pending Telegram updates are preserved between listener runs; the listener removes any stale webhook registration before polling.
 - The listener job has Actions write permission; the market-snapshot job remains responsible for running Engines 1, 2 and 3.
