@@ -110,21 +110,28 @@ def build_engine1_report(context: dict[str, Any]) -> str:
 def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None, market_context: dict[str, Any] | None = None) -> str:
     """Create a concise Persian Telegram report with evidence for every selected asset."""
     selected = ranked.get("selected_top_10") or []
+    market = (market_context or {}).get("market") or {}
+    btc = (market_context or {}).get("btc") or {}
+    btc_tf = btc.get("timeframes") or {}
+    btc_daily = btc.get("daily_trend") or {}
     lines = [
         "🧠 NEXUS FUTURES | گزارش مغز روند",
-        f"ارزیابی کل بازار: {ranked.get('universe_count', 0)} ارز",
-        f"واجد شرایط: {ranked.get('eligible_count', 0)} | انتخاب نهایی: {len(selected)} از ۱۰",
+        "🌍 نمای کلی بازار پیش از فهرست ده ارز",
+        f"وضعیت کل بازار: {market.get('regime', 'نامشخص')}",
+        f"پهنای بازار: صعودی {market.get('bullish_count', 0)} ({market.get('bullish_pct', 0)}%) | نزولی {market.get('bearish_count', 0)} ({market.get('bearish_pct', 0)}%) | خنثی {market.get('neutral_count', 0)}",
+        f"BTC | روند 1H: {(btc_tf.get('1h') or {}).get('direction', 'نامشخص')} | قدرت: {(btc_tf.get('1h') or {}).get('trend_score', 'ناموجود')} | روند 4H: {(btc_tf.get('4h') or {}).get('direction', 'نامشخص')} | روزانه: {btc_daily.get('direction', 'نامشخص')} ({btc_daily.get('trend_stage', 'نامشخص')})",
         "",
-        "معیار انتخاب: سابقه روند جهت‌دار و کم‌نوسان هفته، شروع موج تازه، هم‌جهتی 1H/4H و نقدشوندگی.",
-        "توجه: این فهرست نامزد بررسی ورود است، نه دستور معامله.",
-        "",
-        "🌍 وضعیت روند BTC و طلا (XAUT) | شش تایم‌فریم:",
+        "وضعیت تکنیکال BTC و طلا XAUT | شش تایم‌فریم:",
     ] + [
         f"{label}: " + format_six_tf_line((six_tf or {}).get(symbol, {}))
         for label, symbol in (("BTC", "PF_XBTUSD"), ("طلا XAUT", "PF_XAUTUSD"))
     ] + [
         "",
-        "تحلیل تکنیکال هر ارز منتخب | MACD و خط Signal در شش تایم‌فریم:",
+        f"ارزیابی کل بازار: {ranked.get('universe_count', 0)} ارز | واجد شرایط: {ranked.get('eligible_count', 0)} | انتخاب نهایی: {len(selected)} از ۱۰",
+        "معیار انتخاب: روند چندروزه جهت‌دار و کم‌نوسان، شروع موج تازه، هم‌جهتی 1H/4H و نقدشوندگی.",
+        "توجه: این فهرست نامزد بررسی ورود است، نه دستور معامله.",
+        "",
+        "📋 فهرست ده ارز منتخب | تحلیل تکنیکال و دلایل انتخاب:",
     ]
     if not selected:
         lines.append("امروز ارزی واجد شرایط انتخاب نشد؛ برای تکمیل فهرست، ارز رنج یا فرسوده اضافه نشده است.")
@@ -329,7 +336,8 @@ def main():
         json.dump(entry_result, f, ensure_ascii=False, indent=2)
     chart_dir = os.path.join(args.output_dir, "charts")
     chart_symbols = [x.get("symbol") for x in ranked.get("selected_top_10", []) if x.get("symbol")]
-    chart_manifest = build_market_charts(chart_symbols, chart_dir)
+    context_chart_symbols = ["PF_XBTUSD", "PF_XAUTUSD"]
+    chart_manifest = build_market_charts(list(dict.fromkeys(context_chart_symbols + chart_symbols)), chart_dir)
     technical_symbols = sorted(set(chart_symbols) | {"PF_XBTUSD", "PF_XAUTUSD"})
     six_tf_analysis = build_six_timeframe_analysis(technical_symbols)
     six_tf_path = os.path.join(args.output_dir, "six_timeframe_technical.json")
@@ -350,6 +358,12 @@ def main():
         f.write(entry_report)
     token, chat_id = os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_CHAT_ID", "")
     send_telegram_report(engine1_report, token, chat_id)
+    for symbol, label in (("PF_XBTUSD", "BTC"), ("PF_XAUTUSD", "طلا XAUT")):
+        chart = chart_manifest.get(symbol) or {}
+        path = chart.get("path")
+        if not path or not os.path.isfile(path):
+            raise RuntimeError(f"Market context chart image missing for {symbol}")
+        send_telegram_photo(path, f"🌍 نمای کلی بازار | {label} | پیش از فهرست ده ارز منتخب", token, chat_id)
     send_telegram_report(report, token, chat_id)
     send_engine2_charts(chart_manifest, ranked, token, chat_id)
     send_telegram_report(entry_report, token, chat_id)
