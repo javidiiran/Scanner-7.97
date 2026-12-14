@@ -1,4 +1,4 @@
-"""Keep the NEXUS Actions queue clean without interrupting healthy running jobs."""
+"""Keep the newest queued NEXUS run and let the independent guardian restart an idle engine."""
 from __future__ import annotations
 
 import os
@@ -32,36 +32,36 @@ def request(method: str, url: str, token: str, **kwargs):
         **kwargs,
     )
     if response.status_code not in (200, 201, 202, 204):
-        raise RuntimeError(f"GitHub API {method} {url} failed: {response.status_code} {response.text[:500]}")
+        raise RuntimeError(
+            f"GitHub API {method} {url} failed: {response.status_code} {response.text[:500]}"
+        )
     return response
 
 
-def main() -> int:
-    token = os.environ.get("GITHUB_TOKEN")
-    repository = os.environ.get("GITHUB_REPOSITORY")
-    if not token or not repository:
-        print("Missing GITHUB_TOKEN or GITHUB_REPOSITORY; watchdog did not make changes.")
-        return 2
+def _list_runs(base: str, status: str, token: str) -> list[dict[str, Any]]:
+    response = request(
+        "GET", f"{base}/actions/workflows/{WORKFLOW}/runs", token,
+        params={"status": status, "per_page": 100, "branch": "main"},
+    )
+    return [
+        run for run in response.json().get("workflow_runs", [])
+        if run.get("head_branch") == "main"
+    ]
 
-    base = f"{API}/repos/{repository}"
-    url = f"{base}/actions/workflows/{WORKFLOW}/runs"
-    response = request("GET", url, token, params={"status": "queued", "per_page": 100})
-    runs = response.json().get("workflow_runs", [])
-    keep = newest_run(runs)
+
+def _cancel_and_delete_stale_queued(base: str, token: str,
+                                    queued: list[dict[str, Any]]) -> int:
+    keep = newest_run(queued)
     if keep is None:
-        print("Action queue is clear; no queued runs found.")
+        print("No queued NEXUS run exists.")
         return 0
-
-    print(f"Keeping newest queued run #{keep['run_number']} (id={keep['id']}).")
-    stale = [run for run in runs if run["id"] != keep["id"]]
-    for run in sorted(stale, key=lambda item: (item.get("run_number", 0), item.get("created_at", ""))):
+    print(f"Keeping newest queued run #{keep.get('run_number')} (id={keep['id']}).")
+    stale = [run for run in queued if run["id"] != keep["id"]]
+    for run in stale:
         run_id = run["id"]
-        run_number = run.get("run_number", "?")
-        # Never cancel an in-progress job: this endpoint only receives status=queued runs.
         request("POST", f"{base}/actions/runs/{run_id}/cancel", token)
-        print(f"Cancelled stale queued run #{run_number} (id={run_id}).")
-        # GitHub only permits deleting a run after it has reached completed/cancelled.
-        state = {}
+        print(f"Cancelled stale queued run #{run.get('run_number')} (id={run_id}).")
+        state: dict[str, Any] = {}
         for attempt in range(5):
             state = request("GET", f"{base}/actions/runs/{run_id}", token).json()
             if state.get("status") == "completed" and state.get("conclusion") == "cancelled":
@@ -69,11 +69,58 @@ def main() -> int:
             time.sleep(2)
         if state.get("status") == "completed" and state.get("conclusion") == "cancelled":
             request("DELETE", f"{base}/actions/runs/{run_id}", token)
-            print(f"Deleted cancelled stale run #{run_number} (id={run_id}).")
+            print(f"Deleted stale queued run #{run.get('run_number')} (id={run_id}).")
         else:
-            print(f"Run #{run_number} has not finished cancelling; it will remain as a cancelled history record.")
+            print(f"Cancelled run {run_id} has not settled; deletion deferred.")
+    return len(stale)
 
-    print(f"Watchdog complete: kept 1 newest queued run; processed {len(stale)} older queued run(s).")
+
+def main() -> int:
+    token = os.environ.get("GITHUB_TOKEN")
+    repository = os.environ.get("GITHUB_REPOSITORY")
+    guardian_mode = os.environ.get("NEXUS_GUARDIAN") == "1"
+    if not token or not repository:
+        print("Missing GITHUB_TOKEN or GITHUB_REPOSITORY; watchdog did not make changes.")
+        return 2
+
+    base = f"{API}/repos/{repository}"
+    queued = _list_runs(base, "queued", token)
+    in_progress = _list_runs(base, "in_progress", token)
+    stale_count = _cancel_and_delete_stale_queued(base, token, queued)
+
+    if in_progress:
+        active = newest_run(in_progress)
+        print(
+            f"Healthy NEXUS execution is active: run #{active.get('run_number')} "
+            f"(id={active['id']}); no restart and no active run was interrupted."
+        )
+        return 0
+    if queued:
+        keep = newest_run(queued)
+        print(
+            f"NEXUS has one queued run #{keep.get('run_number')} (id={keep['id']}); "
+            "waiting for GitHub to start it."
+        )
+        return 0
+
+    if not guardian_mode:
+        print(
+            f"No engine run is active. The in-workflow watchdog cannot safely restart "
+            f"its own workflow; the independent guardian will dispatch it. "
+            f"Stale queued runs processed: {stale_count}."
+        )
+        return 0
+
+    response = request(
+        "POST",
+        f"{base}/actions/workflows/{WORKFLOW}/dispatches",
+        token,
+        json={"ref": "main", "inputs": {"run_market_snapshot": "true"}},
+    )
+    print(
+        f"No queued or in-progress NEXUS run exists. A fresh workflow_dispatch "
+        f"was requested on main (HTTP {response.status_code})."
+    )
     return 0
 
 
