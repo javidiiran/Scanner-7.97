@@ -1,6 +1,6 @@
 import unittest
 from nexus.engine1 import (_closed_candles,_correlation,_rsi,_macd,_dmi_adx,
-                           _bollinger,_snapshot,_structure)
+                           _bollinger,_snapshot,_structure,_efficiency_ratio,_daily_trend_profile)
 
 
 def candles_from_closes(closes):
@@ -53,6 +53,20 @@ class EngineOneTests(unittest.TestCase):
         self.assertIn("dmi_adx14",snap["timeframes"]["1h"])
         self.assertEqual(snap["data_status"],"ok")
         self.assertEqual(snap["derivatives"]["funding_context"],"positive")
+
+    def test_daily_efficiency_ratio_rewards_smooth_trend(self):
+        smooth=[100+i for i in range(20)]
+        choppy=[100,104,99,105,100,106,101,107,102,108,103,109,104,110,105,111,106,112,107,113]
+        self.assertGreater(_efficiency_ratio(smooth,14),_efficiency_ratio(choppy,14))
+
+    def test_daily_profile_reports_adx_er_and_persistence(self):
+        c=candles_from_closes([100+i*1.5 for i in range(40)])
+        profile=_daily_trend_profile(c)
+        self.assertEqual(profile["status"],"ok")
+        self.assertEqual(profile["direction"],"bullish")
+        self.assertIsNotNone(profile["adx14"])
+        self.assertIsNotNone(profile["efficiency_ratio_14d"])
+        self.assertIn("directional_consistency_7d",profile)
 
     def test_missing_data_record_is_still_possible(self):
         snap=_snapshot("PF_EMPTY",[],[],[],None,{})

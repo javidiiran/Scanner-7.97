@@ -34,9 +34,9 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
-      - run: python main.py --output output/engine1_context.json
+      - run: python main.py --output-dir output
       - uses: actions/upload-artifact@v4
         with:
-          name: nexus-engine1-market-context
-          path: output/engine1_context.json
+          name: nexus-daily-market-and-top10
+          path: output/*.json
           retention-days: 7

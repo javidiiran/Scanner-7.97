@@ -13,7 +13,7 @@ import os
 
 from .market_data import KrakenPublicClient
 
-SCHEMA_VERSION = "nexus.engine1.context.v2"
+SCHEMA_VERSION = "nexus.engine1.context.v3"
 BTC_SYMBOL = "PF_XBTUSD"
 
 
@@ -203,8 +203,63 @@ def _returns(v: list[float]) -> list[float]:
     return [v[i]/v[i-1]-1 for i in range(1, len(v)) if v[i-1] > 0]
 
 
+
+def _efficiency_ratio(closes: list[float], period: int = 14) -> float | None:
+    if len(closes) < period + 1:
+        return None
+    window = closes[-period-1:]
+    path = sum(abs(window[i] - window[i-1]) for i in range(1, len(window)))
+    return abs(window[-1] - window[0]) / path if path > 0 else 0.0
+
+
+def _daily_trend_profile(candles: list[dict]) -> dict[str, Any]:
+    closes = [x["close"] for x in candles]
+    if len(closes) < 22:
+        return {"status": "insufficient_history", "direction": "unknown"}
+    last = closes[-1]
+    ema20 = _ema(closes, 20)
+    ema20_prev = _ema(closes[:-5], 20)
+    adx = _dmi_adx(candles, 14)
+    er7, er14 = _efficiency_ratio(closes, 7), _efficiency_ratio(closes, 14)
+    returns = [closes[i] / closes[i-1] - 1 for i in range(1, len(closes)) if closes[i-1] > 0]
+    recent = returns[-7:]
+    positive_days = sum(x > 0 for x in recent)
+    negative_days = sum(x < 0 for x in recent)
+    ret3 = (closes[-1] / closes[-4] - 1) * 100 if len(closes) >= 4 else None
+    ret5 = (closes[-1] / closes[-6] - 1) * 100 if len(closes) >= 6 else None
+    ret7 = (closes[-1] / closes[-8] - 1) * 100 if len(closes) >= 8 else None
+    direction = "bullish" if ema20 and ema20_prev and last > ema20 and ema20 > ema20_prev and (ret7 or 0) > 0 else (
+        "bearish" if ema20 and ema20_prev and last < ema20 and ema20 < ema20_prev and (ret7 or 0) < 0 else "neutral")
+    directional_days = positive_days if direction == "bullish" else negative_days if direction == "bearish" else max(positive_days, negative_days)
+    consistency = directional_days / max(len(recent), 1)
+    smoothness = er7
+    atr = _atr(candles, 14)
+    atr_pct = atr / last * 100 if atr and last else None
+    extension_atr = abs(last - ema20) / atr if ema20 and atr else None
+    rsi = _rsi(closes, 14)
+    adx_value = adx.get("adx")
+    range_like = (er14 is not None and er14 < 0.18 and (adx_value is None or adx_value < 20))
+    late = bool(extension_atr is not None and extension_atr > 3.0 and
+                ((direction == "bullish" and (rsi or 0) >= 72) or
+                 (direction == "bearish" and (rsi or 100) <= 28)))
+    stage = "range_or_choppy" if range_like else "late_or_extended" if late else (
+        "persistent" if adx_value is not None and adx_value >= 23 and er14 is not None and er14 >= 0.30
+        and consistency >= 0.65 else "developing" if direction != "neutral" else "neutral")
+    return {
+        "status": "ok", "direction": direction, "trend_stage": stage,
+        "adx14": adx_value, "plus_di14": adx.get("plus_di"), "minus_di14": adx.get("minus_di"),
+        "efficiency_ratio_7d": er7, "efficiency_ratio_14d": er14,
+        "directional_days_last_7": directional_days, "directional_consistency_7d": consistency,
+        "positive_days_last_7": positive_days, "negative_days_last_7": negative_days,
+        "return_3d_pct": ret3, "return_5d_pct": ret5, "return_7d_pct": ret7,
+        "ema20": ema20, "ema20_slope_5d_pct": ((ema20 / ema20_prev - 1) * 100 if ema20 and ema20_prev else None),
+        "atr14": atr, "atr_pct": atr_pct, "extension_from_ema20_atr": extension_atr,
+        "rsi14": rsi, "range_like": range_like, "late_or_extended": late,
+        "smoothness_7d": smoothness,
+    }
+
 def _snapshot(symbol: str, c1: list[dict], c4: list[dict], btc_ret: list[float],
-              btc_momentum: float | None, ticker: dict[str, Any]) -> dict[str, Any]:
+              btc_momentum: float | None, ticker: dict[str, Any], c1d: list[dict] | None = None) -> dict[str, Any]:
     closes = [x["close"] for x in c1]
     last = closes[-1] if closes else None
     vol_quote = _num(ticker.get("volumeQuote"))
@@ -215,7 +270,7 @@ def _snapshot(symbol: str, c1: list[dict], c4: list[dict], btc_ret: list[float],
         ("candle_fetch_failed_or_empty" if not c1 else "insufficient_history"),
         "last_closed_price": last, "last_closed_candle_ms": c1[-1]["time"] if c1 else None,
         "closed_1h_candles": len(c1), "closed_4h_candles": len(c4),
-        "timeframes": {}, "relative_strength_vs_btc": {}, "derivatives": {
+        "timeframes": {}, "daily_trend": _daily_trend_profile(c1d or []), "relative_strength_vs_btc": {}, "derivatives": {
             "quote_volume_24h": vol_quote, "open_interest": oi, "funding_rate": funding,
             "funding_context": "positive" if funding is not None and funding > 0 else
                                "negative" if funding is not None and funding < 0 else "unavailable"},
@@ -293,6 +348,7 @@ class MarketIntelligenceEngine:
         symbols = sorted(set(universe) | {BTC_SYMBOL})
         candles1, fail1 = self.client.get_many_1h(symbols, lookback_hours=240)
         candles4, fail4 = self.client.get_many_4h(symbols, lookback_hours=24*60)
+        candles1d, fail1d = self.client.get_many_1d(symbols, lookback_days=60)
         btc1 = _closed_candles(candles1.get(BTC_SYMBOL, []), 3600, now_ms)
         btc4 = _closed_candles(candles4.get(BTC_SYMBOL, []), 4*3600, now_ms)
         if len(btc1) < 55:
@@ -303,7 +359,8 @@ class MarketIntelligenceEngine:
         for sym in universe:
             c1 = _closed_candles(candles1.get(sym, []),3600,now_ms)
             c4 = _closed_candles(candles4.get(sym, []),4*3600,now_ms)
-            assets[sym] = _snapshot(sym,c1,c4,btc_ret,btc_mom,ticker_map[sym])
+            c1d = _closed_candles(candles1d.get(sym, []),24*3600,now_ms)
+            assets[sym] = _snapshot(sym,c1,c4,btc_ret,btc_mom,ticker_map[sym],c1d)
         valid = [a for a in assets.values() if a["timeframes"]["1h"].get("status")=="ok"]
         dirs = [a["timeframes"]["1h"]["direction"] for a in valid]
         bull, bear, neutral = dirs.count("bullish"), dirs.count("bearish"), dirs.count("neutral")
@@ -318,7 +375,8 @@ class MarketIntelligenceEngine:
         avg_rs = sum(rs)/len(rs) if rs else None
         sorted_assets = sorted(valid,key=lambda a:a["relative_strength_vs_btc"]["momentum_24h_difference_pct"]
                                if a["relative_strength_vs_btc"]["momentum_24h_difference_pct"] is not None else -1e9,reverse=True)
-        btc_state = _snapshot(BTC_SYMBOL,btc1,btc4,btc_ret,btc_mom,ticker_map.get(BTC_SYMBOL,{}))
+        btc1d = _closed_candles(candles1d.get(BTC_SYMBOL, []),24*3600,now_ms)
+        btc_state = _snapshot(BTC_SYMBOL,btc1,btc4,btc_ret,btc_mom,ticker_map.get(BTC_SYMBOL,{}),btc1d)
         return {
             "schema_version": SCHEMA_VERSION, "engine":"market_intelligence",
             "generated_at":datetime.now(timezone.utc).isoformat(),
@@ -343,15 +401,15 @@ class MarketIntelligenceEngine:
             "assets":assets,
             "handoff":{
                 "engine2":{"scope":"all_active_kraken_futures_perpetuals",
-                    "instruction":"Analyze every symbol independently. Treat BTC and breadth as scoring context, never a hard directional gate.",
+                    "instruction":"Analyze every symbol independently using daily ADX/ER, 3/5/7-day persistence, smoothness, liquidity, 1h timing and late-stage risk. Rank at most ten qualified assets; daily direction is a priority context, not a hard gate for new trends.",
                     "per_symbol_records":len(assets),"records_include_insufficient_data":True},
                 "engine3":{"scope":"same_universe_context","instruction":"Use each asset's 1h/4h structure, volatility, momentum and volume context when evaluating 5m entries; re-fetch fresh 5m candles for execution timing."},
                 "engine4":{"scope":"trade_planning_context","instruction":"Use volatility and structure as context for later risk planning; recompute entry/stop/targets from fresh price data."}
             },
             "data_quality":{
                 "perpetual_universe_count":len(universe),"asset_records_emitted":len(assets),
-                "candle_1h_failures":fail1,"candle_4h_failures":fail4,
-                "btc_1h_closed_candles":len(btc1),"btc_4h_closed_candles":len(btc4),
+                "candle_1h_failures":fail1,"candle_4h_failures":fail4,"candle_1d_failures":fail1d,
+                "btc_1h_closed_candles":len(btc1),"btc_4h_closed_candles":len(btc4),"btc_1d_closed_candles":len(btc1d),
                 "funding_available_count":sum(a["derivatives"]["funding_rate"] is not None for a in assets.values()),
                 "open_interest_available_count":sum(a["derivatives"]["open_interest"] is not None for a in assets.values()),
             }

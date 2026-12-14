@@ -1,0 +1,158 @@
+"""NEXUS FUTURES Engine 2: rank persistent daily trends and early/healthy 1h phases."""
+from __future__ import annotations
+from math import log1p
+from typing import Any
+
+SCHEMA_VERSION = "nexus.engine2.trend-rank.v1"
+MAX_CANDIDATES = 10
+
+
+def _clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
+    return max(low, min(high, value))
+
+
+def _asset_score(asset: dict[str, Any], max_quote_volume: float) -> dict[str, Any]:
+    symbol = asset.get("symbol", "unknown")
+    daily = asset.get("daily_trend") or {}
+    h1 = (asset.get("timeframes") or {}).get("1h") or {}
+    h4 = (asset.get("timeframes") or {}).get("4h") or {}
+    quote_volume = (asset.get("derivatives") or {}).get("quote_volume_24h")
+    reasons, rejects = [], []
+    direction = daily.get("direction", "unknown")
+    if asset.get("data_status") != "ok" or daily.get("status") != "ok":
+        rejects.append("insufficient_daily_or_hourly_history")
+    if direction not in ("bullish", "bearish"):
+        rejects.append("no_confirmed_daily_direction")
+    if daily.get("range_like"):
+        rejects.append("daily_market_is_range_or_choppy")
+    if daily.get("late_or_extended"):
+        rejects.append("daily_trend_is_late_or_overextended")
+    if h1.get("status") != "ok" or h4.get("status") != "ok":
+        rejects.append("insufficient_1h_or_4h_confirmation")
+    h1dir = h1.get("direction", "unknown")
+    h4dir = h4.get("direction", "unknown")
+    if h1dir not in (direction, "neutral"):
+        rejects.append("1h_direction_conflicts_with_daily_trend")
+    if h4dir not in (direction, "neutral"):
+        rejects.append("4h_structure_conflicts_with_daily_trend")
+    adx = daily.get("adx14") or 0.0
+    er7 = daily.get("efficiency_ratio_7d") or 0.0
+    er14 = daily.get("efficiency_ratio_14d") or 0.0
+    consistency = daily.get("directional_consistency_7d") or 0.0
+    if adx < 16 and er14 < 0.22 and er7 < 0.28:
+        rejects.append("daily_trend_strength_and_efficiency_too_low")
+    if consistency < 0.50:
+        rejects.append("weak_7d_directional_persistence")
+    if quote_volume is None or quote_volume <= 0:
+        rejects.append("quote_volume_unavailable_or_zero")
+
+    # Score components are capped by independent evidence families.
+    daily_strength = 12 * _clamp(adx / 35.0)
+    efficiency = 12 * _clamp((0.55 * er7 + 0.45 * er14) / 0.55)
+    persistence = 10 * _clamp((consistency - 0.40) / 0.60)
+    daily_quality = daily_strength + efficiency + persistence  # /34
+
+    aligned_1h = h1dir == direction
+    aligned_4h = h4dir == direction
+    h1_score = h1.get("trend_score") or 0
+    directional_h1 = h1_score if direction == "bullish" else -h1_score
+    if aligned_1h:
+        if 25 <= directional_h1 < 65:
+            timing = 20.0
+            phase = "early_trend"
+            reasons.append("1h_trend_is_developing_in_daily_direction")
+        elif directional_h1 >= 65:
+            timing = 14.0
+            phase = "healthy_mid_trend"
+            reasons.append("1h_trend_is_established_and_aligned")
+        else:
+            timing = 8.0
+            phase = "early_confirmation"
+            reasons.append("1h_direction_aligned_but_strength_is_still_early")
+    elif h1dir == "neutral" and aligned_4h:
+        timing = 10.0
+        phase = "pullback_watch"
+        reasons.append("4h_daily_alignment_with_1h_pause_watch")
+    else:
+        timing = 0.0
+        phase = "not_qualified"
+
+    smoothness = 8 * _clamp((0.55 * er7 + 0.45 * consistency) / 0.75)
+    atr_pct = daily.get("atr_pct")
+    volatility_penalty = 0.0
+    if atr_pct is not None:
+        volatility_penalty = 8 * _clamp((atr_pct - 3.0) / 9.0)
+    extension = daily.get("extension_from_ema20_atr")
+    extension_penalty = 8 * _clamp(((extension or 0.0) - 1.4) / 2.2)
+    if extension is not None and extension > 2.0:
+        reasons.append("daily_price_is_extended_from_ema20")
+    liquidity = 10 * (log1p(max(0.0, quote_volume or 0.0)) / log1p(max_quote_volume)) if max_quote_volume > 0 else 0.0
+    rs = (asset.get("relative_strength_vs_btc") or {}).get("momentum_24h_difference_pct")
+    rs_score = 5 * _clamp(0.5 + (rs or 0.0) / 4.0)
+    total = max(0.0, min(100.0, daily_quality + timing + smoothness + liquidity + rs_score
+                         - volatility_penalty - extension_penalty))
+    if direction in ("bullish", "bearish") and not rejects:
+        reasons.insert(0, "daily_directional_trend_is_eligible")
+        if daily.get("trend_stage") == "persistent":
+            reasons.append("multi_day_adx_er_persistence_confirmed")
+    return {
+        "symbol": symbol, "direction": direction, "phase": phase, "score": round(total, 2),
+        "eligible": not rejects, "rejection_reasons": rejects, "evidence": reasons,
+        "components": {
+            "daily_strength_and_efficiency": round(daily_quality, 2),
+            "1h_entry_phase": round(timing, 2), "smoothness": round(smoothness, 2),
+            "liquidity": round(liquidity, 2), "relative_strength": round(rs_score, 2),
+            "volatility_penalty": round(volatility_penalty, 2),
+            "extension_penalty": round(extension_penalty, 2),
+        },
+        "daily": {k: daily.get(k) for k in (
+            "adx14", "efficiency_ratio_7d", "efficiency_ratio_14d",
+            "directional_consistency_7d", "return_3d_pct", "return_5d_pct",
+            "return_7d_pct", "atr_pct", "extension_from_ema20_atr", "trend_stage")},
+        "hourly": {"direction": h1dir, "trend_score": h1_score,
+                   "four_hour_direction": h4dir},
+        "quote_volume_24h": quote_volume,
+    }
+
+
+class TrendIntelligenceEngine:
+    def run(self, engine1_context: dict[str, Any]) -> dict[str, Any]:
+        assets = engine1_context.get("assets") or {}
+        volumes = [(a.get("derivatives") or {}).get("quote_volume_24h")
+                   for a in assets.values()]
+        max_volume = max((v for v in volumes if isinstance(v, (int, float)) and v > 0), default=0.0)
+        evaluations = [_asset_score(a, max_volume) for a in assets.values()]
+        eligible = [x for x in evaluations if x["eligible"]]
+        eligible.sort(key=lambda x: (x["score"], x["quote_volume_24h"] or 0), reverse=True)
+        selected = eligible[:MAX_CANDIDATES]
+        for index, item in enumerate(selected, 1):
+            item["rank"] = index
+        return {
+            "schema_version": SCHEMA_VERSION, "engine": "trend_intelligence_brain",
+            "generated_at": engine1_context.get("generated_at"),
+            "source_schema": engine1_context.get("schema_version"),
+            "selection_policy": {
+                "max_selected": MAX_CANDIDATES,
+                "ranking_priority": [
+                    "persistent_daily_direction_and_ADX_ER",
+                    "early_or_healthy_mid_1h_trend_in_daily_direction",
+                    "multi_day_smoothness_and_directional_consistency",
+                    "24h_quote_volume_liquidity",
+                    "relative_strength_vs_BTC",
+                ],
+                "excluded_conditions": [
+                    "range_or_choppy_daily_market", "late_or_overextended_daily_trend",
+                    "weak_daily_persistence", "insufficient_data",
+                ],
+                "note": "All universe assets are evaluated; liquidity influences ranking but does not replace trend quality.",
+            },
+            "universe_count": len(evaluations),
+            "eligible_count": len(eligible),
+            "selected_count": len(selected),
+            "selected_top_10": selected,
+            "all_asset_evaluations": evaluations,
+            "handoff_to_engine3": {
+                "instruction": "Evaluate fresh 5m entry timing only for selected candidates. Revalidate trend direction, structure and invalidation before producing a trade plan.",
+                "candidate_symbols": [x["symbol"] for x in selected],
+            },
+        }
