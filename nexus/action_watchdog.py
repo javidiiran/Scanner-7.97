@@ -9,7 +9,7 @@ from typing import Any
 import requests
 
 API = "https://api.github.com"
-WORKFLOW = ".github/workflows/nexus-futures.yml"
+WORKFLOW = "nexus-futures.yml"
 TIMEOUT = 20
 
 
