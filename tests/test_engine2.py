@@ -52,6 +52,16 @@ class EngineTwoTests(unittest.TestCase):
         self.assertEqual(result["direction"],"bullish")
         self.assertEqual(result["phase"],"emerging_trend")
 
+    def test_daily_leader_pause_is_marked_for_wave2_review(self):
+        a = candidate(score=20)
+        a["daily_trend"]["return_24h_pct"] = 12.5
+        a["timeframes"]["1h"]["direction"] = "neutral"
+        a["timeframes"]["1h"]["trend_score"] = 0
+        result = _asset_score(a, 1_000_000, daily_leader=True)
+        self.assertTrue(result["eligible"])
+        self.assertEqual(result["phase"], "leader_wave2_watch")
+        self.assertTrue(result["wave2_review"])
+
     def test_allows_early_and_healthy_midtrend(self):
         early=_asset_score(candidate(score=45),1_000_000)
         mid=_asset_score(candidate(score=75),1_000_000)

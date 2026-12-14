@@ -11,13 +11,14 @@ def _clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
     return max(low, min(high, value))
 
 
-def _asset_score(asset: dict[str, Any], max_quote_volume: float) -> dict[str, Any]:
+def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: bool = False) -> dict[str, Any]:
     symbol = asset.get("symbol", "unknown")
     daily = asset.get("daily_trend") or {}
     h1 = (asset.get("timeframes") or {}).get("1h") or {}
     h4 = (asset.get("timeframes") or {}).get("4h") or {}
     quote_volume = (asset.get("derivatives") or {}).get("quote_volume_24h")
     reasons, rejects = [], []
+    daily_return_24h = daily.get("return_24h_pct")
     daily_direction = daily.get("direction", "unknown")
     h1dir = h1.get("direction", "unknown")
     h4dir = h4.get("direction", "unknown")
@@ -80,6 +81,10 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float) -> dict[str, An
         timing = 10.0
         phase = "pullback_watch"
         reasons.append("4h_daily_alignment_with_1h_pause_watch")
+    if daily_leader and h1dir == "neutral" and aligned_4h and direction in ("bullish", "bearish"):
+        phase = "leader_wave2_watch"
+        timing = max(timing, 13.0)
+        reasons.append("daily_leader_first_wave_paused_while_4h_direction_remains_intact")
     else:
         timing = 0.0
         phase = "not_qualified"
@@ -96,8 +101,9 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float) -> dict[str, An
     liquidity = 10 * (log1p(max(0.0, quote_volume or 0.0)) / log1p(max_quote_volume)) if max_quote_volume > 0 else 0.0
     rs = (asset.get("relative_strength_vs_btc") or {}).get("momentum_24h_difference_pct")
     rs_score = 5 * _clamp(0.5 + (rs or 0.0) / 4.0)
+    wave2_bonus = 4.0 if daily_leader and direction in ("bullish", "bearish") and aligned_4h and h1dir in (direction, "neutral") else 0.0
     total = max(0.0, min(100.0, daily_quality + timing + smoothness + liquidity + rs_score
-                         - volatility_penalty - extension_penalty))
+                         + wave2_bonus - volatility_penalty - extension_penalty))
     if direction in ("bullish", "bearish") and not rejects:
         reasons.insert(0, "daily_directional_trend_is_eligible")
         if daily.get("trend_stage") == "persistent":
@@ -111,6 +117,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float) -> dict[str, An
             "liquidity": round(liquidity, 2), "relative_strength": round(rs_score, 2),
             "volatility_penalty": round(volatility_penalty, 2),
             "extension_penalty": round(extension_penalty, 2),
+            "daily_leader_wave2_bonus": round(wave2_bonus, 2),
         },
         "daily": {k: daily.get(k) for k in (
             "adx14", "efficiency_ratio_7d", "efficiency_ratio_14d",
@@ -119,6 +126,9 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float) -> dict[str, An
         "hourly": {"direction": h1dir, "trend_score": h1_score,
                    "four_hour_direction": h4dir},
         "quote_volume_24h": quote_volume,
+        "daily_return_24h_pct": daily_return_24h,
+        "daily_leader": daily_leader,
+        "wave2_review": daily_leader and direction in ("bullish", "bearish"),
     }
 
 
@@ -128,7 +138,14 @@ class TrendIntelligenceEngine:
         volumes = [(a.get("derivatives") or {}).get("quote_volume_24h")
                    for a in assets.values()]
         max_volume = max((v for v in volumes if isinstance(v, (int, float)) and v > 0), default=0.0)
-        evaluations = [_asset_score(a, max_volume) for a in assets.values()]
+        movers = [(sym, (asset.get("daily_trend") or {}).get("return_24h_pct"))
+                  for sym, asset in assets.items()]
+        valid_movers = [(sym, float(ret)) for sym, ret in movers if isinstance(ret, (int, float))]
+        top_gainers = sorted((x for x in valid_movers if x[1] > 0), key=lambda x: x[1], reverse=True)[:10]
+        top_losers = sorted((x for x in valid_movers if x[1] < 0), key=lambda x: x[1])[:10]
+        daily_leader_symbols = {sym for sym, _ in top_gainers + top_losers}
+        evaluations = [_asset_score(asset, max_volume, sym in daily_leader_symbols)
+                       for sym, asset in assets.items()]
         eligible = [x for x in evaluations if x["eligible"]]
         eligible.sort(key=lambda x: (x["score"], x["quote_volume_24h"] or 0), reverse=True)
         selected = eligible[:MAX_CANDIDATES]
@@ -157,9 +174,16 @@ class TrendIntelligenceEngine:
             "eligible_count": len(eligible),
             "selected_count": len(selected),
             "selected_top_10": selected,
+            "daily_leader_review": {
+                "policy": "Review the top 10 positive and top 10 negative 24h movers for next-wave setups; mover status alone never qualifies an entry.",
+                "gainers": [{"symbol": sym, "return_24h_pct": ret} for sym, ret in top_gainers],
+                "losers": [{"symbol": sym, "return_24h_pct": ret} for sym, ret in top_losers],
+                "wave2_watchlist": [x for x in selected if x.get("phase") == "leader_wave2_watch"],
+            },
             "all_asset_evaluations": evaluations,
             "handoff_to_engine3": {
                 "instruction": "Evaluate fresh 5m entry timing only for selected candidates. Revalidate trend direction, structure and invalidation before producing a trade plan.",
                 "candidate_symbols": [x["symbol"] for x in selected],
+                "wave2_review_symbols": [x["symbol"] for x in selected if x.get("wave2_review")],
             },
         }

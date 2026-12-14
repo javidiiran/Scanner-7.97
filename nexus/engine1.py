@@ -265,12 +265,25 @@ def _snapshot(symbol: str, c1: list[dict], c4: list[dict], btc_ret: list[float],
     vol_quote = _num(ticker.get("volumeQuote"))
     oi = _num(ticker.get("openInterest"))
     funding = _num(ticker.get("fundingRate"))
+    daily_profile = _daily_trend_profile(c1d or [])
+    rolling_change = next((_num(ticker.get(k)) for k in
+                           ("changePct", "changePercent", "change_pct", "priceChangePercent")
+                           if _num(ticker.get(k)) is not None), None)
+    if rolling_change is not None:
+        daily_profile["return_24h_pct"] = rolling_change * (100.0 if abs(rolling_change) <= 1 else 1.0)
+        daily_profile["return_24h_source"] = "ticker_rolling_24h"
+    elif len(c1d or []) >= 2 and c1d[-2]["close"]:
+        daily_profile["return_24h_pct"] = (c1d[-1]["close"] / c1d[-2]["close"] - 1) * 100
+        daily_profile["return_24h_source"] = "last_completed_daily_candle"
+    else:
+        daily_profile["return_24h_pct"] = None
+        daily_profile["return_24h_source"] = "unavailable"
     base: dict[str, Any] = {
         "symbol": symbol, "data_status": "ok" if len(c1) >= 55 else
         ("candle_fetch_failed_or_empty" if not c1 else "insufficient_history"),
         "last_closed_price": last, "last_closed_candle_ms": c1[-1]["time"] if c1 else None,
         "closed_1h_candles": len(c1), "closed_4h_candles": len(c4),
-        "timeframes": {}, "daily_trend": _daily_trend_profile(c1d or []), "relative_strength_vs_btc": {}, "derivatives": {
+        "timeframes": {}, "daily_trend": daily_profile, "relative_strength_vs_btc": {}, "derivatives": {
             "quote_volume_24h": vol_quote, "open_interest": oi, "funding_rate": funding,
             "funding_context": "positive" if funding is not None and funding > 0 else
                                "negative" if funding is not None and funding < 0 else "unavailable"},
