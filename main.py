@@ -4,7 +4,7 @@ from typing import Any
 import requests
 from nexus.engine1 import MarketIntelligenceEngine, write_report
 from nexus.engine2 import TrendIntelligenceEngine
-
+from nexus.engine3 import EntryTradePlanner
 
 PHASE_FA = {
     "leader_wave2_early": "شروع موج دوم پس از بازیابی از فرسودگی",
@@ -34,12 +34,9 @@ def build_telegram_report(ranked: dict[str, Any]) -> str:
         hourly = item.get("hourly") or {}
         direction = "صعودی 🟢" if item.get("direction") == "bullish" else "نزولی 🔴"
         phase = PHASE_FA.get(item.get("phase"), item.get("phase", "نامشخص"))
-        er7 = daily.get("efficiency_ratio_7d")
-        er14 = daily.get("efficiency_ratio_14d")
-        consistency = daily.get("directional_consistency_7d")
-        adx = daily.get("adx14")
-        ret7 = daily.get("return_7d_pct")
-        atr = daily.get("atr_pct")
+        er7, er14 = daily.get("efficiency_ratio_7d"), daily.get("efficiency_ratio_14d")
+        consistency, adx = daily.get("directional_consistency_7d"), daily.get("adx14")
+        ret7, atr = daily.get("return_7d_pct"), daily.get("atr_pct")
         def fmt(value, suffix="", digits=2):
             return "ناموجود" if value is None else f"{value:.{digits}f}{suffix}"
         evidence = item.get("evidence") or []
@@ -68,8 +65,41 @@ def build_telegram_report(ranked: dict[str, Any]) -> str:
         ])
     lines.extend([
         "موتور دوم فقط رتبه‌بندی و انتخاب نامزد انجام می‌دهد.",
-        "نقطه ورود، حد ضرر و حد سود در موتور سوم بررسی خواهد شد.",
+        "نقطه ورود، حد ضرر و حد سود در گزارش جداگانه موتور سوم ارائه می‌شود.",
     ])
+    return "\n".join(lines)
+
+
+def build_entry_report(result: dict[str, Any]) -> str:
+    lines = [
+        "🎯 NEXUS FUTURES | موتور سوم: برنامه ورود و معامله",
+        f"نامزد بررسی‌شده: {result.get('candidate_count', 0)} | ستاپ آماده: {result.get('setup_ready_count', 0)}",
+        "قیمت‌ها بر پایه آخرین کندل بسته‌شده‌اند؛ پیش از اجرا باید قیمت زنده و اعتبار ساختار دوباره بررسی شود.",
+        "اهرم فرضی: 25x | فاصله واقعی SL/TP با اهرم تغییر نمی‌کند.",
+        "",
+    ]
+    plans = result.get("plans") or []
+    if not plans:
+        lines.append("موتور دوم نامزدی برای بررسی ورود انتخاب نکرده است.")
+    for index, plan in enumerate(plans, 1):
+        direction = "خرید 🟢" if plan.get("side") == "long" else "فروش 🔴" if plan.get("side") == "short" else "بدون جهت"
+        lines.append(f"{index}. {plan.get('symbol', 'نامشخص')} | {direction} | وضعیت: {plan.get('status', 'نامشخص')}")
+        if plan.get("status") == "setup_ready":
+            targets = plan.get("targets") or {}
+            margin = plan.get("estimated_margin_gain_pct_at_25x") or {}
+            lines.extend([
+                f"ورود مرجع: {plan['entry']:.8g}",
+                f"حد ضرر: {plan['stop_loss']:.8g} | ریسک قیمت: {plan['risk_pct_price']:.2f}%",
+                f"TP1: {targets['tp1']:.8g} | TP2: {targets['tp2']:.8g} | TP3: {targets['tp3']:.8g}",
+                f"بازده تقریبی مارجین در 25x: TP1 {margin['tp1']:.1f}% | TP2 {margin['tp2']:.1f}% | TP3 {margin['tp3']:.1f}%",
+                f"محرک 5M: {plan.get('trigger')} | نسبت ریسک/بازده: 1:1 / 1:2 / 1:3",
+            ])
+            if plan.get("risk_warning"):
+                lines.append("⚠️ " + plan["risk_warning"])
+        else:
+            lines.append("علت: " + plan.get("reason", "ستاپ معتبر تشکیل نشده است."))
+        lines.append("")
+    lines.append("این گزارش پیشنهاد اجرایی خودکار یا ارسال سفارش نیست؛ فقط برنامه تحلیلی است.")
     return "\n".join(lines)
 
 
@@ -84,7 +114,6 @@ def telegram_keyboard() -> dict[str, Any]:
 def send_telegram_report(message: str, token: str, chat_id: str) -> None:
     if not token or not chat_id:
         raise RuntimeError("Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID repository secrets")
-    # Keep a safety margin below Telegram's 4096-character message limit.
     chunks = []
     remaining = message
     while len(remaining) > 3800:
@@ -113,35 +142,46 @@ def send_telegram_report(message: str, token: str, chat_id: str) -> None:
 
 
 def main():
-    parser=argparse.ArgumentParser(description="NEXUS FUTURES — Engines 1 and 2")
-    parser.add_argument("--output-dir",default="output")
-    args=parser.parse_args()
-    context=MarketIntelligenceEngine().run()
-    os.makedirs(args.output_dir,exist_ok=True)
-    context_path=os.path.join(args.output_dir,"engine1_context.json")
-    trend_path=os.path.join(args.output_dir,"engine2_top10.json")
-    telegram_path=os.path.join(args.output_dir,"engine2_telegram_report.txt")
-    write_report(context,context_path)
-    ranked=TrendIntelligenceEngine().run(context)
-    with open(trend_path,"w",encoding="utf-8") as f:
-        json.dump(ranked,f,ensure_ascii=False,indent=2)
-    report=build_telegram_report(ranked)
-    with open(telegram_path,"w",encoding="utf-8") as f:
+    parser = argparse.ArgumentParser(description="NEXUS FUTURES — Engines 1, 2 and 3")
+    parser.add_argument("--output-dir", default="output")
+    args = parser.parse_args()
+    context = MarketIntelligenceEngine().run()
+    os.makedirs(args.output_dir, exist_ok=True)
+    context_path = os.path.join(args.output_dir, "engine1_context.json")
+    trend_path = os.path.join(args.output_dir, "engine2_top10.json")
+    telegram_path = os.path.join(args.output_dir, "engine2_telegram_report.txt")
+    entry_path = os.path.join(args.output_dir, "engine3_entry_plans.json")
+    entry_report_path = os.path.join(args.output_dir, "engine3_entry_report.txt")
+    write_report(context, context_path)
+    ranked = TrendIntelligenceEngine().run(context)
+    with open(trend_path, "w", encoding="utf-8") as f:
+        json.dump(ranked, f, ensure_ascii=False, indent=2)
+    entry_result = EntryTradePlanner().run(ranked)
+    with open(entry_path, "w", encoding="utf-8") as f:
+        json.dump(entry_result, f, ensure_ascii=False, indent=2)
+    report = build_telegram_report(ranked)
+    entry_report = build_entry_report(entry_result)
+    with open(telegram_path, "w", encoding="utf-8") as f:
         f.write(report)
+    with open(entry_report_path, "w", encoding="utf-8") as f:
+        f.write(entry_report)
     send_telegram_report(
         report, os.environ.get("TELEGRAM_BOT_TOKEN", ""),
         os.environ.get("TELEGRAM_CHAT_ID", ""),
     )
     print(json.dumps({
-        "status":"ok","telegram_status":"sent",
-        "engine1_schema":context["schema_version"],
-        "engine2_schema":ranked["schema_version"],
-        "universe":ranked["universe_count"],"eligible":ranked["eligible_count"],
-        "selected":ranked["selected_count"],
-        "top_symbols":[x["symbol"] for x in ranked["selected_top_10"]],
-        "engine1_output":context_path,"engine2_output":trend_path,
-        "telegram_report":telegram_path,
-    },ensure_ascii=False))
+        "status": "ok", "telegram_status": "sent",
+        "engine1_schema": context["schema_version"],
+        "engine2_schema": ranked["schema_version"],
+        "engine3_schema": entry_result["schema_version"],
+        "universe": ranked["universe_count"], "eligible": ranked["eligible_count"],
+        "selected": ranked["selected_count"], "entry_ready": entry_result["setup_ready_count"],
+        "top_symbols": [x["symbol"] for x in ranked["selected_top_10"]],
+        "engine1_output": context_path, "engine2_output": trend_path,
+        "engine3_output": entry_path, "entry_report": entry_report_path,
+        "telegram_report": telegram_path,
+    }, ensure_ascii=False))
 
 
-if __name__=="__main__": main()
+if __name__ == "__main__":
+    main()

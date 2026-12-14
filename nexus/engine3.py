@@ -1,0 +1,185 @@
+"""NEXUS FUTURES Engine 3: closed-candle entry planning for Engine 2 candidates."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from .engine1 import _closed_candles, _ema, _atr
+from .market_data import KrakenPublicClient
+
+SCHEMA_VERSION = "nexus.engine3.entry-plan.v1"
+LEVERAGE = 25.0
+
+
+def _ema_series(values: list[float], period: int) -> list[float]:
+    if len(values) < period:
+        return []
+    alpha = 2.0 / (period + 1)
+    current = sum(values[:period]) / period
+    result = [current]
+    for value in values[period:]:
+        current = alpha * value + (1.0 - alpha) * current
+        result.append(current)
+    return result
+
+
+def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
+              now_ms: int) -> dict[str, Any]:
+    symbol = candidate.get("symbol", "unknown")
+    direction = candidate.get("direction")
+    side = "long" if direction == "bullish" else "short" if direction == "bearish" else None
+    result: dict[str, Any] = {
+        "symbol": symbol, "direction": direction, "side": side,
+        "status": "no_setup", "reason": "", "entry_basis": "last_closed_5m_candle",
+    }
+    if side is None:
+        result["reason"] = "Engine 2 did not provide a directional candidate."
+        return result
+
+    h1 = _closed_candles(raw_1h, 3600, now_ms)
+    m5 = _closed_candles(raw_5m, 300, now_ms)
+    result["closed_1h_candles"] = len(h1)
+    result["closed_5m_candles"] = len(m5)
+    if len(h1) < 55 or len(m5) < 60:
+        result["status"] = "insufficient_data"
+        result["reason"] = "Closed 1H/5M history is insufficient for a reliable entry plan."
+        return result
+
+    h1_close = [x["close"] for x in h1]
+    h1_e20, h1_e50 = _ema(h1_close, 20), _ema(h1_close, 50)
+    h1_momentum = (h1_close[-1] / h1_close[-7] - 1.0) if h1_close[-7] else 0.0
+    hourly_ok = (h1_e20 > h1_e50 and h1_momentum > 0) if side == "long" else (
+        h1_e20 < h1_e50 and h1_momentum < 0)
+    engine2_h4 = (candidate.get("hourly") or {}).get("four_hour_direction", "unknown")
+    h4_ok = engine2_h4 in (direction, "neutral", "unknown")
+    if not hourly_ok or not h4_ok:
+        result["status"] = "invalidated"
+        result["reason"] = "1H trend or inherited 4H context no longer supports the Engine 2 direction."
+        return result
+
+    closes = [x["close"] for x in m5]
+    opens = [x["open"] for x in m5]
+    highs = [x["high"] for x in m5]
+    lows = [x["low"] for x in m5]
+    volumes = [x.get("volume") for x in m5]
+    e20_series, e50_series = _ema_series(closes, 20), _ema_series(closes, 50)
+    if not e20_series or not e50_series:
+        result["status"] = "insufficient_data"
+        result["reason"] = "5M moving-average warm-up is incomplete."
+        return result
+    e20, e50 = e20_series[-1], e50_series[-1]
+    # The 20/50 streams share the same final candle but have different warm-up offsets.
+    e20_prev, e50_prev = e20_series[-2], e50_series[-2]
+    last_close, last_open = closes[-1], opens[-1]
+    previous_close = closes[-2]
+    atr = _atr(m5, 14)
+    if atr is None or atr <= 0:
+        result["status"] = "insufficient_data"
+        result["reason"] = "5M ATR is unavailable."
+        return result
+
+    prior_high = max(highs[-13:-1])
+    prior_low = min(lows[-13:-1])
+    breakout = last_close > prior_high if side == "long" else last_close < prior_low
+    if side == "long":
+        trend_5m = e20 > e50 and last_close > e20
+        reclaim = (lows[-1] <= e20 * 1.002 and last_close > e20
+                   and previous_close <= e20_prev and last_close > last_open)
+    else:
+        trend_5m = e20 < e50 and last_close < e20
+        reclaim = (highs[-1] >= e20 * 0.998 and last_close < e20
+                   and previous_close >= e20_prev and last_close < last_open)
+
+    recent_volumes = [v for v in volumes[-21:-1] if v is not None]
+    last_volume = volumes[-1]
+    volume_ratio = (last_volume / (sum(recent_volumes) / len(recent_volumes))
+                    if last_volume is not None and recent_volumes and sum(recent_volumes) > 0 else None)
+    volume_ok = volume_ratio is not None and volume_ratio >= 1.0
+    trigger = "breakout" if breakout else "pullback_reclaim" if reclaim else None
+    result.update({
+        "last_closed_5m_ms": m5[-1]["time"],
+        "entry_reference": last_close,
+        "ema20_5m": e20, "ema50_5m": e50, "atr14_5m": atr,
+        "volume_ratio_5m": volume_ratio,
+        "breakout_confirmed": breakout, "pullback_reclaim_confirmed": reclaim,
+    })
+    if not trend_5m or trigger is None or not volume_ok:
+        reasons = []
+        if not trend_5m:
+            reasons.append("5M EMA20/EMA50 trend alignment is not confirmed")
+        if trigger is None:
+            reasons.append("no 5M breakout or pullback-reclaim trigger")
+        if not volume_ok:
+            reasons.append("5M volume is unavailable or below its 20-bar average")
+        result["reason"] = "; ".join(reasons) + "."
+        return result
+
+    entry = last_close
+    swing = min(lows[-8:]) if side == "long" else max(highs[-8:])
+    stop = swing - 0.20 * atr if side == "long" else swing + 0.20 * atr
+    risk = entry - stop if side == "long" else stop - entry
+    if risk <= 0:
+        result["status"] = "invalidated"
+        result["reason"] = "Structural stop is on the wrong side of the entry."
+        return result
+
+    sign = 1.0 if side == "long" else -1.0
+    targets = {f"tp{i}": entry + sign * risk * multiple
+               for i, multiple in ((1, 1.0), (2, 2.0), (3, 3.0))}
+    risk_pct = risk / entry * 100.0
+    target_pct = {key: abs(value / entry - 1.0) * 100.0 for key, value in targets.items()}
+    result.update({
+        "status": "setup_ready", "reason": "1H direction remains valid; 5M trigger and volume confirmed.",
+        "trigger": trigger, "entry": entry, "stop_loss": stop, "risk_distance": risk,
+        "risk_pct_price": risk_pct, "targets": targets,
+        "risk_reward": {"tp1": "1:1", "tp2": "1:2", "tp3": "1:3"},
+        "leverage_assumption": LEVERAGE,
+        "estimated_margin_loss_pct_at_25x": risk_pct * LEVERAGE,
+        "estimated_margin_gain_pct_at_25x": {
+            key: value * LEVERAGE for key, value in target_pct.items()
+        },
+        "execution_note": "Reference prices use closed candles; live price, fees, slippage and funding can change execution results.",
+    })
+    if risk_pct * LEVERAGE >= 50:
+        result["risk_warning"] = "Stop distance implies at least 50% of notional margin at 25x, before fees and slippage."
+    return result
+
+
+class EntryTradePlanner:
+    def __init__(self, client: KrakenPublicClient | None = None):
+        self.client = client or KrakenPublicClient()
+
+    def run(self, ranked: dict[str, Any]) -> dict[str, Any]:
+        candidates = ranked.get("selected_top_10") or []
+        symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        raw_1h, fail_1h = self.client._many(symbols, "1h", 240)
+        raw_5m, fail_5m = self.client._many(symbols, "5m", 72)
+        plans = []
+        for candidate in candidates:
+            symbol = candidate.get("symbol", "unknown")
+            if symbol in fail_1h or symbol in fail_5m:
+                plans.append({
+                    "symbol": symbol, "direction": candidate.get("direction"),
+                    "status": "data_fetch_failed",
+                    "reason": "Kraken candle data could not be fetched; no trade plan generated.",
+                })
+                continue
+            plans.append(_plan_one(candidate, raw_1h.get(symbol, []), raw_5m.get(symbol, []), now_ms))
+        ready = [x for x in plans if x.get("status") == "setup_ready"]
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "engine": "entry_trade_planner",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "source_engine2_schema": ranked.get("schema_version"),
+            "candidate_count": len(candidates),
+            "setup_ready_count": len(ready),
+            "plans": plans,
+            "policy": {
+                "entry_timeframe": "5m", "trend_validation_timeframe": "1h",
+                "stop_method": "recent_8_bar_structure_with_0.2_ATR_buffer",
+                "targets": {"tp1": "1R", "tp2": "2R", "tp3": "3R"},
+                "leverage_assumption": LEVERAGE,
+                "no_setup_policy": "Never fabricate an entry; report waiting, invalidated or insufficient-data states.",
+            },
+        }

@@ -41,9 +41,9 @@ def send_report(text: str) -> None:
     chunks = []
     remaining = text
     while len(remaining) > 3800:
-        split = remaining.rfind("\\n\\n", 0, 3800)
+        split = remaining.rfind("\n\n", 0, 3800)
         if split < 1000:
-            split = remaining.rfind("\\n", 0, 3800)
+            split = remaining.rfind("\n", 0, 3800)
         if split < 1:
             split = 3800
         chunks.append(remaining[:split])
@@ -57,7 +57,7 @@ def send_report(text: str) -> None:
         telegram("sendMessage", payload)
 
 
-def latest_top10_report() -> str:
+def latest_report(filename: str, fallback: str) -> str:
     runs = github_get(f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs?status=success&per_page=30")
     for run in runs.get("workflow_runs", []):
         if run.get("head_branch") != "main":
@@ -75,10 +75,24 @@ def latest_top10_report() -> str:
         )
         response.raise_for_status()
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
-            candidates = [n for n in archive.namelist() if n.endswith("engine2_telegram_report.txt")]
+            candidates = [name for name in archive.namelist() if name.endswith(filename)]
             if candidates:
                 return archive.read(candidates[0]).decode("utf-8")
-    return "هنوز گزارش موفقی از موتورهای ۱ و ۲ در مخزن ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید."
+    return fallback
+
+
+def latest_top10_report() -> str:
+    return latest_report(
+        "engine2_telegram_report.txt",
+        "هنوز گزارش موفقی از موتورهای ۱ و ۲ در مخزن ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید.",
+    )
+
+
+def latest_entry_report() -> str:
+    return latest_report(
+        "engine3_entry_report.txt",
+        "هنوز گزارش موتور سوم در خروجی ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید.",
+    )
 
 
 def trigger_full_scan() -> None:
@@ -105,7 +119,7 @@ def handle_update(update: dict[str, Any]) -> bool:
         if chat_id == CHAT_ID and command in ("/start", "/menu"):
             telegram("sendMessage", {
                 "chat_id": CHAT_ID,
-                "text": "NEXUS FUTURES | کنترل اسکنر\\nیکی از فرمان‌های زیر را انتخاب کنید:",
+                "text": "NEXUS FUTURES | کنترل اسکنر\nیکی از فرمان‌های زیر را انتخاب کنید:",
                 "reply_markup": keyboard(),
             })
         return True
@@ -126,21 +140,16 @@ def handle_update(update: dict[str, Any]) -> bool:
     action = callback.get("data")
     telegram("answerCallbackQuery", {"callback_query_id": callback["id"], "text": "درخواست دریافت شد."})
     if action == "show_top10":
-        report = latest_top10_report()
-        send_report(report)
+        send_report(latest_top10_report())
     elif action == "full_scan":
         trigger_full_scan()
         telegram("sendMessage", {
             "chat_id": CHAT_ID,
-            "text": "🔄 درخواست اسکن کامل ثبت شد. موتورهای ۱ و ۲ بازار را تازه بررسی می‌کنند و پس از پایان، گزارش در همین گفتگو ارسال می‌شود.",
+            "text": "🔄 درخواست اسکن کامل ثبت شد. موتورهای ۱، ۲ و ۳ بازار را تازه بررسی می‌کنند و پس از پایان، گزارش‌ها در همین گفتگو در دسترس خواهند بود.",
             "reply_markup": keyboard(),
         })
     elif action == "entry_report":
-        telegram("sendMessage", {
-            "chat_id": CHAT_ID,
-            "text": "⏳ موتور ۳ (برنامه‌ریز ورود، حد ضرر و حد سود) هنوز پیاده‌سازی و فعال نشده است؛ بنابراین فعلاً گزارش نقطه ورود تولید نمی‌شود.",
-            "reply_markup": keyboard(),
-        })
+        send_report(latest_entry_report())
     else:
         telegram("sendMessage", {"chat_id": CHAT_ID, "text": "فرمان ناشناخته است.", "reply_markup": keyboard()})
     return True
@@ -164,12 +173,9 @@ def main() -> None:
     for item in pending:
         if handle_update(item):
             highest_handled = item["update_id"]
-    # Confirm the entire successfully handled batch once, preserving both update types.
     if highest_handled is not None:
         telegram("getUpdates", {
-            "offset": highest_handled + 1,
-            "timeout": 0,
-            "allowed_updates": allowed_updates,
+            "offset": highest_handled + 1, "timeout": 0, "allowed_updates": allowed_updates,
         })
 
 
