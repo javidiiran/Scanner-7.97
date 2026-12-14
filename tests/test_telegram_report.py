@@ -3,7 +3,8 @@ import unittest
 from unittest.mock import Mock, patch
 
 import requests
-from main import build_telegram_report, send_telegram_photo, telegram_keyboard
+from main import (build_engine1_report, build_entry_report, build_telegram_report,
+                  format_six_tf_line, send_telegram_photo, telegram_keyboard)
 
 
 class TelegramReportTests(unittest.TestCase):
@@ -32,6 +33,48 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("ER7", report)
         self.assertIn("دلایل:", report)
         self.assertIn("۱ساعته", report)
+
+    def test_six_timeframe_rating_is_only_six_dots_without_indicator_details(self):
+        analysis = {
+            "5m": {"status": "ok", "direction": "صعودی", "macd_direction": "صعودی", "macd_line": 1.2, "signal_line": 1.0, "rsi14": 61},
+            "15m": {"status": "ok", "direction": "نزولی", "macd_direction": "نزولی", "macd_line": -1.2, "signal_line": -1.0, "rsi14": 39},
+            "30m": {"status": "ok", "direction": "خنثی"},
+            "1h": {"status": "ok", "direction": "صعودی"},
+            "4h": {"status": "ok", "direction": "نزولی"},
+            "1d": {"status": "insufficient_data"},
+        }
+        self.assertEqual(format_six_tf_line(analysis), "🟢 🔴 ⚪ 🟢 🔴 ⚪")
+
+    def test_engine2_and_engine3_reports_show_dots_not_indicator_breakdown(self):
+        six_tf = {"PF_TESTUSD": {
+            tf: {"status": "ok", "direction": "صعودی", "macd_direction": "صعودی",
+                 "macd_line": 1.2, "signal_line": 1.0, "rsi14": 61}
+            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+        }}
+        ranked = {"universe_count": 1, "eligible_count": 1, "selected_top_10": [{
+            "rank": 1, "symbol": "PF_TESTUSD", "direction": "bullish",
+            "phase": "early_trend", "score": 80, "daily": {}, "hourly": {}, "evidence": []
+        }]}
+        engine2 = build_telegram_report(ranked, six_tf)
+        self.assertIn("تکنیکال ریت (5m، 15m، 30m، 1h، 4h، 1d): 🟢 🟢 🟢 🟢 🟢 🟢", engine2)
+        self.assertNotIn("MACD", engine2)
+        self.assertNotIn("RSI", engine2)
+        entry = build_entry_report({"candidate_count": 1, "plans": [{
+            "symbol": "PF_TESTUSD", "side": "long", "status": "waiting_confirmation",
+            "reason": "waiting"
+        }]}, six_tf)
+        self.assertIn("PF_TESTUSD | تکنیکال ریت: 🟢 🟢 🟢 🟢 🟢 🟢", entry)
+        self.assertNotIn("MACD", entry)
+        self.assertNotIn("RSI", entry)
+
+    def test_engine1_report_shows_market_assets_six_dots(self):
+        six_tf = {"PF_XBTUSD": {tf: {"status": "ok", "direction": "صعودی"} for tf in ("5m", "15m", "30m", "1h", "4h", "1d")},
+                  "PF_XAUTUSD": {tf: {"status": "ok", "direction": "نزولی"} for tf in ("5m", "15m", "30m", "1h", "4h", "1d")}}
+        report = build_engine1_report({"market": {}, "btc": {}, "leaders": []}, six_tf)
+        self.assertIn("BTC | تکنیکال ریت", report)
+        self.assertIn("طلا XAUT | تکنیکال ریت", report)
+        self.assertNotIn("MACD", report)
+        self.assertNotIn("RSI", report)
 
     def test_automatic_report_keyboard_includes_manual_archive_action(self):
         actions = [row[0]["callback_data"] for row in telegram_keyboard()["inline_keyboard"]]
