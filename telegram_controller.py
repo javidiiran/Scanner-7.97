@@ -190,7 +190,7 @@ def main() -> None:
     allowed_updates = ["callback_query", "message"]
     offset = 0
     deadline = time.monotonic() + POLL_WINDOW_SECONDS
-    print("Telegram long-poll listener started")
+    print("Telegram long-poll listener started; live button validation enabled", flush=True)
     # Keep a real long-poll listener alive for most of the five-minute schedule interval.
     # A zero-timeout one-shot poll exits before most users can click the Telegram menu.
     consecutive_errors = 0
