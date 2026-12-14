@@ -6,6 +6,7 @@ from nexus.engine1 import MarketIntelligenceEngine, write_report
 from nexus.engine2 import TrendIntelligenceEngine
 from nexus.engine3 import EntryTradePlanner
 from nexus.chart_reports import build_market_charts, closed_candles, macd_lines, rsi_series
+from nexus.signal_archive import build_recommendation_events, load_merge_and_persist
 
 PHASE_FA = {
     "leader_wave2_early": "شروع موج دوم پس از بازیابی از فرسودگی",
@@ -329,6 +330,15 @@ def main():
     entry_report_path = os.path.join(args.output_dir, "engine3_entry_report.txt")
     write_report(context, context_path)
     ranked = TrendIntelligenceEngine().run(context)
+    recommendation_events = build_recommendation_events(ranked, context)
+    signal_archive = load_merge_and_persist(
+        recommendation_events,
+        os.environ.get("GITHUB_TOKEN", ""),
+        os.environ.get("GITHUB_REPOSITORY", ""),
+    )
+    archive_output_path = os.path.join(args.output_dir, "signal_archive.json")
+    with open(archive_output_path, "w", encoding="utf-8") as f:
+        json.dump(signal_archive, f, ensure_ascii=False, indent=2)
     with open(trend_path, "w", encoding="utf-8") as f:
         json.dump(ranked, f, ensure_ascii=False, indent=2)
     entry_result = EntryTradePlanner().run(ranked)
@@ -383,7 +393,7 @@ def main():
         "engine1_output": context_path, "engine2_output": trend_path,
         "engine3_output": entry_path, "entry_report": entry_report_path,
         "chart_manifest": chart_manifest_path, "chart_count": len(chart_manifest),
-        "six_tf_analysis": six_tf_path,
+        "six_tf_analysis": six_tf_path, "signal_archive": archive_output_path,
         "telegram_report": telegram_path,
     }, ensure_ascii=False))
 
