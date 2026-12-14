@@ -1,5 +1,9 @@
+import tempfile
 import unittest
-from main import build_telegram_report, telegram_keyboard
+from unittest.mock import Mock, patch
+
+import requests
+from main import build_telegram_report, send_telegram_photo, telegram_keyboard
 
 
 class TelegramReportTests(unittest.TestCase):
@@ -32,6 +36,21 @@ class TelegramReportTests(unittest.TestCase):
     def test_automatic_report_keyboard_includes_manual_archive_action(self):
         actions = [row[0]["callback_data"] for row in telegram_keyboard()["inline_keyboard"]]
         self.assertIn("manual_report", actions)
+
+    @patch("main.time.sleep")
+    @patch("main.requests.post")
+    def test_send_photo_retries_transient_network_reset(self, post, sleep):
+        response = Mock()
+        response.status_code = 200
+        response.json.return_value = {"ok": True}
+        response.raise_for_status.return_value = None
+        post.side_effect = [requests.ConnectionError("temporary reset"), response]
+        with tempfile.NamedTemporaryFile() as image:
+            image.write(b"fake-png")
+            image.flush()
+            send_telegram_photo(image.name, "caption", "token", "123")
+        self.assertEqual(post.call_count, 2)
+        sleep.assert_called_once_with(1)
 
     def test_empty_selection_is_reported_without_filling_with_bad_assets(self):
         report = build_telegram_report({"universe_count": 80, "eligible_count": 0,
