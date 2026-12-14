@@ -1,5 +1,5 @@
 import unittest
-from nexus.engine3 import _plan_one
+from nexus.engine3 import LEVERAGE, _plan_one
 
 
 def candle(ts, value, volume=1000):
@@ -52,7 +52,10 @@ class EngineThreeTests(unittest.TestCase):
         self.assertEqual(result["trigger"], "healthy_pullback_continuation")
         self.assertLess(result["entry"], result["current_reference_price"])
         self.assertEqual(result["entry_basis"], "calculated_structural_pullback_limit")
-        self.assertLessEqual(result["recommended_leverage"], 10.0)
+        self.assertEqual(LEVERAGE, 10.0)
+        self.assertEqual(result["leverage_assumption"], 10.0)
+        self.assertEqual(result["recommended_leverage"], 10.0)
+        self.assertAlmostEqual(result["estimated_margin_loss_pct_at_10x"], result["risk_pct_price"] * 10.0)
         self.assertGreater(result["stop_loss"], 0)
         self.assertLess(result["stop_loss"], result["entry"])
         self.assertLess(result["targets"]["tp1"], result["targets"]["tp2"])
