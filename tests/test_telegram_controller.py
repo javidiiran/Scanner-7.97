@@ -33,15 +33,17 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual(tg.call_args.args[1]["reply_markup"], keyboard())
 
     @patch("telegram_controller.telegram")
-    @patch("telegram_controller.send_report")
-    @patch("telegram_controller.latest_top10_report", return_value="گزارش ده ارز")
-    def test_top10_button_sends_engine2_report(self, latest, send, tg):
+    @patch("telegram_controller.send_report_bundle")
+    def test_top10_button_sends_engine2_report_and_charts(self, bundle, tg):
         update = {"callback_query": {"id": "q-top", "data": "show_top10",
                   "message": {"chat": {"id": 123}}}}
         with patch("telegram_controller.CHAT_ID", "123"):
             self.assertTrue(handle_update(update))
-        latest.assert_called_once_with()
-        send.assert_called_once_with("گزارش ده ارز")
+        bundle.assert_called_once_with(
+            "engine2_telegram_report.txt",
+            "هنوز گزارش موفقی از موتور دوم ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید.",
+            "موتور دوم",
+        )
 
 
     @patch("telegram_controller.time.sleep")
@@ -71,16 +73,17 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("BTC", report)
 
     @patch("telegram_controller.telegram")
-    @patch("telegram_controller.latest_entry_report", return_value="گزارش آزمایشی موتور سوم")
-    def test_entry_report_button_sends_saved_engine3_report(self, latest, tg):
+    @patch("telegram_controller.send_report_bundle")
+    def test_entry_report_button_sends_saved_engine3_report_and_charts(self, bundle, tg):
         update = {"callback_query": {"id": "q2", "data": "entry_report",
                   "message": {"chat": {"id": 123}}}}
         with patch("telegram_controller.CHAT_ID", "123"):
             self.assertTrue(handle_update(update))
-        latest.assert_called_once_with()
-        sent = [call.args[1].get("text", "") for call in tg.call_args_list
-                if call.args[0] == "sendMessage"]
-        self.assertTrue(any("گزارش آزمایشی موتور سوم" in value for value in sent))
+        bundle.assert_called_once_with(
+            "engine3_entry_report.txt",
+            "هنوز گزارش موتور سوم در خروجی ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید.",
+            "موتور سوم",
+        )
 
     @patch("telegram_controller.telegram", side_effect=[
         [{"update_id": 10, "message": {"text": "/menu", "chat": {"id": 123}}}],
