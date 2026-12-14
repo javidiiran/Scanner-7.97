@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from telegram_controller import handle_update, keyboard
+from telegram_controller import handle_update, keyboard, main as poller_main
 
 
 class TelegramControllerTests(unittest.TestCase):
@@ -12,13 +12,15 @@ class TelegramControllerTests(unittest.TestCase):
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.trigger_full_scan")
-    def test_full_scan_callback_dispatches_scan(self, dispatch, tg):
+    def test_full_scan_callback_dispatches_scan_and_confirms_start(self, dispatch, tg):
         update = {"callback_query": {"id": "q1", "data": "full_scan",
                   "message": {"chat": {"id": 123}}}}
         with patch("telegram_controller.CHAT_ID", "123"):
             self.assertTrue(handle_update(update))
         dispatch.assert_called_once_with()
-        self.assertTrue(any(call.args[0] == "sendMessage" for call in tg.call_args_list))
+        sent = [call.args[1].get("text", "") for call in tg.call_args_list
+                if call.args[0] == "sendMessage"]
+        self.assertTrue(any("اسکن کامل شروع شد" in value for value in sent))
 
     @patch("telegram_controller.telegram")
     def test_start_command_sends_menu(self, tg):
@@ -39,7 +41,21 @@ class TelegramControllerTests(unittest.TestCase):
         latest.assert_called_once_with()
         sent = [call.args[1].get("text", "") for call in tg.call_args_list
                 if call.args[0] == "sendMessage"]
-        self.assertTrue(any("گزارش آزمایشی موتور سوم" in text for text in sent))
+        self.assertTrue(any("گزارش آزمایشی موتور سوم" in value for value in sent))
+
+    @patch("telegram_controller.telegram", side_effect=[
+        [{"update_id": 10, "message": {"text": "/menu", "chat": {"id": 123}}}],
+        [{"update_id": 11, "message": {"text": "/menu", "chat": {"id": 123}}}],
+        [],
+    ])
+    @patch("telegram_controller.handle_update", return_value=True)
+    def test_poller_drains_new_batches_without_discarding_updates(self, handle, tg):
+        with patch("telegram_controller.BOT_TOKEN", "token"), \
+             patch("telegram_controller.CHAT_ID", "123"), \
+             patch("telegram_controller.GITHUB_TOKEN", "gh"):
+            poller_main()
+        self.assertEqual(handle.call_count, 2)
+        self.assertEqual([call.args[1]["offset"] for call in tg.call_args_list], [0, 11, 12])
 
 
 if __name__ == "__main__":
