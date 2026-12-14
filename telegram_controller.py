@@ -203,7 +203,8 @@ def build_manual_recommendation_report(archive: dict[str, Any],
             time_text = moment.strftime("%Y-%m-%d %H:%M:%S")
         except (TypeError, ValueError):
             time_text = "زمان نامشخص"
-        lines.append(f"{index}. {square} {symbol} | جهت: {direction_fa} | {time_text} تهران")
+        signal_circle = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "⚪"
+        lines.append(f"{index}. {signal_circle} {symbol} | {square} | جهت: {direction_fa} | {time_text} تهران")
         lines.append(
             f"   قیمت پیشنهاد: {proposed_text} | قیمت فعلی: {current_text} | تغییر: {change_text}"
         )
