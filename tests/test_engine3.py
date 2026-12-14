@@ -25,9 +25,11 @@ class EngineThreeTests(unittest.TestCase):
         h1 = [candle(self.now - (100-i)*3600000, 100+i) for i in range(90)]
         m5 = [candle(self.now - (100-i)*300000, 100+i*0.01) for i in range(90)]
         result = _plan_one(self.candidate, h1, m5, self.now)
-        self.assertIn(result["status"], ("no_setup", "setup_ready"))
-        if result["status"] == "setup_ready":
-            self.assertEqual(result["risk_reward"], {"tp1": "1:1", "tp2": "1:2", "tp3": "1:3"})
+        self.assertIn(result["status"], ("waiting_confirmation", "setup_ready"))
+        self.assertIsNotNone(result.get("entry"))
+        self.assertIsNotNone(result.get("stop_loss"))
+        self.assertEqual(set(result.get("targets", {})), {"tp1", "tp2", "tp3"})
+        self.assertEqual(result["risk_reward"], {"tp1": "1:1", "tp2": "1:2", "tp3": "1:3"})
 
 
     def test_detects_healthy_midtrend_pullback_continuation(self):
@@ -71,6 +73,22 @@ class EngineThreeTests(unittest.TestCase):
         if result["status"] == "setup_ready":
             self.assertLess(result["limit_entry"], result["current_reference_price"])
             self.assertEqual(result["entry_basis"], "calculated_structural_pullback_limit")
+
+
+    def test_short_candidate_gets_limit_above_market_stop_above_swing_and_targets(self):
+        candidate = {
+            "symbol": "PF_TESTUSD", "direction": "bearish",
+            "hourly": {"four_hour_direction": "bearish"},
+        }
+        h1 = [candle(self.now - (100-i)*3600000, 200-i*0.5) for i in range(90)]
+        m5 = [candle(self.now - (100-i)*300000, 120-i*0.08, 1000) for i in range(90)]
+        result = _plan_one(candidate, h1, m5, self.now)
+        self.assertEqual(result["status"], "waiting_confirmation")
+        self.assertGreater(result["entry"], result["current_reference_price"])
+        self.assertGreater(result["stop_loss"], result["swing_reference"])
+        self.assertLess(result["targets"]["tp1"], result["entry"])
+        self.assertLess(result["targets"]["tp2"], result["targets"]["tp1"])
+        self.assertLess(result["targets"]["tp3"], result["targets"]["tp2"])
 
     def test_insufficient_data_is_reported(self):
         result = _plan_one(self.candidate, [], [], self.now)
