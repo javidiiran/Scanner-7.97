@@ -48,7 +48,7 @@ Three Telegram buttons are provided:
 
 Telegram buttons use the same GitHub Actions workflow as the market scanner; no Render service or separate hosting is required.
 
-- The five-minute scheduled run starts a Telegram long-poll listener for about 230 seconds.
+- The single five-minute schedule runs the three engines and starts a Telegram long-poll listener for about 230 seconds.
 - The listener receives `/start`, `/menu`, and all three button callbacks.
 - The listener uses the workflow's `GITHUB_TOKEN` to read the latest report artifact and dispatch a fresh full scan.
 - Pending Telegram updates are preserved between listener runs; the listener removes any stale webhook registration before polling.
