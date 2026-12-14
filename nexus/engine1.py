@@ -263,6 +263,7 @@ def _snapshot(symbol: str, c1: list[dict], c4: list[dict], btc_ret: list[float],
     closes = [x["close"] for x in c1]
     last = closes[-1] if closes else None
     vol_quote = _num(ticker.get("volumeQuote"))
+    last_price = next((_num(ticker.get(k)) for k in ("last", "lastPrice", "markPrice") if _num(ticker.get(k)) is not None), None)
     oi = _num(ticker.get("openInterest"))
     funding = _num(ticker.get("fundingRate"))
     daily_profile = _daily_trend_profile(c1d or [])
@@ -281,7 +282,7 @@ def _snapshot(symbol: str, c1: list[dict], c4: list[dict], btc_ret: list[float],
     base: dict[str, Any] = {
         "symbol": symbol, "data_status": "ok" if len(c1) >= 55 else
         ("candle_fetch_failed_or_empty" if not c1 else "insufficient_history"),
-        "last_closed_price": last, "last_closed_candle_ms": c1[-1]["time"] if c1 else None,
+        "last_closed_price": last, "last_price": last_price, "last_closed_candle_ms": c1[-1]["time"] if c1 else None,
         "closed_1h_candles": len(c1), "closed_4h_candles": len(c4),
         "timeframes": {}, "daily_trend": daily_profile, "relative_strength_vs_btc": {}, "derivatives": {
             "quote_volume_24h": vol_quote, "open_interest": oi, "funding_rate": funding,
