@@ -23,6 +23,43 @@ def _ema_series(values: list[float], period: int) -> list[float]:
     return result
 
 
+def _hourly_swing_levels(candles: list[dict], side: str, entry: float, atr: float) -> tuple[float | None, dict[str, float]]:
+    """Return a 1H structural stop and up to four forward swing targets."""
+    if len(candles) < 7 or atr <= 0:
+        return None, {}
+    highs = [float(x["high"]) for x in candles]
+    lows = [float(x["low"]) for x in candles]
+    pivot_highs, pivot_lows = [], []
+    for i in range(2, len(candles) - 2):
+        if highs[i] > max(highs[i-2:i]) and highs[i] >= max(highs[i+1:i+3]):
+            pivot_highs.append(highs[i])
+        if lows[i] < min(lows[i-2:i]) and lows[i] <= min(lows[i+1:i+3]):
+            pivot_lows.append(lows[i])
+    if side == "long":
+        floors = [x for x in pivot_lows[-72:] if x < entry]
+        floor = floors[-1] if floors else min(lows[-24:])
+        levels = sorted(x for x in pivot_highs if x > entry)
+        stop = floor - 0.25 * atr
+        targets = []
+        for level in levels:
+            if not targets or level - targets[-1] > 0.25 * atr:
+                targets.append(level)
+            else:
+                targets[-1] = min(targets[-1], level)
+    else:
+        ceilings = [x for x in pivot_highs[-72:] if x > entry]
+        ceiling = ceilings[-1] if ceilings else max(highs[-24:])
+        levels = sorted((x for x in pivot_lows if x < entry), reverse=True)
+        stop = ceiling + 0.25 * atr
+        targets = []
+        for level in levels:
+            if not targets or targets[-1] - level > 0.25 * atr:
+                targets.append(level)
+            else:
+                targets[-1] = max(targets[-1], level)
+    return stop, {f"tp{i}": value for i, value in enumerate(targets[:4], 1)}
+
+
 def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
               now_ms: int) -> dict[str, Any]:
     symbol = candidate.get("symbol", "unknown")
@@ -149,24 +186,32 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         entry = max(swing + 0.20 * atr, raw_entry)
         # Keep the proposed buy limit below market and above structural invalidation.
         entry = min(entry, last_close - 0.10 * atr)
-        stop = swing - 0.20 * atr
         entry_zone = {"low": max(swing, entry - 0.15 * atr), "high": entry + 0.10 * atr}
     else:
         swing = max(structure_highs)
         raw_entry = max(e20 + 0.15 * atr, last_close + 0.10 * atr)
         entry = min(swing - 0.20 * atr, raw_entry)
         entry = max(entry, last_close + 0.10 * atr)
-        stop = swing + 0.20 * atr
         entry_zone = {"low": entry - 0.10 * atr, "high": min(swing, entry + 0.15 * atr)}
-    risk = entry - stop if side == "long" else stop - entry
-    if risk <= 0 or (side == "long" and entry >= last_close) or (side == "short" and entry <= last_close):
+    if (side == "long" and entry >= last_close) or (side == "short" and entry <= last_close):
         result["status"] = "invalidated"
         result["reason"] = "Could not calculate a structurally valid limit entry below/above market."
         return result
-
-    sign = 1.0 if side == "long" else -1.0
-    targets = {f"tp{i}": entry + sign * risk * multiple
-               for i, multiple in ((1, 1.0), (2, 2.0), (3, 3.0))}
+    h1_atr = _atr(h1, 14)
+    if h1_atr is None or h1_atr <= 0:
+        result["status"] = "insufficient_data"
+        result["reason"] = "1H ATR is unavailable for structural stop and target levels."
+        return result
+    stop, targets = _hourly_swing_levels(h1, side, entry, h1_atr)
+    if stop is None:
+        result["status"] = "insufficient_data"
+        result["reason"] = "1H swing structure is unavailable for a protective stop."
+        return result
+    risk = entry - stop if side == "long" else stop - entry
+    if risk <= 0:
+        result["status"] = "invalidated"
+        result["reason"] = "The 1H structural stop is on the wrong side of the entry."
+        return result
     risk_pct = risk / entry * 100.0
     target_pct = {key: abs(value / entry - 1.0) * 100.0 for key, value in targets.items()}
     distance_from_swing = (entry - swing) if side == "long" else (swing - entry)
@@ -180,9 +225,11 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         "distance_entry_from_swing_atr": distance_from_swing / atr,
         "current_reference_price": last_close,
         "distance_to_entry_pct": abs(last_close / entry - 1.0) * 100.0,
-        "stop_loss": stop, "stop_reference": "below_recent_swing_low" if side == "long" else "above_recent_swing_high",
+        "stop_loss": stop, "stop_reference": "below_1h_structural_floor" if side == "long" else "above_1h_structural_ceiling",
+        "stop_structure_timeframe": "1h",
         "risk_distance": risk, "risk_pct_price": risk_pct, "targets": targets,
-        "risk_reward": {"tp1": "1:1", "tp2": "1:2", "tp3": "1:3"},
+        "target_method": "next_confirmed_1h_swing_resistances_for_long_or_supports_for_short_no_fixed_R_multiple",
+        "target_timeframe": "1h",
         "trigger": trigger, "volume_ratio_5m": volume_ratio,
         "five_minute_trend_confirmed": trend_5m,
         "five_minute_volume_confirmed": volume_ok,
@@ -281,12 +328,12 @@ class EntryTradePlanner:
             "policy": {
                 "entry_timeframe": "5m", "trend_validation_timeframe": "1h",
                 "entry_setups": ["breakout", "pullback_reclaim", "healthy_pullback_continuation", "calculated_pullback_limit"],
-                "planned_levels_policy": "Every candidate with valid 1H direction and sufficient 5M data receives a provisional structural limit entry, swing-based stop and 1R/2R/3R targets even before 5M trigger confirmation; status remains waiting_confirmation until trigger and volume align.",
+                "planned_levels_policy": "Every candidate with valid 1H direction and sufficient 5M/1H data receives a provisional structural limit entry, a stop beyond the confirmed 1H floor/ceiling, and up to four next 1H swing targets even before 5M trigger confirmation; status remains waiting_confirmation until trigger and volume align.",
                 "healthy_pullback_rule": "EMA20/EMA50 aligned; a recent closed candle tests the EMA20/EMA50 area without losing EMA50 structure; latest closed candle resumes in trend direction; volume ratio >= 0.80.",
                 "entry_method": "estimated_structural_pullback_limit_below_market_for_long_above_market_for_short",
-                "stop_method": "recent_12_closed_bar_swing_with_0.2_ATR_buffer",
+                "stop_method": "confirmed_1h_structural_floor_or_ceiling_with_0.25_ATR_buffer",
                 "recommended_leverage_policy": "fixed 10x; reject a plan if stop-distance exposure exceeds 30% of initial margin; warn above 20%; these are planning estimates, not liquidation guarantees",
-                "targets": {"tp1": "1R", "tp2": "2R", "tp3": "3R"},
+                "targets": "next confirmed 1H swing resistance/support levels, up to four displayed, with no fixed R-multiple or percentage target",
                 "leverage_assumption": LEVERAGE,
                 "no_setup_policy": "Never fabricate an entry; report waiting, invalidated or insufficient-data states.",
             },
