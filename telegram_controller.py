@@ -36,6 +36,27 @@ def github_get(path: str) -> dict[str, Any]:
     return response.json()
 
 
+def send_report(text: str) -> None:
+    """Send a complete report in Telegram-safe chunks, keeping the menu on the final part."""
+    chunks = []
+    remaining = text
+    while len(remaining) > 3800:
+        split = remaining.rfind("\\n\\n", 0, 3800)
+        if split < 1000:
+            split = remaining.rfind("\\n", 0, 3800)
+        if split < 1:
+            split = 3800
+        chunks.append(remaining[:split])
+        remaining = remaining[split:].lstrip()
+    if remaining:
+        chunks.append(remaining)
+    for index, chunk in enumerate(chunks):
+        payload = {"chat_id": CHAT_ID, "text": chunk, "disable_web_page_preview": True}
+        if index == len(chunks) - 1:
+            payload["reply_markup"] = keyboard()
+        telegram("sendMessage", payload)
+
+
 def latest_top10_report() -> str:
     runs = github_get(f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs?status=success&per_page=30")
     for run in runs.get("workflow_runs", []):
@@ -106,12 +127,7 @@ def handle_update(update: dict[str, Any]) -> bool:
     telegram("answerCallbackQuery", {"callback_query_id": callback["id"], "text": "درخواست دریافت شد."})
     if action == "show_top10":
         report = latest_top10_report()
-        telegram("sendMessage", {
-            "chat_id": CHAT_ID,
-            "text": report[:3900],
-            "disable_web_page_preview": True,
-            "reply_markup": keyboard(),
-        })
+        send_report(report)
     elif action == "full_scan":
         trigger_full_scan()
         telegram("sendMessage", {
@@ -141,14 +157,20 @@ def keyboard() -> dict[str, Any]:
 def main() -> None:
     if not BOT_TOKEN or not CHAT_ID or not GITHUB_TOKEN:
         raise RuntimeError("Missing TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, or GITHUB_TOKEN")
-    offset = 0
-    updates = telegram("getUpdates", {"offset": offset, "timeout": 0, "allowed_updates": ["callback_query", "message"]})
+    allowed_updates = ["callback_query", "message"]
+    updates = telegram("getUpdates", {"offset": 0, "timeout": 0, "allowed_updates": allowed_updates})
     pending = sorted(updates, key=lambda item: item["update_id"])
+    highest_handled = None
     for item in pending:
         if handle_update(item):
-            offset = item["update_id"] + 1
-            # Advancing the offset confirms all updates up to this point.
-            telegram("getUpdates", {"offset": offset, "timeout": 0, "allowed_updates": ["callback_query"]})
+            highest_handled = item["update_id"]
+    # Confirm the entire successfully handled batch once, preserving both update types.
+    if highest_handled is not None:
+        telegram("getUpdates", {
+            "offset": highest_handled + 1,
+            "timeout": 0,
+            "allowed_updates": allowed_updates,
+        })
 
 
 if __name__ == "__main__":
