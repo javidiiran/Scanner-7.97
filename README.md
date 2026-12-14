@@ -1,39 +1,26 @@
 # NEXUS FUTURES
 
-A clean, modular Kraken Futures market-intelligence system. The repository currently implements **Engine 1 only**; Engines 2–4 are intentionally not present yet.
+Kraken Futures market-intelligence system. Engine 1 is implemented; downstream engines consume its versioned JSON contract.
 
 ## Engine 1 — Market Intelligence
 
-Builds a context snapshot from closed 1h candles across active Kraken Futures perpetual contracts and closed 1h/4h BTC candles. It reports BTC regime, market breadth, cross-sectional dispersion, BTC-relative strength/correlation, and optional derivatives context (open interest/funding when returned by the public ticker endpoint).
+- Full active Kraken Futures perpetual universe; one asset record per listed active perpetual, including explicit missing/insufficient-data states.
+- Closed 1h and 4h candles for BTC and each contract.
+- Per timeframe: EMA20/50/200 (200 only when sufficient history exists), RSI14, MACD(12,26,9), DMI/ADX14, ATR14, Bollinger(20,2), volume ratio/OBV slope, momentum, swing structure and breakout state.
+- Per asset: BTC-relative 24h return, rolling return correlation, cross-timeframe relationship, funding/OI/quote-volume context when ticker fields are provided.
+- Market breadth, regime, return dispersion, relative performance, leaders and laggards.
+- Engine 2, 3 and 4 handoff instructions. Market context is never a hard directional veto.
 
-Engine 1 is **context, not a trade gate**. It does not emit BUY/SELL signals and does not place orders.
-
-## Run
+## Run locally
 
 ```bash
-python -m pip install -r requirements.txt
+pip install -r requirements.txt
+python -m unittest discover -s tests -v
 python main.py --output output/engine1_context.json
 ```
 
-Optional: `--max-assets N` limits the universe for a quick run. The default scans every active `PF_` perpetual returned by Kraken.
+No keys or order permissions are used. Public market data only. The workflow runs tests on push and can be manually dispatched to produce a JSON artifact; it is not a continuous 24/7 service.
 
-## Engine 1 output contract
+## Output
 
-JSON schema version: `nexus.engine1.context.v1`.
-
-Top-level fields:
-- `btc`: 1h and 4h direction, trend strength, momentum, ATR%, and recent structure.
-- `market`: regime, breadth, dispersion, and BTC-relative participation.
-- `assets`: per-contract direction, strength, 24h return, relative strength vs BTC, correlation, volume/OI/funding context.
-- `leaders` / `laggards`: strongest / weakest contracts by BTC-relative 24h return.
-- `data_quality`: universe size, successful candle fetches, missing data and closed-candle timestamp.
-
-Engine 2 should consume this JSON contract as its market context. BTC direction and breadth are explanatory modifiers, never unconditional rejection rules.
-
-## Data source
-
-Public Kraken Futures endpoints only. No API key, account access, or order execution is used. See Kraken's [Futures ticker API](https://docs-legacy.kraken.com/api/docs/futures-api/trading/get-tickers/) and [Futures charts API](https://docs.kraken.com/api/docs/futures-api/charts/candles).
-
-## Automation
-
-The single GitHub Actions workflow runs tests on pushes and can be manually dispatched to create a fresh market-context artifact. It is not a 24/7 process.
+Schema: `nexus.engine1.context.v2`. Full per-contract analysis is under `assets[symbol]`; overall regime is under `market`; downstream instructions and record counts are under `handoff`.

@@ -1,62 +1,57 @@
-"""Public Kraken Futures market-data client for NEXUS."""
+"""Kraken Futures public market data access."""
 from __future__ import annotations
-
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from typing import Any
 import requests
-
 
 REST_BASE = "https://futures.kraken.com/derivatives/api/v3"
 CHARTS_BASE = "https://futures.kraken.com/api/charts/v1"
 
 
 class KrakenPublicClient:
-    def __init__(self, timeout: int = 15, workers: int = 8, session: requests.Session | None = None):
-        self.timeout = timeout
-        self.workers = workers
+    def __init__(self, timeout: int = 18, workers: int = 8, session: requests.Session | None = None):
+        self.timeout, self.workers = timeout, workers
         self.session = session or requests.Session()
-        self.session.headers.update({"Accept": "application/json", "User-Agent": "NEXUS-FUTURES/1.0"})
+        self.session.headers.update({"Accept":"application/json","User-Agent":"NEXUS-FUTURES/2.0"})
 
-    def _get(self, url: str, params: dict | None = None) -> dict[str, Any]:
-        response = self.session.get(url, params=params, timeout=self.timeout)
+    def _get(self,url: str,params: dict | None=None)->dict[str,Any]:
+        response=self.session.get(url,params=params,timeout=self.timeout)
         response.raise_for_status()
-        payload = response.json()
-        if not isinstance(payload, dict):
+        payload=response.json()
+        if not isinstance(payload,dict):
             raise ValueError(f"Unexpected Kraken response from {url}")
-        if payload.get("result") == "error" or payload.get("error"):
-            raise RuntimeError(f"Kraken API error: {payload.get('error', payload)}")
+        if payload.get("result")=="error" or payload.get("error"):
+            raise RuntimeError(f"Kraken API error: {payload.get('error',payload)}")
         return payload
 
-    def get_perpetual_tickers(self) -> list[dict[str, Any]]:
-        payload = self._get(f"{REST_BASE}/tickers")
-        tickers = payload.get("tickers", [])
-        return [
-            item for item in tickers
-            if str(item.get("symbol", "")).upper().startswith("PF_")
-            and item.get("tag") == "perpetual"
-            and not item.get("suspended", False)
-        ]
+    def get_perpetual_tickers(self)->list[dict[str,Any]]:
+        payload=self._get(f"{REST_BASE}/tickers")
+        return [x for x in payload.get("tickers",[])
+                if str(x.get("symbol","")).upper().startswith("PF_")
+                and x.get("tag")=="perpetual" and not x.get("suspended",False)]
 
-    def get_candles(self, symbol: str, resolution: str, lookback_hours: int) -> list[dict[str, Any]]:
-        now = int(datetime.now(timezone.utc).timestamp())
-        start = now - lookback_hours * 3600
-        url = f"{CHARTS_BASE}/trade/{symbol}/{resolution}"
-        payload = self._get(url, params={"from": start, "to": now})
-        candles = payload.get("candles", [])
-        if not isinstance(candles, list):
+    def get_candles(self,symbol: str,resolution: str,lookback_hours: int)->list[dict[str,Any]]:
+        now=int(datetime.now(timezone.utc).timestamp())
+        payload=self._get(f"{CHARTS_BASE}/trade/{symbol}/{resolution}",
+                          {"from":now-lookback_hours*3600,"to":now})
+        candles=payload.get("candles",[])
+        if not isinstance(candles,list):
             raise ValueError(f"Malformed candles for {symbol} {resolution}")
         return candles
 
-    def get_many_1h(self, symbols: list[str], lookback_hours: int = 80) -> tuple[dict[str, list[dict]], list[str]]:
-        results: dict[str, list[dict]] = {}
-        failures: list[str] = []
+    def _many(self,symbols:list[str],resolution:str,lookback_hours:int)->tuple[dict[str,list[dict]],list[str]]:
+        result,failures={},[]
         with ThreadPoolExecutor(max_workers=self.workers) as pool:
-            futures = {pool.submit(self.get_candles, symbol, "1h", lookback_hours): symbol for symbol in symbols}
-            for future in as_completed(futures):
-                symbol = futures[future]
-                try:
-                    results[symbol] = future.result()
-                except Exception:
-                    failures.append(symbol)
-        return results, sorted(failures)
+            jobs={pool.submit(self.get_candles,s,resolution,lookback_hours):s for s in symbols}
+            for job in as_completed(jobs):
+                symbol=jobs[job]
+                try: result[symbol]=job.result()
+                except Exception: failures.append(symbol)
+        return result,sorted(failures)
+
+    def get_many_1h(self,symbols:list[str],lookback_hours:int=240):
+        return self._many(symbols,"1h",lookback_hours)
+
+    def get_many_4h(self,symbols:list[str],lookback_hours:int=1440):
+        return self._many(symbols,"4h",lookback_hours)
