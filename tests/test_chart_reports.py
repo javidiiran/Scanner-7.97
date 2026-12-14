@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from nexus.chart_reports import (
-    VISIBLE_BARS, closed_candles, macd_lines, render_asset_chart, rsi_series, sma_series,
+    INTERVAL_MS, VISIBLE_BARS, closed_candles, macd_lines, render_asset_chart, rsi_series, sma_series,
 )
 
 
@@ -50,6 +50,21 @@ class ChartReportTests(unittest.TestCase):
         result = closed_candles(rows, "1h", now_ms)
         self.assertLessEqual(len(result), 4)
         self.assertTrue(all(x["time"] + 3_600_000 <= now_ms for x in result))
+
+    def test_closed_candles_support_all_six_analysis_timeframes(self):
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        self.assertEqual(
+            set(INTERVAL_MS),
+            {"1m", "5m", "15m", "30m", "1h", "4h"},
+        )
+        for timeframe, interval in INTERVAL_MS.items():
+            rows = candles(3, interval, now_ms - 4 * interval)
+            result = closed_candles(rows, timeframe, now_ms)
+            self.assertEqual(len(result), 3, timeframe)
+            self.assertTrue(
+                all(x["time"] + interval <= now_ms for x in result),
+                timeframe,
+            )
 
     def test_chart_image_is_created_with_all_requested_panels(self):
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
