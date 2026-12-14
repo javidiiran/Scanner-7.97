@@ -163,7 +163,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         if item.get("daily_leader"):
             reasons.append("در گروه رهبران مثبت/منفی ۲۴ساعته بررسی ویژه شده است")
         lines.extend([
-            f"{item.get('rank', '-')}. {item.get('symbol', 'نامشخص')} | {direction} | امتیاز {item.get('score', 0):.1f}/100",
+            f"{item.get('rank', '-')}. {'🟢' if item.get('direction') == 'bullish' else '🔴' if item.get('direction') == 'bearish' else '⚪'} {item.get('symbol', 'نامشخص')} | {direction} | امتیاز {item.get('score', 0):.1f}/100",
             f"مرحله: {phase}",
             "MACD شش‌تایم‌فریم: " + format_six_tf_line((six_tf or {}).get(item.get("symbol", ""), {})),
             f"هفته: ADX {fmt(adx)} | ER7 {fmt(er7)} | ER14 {fmt(er14)} | ثبات جهت {fmt(consistency * 100 if consistency is not None else None, '%')} | بازده ۷روزه {fmt(ret7, '%')}",
