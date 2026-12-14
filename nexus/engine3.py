@@ -172,8 +172,13 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
                for i, multiple in ((1, 1.0), (2, 2.0), (3, 3.0))}
     risk_pct = risk / entry * 100.0
     target_pct = {key: abs(value / entry - 1.0) * 100.0 for key, value in targets.items()}
-    recommended_leverage = min(10.0, 20.0 / risk_pct) if risk_pct > 0 else 1.0
-    recommended_leverage = max(1.0, round(recommended_leverage, 2))
+    # Keep modeled stop-loss exposure at or below 20% of initial margin,
+    # leaving a 10 percentage-point buffer versus the user's 30% liquidation-risk ceiling.
+    # This is a conservative planning cap, not an exchange liquidation-price calculation.
+    stop_margin_budget_pct = 20.0
+    liquidation_risk_ceiling_pct = 30.0
+    leverage_by_stop = stop_margin_budget_pct / risk_pct if risk_pct > 0 else 1.0
+    recommended_leverage = max(1.0, round(min(10.0, leverage_by_stop), 2))
     entry_reached = (last_close <= entry_zone["high"] if side == "long"
                      else last_close >= entry_zone["low"])
     result.update({
@@ -190,6 +195,9 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         "leverage_assumption": LEVERAGE,
         "recommended_leverage": recommended_leverage,
         "recommended_leverage_cap": 10.0,
+        "stop_margin_budget_pct": stop_margin_budget_pct,
+        "liquidation_risk_ceiling_pct": liquidation_risk_ceiling_pct,
+        "leverage_formula": "min(10x, 20% / stop_distance_pct)",
         "margin_loss_pct_at_recommended_leverage": risk_pct * recommended_leverage,
         "estimated_margin_loss_pct_at_25x": risk_pct * LEVERAGE,
         "estimated_margin_gain_pct_at_25x": {
@@ -241,7 +249,7 @@ class EntryTradePlanner:
                 "healthy_pullback_rule": "EMA20/EMA50 aligned; a recent closed candle tests the EMA20/EMA50 area without losing EMA50 structure; latest closed candle resumes in trend direction; volume ratio >= 0.80.",
                 "entry_method": "estimated_structural_pullback_limit_below_market_for_long_above_market_for_short",
                 "stop_method": "recent_12_closed_bar_swing_with_0.2_ATR_buffer",
-                "recommended_leverage_policy": "min(10x, 20% margin-loss-budget / stop-distance-percent)",
+                "recommended_leverage_policy": "min(10x, 20% margin-loss-budget / stop-distance-percent); 30% is a hard planning ceiling, not a liquidation guarantee",
                 "targets": {"tp1": "1R", "tp2": "2R", "tp3": "3R"},
                 "leverage_assumption": LEVERAGE,
                 "no_setup_policy": "Never fabricate an entry; report waiting, invalidated or insufficient-data states.",
