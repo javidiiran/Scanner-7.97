@@ -57,7 +57,7 @@ class TelegramControllerTests(unittest.TestCase):
         with patch("telegram_controller.BOT_TOKEN", "token"), \
              patch("telegram_controller.CHAT_ID", "123"), \
              patch("telegram_controller.GITHUB_TOKEN", "gh"), \
-             patch("telegram_controller.time.monotonic", side_effect=[0, 0, 1, 231]):
+             patch("telegram_controller.time.monotonic", side_effect=[0, 0, 1, 291]):
             poller_main()
         self.assertEqual(tg.call_count, 4)
         self.assertEqual(tg.call_args_list[0].args[0], "deleteWebhook")
@@ -101,7 +101,7 @@ class TelegramControllerTests(unittest.TestCase):
         with patch("telegram_controller.BOT_TOKEN", "token"), \
              patch("telegram_controller.CHAT_ID", "123"), \
              patch("telegram_controller.GITHUB_TOKEN", "gh"), \
-             patch("telegram_controller.time.monotonic", side_effect=[0, 0, 1, 2, 231]):
+             patch("telegram_controller.time.monotonic", side_effect=[0, 0, 1, 2, 291]):
             poller_main()
         self.assertEqual(handle.call_count, 2)
         update_calls = [call for call in tg.call_args_list if call.args[0] == "getUpdates"]
