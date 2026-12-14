@@ -1,10 +1,12 @@
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 
 import requests
 from main import (build_engine1_report, build_entry_report, build_telegram_report,
-                  format_six_tf_line, send_telegram_photo, telegram_keyboard)
+                  format_six_tf_line, send_telegram_photo, telegram_keyboard,
+                  build_six_timeframe_analysis)
 
 
 class TelegramReportTests(unittest.TestCase):
@@ -46,6 +48,40 @@ class TelegramReportTests(unittest.TestCase):
             "1d": {"status": "insufficient_data"},
         }
         self.assertEqual(format_six_tf_line(analysis), "🟢 🔴 🟡 🟢 🔴 ⚪")
+
+    def test_partial_candle_history_is_retried_before_reporting(self):
+        class FakeClient:
+            def __init__(self):
+                self.calls = {}
+
+            def _many(self, symbols, timeframe):
+                count = self.calls.get(timeframe, 0) + 1
+                self.calls[timeframe] = count
+                interval = {"5m": 300_000, "15m": 900_000, "30m": 1_800_000,
+                            "1h": 3_600_000, "4h": 14_400_000, "1d": 86_400_000}[timeframe]
+                now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+                count_rows = 49 if count == 1 else 60
+                rows = [{
+                    "time": now_ms - (count_rows - i + 2) * interval,
+                    "open": 100 + i, "high": 102 + i, "low": 99 + i,
+                    "close": 101 + i, "volume": 1000,
+                } for i in range(count_rows)]
+                return {symbol: rows for symbol in symbols}, []
+
+            def get_many_5m(self, symbols, **kwargs): return self._many(symbols, "5m")
+            def get_many_15m(self, symbols, **kwargs): return self._many(symbols, "15m")
+            def get_many_30m(self, symbols, **kwargs): return self._many(symbols, "30m")
+            def get_many_1h(self, symbols, **kwargs): return self._many(symbols, "1h")
+            def get_many_4h(self, symbols, **kwargs): return self._many(symbols, "4h")
+            def get_many_1d(self, symbols, **kwargs): return self._many(symbols, "1d")
+
+        fake = FakeClient()
+        with patch("nexus.market_data.KrakenPublicClient", return_value=fake):
+            result = build_six_timeframe_analysis(["PF_TESTUSD"])
+        self.assertTrue(all(result["PF_TESTUSD"][tf]["status"] == "ok"
+                            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")))
+        self.assertTrue(all(fake.calls[tf] == 2
+                            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")))
 
     def test_neutral_is_yellow_and_missing_data_is_white(self):
         analysis = {
