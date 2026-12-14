@@ -185,24 +185,33 @@ def build_entry_report(result: dict[str, Any]) -> str:
     for index, plan in enumerate(plans, 1):
         direction = "خرید 🟢" if plan.get("side") == "long" else "فروش 🔴" if plan.get("side") == "short" else "بدون جهت"
         lines.append(f"{index}. {plan.get('symbol', 'نامشخص')} | {direction} | وضعیت: {plan.get('status', 'نامشخص')}")
-        if plan.get("status") == "setup_ready":
+        if plan.get("entry") is not None and plan.get("stop_loss") is not None and plan.get("targets"):
             targets = plan.get("targets") or {}
             margin = plan.get("estimated_margin_gain_pct_at_25x") or {}
+            planned = plan.get("plan_status") == "provisional_structural_plan"
             lines.extend([
-                f"قیمت فعلی مرجع: {plan.get('current_reference_price', plan['entry']):.8g}",
-                f"محدوده ورود Limit: {plan.get('entry_zone', {}).get('low', plan['entry']):.8g} تا {plan.get('entry_zone', {}).get('high', plan['entry']):.8g}",
-                f"قیمت ورود محاسبه‌شده: {plan['entry']:.8g} | وضعیت: {plan.get('entry_status', 'منتظر بررسی')}",
-                f"حد ضرر ساختاری: {plan['stop_loss']:.8g} | فاصله ریسک قیمت: {plan['risk_pct_price']:.2f}%",
-                f"TP1: {targets['tp1']:.8g} | TP2: {targets['tp2']:.8g} | TP3: {targets['tp3']:.8g}",
-                f"اهرم پیشنهادی: {plan.get('recommended_leverage', 10)}x | زیان مارجین تا SL: {plan.get('margin_loss_pct_at_recommended_leverage', 0):.1f}%",
-                f"بازده مارجین در اهرم پیشنهادی: TP1 {plan.get('estimated_margin_gain_pct_at_recommended_leverage', {}).get('tp1', 0):.1f}% | TP2 {plan.get('estimated_margin_gain_pct_at_recommended_leverage', {}).get('tp2', 0):.1f}% | TP3 {plan.get('estimated_margin_gain_pct_at_recommended_leverage', {}).get('tp3', 0):.1f}%",
-                f"مقایسه بازده در 25x: TP1 {margin['tp1']:.1f}% | TP2 {margin['tp2']:.1f}% | TP3 {margin['tp3']:.1f}%",
-                f"محرک 5M: {plan.get('trigger')} | نسبت ریسک/بازده: 1:1 / 1:2 / 1:3",
+                f"وضعیت برنامه: {'سطوح محاسبه شده؛ هنوز تأیید ورود صادر نشده' if planned else plan.get('plan_status', 'محاسبه شده')}",
+                f"قیمت مرجع آخرین کندل 5M: {plan.get('current_reference_price', 0):.8g}",
+                f"کف/سقف ساختاری 5M: {plan.get('swing_reference', 0):.8g} ({plan.get('swing_reference_type', 'ساختار اخیر')})",
+                f"ورود Limit بهینه: {plan['entry']:.8g} | محدوده: {plan.get('entry_zone', {}).get('low', plan['entry']):.8g} تا {plan.get('entry_zone', {}).get('high', plan['entry']):.8g}",
+                f"فاصله ورود از کف/سقف ساختاری: {plan.get('distance_entry_from_swing_pct', 0):.3f}% | فاصله قیمت فعلی تا ورود: {plan.get('distance_to_entry_pct', 0):.3f}%",
+                f"حد ضرر پشت ساختار: {plan['stop_loss']:.8g} ({plan.get('stop_reference', 'پشت کف/سقف')}) | فاصله SL: {plan.get('risk_pct_price', 0):.2f}%",
+                f"حد سودها: TP1 {targets.get('tp1', 0):.8g} | TP2 {targets.get('tp2', 0):.8g} | TP3 {targets.get('tp3', 0):.8g} | نسبت‌ها 1R/2R/3R",
             ])
+            if plan.get("recommended_leverage") is not None:
+                lines.append(f"اهرم پیشنهادی: {plan['recommended_leverage']}x | زیان مارجین تا SL: {plan.get('margin_loss_pct_at_recommended_leverage', 0):.1f}%")
+            if plan.get("estimated_margin_gain_pct_at_recommended_leverage"):
+                gains = plan["estimated_margin_gain_pct_at_recommended_leverage"]
+                lines.append(f"بازده مارجین در اهرم پیشنهادی: TP1 {gains.get('tp1', 0):.1f}% | TP2 {gains.get('tp2', 0):.1f}% | TP3 {gains.get('tp3', 0):.1f}%")
+            if margin:
+                lines.append(f"مقایسه بازده در 25x: TP1 {margin.get('tp1', 0):.1f}% | TP2 {margin.get('tp2', 0):.1f}% | TP3 {margin.get('tp3', 0):.1f}%")
+            lines.append(f"تأیید 5M: روند {'تأیید' if plan.get('five_minute_trend_confirmed') else 'تأیید نشده'} | حجم {'تأیید' if plan.get('five_minute_volume_confirmed') else 'تأیید نشده'} | محرک: {plan.get('trigger') or 'هنوز تشکیل نشده'}")
             if plan.get("risk_warning"):
                 lines.append("⚠️ " + plan["risk_warning"])
+            if planned:
+                lines.append("⏳ این سطوح برنامه‌ریزی اولیه‌اند؛ تا تأیید 5M و رسیدن قیمت به محدوده Limit، ورود قطعی نیست.")
         else:
-            lines.append("علت: " + plan.get("reason", "ستاپ معتبر تشکیل نشده است."))
+            lines.append("علت: " + plan.get("reason", "داده یا ساختار کافی برای محاسبه سطوح ورود وجود ندارد."))
         lines.append("")
     lines.append("این گزارش پیشنهاد اجرایی خودکار یا ارسال سفارش نیست؛ فقط برنامه تحلیلی است.")
     return "\n".join(lines)
@@ -284,17 +293,18 @@ def send_engine3_charts(manifest: dict[str, Any], entry_result: dict[str, Any], 
             raise RuntimeError(f"Chart image missing for Engine 3 asset {symbol}")
         status = plan.get("status", "نامشخص")
         caption = f"🎯 موتور سوم | {symbol} | وضعیت: {status}"
-        if status == "setup_ready":
+        if plan.get("entry") is not None and plan.get("stop_loss") is not None:
+            targets = plan.get("targets") or {}
             caption += (
-                f" | Entry: {plan.get('entry', 0):.8g}"
-                f" | SL: {plan.get('stop_loss', 0):.8g}"
-                f" | TP1: {plan.get('targets', {}).get('tp1', 0):.8g}"
-                f" | TP2: {plan.get('targets', {}).get('tp2', 0):.8g}"
-                f" | TP3: {plan.get('targets', {}).get('tp3', 0):.8g}"
-                f" | Leverage: {plan.get('recommended_leverage', 0)}x"
+                f" | Entry: {plan['entry']:.8g}"
+                f" | SL: {plan['stop_loss']:.8g}"
+                f" | TP1: {targets.get('tp1', 0):.8g}"
+                f" | TP2: {targets.get('tp2', 0):.8g}"
+                f" | TP3: {targets.get('tp3', 0):.8g}"
+                f" | Status: {status}"
             )
         else:
-            caption += f" | {plan.get('reason', 'ستاپ معتبر تشکیل نشده است.')}"
+            caption += f" | {plan.get('reason', 'داده کافی برای محاسبه سطوح وجود ندارد.')}"
         send_telegram_photo(path, caption, token, chat_id)
 
 
