@@ -188,7 +188,7 @@ def build_entry_report(result: dict[str, Any], six_tf: dict[str, dict[str, Any]]
         f"نامزد بررسی‌شده: {result.get('candidate_count', 0)} | سطوح ورود/SL/TP محاسبه‌شده: {result.get('planned_level_count', 0)} | ستاپ تأییدشده: {result.get('setup_ready_count', 0)} | منتظر تأیید 5M: {result.get('waiting_confirmation_count', 0)}",
         "قیمت‌ها بر پایه آخرین کندل بسته‌شده‌اند؛ پیش از اجرا باید قیمت زنده و اعتبار ساختار دوباره بررسی شود.",
         "اهرم پایه برنامه 10x است؛ اگر فاصله حد ضرر ریسک مارجین را از سقف 30٪ عبور دهد، ستاپ در 10x رد می‌شود.",
-        "خرید: ورود Limit نزدیک کف اصلاح، حد ضرر پشت کف؛ فروش: ورود Limit نزدیک سقف اصلاح، حد ضرر پشت سقف. حد سودها بر پایه 1R/2R/3R محاسبه می‌شوند.",
+        "خرید: حد ضرر زیر کف ساختاری 1H؛ فروش: حد ضرر بالای سقف ساختاری 1H. TPها از سقف‌ها/کف‌های پیش‌روی تأییدشده در 1H استخراج می‌شوند و ضریب ثابت ندارند.",
         "حتی بدون تأیید ستاپ 5M، در صورت کفایت داده و معتبر بودن جهت 1H، سطوح اولیه برای برنامه‌ریزی نمایش داده می‌شوند؛ وضعیت انتظار به معنی سیگنال قطعی نیست.",
         "",
     ]
@@ -200,18 +200,19 @@ def build_entry_report(result: dict[str, Any], six_tf: dict[str, dict[str, Any]]
         symbol = plan.get("symbol", "نامشخص")
         dots = format_six_tf_line((six_tf or {}).get(symbol, {}))
         lines.append(f"{index}. {symbol} | تکنیکال ریت: {dots} | {direction} | وضعیت: {plan.get('status', 'نامشخص')}")
-        if plan.get("entry") is not None and plan.get("stop_loss") is not None and plan.get("targets"):
+        if plan.get("entry") is not None and plan.get("stop_loss") is not None:
             targets = plan.get("targets") or {}
             margin = plan.get("estimated_margin_gain_pct_at_10x") or {}
             planned = plan.get("plan_status") == "provisional_structural_plan"
+            target_text = " | ".join(f"TP{i} {targets[f'tp{i}']:.8g}" for i in range(1, 5) if f"tp{i}" in targets)
             lines.extend([
                 f"وضعیت برنامه: {'سطوح محاسبه شده؛ هنوز تأیید ورود صادر نشده' if planned else plan.get('plan_status', 'محاسبه شده')}",
                 f"قیمت مرجع آخرین کندل 5M: {plan.get('current_reference_price', 0):.8g}",
                 f"کف/سقف ساختاری 5M: {plan.get('swing_reference', 0):.8g} ({plan.get('swing_reference_type', 'ساختار اخیر')})",
                 f"ورود Limit بهینه: {plan['entry']:.8g} | محدوده: {plan.get('entry_zone', {}).get('low', plan['entry']):.8g} تا {plan.get('entry_zone', {}).get('high', plan['entry']):.8g}",
                 f"فاصله ورود از کف/سقف ساختاری: {plan.get('distance_entry_from_swing_pct', 0):.3f}% | فاصله قیمت فعلی تا ورود: {plan.get('distance_to_entry_pct', 0):.3f}%",
-                f"حد ضرر پشت ساختار: {plan['stop_loss']:.8g} ({plan.get('stop_reference', 'پشت کف/سقف')}) | فاصله SL: {plan.get('risk_pct_price', 0):.2f}%",
-                f"حد سودها: TP1 {targets.get('tp1', 0):.8g} | TP2 {targets.get('tp2', 0):.8g} | TP3 {targets.get('tp3', 0):.8g} | نسبت‌ها 1R/2R/3R",
+                f"حد ضرر بر اساس کف/سقف 1H: {plan['stop_loss']:.8g} ({plan.get('stop_reference', 'ساختار 1H')}) | فاصله SL: {plan.get('risk_pct_price', 0):.2f}%",
+                f"حد سودهای ساختاری 1H: {target_text if target_text else 'مقاومت/حمایت تأییدشدهٔ پیش‌رو پیدا نشد؛ هدف عددی جعل نشد.'}",
             ])
             if plan.get("recommended_leverage") is not None:
                 lines.append(f"اهرم پیشنهادی: {plan['recommended_leverage']}x | زیان مارجین تا SL: {plan.get('margin_loss_pct_at_recommended_leverage', 0):.1f}%")
