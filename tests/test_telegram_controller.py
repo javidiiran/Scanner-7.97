@@ -80,6 +80,7 @@ class TelegramControllerTests(unittest.TestCase):
             poller_main()
         self.assertEqual(handle.call_count, 2)
         self.assertEqual([call.args[1]["offset"] for call in tg.call_args_list], [0, 11, 12])
+        self.assertEqual([call.args[1]["timeout"] for call in tg.call_args_list], [25, 25, 25])
 
 
 if __name__ == "__main__":
