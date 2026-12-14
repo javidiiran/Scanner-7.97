@@ -41,7 +41,7 @@ def build_recommendation_events(ranked: dict[str, Any], context: dict[str, Any])
         if not isinstance(price, (int, float)) or price <= 0:
             # A closed-candle price is not the exact proposal-time price; skip rather than fabricate it.
             continue
-        price_source = "live_ticker_at_recommendation"
+        price_source = asset.get("last_price_source") or "last"
         stamp = moment.isoformat()
         events.append({
             "event_id": f"{stamp}:{symbol}:{direction}",
