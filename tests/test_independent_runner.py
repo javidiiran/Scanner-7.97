@@ -118,8 +118,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "trigger": "pullback", "entry_confluence_score": 4,
             "entry_confluence_checks": {"macd": True, "sqzmom": True},
             "macd_confirmation": "momentum_rising", "sqzmom_confirmation": "histogram_rising",
-            "btc_final_check": {"allowed": True, "reason": "btc_daily_direction_and_phase_confirmed",
-                                "btc_daily_direction": "bullish", "btc_daily_stage": "middle"},
+            "btc_final_check": {"allowed": True, "reason": "btc_direction_confirmed",
+                                "btc_1h_direction": "bullish", "btc_1h_stage": "middle",
+                                "btc_4h_direction": "bullish"},
             "technical_rating": {"5m": "BULLISH", "15m": "NEUTRAL", "30m": "BEARISH",
                                  "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"},
             "btc_market": snapshot,
@@ -132,7 +133,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("بیت‌کوین", message)
         self.assertIn("طلا / XAUT", message)
         self.assertIn("ارز سیگنال", message)
-        self.assertIn("فیلتر نهایی BTC", message)
+        self.assertIn("فیلتر نهایی BTC 1H/4H", message)
+        self.assertIn("تأیید 4H: bullish", message)
         self.assertIn("SQZMOM", message)
 
     def _run_btc_final_gate(self, h1=None, h4=None, direction="bullish", stale_hours=(0.5, 2.0)):
