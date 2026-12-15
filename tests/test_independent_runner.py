@@ -147,6 +147,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                     ({"active_candidates": [candidate], "generated_at": "2026-12-15T12:00:00+00:00"}, "engine2-sha"),
                     ({"events": []}, "archive-sha"),
                     ({"resolved_candidates": {}}, "state-sha"),
+                    ({"btc": {}, "assets": {}}, "engine1-sha"),
                 ],
             ):
                 with patch("nexus.independent_runner.save_json", side_effect=lambda *args, **kwargs: None) as save_mock:
