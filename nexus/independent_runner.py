@@ -899,8 +899,9 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             candidate_windows.pop(cid, None)
             continue
         active_for_entry.append(candidate)
-    candidates = active_for_entry
-    removed_from_handoff = max(0, handoff_candidate_count - len(candidates))
+    # Keep the complete Engine 2 handoff for planning/reporting. The active
+    # subset controls only whether a candidate may emit a new automatic signal.
+    removed_from_handoff = max(0, handoff_candidate_count - len(active_for_entry))
     last_refill_request = parse_time(state.get("last_engine2_refill_request_at"))
     refill_allowed = (
         removed_from_handoff > 0
@@ -929,10 +930,16 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         save_json(ENGINE3_STATUS_PATH, {
             "schema_version": "nexus.engine3.status.v1",
             "checked_at": utc_now().isoformat(),
-            "candidate_count": 0, "signal_count": 0,
+            "source_engine2_generated_at": document.get("generated_at"),
+            "source_engine1_generated_at": document.get("source_engine1_generated_at"),
+            "btc_gate": btc_gate,
+            "market_context": document.get("market_context") or {},
+            "candidate_count": 0, "setup_ready_count": 0,
+            "waiting_confirmation_count": 0, "planned_level_count": 0,
+            "signal_count": 0,
             "pending_delivery_count": sum(1 for event in events if event.get("delivery_status") == "pending"),
-            "plans": [], "reason": "all_candidates_expired_or_resolved",
-        }, token, repository, "Publish NEXUS Engine 3 expired candidate status")
+            "plans": [], "reason": "no_active_engine2_candidates",
+        }, token, repository, "Publish empty NEXUS Engine 3 candidate status")
         return
 
     save_json(ENGINE3_STATE_PATH, {
@@ -959,6 +966,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         candidate_id = str(candidate.get("candidate_id") or "")
         if not candidate_id:
             continue
+        if candidate_id in resolved:
+            # Keep resolved candidates in the manual twenty-plan report, but
+            # never reopen their automatic signal lifecycle.
+            continue
         expires_at = candidate.get("expires_at")
         if expires_at is not None and float(expires_at) <= utc_now().timestamp():
             resolved[candidate_id] = {"symbol": symbol, "direction": candidate.get("direction"), "reason": "thirty_minute_entry_window_expired", "resolved_at": utc_now().isoformat()}
@@ -973,7 +984,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             }
             candidate_windows.pop(candidate_id, None)
             continue
-        if candidate_id in signalled_ids:
+        if candidate_id in resolved or candidate_id in signalled_ids:
             resolved[candidate_id] = {
                 "symbol": symbol, "direction": candidate.get("direction"),
                 "reason": "signal_already_archived", "resolved_at": utc_now().isoformat(),
@@ -1115,6 +1126,19 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 else None
             ),
         })
+        candidate_id = str(candidate.get("candidate_id") or "")
+        resolved_item = resolved.get(candidate_id) if candidate_id else None
+        if isinstance(resolved_item, dict):
+            resolution_reason = resolved_item.get("reason")
+            if resolution_reason == "signal_issued" or resolution_reason == "signal_already_archived":
+                published["status"] = "signal_issued"
+            elif "expired" in str(resolution_reason or ""):
+                published["status"] = "expired"
+            elif resolution_reason == "engine3_invalidated":
+                published["status"] = "invalidated"
+            else:
+                published["status"] = "resolved"
+            published["resolution_reason"] = resolution_reason
         published_plans.append(published)
     market_context = {
         "btc": (engine1_context.get("btc") or (document.get("market_context") or {}).get("btc") or {}),
