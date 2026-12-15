@@ -403,6 +403,52 @@ def _deliver_pending_signal_events(
     return delivered_count
 
 
+
+def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[str, Any]:
+    """Recheck fresh closed BTC 1H/4H candles immediately before a final signal."""
+    checked_at = utc_now().isoformat()
+    try:
+        now_ms = int(utc_now().timestamp() * 1000)
+        raw_1h = client.get_candles(BTC_SYMBOL, "1h", lookback_hours=240)
+        raw_4h = client.get_candles(BTC_SYMBOL, "4h", lookback_hours=1440)
+        closed_1h = _closed_candles(raw_1h, 3600, now_ms)
+        closed_4h = _closed_candles(raw_4h, 14400, now_ms)
+        if not closed_1h or not closed_4h:
+            return {"allowed": False, "reason": "btc_closed_candles_unavailable", "checked_at": checked_at}
+        if now_ms - closed_1h[-1]["time"] > 2 * 3600 * 1000:
+            return {"allowed": False, "reason": "btc_1h_data_stale", "checked_at": checked_at}
+        if now_ms - closed_4h[-1]["time"] > 8 * 3600 * 1000:
+            return {"allowed": False, "reason": "btc_4h_data_stale", "checked_at": checked_at}
+        regime = analyze_btc_market_regime(closed_1h, closed_4h)
+        frames = regime.get("timeframes") or {}
+        h1 = frames.get("1h") or {}
+        h4 = frames.get("4h") or {}
+        btc_1h = h1.get("direction", "unknown")
+        btc_4h = h4.get("direction", "unknown")
+        allowed = (
+            regime.get("status") == "ok"
+            and h1.get("status") == "ok"
+            and h4.get("status") == "ok"
+            and btc_1h == direction
+            and btc_4h == direction
+        )
+        return {
+            "allowed": allowed,
+            "reason": "btc_direction_confirmed" if allowed else "btc_direction_changed_or_unconfirmed",
+            "btc_1h_direction": btc_1h,
+            "btc_4h_direction": btc_4h,
+            "btc_1h_stage": h1.get("stage"),
+            "btc_1h_confidence": h1.get("confidence"),
+            "checked_at": checked_at,
+        }
+    except Exception as exc:
+        return {
+            "allowed": False,
+            "reason": f"btc_final_check_failed:{type(exc).__name__}",
+            "checked_at": checked_at,
+        }
+
+
 def run_engine3_cycle(token: str, repository: str) -> None:
     document, _ = load_json(ENGINE2_PATH, token, repository, default={})
     document = document if isinstance(document, dict) else {}
@@ -443,11 +489,18 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     prices = _load_ticker_prices(planner.client, symbols)
     candidate_by_symbol = {str(x.get("symbol")): x for x in candidates}
     new_events = []
+    btc_final_checks: dict[str, dict[str, Any]] = {}
     for plan in result.get("plans") or []:
         symbol = str(plan.get("symbol") or "")
         candidate = candidate_by_symbol.get(symbol) or {}
         candidate_id = str(candidate.get("candidate_id") or "")
         if not candidate_id:
+            continue
+        expires_at = candidate.get("expires_at")
+        if expires_at is not None and float(expires_at) <= utc_now().timestamp():
+            resolved[candidate_id] = {"symbol": symbol, "direction": candidate.get("direction"), "reason": "three_hour_entry_window_expired", "resolved_at": utc_now().isoformat()}
+            continue
+        if plan.get("direction") != candidate.get("direction"):
             continue
         if plan.get("status") == "invalidated":
             resolved[candidate_id] = {
@@ -463,6 +516,13 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             continue
         live_price = prices.get(symbol.upper())
         if not live_entry_confirmed(plan, live_price):
+            continue
+        direction = str(candidate.get("direction") or "")
+        if direction not in btc_final_checks:
+            btc_final_checks[direction] = _btc_final_signal_gate(planner.client, direction)
+        btc_check = btc_final_checks[direction]
+        if not btc_check.get("allowed"):
+            print(f"engine3: BTC final gate blocked {symbol}: {btc_check.get('reason')}", flush=True)
             continue
         signal_id = hashlib.sha256(candidate_id.encode()).hexdigest()[:24]
         event = {
@@ -485,6 +545,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "source_engine2_generated_at": document.get("generated_at"),
             "source_engine1_generated_at": document.get("source_engine1_generated_at"),
             "btc_gate": document.get("btc_gate") or {},
+            "btc_final_check": btc_check,
             "delivery_status": "pending",
         }
         new_events.append(event)
