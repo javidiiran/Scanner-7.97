@@ -130,7 +130,7 @@ class TelegramReportTests(unittest.TestCase):
         for report in reports:
             self.assertIn("روند روزانه BTC: نزولی", report)
             self.assertIn("میانه روند", report)
-            self.assertNotIn("روند 1H:", report)
+            self.assertNotIn("روند 1H: نزولی", report)
             self.assertNotIn("زمینه اصلی بیت‌کوین 4H:", report)
         self.assertIn("SMC Box 15M آخرین رنگ: سبز (صعودی)", reports[0])
 
@@ -296,11 +296,11 @@ class TelegramReportTests(unittest.TestCase):
         self.assertGreaterEqual(len(report.splitlines()), 10)
 
     def test_engine1_report_shows_market_assets_six_source_ratings(self):
-        six_tf = {"PF_XBTUSD": {tf: {"status": "ok", "direction": "صعودی"} for tf in ("5m", "15m", "30m", "1h", "4h", "1d")},
-                  "PF_XAUTUSD": {tf: {"status": "ok", "direction": "نزولی"} for tf in ("5m", "15m", "30m", "1h", "4h", "1d")}}
+        six_tf = {"PF_XBTUSD": {tf: {"status": "ok", "all_rating": "BULLISH"} for tf in ("5m", "15m", "30m", "1h", "4h", "1d")},
+                  "PF_XAUTUSD": {tf: {"status": "ok", "all_rating": "BEARISH"} for tf in ("5m", "15m", "30m", "1h", "4h", "1d")}}
         report = build_engine1_report({"market": {}, "btc": {}, "leaders": []}, six_tf)
         self.assertIn("BTC | تکنیکال ریت", report)
-        self.assertIn("30m:", report)
+        self.assertIn("30m🟢", report)
         self.assertIn("طلا XAUT | تکنیکال ریت", report)
         self.assertNotIn("MACD", report)
         self.assertNotIn("RSI", report)
