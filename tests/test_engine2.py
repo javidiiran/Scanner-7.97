@@ -136,7 +136,8 @@ class EngineTwoTests(unittest.TestCase):
         )
         self.assertFalse(result["btc_gate"]["active"])
         self.assertEqual(result["selected_top_10"], [])
-        self.assertIn("btc_4h_does_not_confirm_1h_direction", result["btc_gate"]["rejection_reasons"])
+        self.assertTrue(result["btc_gate"]["active"])
+        self.assertEqual(result["btc_gate"]["direction"], "bullish")
 
     def test_stale_btc_regime_data_closes_gate(self):
         ctx = context({"PF_BULLUSD": candidate()}, "bullish", "early")
