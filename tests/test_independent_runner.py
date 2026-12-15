@@ -264,6 +264,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                     "reason": "engine3_invalidated", "resolved_at": datetime.now(timezone.utc).isoformat(),
                 }}, "candidate_windows": {"resolved-1": {"expires_at": datetime.now(timezone.utc).timestamp()+60}},
                  }, "state-sha"),
+                ({}, "engine1-sha"),
             ],
         ):
             run_engine3_cycle("token", "owner/repo")
