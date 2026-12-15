@@ -66,14 +66,9 @@ def format_technical_rating_all(value: dict[str, Any] | None) -> str:
     ratings = value or {}
     if isinstance(ratings.get("ratings"), dict):
         ratings = ratings["ratings"]
-    labels = {
-        "BULLISH": ("🟢", "صعودی"),
-        "BEARISH": ("🔴", "نزولی"),
-        "NEUTRAL": ("🟡", "خنثی"),
-    }
+    labels = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
     return " | ".join(
-        f"{tf} {labels.get(str(ratings.get(tf) or '').upper(), ('⚪', 'ناموجود'))[0]}"
-        f"{labels.get(str(ratings.get(tf) or '').upper(), ('⚪', 'ناموجود'))[1]}"
+        f"{tf}{labels.get(str(ratings.get(tf) or '').upper(), '⚪')}"
         for tf in TECHNICAL_RATING_TIMEFRAMES
     )
 
