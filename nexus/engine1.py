@@ -452,8 +452,21 @@ class MarketIntelligenceEngine:
             BTC_SYMBOL, btc1, btc4, btc_ret, btc_mom,
             ticker_map.get(BTC_SYMBOL, {}), btc1d,
         )
+        # Independent BTC regime analysis is report-only during its validation phase.
+        # Keep the existing BTC direction/score fields untouched because Engine 2
+        # currently consumes them for its established market-regime logic.
+        from .btc_regime import analyze_btc_market_regime
+        btc_regime = analyze_btc_market_regime(btc1, btc4)
+        btc_state["regime_analysis"] = btc_regime
         btc_1h = btc_state["timeframes"].get("1h", {})
         btc_1h.update(_btc_1h_lifecycle_stage(btc_1h, btc_state.get("last_closed_price")))
+        regime_1h = (btc_regime.get("timeframes") or {}).get("1h") or {}
+        if regime_1h.get("status") == "ok":
+            # Lifecycle metadata is upgraded, but legacy direction/score remain unchanged.
+            btc_1h["trend_lifecycle_stage"] = regime_1h.get("stage")
+            btc_1h["trend_lifecycle_stage_fa"] = regime_1h.get("stage_fa")
+            btc_1h["trend_confidence"] = regime_1h.get("confidence")
+            btc_1h["trend_strength_fa"] = regime_1h.get("trend_strength_fa")
         btc_state["smc_15m_latest_box"] = {"status": "unavailable", "side": None, "color_fa": "نامشخص"}
         if hasattr(self.client, "get_many_15m"):
             try:
