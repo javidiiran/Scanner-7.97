@@ -82,7 +82,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("روند 1H BTC: صعودی", report)
         self.assertIn("تأیید 4H BTC: صعودی", report)
         self.assertIn("طلا (XAUT)", report)
-        self.assertIn("🟢 PF_BUYUSD | امتیاز", report)
+        self.assertIn("🟢 PF_BUYUSD | رتبه 1 | امتیاز", report)
         self.assertNotIn("PF_SELLUSD", report)
         self.assertIn("🟢🟢🟢🟢🟢🟢", report)
         self.assertIn("Technical Rating ALL", report)
