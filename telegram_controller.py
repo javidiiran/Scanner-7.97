@@ -75,17 +75,24 @@ def format_technical_rating_detail(value: dict[str, Any] | None) -> str:
 
 
 def format_technical_rating_all(value: dict[str, Any] | None, direction: str | None = None) -> str:
-    """Six dots encode the raw Technical Rating ALL direction, independent of trade side."""
+    """Six dots encode Technical Rating ALL alignment against the asset's permitted signal direction."""
     ratings = value or {}
     if isinstance(ratings.get("ratings"), dict):
         ratings = ratings["ratings"]
-    # Colors represent the actual TradingView Recommend.All direction.
-    # BULLISH/BUY is always green and BEARISH/SELL is always red.
-    labels = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
-    return "".join(
-        labels.get(str(ratings.get(timeframe) or "").upper(), "⚪")
-        for timeframe in TECHNICAL_RATING_TIMEFRAMES
-    )
+    expected = "BULLISH" if direction == "bullish" else "BEARISH" if direction == "bearish" else None
+    opposite = "BEARISH" if expected == "BULLISH" else "BULLISH" if expected == "BEARISH" else None
+    output = []
+    for timeframe in TECHNICAL_RATING_TIMEFRAMES:
+        rating = str(ratings.get(timeframe) or "").upper()
+        if rating == "NEUTRAL":
+            output.append("🟡")
+        elif expected and rating == expected:
+            output.append("🟢")
+        elif opposite and rating == opposite:
+            output.append("🔴")
+        else:
+            output.append("⚪")
+    return "".join(output)
 
 
 def send_report(text: str) -> None:
