@@ -296,23 +296,43 @@ def build_entry_report(
             lines.extend(["", "📋 سایر ارزهای منتخب موتور دوم | وضعیت و جزئیات کامل"])
 
         symbol = plan.get("symbol", "نامشخص")
-        lines.append(format_asset_summary(plan, six_tf) + f" | وضعیت ستاپ: {plan.get('status', 'نامشخص')}")
+        status = str(plan.get("status") or "unknown")
+        status_fa = {
+            "setup_ready": "آماده ورود",
+            "waiting_confirmation": "در انتظار تأیید",
+            "insufficient_data": "داده ناکافی",
+            "invalidated": "شرایط فعلی نامعتبر",
+            "expired": "منقضی",
+            "signal_issued": "سیگنال قبلاً صادر شده",
+            "no_setup": "ستاپ تشکیل نشده",
+        }.get(status, "در حال پایش")
+        lines.append(format_asset_summary(plan, six_tf) + f" | وضعیت ستاپ: {status_fa}")
         if plan.get("entry") is not None and plan.get("stop_loss") is not None:
             live_distance = plan.get("distance_live_to_entry_pct")
             live_distance_text = f"{live_distance:.3f}%" if isinstance(live_distance, (int, float)) else "ناموجود"
             targets = plan.get("targets") or {}
             margin = plan.get("estimated_margin_gain_pct_at_10x") or {}
-            planned = plan.get("plan_status") == "provisional_structural_plan"
+            plan_status = str(plan.get("plan_status") or "calculated")
+            planned = plan_status == "provisional_structural_plan"
+            plan_status_fa = {
+                "provisional_structural_plan": "برنامه اولیه؛ منتظر تأیید ورود",
+                "calculated": "سطوح محاسبه شده",
+                "setup_ready": "آماده ورود",
+                "waiting_confirmation": "در انتظار تأیید",
+                "insufficient_data": "داده ناکافی",
+                "invalidated": "نامعتبر",
+                "expired": "منقضی",
+            }.get(plan_status, "سطوح محاسبه شده")
             target_text = " | ".join(f"TP{i} {targets[f'tp{i}']:.8g}" for i in range(1, 5) if f"tp{i}" in targets)
             lines.extend([
-                f"وضعیت برنامه: {'سطوح محاسبه شده؛ هنوز تأیید ورود صادر نشده' if planned else plan.get('plan_status', 'محاسبه شده')}",
+                f"وضعیت برنامه: {plan_status_fa}",
                 f"قیمت مرجع آخرین کندل 5M: {plan.get('current_reference_price', 0):.8g}",
                 f"قیمت زنده فعلی: {plan.get('live_price') if plan.get('live_price') is not None else 'ناموجود'} | فاصله قیمت زنده تا ورود: {live_distance_text} | داخل محدوده ورود: {'بله' if plan.get('live_price_inside_entry_zone') else 'خیر/نامشخص'}",
-                f"کف/سقف ۵دقیقه‌ای محاسبه‌شده: کف {plan.get('swing_low_5m', plan.get('swing_reference', 0)):.8g} | سقف {plan.get('swing_high_5m', plan.get('swing_reference', 0)):.8g} | سطح مرجع ورود: {plan.get('swing_reference', 0):.8g} ({plan.get('swing_reference_type', 'ساختار اخیر')})",
+                f"کف/سقف ۵دقیقه‌ای محاسبه‌شده: کف {plan.get('swing_low_5m', plan.get('swing_reference', 0)):.8g} | سقف {plan.get('swing_high_5m', plan.get('swing_reference', 0)):.8g} | سطح مرجع ورود: {plan.get('swing_reference', 0):.8g}",
                 f"کف/سقف ساختاری ۱ساعته: کف {plan.get('hourly_structural_floor_1h', 0):.8g} | سقف {plan.get('hourly_structural_ceiling_1h', 0):.8g}",
                 f"ورود Limit بهینه: {plan['entry']:.8g} | محدوده: {plan.get('entry_zone', {}).get('low', plan['entry']):.8g} تا {plan.get('entry_zone', {}).get('high', plan['entry']):.8g}",
                 f"فاصله ورود از کف/سقف ساختاری: {plan.get('distance_entry_from_swing_pct', 0):.3f}% | فاصله قیمت مرجع 5M تا ورود: {plan.get('distance_to_entry_pct', 0):.3f}%",
-                f"حد ضرر بر اساس کف/سقف 1H: {plan['stop_loss']:.8g} ({plan.get('stop_reference', 'ساختار 1H')}) | فاصله SL: {plan.get('risk_pct_price', 0):.2f}%",
+                f"حد ضرر بر اساس کف/سقف 1H: {plan['stop_loss']:.8g} (ساختار 1H) | فاصله SL: {plan.get('risk_pct_price', 0):.2f}%",
                 f"حد سودهای ساختاری 1H: {target_text if target_text else 'مقاومت/حمایت تأییدشدهٔ پیش‌رو پیدا نشد؛ هدف عددی جعل نشد.'}",
                 f"فاصله ساختاری اهداف از ورود: {' | '.join(f'{key.upper()} {value:.2f}%' for key, value in (plan.get('target_distances_pct') or {}).items()) or 'ناموجود؛ بدون ضریب ثابت'}",
             ])
@@ -329,7 +349,15 @@ def build_entry_report(
             if planned:
                 lines.append("⏳ این سطوح برنامه‌ریزی اولیه‌اند؛ تا تأیید 5M و رسیدن قیمت به محدوده Limit، ورود قطعی نیست.")
         else:
-            lines.append("علت: " + plan.get("reason", "داده یا ساختار کافی برای محاسبه سطوح ورود وجود ندارد."))
+            reason_fa = {
+                "insufficient_data": "دادهٔ کافی برای محاسبهٔ معتبر سطوح ورود موجود نیست.",
+                "invalidated": "شرایط فعلی با جهت نامزد هم‌سو نیست.",
+                "expired": "مهلت پایش ورود پایان یافته است.",
+                "waiting_confirmation": "در انتظار تکمیل شرایط تأیید ورود.",
+                "no_setup": "هنوز ستاپ معتبر ورود تشکیل نشده است.",
+                "signal_issued": "برای این نامزد قبلاً سیگنال صادر شده است.",
+            }.get(status, "نامزد همچنان پایش می‌شود؛ شرایط ورود کامل نشده است.")
+            lines.append("وضعیت: " + reason_fa)
         lines.append("")
     lines.append("این گزارش پیشنهاد اجرایی خودکار یا ارسال سفارش نیست؛ فقط برنامه تحلیلی است.")
     return "\n".join(lines)
