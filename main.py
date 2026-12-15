@@ -12,9 +12,6 @@ from nexus.latest_results import save_latest_results
 from nexus.asset_history import build_asset_snapshot, load_merge_and_persist as persist_asset_snapshot, selected_list_age_minutes
 from nexus.cycle_state import load_cycle_state, save_cycle_state, previous_active_assets
 
-HIGH_SCORE_ALERT_THRESHOLD = 80.0
-
-
 PHASE_FA = {
     "leader_wave2_early": "شروع موج دوم پس از بازیابی از فرسودگی",
     "emerging_trend": "شروع روند تازه",
@@ -278,7 +275,7 @@ def build_market_state_change_report(
 
 def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None, market_context: dict[str, Any] | None = None, previous_scan_at: str | None = None) -> str:
     """Create a concise Persian Telegram report with evidence for every selected asset."""
-    selected = ranked.get("selected_top_20") or ranked.get("selected_top_10") or []
+    selected = ranked.get("selected_top_20") or []
     market = (market_context or {}).get("market") or {}
     btc = (market_context or {}).get("btc") or {}
     btc_tf = btc.get("timeframes") or {}
