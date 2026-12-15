@@ -30,7 +30,9 @@ class ReportingRegressionTests(unittest.TestCase):
                 "bearish_count": 20, "bearish_pct": 20.0,
                 "neutral_count": 15,
             },
-            "btc": {"timeframes": {
+            "btc": {"daily_trend": {
+                "status": "ok", "direction": "bullish", "trend_stage": "persistent",
+            }, "timeframes": {
                 "1h": {"direction": "bullish", "trend_score": 72},
                 "4h": {"direction": "bullish", "trend_score": 68},
             }},
@@ -40,7 +42,7 @@ class ReportingRegressionTests(unittest.TestCase):
         self.assertIn("شاخص خالص پهنای بازار", report)
         self.assertIn("+45.0", report)
         self.assertIn("65.0%", report)
-        self.assertIn("قدرت 72", report)
+        self.assertIn("روند روزانه BTC: صعودی | مرحله: میانه روند", report)
 
 
 if __name__ == "__main__":
