@@ -8,6 +8,7 @@ on:
       - "data/signal_archive.json"
       - "data/selected_assets_hourly.json"
       - "data/latest_scan_results.json"
+      - "data/latest_cycles/**"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
