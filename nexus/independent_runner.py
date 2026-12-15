@@ -381,17 +381,29 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             kept["last_selected_at"] = now.isoformat()
             kept["expires_at"] = now.timestamp() + CANDIDATE_TTL_SECONDS
         else:
+            stored_deadline = (window or {}).get("expires_at") or old.get("expires_at")
+            effective_deadline = float(stored_deadline) if stored_deadline is not None else None
             if last_selected is not None:
                 legacy_deadline = last_selected.timestamp() + CANDIDATE_TTL_SECONDS
-                stored_deadline = (window or {}).get("expires_at") or old.get("expires_at")
-                kept["expires_at"] = min(float(stored_deadline), legacy_deadline) if stored_deadline is not None else legacy_deadline
-            expires_at = kept.get("expires_at")
-            if expires_at is not None and float(expires_at) <= now.timestamp():
-                blocked[key] = {
-                    "candidate_id": cid, "expired_at": now.isoformat(),
-                    "reason": "thirty_minute_since_last_engine2_selection_expired",
-                }
-                continue
+                effective_deadline = min(effective_deadline, legacy_deadline) if effective_deadline is not None else legacy_deadline
+            # A candidate that is still present in this fresh Engine 2 output's
+            # active list keeps its entry search alive, including while BTC's
+            # gate is closed and the candidate is retained. Never revive a
+            # candidate whose previously confirmed window has already expired.
+            if fresh and (effective_deadline is None or effective_deadline > now.timestamp()):
+                last_selected = now
+                kept["last_selected_at"] = now.isoformat()
+                kept["expires_at"] = now.timestamp() + CANDIDATE_TTL_SECONDS
+            else:
+                if effective_deadline is not None:
+                    kept["expires_at"] = effective_deadline
+                expires_at = kept.get("expires_at")
+                if expires_at is not None and float(expires_at) <= now.timestamp():
+                    blocked[key] = {
+                        "candidate_id": cid, "expired_at": now.isoformat(),
+                        "reason": "thirty_minute_since_last_engine2_selection_expired",
+                    }
+                    continue
         if first_seen is not None:
             kept["first_seen_at"] = first_seen.isoformat()
         kept["retained"] = True
@@ -435,7 +447,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
         "raw_eligible_count": raw_result.get("eligible_count", 0),
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "BTC 1H bullish/bearish early or middle phase, confidence >=65, and same-direction BTC 4H confirmation open the scan gate. Engine 2 chooses only assets at the beginning of their own aligned trend and hands them to Engine 3. Engine 3 continuously searches for entry while a candidate remains on Engine 2's active list. Each fresh Engine 2 output that still selects the candidate renews its 30-minute entry-search window; after removal from Engine 2, the last confirmed window may run out.",
+        "policy": "BTC 1H bullish/bearish early or middle phase, confidence >=65, and same-direction BTC 4H confirmation open the scan gate. Engine 2 chooses only assets at the beginning of their own aligned trend and hands them to Engine 3. Engine 3 continuously searches for entry while a candidate remains on Engine 2's active list. Each fresh Engine 2 output that continues to include the candidate renews its 30-minute entry-search window; after removal from Engine 2, the last confirmed window may run out.",
     }
     old_hash = previous.get("candidate_set_hash")
     changed = document["candidate_set_hash"] != old_hash
