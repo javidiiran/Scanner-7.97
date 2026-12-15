@@ -39,12 +39,51 @@ class EngineSupervisorTests(unittest.TestCase):
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
-    def test_dispatches_when_no_current_or_active_runner_exists(self, get, post):
-        get.return_value = response({"workflow_runs": []})
+    def test_engine2_dispatches_only_after_successful_engine1_cycle(self, get, post):
+        completed = datetime.now(timezone.utc).isoformat()
+        get.side_effect = [
+            response({"workflow_runs": []}),
+            response({"workflow_runs": [{
+                "id": 31, "run_number": 31, "head_branch": "main",
+                "head_sha": "current-sha", "status": "completed",
+                "conclusion": "success", "completed_at": completed,
+            }]}),
+        ]
         post.return_value = response(status=204)
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine2.yml", "current-sha")
         self.assertIn("dispatched current main current-", result)
         self.assertIn("/actions/workflows/nexus-engine2.yml/dispatches", post.call_args.args[0])
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
+    def test_engine2_waits_while_engine1_is_still_running(self, get, post):
+        get.side_effect = [
+            response({"workflow_runs": []}),
+            response({"workflow_runs": [{
+                "id": 32, "run_number": 32, "head_branch": "main",
+                "head_sha": "current-sha", "status": "in_progress",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }]}),
+        ]
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine2.yml", "current-sha")
+        self.assertIn("waiting for current Engine 1 cycle #32", result)
+        post.assert_not_called()
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
+    def test_engine2_waits_after_unsuccessful_engine1_cycle(self, get, post):
+        completed = datetime.now(timezone.utc).isoformat()
+        get.side_effect = [
+            response({"workflow_runs": []}),
+            response({"workflow_runs": [{
+                "id": 33, "run_number": 33, "head_branch": "main",
+                "head_sha": "current-sha", "status": "completed",
+                "conclusion": "failure", "completed_at": completed,
+            }]}),
+        ]
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine2.yml", "current-sha")
+        self.assertIn("latest Engine 1 cycle #33 did not succeed", result)
+        post.assert_not_called()
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
