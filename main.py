@@ -156,7 +156,7 @@ def build_market_state_change_report(
         score = item.get("trend_score")
         return f"{timeframe}: {direction} | قدرت {score if score is not None else 'ناموجود'}"
     xaut_price = xaut.get("last_price")
-    return "\\n".join([
+    return "\n".join([
         "🔔 NEXUS FUTURES | تغییر وضعیت رژیم بازار",
         f"وضعیت قبلی: {labels.get(previous_state, previous_state)}",
         f"وضعیت جدید: {labels.get(current_state, current_state)}",
