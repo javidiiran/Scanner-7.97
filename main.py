@@ -80,8 +80,8 @@ def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]
 def format_six_tf_line(analysis: dict[str, Any]) -> str:
     """Compact Technical Rating ALL display: timeframe plus direction dot only."""
     labels = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
-    return " | ".join(
-        f"{tf}{labels.get((analysis.get(tf) or {}).get('all_rating'), '⚪')}"
+    return "".join(
+        labels.get((analysis.get(tf) or {}).get("all_rating"), "⚪")
         for tf in TECHNICAL_TIMEFRAMES
     )
 
@@ -181,15 +181,15 @@ def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, An
         "",
         "BTC:",
         *format_btc_regime_report_lines(btc),
-        f"BTC | Technical Rating ALL (5m، 15m، 30m، 1h، 4h، 1d): {format_six_tf_line((six_tf or {}).get('PF_XBTUSD', {}))}",
-        f"طلا XAUT | Technical Rating ALL (5m، 15m، 30m، 1h، 4h، 1d): {format_six_tf_line((six_tf or {}).get('PF_XAUTUSD', {}))}",
+        f"BTC: {format_six_tf_line((six_tf or {}).get('PF_XBTUSD', {}))}",
+        f"طلا XAUT: {format_six_tf_line((six_tf or {}).get('PF_XAUTUSD', {}))}",
         "",
         "رهبران قدرت نسبی در برابر BTC:",
     ]
     for item in (context.get("leaders") or [])[:15]:
         symbol = item.get("symbol", "?")
         dots = format_six_tf_line((six_tf or {}).get(symbol, {}))
-        lines.append(f"• {symbol} | Technical Rating ALL: {dots}")
+        lines.append(f"• {symbol} | {dots}")
     lines.extend(["", "این موتور فقط وضعیت و زمینه بازار را تحلیل می‌کند و سیگنال ورود صادر نمی‌کند."])
     return "\n".join(lines)
 
@@ -232,13 +232,13 @@ def build_market_state_change_report(
         "",
         "بیت‌کوین (BTC):",
         *format_btc_regime_report_lines(btc, include_smc=False),
-        f"Technical Rating ALL شش‌تایم‌فریمی: {format_six_tf_line(six_tf.get('PF_XBTUSD', {}))}",
+        f"{format_six_tf_line(six_tf.get('PF_XBTUSD', {}))}",
         "",
         "طلا (XAUT):",
         f"قیمت: {xaut_price if xaut_price is not None else 'ناموجود'}",
         trend_line(xaut_tfs, "1h"),
         trend_line(xaut_tfs, "4h"),
-        f"Technical Rating ALL شش‌تایم‌فریمی: {format_six_tf_line(six_tf.get('PF_XAUTUSD', {}))}",
+        f"{format_six_tf_line(six_tf.get('PF_XAUTUSD', {}))}",
         "",
         "این پیام فقط هنگام تغییر واقعی یکی از سه وضعیت بازار ارسال می‌شود.",
     ])
@@ -269,7 +269,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         *format_btc_regime_report_lines(btc),
         "━━ طلا (XAUT) ━━",
         f"قیمت: {xaut.get('last_price', 'ناموجود')} | روند 1H: {(xaut_tf.get('1h') or {}).get('direction', 'نامشخص')} | روند 4H: {(xaut_tf.get('4h') or {}).get('direction', 'نامشخص')}",
-        "شش تایم‌فریم Technical Rating ALL طلا: " + format_six_tf_line((six_tf or {}).get("PF_XAUTUSD", {})),
+        "طلا: " + format_six_tf_line((six_tf or {}).get("PF_XAUTUSD", {})),
         f"زمان تشکیل فهرست جدید: {ranked.get('generated_at', 'نامشخص')}",
         (
             f"⚠️ فهرست قبلی {selected_list_age_minutes(previous_scan_at):.0f} دقیقه عمر داشت و از حد ۳۰ دقیقه عبور کرده بود؛ در این چرخه از نو اسکن و جایگزین شد."
@@ -331,7 +331,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         if item.get("daily_leader"):
             reasons.append("در گروه رهبران مثبت/منفی ۲۴ساعته بررسی ویژه شده است")
         lines.extend([
-            f"{item.get('rank', '-')}. {'🟢' if item.get('direction') == 'bullish' else '🔴' if item.get('direction') == 'bearish' else '⚪'} {item.get('symbol', 'نامشخص')} | جهت: {direction} | امتیاز {item.get('score', 0):.1f}/100 | Technical Rating ALL: " + format_six_tf_line((six_tf or {}).get(item.get("symbol", ""), {})),
+            f"{item.get('rank', '-')}. {'🟢' if item.get('direction') == 'bullish' else '🔴' if item.get('direction') == 'bearish' else '⚪'} {item.get('symbol', 'نامشخص')} | جهت: {direction} | امتیاز {item.get('score', 0):.1f}/100 | " + format_six_tf_line((six_tf or {}).get(item.get("symbol", ""), {})),
             f"مرحله: {phase}",
             "",
         ])
@@ -376,7 +376,7 @@ def build_entry_report(
         direction = "خرید 🟢" if plan.get("side") == "long" else "فروش 🔴" if plan.get("side") == "short" else "بدون جهت"
         symbol = plan.get("symbol", "نامشخص")
         dots = format_six_tf_line((six_tf or {}).get(symbol, {}))
-        lines.append(f"{index}. {symbol} | Technical Rating ALL: {dots} | {direction} | وضعیت: {plan.get('status', 'نامشخص')}")
+        lines.append(f"{index}. {symbol} | {dots} | {direction} | وضعیت: {plan.get('status', 'نامشخص')}")
         if plan.get("entry") is not None and plan.get("stop_loss") is not None:
             targets = plan.get("targets") or {}
             margin = plan.get("estimated_margin_gain_pct_at_10x") or {}
@@ -490,7 +490,7 @@ def send_engine2_charts(manifest: dict[str, Any], ranked: dict[str, Any], six_tf
         direction = "صعودی" if item.get("direction") == "bullish" else "نزولی"
         phase = PHASE_FA.get(item.get("phase"), item.get("phase", "نامشخص"))
         dots = format_six_tf_line(six_tf.get(symbol, {}))
-        caption = f"🧠 موتور دوم | {item.get('rank', '-')}. {symbol} | Technical Rating ALL: {dots} | {direction} | {phase} | امتیاز {item.get('score', 0):.1f}/100"
+        caption = f"🧠 موتور دوم | {item.get('rank', '-')}. {symbol} | {dots} | {direction} | {phase} | امتیاز {item.get('score', 0):.1f}/100"
         send_telegram_photo(path, caption, token, chat_id)
 
 
@@ -506,7 +506,7 @@ def send_engine3_charts(manifest: dict[str, Any], entry_result: dict[str, Any], 
             raise RuntimeError(f"Chart image missing for Engine 3 asset {symbol}")
         status = plan.get("status", "نامشخص")
         dots = format_six_tf_line(six_tf.get(symbol, {}))
-        caption = f"🎯 موتور سوم | {symbol} | Technical Rating ALL: {dots} | وضعیت: {status}"
+        caption = f"🎯 موتور سوم | {symbol} | {dots} | وضعیت: {status}"
         if plan.get("entry") is not None and plan.get("stop_loss") is not None:
             targets = plan.get("targets") or {}
             caption += (
