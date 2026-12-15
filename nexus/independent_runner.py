@@ -313,7 +313,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         "",
     ]
     if not gate.get("active"):
-        reasons = gate.get("rejection_reasons") or ["BTC در ابتدای روند تأییدشده نیست."]
+        reasons = gate.get("rejection_reasons") or ["BTC در وضعیت مجاز روند نیست یا داده/تأیید لازم فراهم نشده است."]
         lines.append("اسکن اولیهٔ جهت‌دار جدید آغاز نشده است: " + "، ".join(reasons))
         lines.append("نامزدهای قبلیِ حل‌نشده برای از دست نرفتن فرصت ورود در موتور سوم حفظ می‌شوند.")
     if not candidates:
