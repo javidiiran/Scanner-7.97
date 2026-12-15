@@ -269,7 +269,6 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     selected = ranked.get("selected_top_20") or []
     market = (market_context or {}).get("market") or {}
     btc = (market_context or {}).get("btc") or {}
-    btc_tf = btc.get("timeframes") or {}
     btc_daily = btc.get("daily_trend") or {}
     permitted_direction = {"صعودی": "bullish", "نزولی": "bearish"}.get(btc_daily.get("direction"), btc_daily.get("direction"))
     if permitted_direction in ("bullish", "bearish"):
@@ -277,18 +276,17 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     else:
         selected = []
     xaut = ((market_context or {}).get("assets") or {}).get("PF_XAUTUSD") or {}
-    xaut_tf = xaut.get("timeframes") or {}
     lines = [
         "🧠 NEXUS FUTURES | گزارش مغز روند",
-        "🌍 نمای کلی بازار پیش از فهرست بیست ارز",
+        *format_btc_regime_report_lines(btc),
+        "━━ بیت‌کوین (BTC) ━━",
+        format_market_asset_summary("PF_XBTUSD", btc, six_tf),
+        "━━ طلا (XAUT) ━━",
+        format_market_asset_summary("PF_XAUTUSD", xaut, six_tf),
+        "🌍 نمای کلی بازار",
         f"جهت غالب بازار: {('صعودی قدرتمند' if market.get('market_state', market.get('regime')) == 'strong_bullish' else 'نزولی قدرتمند' if market.get('market_state', market.get('regime')) == 'strong_bearish' else 'بدون جهت غالب / رنج')}",
         f"مرحله روند بازار: {('روند صعودی قدرتمند' if market.get('market_phase') == 'strong_bullish_trend' else 'روند نزولی قدرتمند' if market.get('market_phase') == 'strong_bearish_trend' else 'رنج یا گذار')}",
         f"پهنای بازار: صعودی {market.get('bullish_count', 0)} ({market.get('bullish_pct', 0)}%) | نزولی {market.get('bearish_count', 0)} ({market.get('bearish_pct', 0)}%) | خنثی {market.get('neutral_count', 0)}",
-        "━━ بیت‌کوین (BTC) ━━",
-        format_market_asset_summary("PF_XBTUSD", btc, six_tf),
-        *format_btc_regime_report_lines(btc),
-        "━━ طلا (XAUT) ━━",
-        format_market_asset_summary("PF_XAUTUSD", xaut, six_tf),
         f"زمان تشکیل فهرست جدید: {ranked.get('generated_at', 'نامشخص')}",
         (
             f"⚠️ فهرست قبلی {selected_list_age_minutes(previous_scan_at):.0f} دقیقه عمر داشت و از حد ۳۰ دقیقه عبور کرده بود؛ در این چرخه از نو اسکن و جایگزین شد."
