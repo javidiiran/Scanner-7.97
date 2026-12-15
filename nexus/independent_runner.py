@@ -35,7 +35,7 @@ ENGINE3_STATUS_PATH = "data/engine3_status.json"
 SESSION_SECONDS = {"engine1": 1, "engine2": 1, "engine3": 340 * 60}
 INTERVALS = {"engine1": 30 * 60, "engine2": 30 * 60, "engine3": 60}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
-MAX_ACTIVE_CANDIDATES = 10
+MAX_ACTIVE_CANDIDATES = 20
 CANDIDATE_TTL_SECONDS = 30 * 60
 BTC_SYMBOL = "PF_XBTUSD"
 API = "https://api.telegram.org"
@@ -380,7 +380,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "btc_gate": {"active": False, "direction": None, "stage": "unknown",
                          "stage_fa": "نامشخص", "confidence": None,
                          "rejection_reasons": ["engine1_snapshot_stale"]},
-            "selected_top_10": [],
+            "selected_top_20": [], "selected_top_10": [],
         }
     else:
         fresh = True
@@ -442,7 +442,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         }):
             blocked_keys.add(key)
 
-    raw_selected = list(raw_result.get("selected_top_10") or [])
+    raw_selected = list(raw_result.get("selected_top_20") or raw_result.get("selected_top_10") or [])
     if fresh and current_gate.get("active"):
         eligible_pool = raw_result.get("all_asset_evaluations")
         if isinstance(eligible_pool, list):
@@ -591,13 +591,14 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             },
         },
         "active_candidates": active[:MAX_ACTIVE_CANDIDATES],
-        "selected_top_10": raw_selected,
+        "selected_top_20": raw_selected,
+        "selected_top_10": raw_selected,  # Backward-compatible alias for older readers.
         "newly_selected_count": sum(1 for x in active if not x.get("retained")),
         "resolved_blocks": blocked,
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
         "raw_eligible_count": raw_result.get("eligible_count", 0),
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "Only BTC daily_trend bullish/bearish direction in developing (early) or persistent (middle) stage opens Engine 2. Daily neutral/range, late, stale or unknown data closes the gate. BTC 1H/4H are context only. Engine 2 sends at most ten aligned assets in early or exceptionally healthy persistent mid-trend phases; Engine 3 monitors only this latest top-ten handoff. A closed daily gate clears active candidates and pauses Engine 3.",
+        "policy": "Only BTC daily_trend bullish/bearish direction in developing (early) or persistent (middle) stage opens Engine 2. Daily neutral/range, late, stale or unknown data closes the gate. BTC 1H/4H are context only. Engine 2 sends at most twenty aligned assets in early or exceptionally healthy persistent mid-trend phases; Engine 3 monitors all twenty from this latest handoff. A closed daily gate clears active candidates and pauses Engine 3.",
     }
     old_hash = previous.get("candidate_set_hash")
     changed = document["candidate_set_hash"] != old_hash
@@ -898,7 +899,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     engine1_context, _ = load_json(ENGINE1_PATH, token, repository, default={})
     engine1_context = engine1_context if isinstance(engine1_context, dict) else {}
     planner = EntryTradePlanner()
-    ranked = {"selected_top_10": candidates, "generated_at": document.get("generated_at")}
+    ranked = {"selected_top_20": candidates, "selected_top_10": candidates, "generated_at": document.get("generated_at")}
     result = planner.run(ranked)
     symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
     prices = _load_ticker_prices(planner.client, symbols + [BTC_SYMBOL, "PF_XAUTUSD"])
