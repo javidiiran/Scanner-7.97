@@ -266,7 +266,7 @@ def build_entry_report(
         "🎯 NEXUS FUTURES | موتور سوم: برنامه ورود و معامله",
         f"نامزدهای بررسی‌شده از موتور دوم: {result.get('candidate_count', 0)} | ستاپ‌های آماده ورود: {result.get('setup_ready_count', 0)} | موارد منتظر تأیید 5M: {result.get('waiting_confirmation_count', 0)}",
         "این گزارش دستی خروجی آخرین چرخه موتور سوم را برای تمام ۲۰ نامزد نشان می‌دهد؛ وضعیت آماده/منتظر/نامعتبر جداگانه درج شده و به رسیدن قیمت به محدوده ورود وابسته نیست.",
-        "ترتیب گزارش: ابتدا تمام ارزهای SETUP_READY و سپس سایر ارزهای منتخب موتور دوم؛ گزارش مستقیماً از snapshot کامل موتور سوم خوانده می‌شود.",
+        "ترتیب گزارش دقیقاً مطابق فهرست canonical موتور دوم است؛ وضعیت و جزئیات هر ستاپ کنار همان ارز نمایش داده می‌شود.",
         "سطوح ساختاری بر پایه آخرین کندل بسته‌شده محاسبه می‌شوند؛ قیمت زنده جداگانه درج شده و باید هنگام اجرا دوباره بررسی شود.",
         "اهرم پایه برنامه 10x است؛ اگر فاصله حد ضرر ریسک مارجین را از سقف 30٪ عبور دهد، ستاپ در 10x رد می‌شود.",
         "خرید: حد ضرر زیر کف ساختاری 1H؛ فروش: حد ضرر بالای سقف ساختاری 1H. TPها از سقف‌ها/کف‌های پیش‌روی تأییدشده در 1H استخراج می‌شوند و ضریب ثابت ندارند.",
@@ -283,18 +283,15 @@ def build_entry_report(
         ]
     else:
         all_plans = []
-    # Reorder presentation only: retain every same-direction Engine 3 plan and all its fields.
-    plans = sorted(all_plans, key=lambda plan: plan.get("status") != "setup_ready")
+    # Preserve the exact canonical Engine 2 order in the manual Engine 3 report.
+    plans = list(all_plans)
     if not all_plans:
         lines.append("موتور دوم نامزدی برای بررسی ورود انتخاب نکرده است.")
     elif not any(plan.get("status") == "setup_ready" for plan in all_plans):
-        lines.append("هنوز هیچ‌یک از نامزدها آمادهٔ ورود نیست؛ جزئیات کامل همهٔ نامزدها در ادامه آمده است.")
+        lines.append("همهٔ نامزدها به همان ترتیب فهرست موتور دوم نمایش داده می‌شوند؛ وضعیت هر ستاپ کنار نام ارز درج شده است.")
     else:
-        lines.append("✅ ابتدا ستاپ‌های آمادهٔ بررسی ورود")
+        lines.append("📋 برنامهٔ ورود همهٔ نامزدها | دقیقاً به ترتیب فهرست موتور دوم")
     for index, plan in enumerate(plans, 1):
-        if index > 1 and plan.get("status") != "setup_ready" and plans[index - 2].get("status") == "setup_ready":
-            lines.extend(["", "📋 سایر ارزهای منتخب موتور دوم | وضعیت و جزئیات کامل"])
-
         symbol = plan.get("symbol", "نامشخص")
         status = str(plan.get("status") or "unknown")
         status_fa = {
