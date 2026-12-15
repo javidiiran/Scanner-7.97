@@ -278,16 +278,11 @@ def _format_technical_rating_all(value: dict[str, Any] | None) -> str:
     ratings = value or {}
     if isinstance(ratings.get("ratings"), dict):
         ratings = ratings["ratings"]
-    labels = {
-        "BULLISH": ("🟢", "صعودی"),
-        "BEARISH": ("🔴", "نزولی"),
-        "NEUTRAL": ("🟡", "خنثی"),
-    }
-    parts = []
-    for timeframe in TECHNICAL_RATING_TIMEFRAMES:
-        icon, label = labels.get(str(ratings.get(timeframe) or "").upper(), ("⚪", "ناموجود"))
-        parts.append(f"{timeframe} {icon}{label}")
-    return " | ".join(parts)
+    labels = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
+    return " | ".join(
+        f"{timeframe}{labels.get(str(ratings.get(timeframe) or '').upper(), '⚪')}"
+        for timeframe in TECHNICAL_RATING_TIMEFRAMES
+    )
 
 
 def _rank_active_candidates(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
