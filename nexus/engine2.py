@@ -286,7 +286,7 @@ class TrendIntelligenceEngine:
                                 "btc_bearish_directional" if btc_direction == "bearish" and gate_active else "btc_gate_closed",
                 "dominant_direction": btc_direction if gate_active else None,
                 "excluded_before_scoring_count": len(skipped),
-                "policy": "Engine 2 scans only when BTC 1H direction is bullish or bearish in EARLY or MIDDLE stage and BTC 4H confirms the exact same direction. TRANSITION, RANGE, LATE, stale/unknown data, or 4H disagreement closes the gate. BTC confidence is informational only; daily trend is supporting context. All selected assets must match the single BTC 1H direction.",
+                "policy": "Engine 2 scans only when BTC daily_trend direction is bullish or bearish and daily trend_stage is developing (early) or persistent (middle). Daily neutral/range, late, stale or unknown data closes the gate. BTC 1H/4H do not grant or revoke scan permission. All selected assets must match the single BTC daily direction.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
