@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 from nexus.independent_runner import (
@@ -54,7 +55,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         from unittest.mock import Mock
         client = Mock()
         client.get_candles.return_value = [{}]
-        fresh = [[{"time": 1}], [{"time": 1}]]
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        fresh = [[{"time": now_ms - 1000}], [{"time": now_ms - 1000}]]
         with patch("nexus.independent_runner._closed_candles", side_effect=fresh):
             with patch("nexus.independent_runner.analyze_btc_market_regime", return_value={
                 "status": "ok",
