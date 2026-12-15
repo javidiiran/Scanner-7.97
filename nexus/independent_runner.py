@@ -526,25 +526,11 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         lines.append("با بسته‌شدن مجوز BTC، اسکن و پایش موتور سوم متوقف می‌شود؛ نامزدهای حل‌نشده حفظ می‌شوند تا در صورت بازگشت مجوز، ادامهٔ پایش ممکن باشد.")
     if not candidates:
         lines.append("در حال حاضر نامزد فعالی برای پایش وجود ندارد.")
-    for item in candidates:
-        arrow = "🟢" if item.get("direction") == "bullish" else "🔴"
-        hourly = item.get("hourly") or {}
-        daily = item.get("daily") or {}
-        hour_change = hourly.get("return_1h_pct")
-        day_change = item.get("daily_return_24h_pct")
-        pct = lambda value: f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
-        stage_fa = {"early_trend": "ابتدای روند", "emerging_trend": "شروع زودهنگام",
-                    "leader_wave2_early": "موج دوم تازه", "healthy_mid_trend": "میانه روند سالم"}.get(item.get("phase"), item.get("phase", "نامشخص"))
-        adx, er7, er14 = daily.get("adx14"), daily.get("efficiency_ratio_7d"), daily.get("efficiency_ratio_14d")
-        metric = lambda value: f"{float(value):.2f}" if isinstance(value, (int, float)) else "ناموجود"
-        h1_direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(hourly.get("direction"), "نامشخص")
-        lines.append(
-            f"{arrow} {item.get('symbol')} | رتبه {item.get('rank', '-')} | امتیاز {item.get('score', 0):.1f}/100 | "
-            f"شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {_format_technical_rating_all(item.get('technical_rating'), item.get('direction'))} | "
-            f"Technical Rating ALL: {_format_technical_rating_detail(item.get('technical_rating'))} | "
-            f"روند روزانه: {stage_fa} | ADX روزانه: {metric(adx)} | ER7/ER14: {metric(er7)}/{metric(er14)} | "
-            f"جهت ۱ساعته: {h1_direction} | رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)}"
-        )
+    from main import format_asset_summary
+    for index, item in enumerate(candidates, 1):
+        display_item = dict(item)
+        display_item["rank"] = item.get("rank", index)
+        lines.append(format_asset_summary(display_item))
     lines.extend(["", f"جهت مجاز نهایی برای کل فهرست: {direction_fa} | مجوز روزانه BTC: {'فعال' if gate.get('active') else 'بسته'}"])
     return "\n".join(lines)
 
