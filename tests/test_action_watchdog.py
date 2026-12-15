@@ -1,6 +1,6 @@
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from nexus.action_watchdog import main, newest_run
 
@@ -44,14 +44,15 @@ class ActionWatchdogTests(unittest.TestCase):
         {"id": 21, "run_number": 21, "created_at": "2026-12-14T10:00:00Z"}
     ]])
     def test_guardian_does_not_duplicate_a_running_market_snapshot_job(self, list_runs, request, repair_listener, check_telegram):
-        request.return_value.json.return_value = {"jobs": [
+        jobs_response, latest_file, active_file = Mock(), Mock(), Mock()
+        jobs_response.json.return_value = {"jobs": [
             {"id": 99, "name": "market-snapshot", "status": "in_progress"}
         ]}
+        latest_file.json.return_value = {"sha": "same-runner-sha"}
+        active_file.json.return_value = {"sha": "same-runner-sha"}
+        request.side_effect = [jobs_response, latest_file, active_file]
         self.assertEqual(main(), 0)
-        request.assert_called_once_with(
-            "GET", "https://api.github.com/repos/owner/repo/actions/runs/21/jobs",
-            "test-token", params={"per_page": 100},
-        )
+        self.assertEqual(request.call_count, 3)
 
     @patch.dict(os.environ, {
         "GITHUB_TOKEN": "test-token",
@@ -75,6 +76,34 @@ class ActionWatchdogTests(unittest.TestCase):
         self.assertEqual(main(), 0)
         self.assertEqual(request.call_count, 2)
         self.assertEqual(request.call_args_list[1].args[:3], (
+            "POST",
+            "https://api.github.com/repos/owner/repo/actions/workflows/nexus-futures.yml/dispatches",
+            "test-token",
+        ))
+
+    @patch.dict(os.environ, {
+        "GITHUB_TOKEN": "test-token",
+        "GITHUB_REPOSITORY": "owner/repo",
+        "NEXUS_GUARDIAN": "1",
+    })
+    @patch("nexus.action_watchdog.check_telegram_connection")
+    @patch("nexus.action_watchdog.repair_failed_telegram_listener")
+    @patch("nexus.action_watchdog.request")
+    @patch("nexus.action_watchdog._list_runs", side_effect=[[], [
+        {"id": 23, "run_number": 23, "head_sha": "old-commit", "created_at": "2026-12-14T10:10:00Z"}
+    ]])
+    def test_guardian_queues_new_runner_version_without_interrupting_active_job(self, list_runs, request, repair_listener, check_telegram):
+        jobs_response, latest_file, active_file, dispatch_response = Mock(), Mock(), Mock(), Mock()
+        jobs_response.json.return_value = {"jobs": [
+            {"id": 101, "name": "market-snapshot", "status": "in_progress"}
+        ]}
+        latest_file.json.return_value = {"sha": "new-runner-sha"}
+        active_file.json.return_value = {"sha": "old-runner-sha"}
+        request.side_effect = [jobs_response, latest_file, active_file, dispatch_response]
+        dispatch_response.status_code = 204
+        self.assertEqual(main(), 0)
+        self.assertEqual(request.call_count, 4)
+        self.assertEqual(request.call_args_list[-1].args[:3], (
             "POST",
             "https://api.github.com/repos/owner/repo/actions/workflows/nexus-futures.yml/dispatches",
             "test-token",
