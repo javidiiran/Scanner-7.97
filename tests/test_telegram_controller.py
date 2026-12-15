@@ -171,11 +171,18 @@ class TelegramControllerTests(unittest.TestCase):
             },
             "plans": plans,
         }
+        engine2_candidates = [
+            {"candidate_id": plan["candidate_id"], "symbol": plan["symbol"], "direction": plan["direction"]}
+            for plan in plans
+        ]
         engine2 = {
             "generated_at": stamp,
             "source_engine1_generated_at": stamp,
             "source_engine1_fresh": True,
-            "selected_top_20": [{"candidate_id": plan["candidate_id"], "symbol": plan["symbol"], "direction": plan["direction"]} for plan in plans],
+            "btc_gate": {"active": True, "direction": "bullish"},
+            "selected_count": 20,
+            "selected_top_20": engine2_candidates,
+            "active_candidates": engine2_candidates,
         }
         github_get.side_effect = [
             {"content": base64.b64encode(json.dumps(status).encode()).decode()},
