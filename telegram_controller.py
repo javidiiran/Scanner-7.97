@@ -60,41 +60,6 @@ def github_get(path: str) -> dict[str, Any]:
     return response.json()
 
 
-TECHNICAL_RATING_TIMEFRAMES = ("5m", "15m", "30m", "1h", "4h", "1d")
-
-
-def format_technical_rating_detail(value: dict[str, Any] | None) -> str:
-    ratings = value or {}
-    if isinstance(ratings.get("ratings"), dict):
-        ratings = ratings["ratings"]
-    labels = {"BULLISH": "صعودی", "BEARISH": "نزولی", "NEUTRAL": "خنثی"}
-    return " | ".join(
-        f"{tf}={labels.get(str(ratings.get(tf) or '').upper(), 'ناموجود')}"
-        for tf in TECHNICAL_RATING_TIMEFRAMES
-    )
-
-
-def format_technical_rating_all(value: dict[str, Any] | None, direction: str | None = None) -> str:
-    """Six dots encode Technical Rating ALL alignment against the asset's permitted signal direction."""
-    ratings = value or {}
-    if isinstance(ratings.get("ratings"), dict):
-        ratings = ratings["ratings"]
-    expected = "BULLISH" if direction == "bullish" else "BEARISH" if direction == "bearish" else None
-    opposite = "BEARISH" if expected == "BULLISH" else "BULLISH" if expected == "BEARISH" else None
-    output = []
-    for timeframe in TECHNICAL_RATING_TIMEFRAMES:
-        rating = str(ratings.get(timeframe) or "").upper()
-        if rating == "NEUTRAL":
-            output.append("🟡")
-        elif expected and rating == expected:
-            output.append("🟢")
-        elif opposite and rating == opposite:
-            output.append("🔴")
-        else:
-            output.append("⚪")
-    return "".join(output)
-
-
 def send_report(text: str) -> None:
     """Send a complete report in Telegram-safe chunks, keeping the menu on the final part."""
     chunks = []
