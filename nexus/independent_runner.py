@@ -615,6 +615,11 @@ def _signal_message(event: dict[str, Any]) -> str:
         if key in targets
     )
     direction_circle = "🟢" if event.get("direction") == "bullish" else "🔴"
+    phase_label = {
+        "emerging_trend": "شروع روند", "early_trend": "ابتدای روند",
+        "healthy_mid_trend": "میانه سالم روند",
+        "leader_wave2_early": "شروع موج دوم",
+    }.get(event.get("candidate_phase"), event.get("candidate_phase") or "نامشخص")
     hourly = event.get("hourly") or {}
     hour_change = hourly.get("return_1h_pct")
     day_change = event.get("daily_return_24h_pct")
@@ -622,7 +627,7 @@ def _signal_message(event: dict[str, Any]) -> str:
     lines = [
         "🚨 NEXUS FUTURES | سیگنال خودکار نهایی موتور سوم",
         "🌟 نشان طلایی کنار نام ارز = امتیاز نامزد بالاتر از ۸۰.",
-        f"{direction_circle} {event.get('symbol')} | امتیاز {event.get('candidate_score', 'ناموجود')} | جهت: {side}",
+        f"{direction_circle} {event.get('symbol')} | امتیاز {event.get('candidate_score', 'ناموجود')} | رتبه {event.get('candidate_rank', 'ناموجود')} | مرحله: {phase_label} | جهت: {side}",
         f"شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {_format_technical_rating_all(event.get('technical_rating'), event.get('direction'))}",
         f"Technical Rating ALL: {_format_technical_rating_detail(event.get('technical_rating'))} | رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)}",
         f"زمان تحقق شرایط: {event.get('signal_at')}",
@@ -915,6 +920,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "symbol": symbol,
             "direction": candidate.get("direction"),
             "candidate_score": candidate.get("score"),
+            "candidate_rank": candidate.get("rank"),
+            "candidate_phase": candidate.get("phase"),
             "technical_rating": candidate.get("technical_rating") or {},
             "hourly": candidate.get("hourly") or {},
             "daily_return_24h_pct": candidate.get("daily_return_24h_pct"),
