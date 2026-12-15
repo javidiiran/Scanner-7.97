@@ -259,6 +259,7 @@ def _daily_trend_profile(candles: list[dict]) -> dict[str, Any]:
     }
 
 def _classify_market_state(bull_pct: float, bear_pct: float, btc_1h: dict, btc_4h: dict) -> str:
+    """Return only the three supported states; insufficient confirmation means range."""
     btc_adx = ((btc_1h.get("dmi_adx14") or {}).get("adx") or 0.0)
     score = btc_1h.get("trend_score") or 0
     if (bull_pct >= 60 and btc_1h.get("status") == "ok" and btc_4h.get("status") == "ok"
