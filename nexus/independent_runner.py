@@ -197,6 +197,21 @@ def engine1_snapshot_is_fresh(context: dict[str, Any], now: datetime | None = No
     return 0 <= age_seconds <= MAX_ENGINE1_AGE_SECONDS
 
 
+def engine2_handoff_is_fresh(document: dict[str, Any], now: datetime | None = None) -> bool:
+    """Engine 3 may plan or signal only from a fresh Engine 2 handoff built from fresh Engine 1 data."""
+    if document.get("source_engine1_fresh") is not True:
+        return False
+    current = now or utc_now()
+    for key in ("generated_at", "source_engine1_generated_at"):
+        stamp = parse_time(document.get(key))
+        if stamp is None:
+            return False
+        age_seconds = (current - stamp).total_seconds()
+        if not 0 <= age_seconds <= MAX_ENGINE1_AGE_SECONDS:
+            return False
+    return True
+
+
 def send_telegram(text: str) -> bool:
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
@@ -880,10 +895,35 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
     archive = archive if isinstance(archive, dict) else {"events": []}
     events = list(archive.get("events") or [])
-    # Delivery retries must run even when Engine 2 currently has no candidates
-    # or the BTC scan gate is closed.
+    # Delivery retries must run even when Engine 2 currently has no candidates,
+    # its handoff is stale, or the BTC scan gate is closed.
     _deliver_pending_signal_events(events, token, repository)
     btc_gate = document.get("btc_gate") or {}
+    if not engine2_handoff_is_fresh(document):
+        paused_status = {
+            "schema_version": "nexus.engine3.status.v1",
+            "checked_at": utc_now().isoformat(),
+            "candidate_count": 0,
+            "paused_candidate_count": len(candidates),
+            "signal_count": 0,
+            "pending_delivery_count": sum(
+                1 for event in events if event.get("delivery_status") == "pending"
+            ),
+            "plans": [],
+            "btc_gate": btc_gate,
+            "market_context": document.get("market_context") or {},
+            "source_engine2_generated_at": document.get("generated_at"),
+            "source_engine1_generated_at": document.get("source_engine1_generated_at"),
+            "reason": "engine2_handoff_stale",
+        }
+        save_json(ENGINE3_STATUS_PATH, paused_status, token, repository,
+                  "Pause NEXUS Engine 3 when the Engine 2 handoff is stale")
+        print(json.dumps({
+            "engine": "engine3", "status": "paused",
+            "reason": "engine2_handoff_stale",
+            "paused_candidates": len(candidates),
+        }, ensure_ascii=False), flush=True)
+        return
     if not btc_gate.get("active"):
         paused_status = {
             "schema_version": "nexus.engine3.status.v1",
