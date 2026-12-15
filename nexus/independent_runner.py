@@ -420,7 +420,7 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"TP{i}: {targets[key]:.8g}" for i, key in enumerate(("tp1", "tp2", "tp3", "tp4"), 1)
         if key in targets
     )
-    return "\n".join([
+    lines = [
         "🚨 NEXUS FUTURES | سیگنال خودکار نهایی موتور سوم",
         f"ارز: {event.get('symbol')} | جهت: {side}",
         f"زمان تحقق شرایط: {event.get('signal_at')}",
@@ -432,8 +432,14 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"ریسک قیمتی تا حد ضرر: {event.get('risk_pct_price', 0):.2f}%",
         f"اهرم محاسباتی: {event.get('recommended_leverage', 10)}x | زیان مارجین برآوردی تا SL: {event.get('margin_loss_pct_at_recommended_leverage', 0):.1f}%",
         f"محرک ورود: {event.get('trigger', 'نامشخص')} | نسبت حجم 5M: {event.get('volume_ratio_5m') if event.get('volume_ratio_5m') is not None else 'ناموجود'}",
-        "این پیام سیگنال تحلیلی است؛ هیچ سفارش معاملاتی به صرافی ارسال نشده است.",
-    ])
+        f"کیفیت همگرایی نقطه ورود: {event.get('entry_confluence_score', 'N/A')}/5 | MACD: {event.get('macd_confirmation', 'N/A')} | SQZMOM: {event.get('sqzmom_confirmation', 'N/A')} | SMC: {event.get('smc_zone_status', 'N/A')}",
+        f"فیلتر نهایی BTC: {event.get('btc_final_check', {}).get('reason', 'N/A')} | جهت 1H/4H: {event.get('btc_final_check', {}).get('btc_1h_direction', 'N/A')}/{event.get('btc_final_check', {}).get('btc_4h_direction', 'N/A')}",
+    ]
+    lines.extend(_format_market_snapshot("بیت‌کوین", event.get("btc_market") or {}))
+    lines.extend(_format_market_snapshot("طلا / XAUT", event.get("gold_market") or {}))
+    lines.extend(_format_market_snapshot("ارز سیگنال", event.get("asset_market") or {}))
+    lines.append("این پیام سیگنال تحلیلی است؛ هیچ سفارش معاملاتی به صرافی ارسال نشده است.")
+    return "\n".join(lines)
 
 
 def _load_ticker_prices(client: KrakenPublicClient, symbols: list[str]) -> dict[str, float]:
@@ -560,11 +566,13 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         resolved = {str(x): {"reason": "legacy_resolved"} for x in resolved}
     resolved = dict(resolved)
 
+    engine1_context, _ = load_json(ENGINE1_PATH, token, repository, default={})
+    engine1_context = engine1_context if isinstance(engine1_context, dict) else {}
     planner = EntryTradePlanner()
     ranked = {"selected_top_10": candidates, "generated_at": document.get("generated_at")}
     result = planner.run(ranked)
     symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
-    prices = _load_ticker_prices(planner.client, symbols)
+    prices = _load_ticker_prices(planner.client, symbols + [BTC_SYMBOL, "PF_XAUTUSD"])
     candidate_by_symbol = {str(x.get("symbol")): x for x in candidates}
     new_events = []
     btc_final_checks: dict[str, dict[str, Any]] = {}
@@ -600,7 +608,13 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             btc_final_checks[direction] = _btc_final_signal_gate(planner.client, direction)
         btc_check = btc_final_checks[direction]
         if not btc_check.get("allowed"):
-            print(f"engine3: BTC final gate blocked {symbol}: {btc_check.get('reason')}", flush=True)
+            resolved[candidate_id] = {
+                "symbol": symbol, "direction": direction,
+                "reason": "btc_final_direction_mismatch",
+                "btc_final_check": btc_check,
+                "resolved_at": utc_now().isoformat(),
+            }
+            print(f"engine3: BTC final gate cancelled {symbol}: {btc_check.get('reason')}", flush=True)
             continue
         signal_id = hashlib.sha256(candidate_id.encode()).hexdigest()[:24]
         event = {
@@ -624,6 +638,13 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "source_engine1_generated_at": document.get("source_engine1_generated_at"),
             "btc_gate": document.get("btc_gate") or {},
             "btc_final_check": btc_check,
+            "btc_market": _market_snapshot(engine1_context, BTC_SYMBOL, prices),
+            "gold_market": _market_snapshot(engine1_context, "PF_XAUTUSD", prices),
+            "asset_market": _market_snapshot(engine1_context, symbol, prices),
+            "entry_confluence_score": plan.get("entry_confluence_score"),
+            "macd_confirmation": plan.get("macd_confirmation"),
+            "sqzmom_confirmation": plan.get("sqzmom_confirmation"),
+            "smc_zone_status": plan.get("smc_zone_status"),
             "delivery_status": "pending",
         }
         new_events.append(event)
