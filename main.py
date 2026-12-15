@@ -1,5 +1,6 @@
 from __future__ import annotations
-import argparse, json, os, time
+import argparse, base64, json, os, time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 import requests
 from nexus.engine1 import MarketIntelligenceEngine, write_report
@@ -55,10 +56,10 @@ def refresh_live_ticker_prices(context: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]]:
-    """Calculate full 26-component Technical Ratings from closed candles on six timeframes."""
+    """Calculate full 26-vote Technical Ratings concurrently on six closed-candle timeframes."""
     from nexus.market_data import KrakenPublicClient
     from nexus.technical_ratings import calculate_technical_rating
-    client = KrakenPublicClient()
+    client = KrakenPublicClient(workers=4)
     fetchers = {
         "5m": client.get_many_5m, "15m": client.get_many_15m,
         "30m": client.get_many_30m, "1h": client.get_many_1h,
@@ -68,25 +69,31 @@ def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]
         ),
     }
     now_ms = int(__import__("datetime").datetime.now(__import__("datetime").timezone.utc).timestamp() * 1000)
-    raw_by_tf = {}
-    failed_by_tf = {}
-    for tf, fetch in fetchers.items():
+    def fetch_timeframe(tf: str, fetch: Any) -> tuple[str, dict[str, list[dict]], set[str]]:
         raw, failures = fetch(symbols, lookback_hours=TF_LOOKBACK_HOURS[tf])
         failed = set(failures)
-        for _ in range(2):
-            retry = sorted(
-                symbol for symbol in symbols
-                if symbol in failed or len(closed_candles(raw.get(symbol, []), tf, now_ms)) < 210
-            )
-            if not retry:
-                break
+        # 201 closed bars cover the 200-period MA and its prior value.
+        # Retry only deficient symbols once instead of repeating two full rounds.
+        retry = sorted(
+            symbol for symbol in symbols
+            if symbol in failed or len(closed_candles(raw.get(symbol, []), tf, now_ms)) < 201
+        )
+        if retry:
             retry_raw, retry_failures = fetch(retry, lookback_hours=TF_LOOKBACK_HOURS[tf])
             raw.update(retry_raw)
             failed.difference_update(retry)
             failed.update(retry_failures)
             failed.update(symbol for symbol in retry if not retry_raw.get(symbol))
-        raw_by_tf[tf] = raw
-        failed_by_tf[tf] = failed
+        return tf, raw, failed
+
+    raw_by_tf: dict[str, dict[str, list[dict]]] = {}
+    failed_by_tf: dict[str, set[str]] = {}
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = [pool.submit(fetch_timeframe, tf, fetch) for tf, fetch in fetchers.items()]
+        for future in futures:
+            tf, raw, failed = future.result()
+            raw_by_tf[tf] = raw
+            failed_by_tf[tf] = failed
 
     output = {}
     for symbol in symbols:
@@ -631,16 +638,43 @@ def main():
 
     # Publish one durable, atomic snapshot only after all three engines and reports
     # are complete. Telegram buttons read this snapshot, never transient run files.
+    # One self-contained package for this completed cycle, including exact PNG bytes.
+    engine2_chart_symbols = list(dict.fromkeys(
+        item.get("symbol") for item in (ranked.get("selected_top_10") or [])
+        if item.get("symbol")
+    ))
+    engine3_chart_symbols = list(dict.fromkeys(
+        plan.get("symbol") for plan in (entry_result.get("plans") or [])
+        if plan.get("status") == "setup_ready" and plan.get("symbol")
+    ))
+    package_chart_symbols = list(dict.fromkeys(context_chart_symbols + engine2_chart_symbols))
+    chart_images: dict[str, str] = {}
+    durable_chart_manifest: dict[str, dict[str, Any]] = {}
+    for symbol in package_chart_symbols:
+        chart = chart_manifest.get(symbol) or {}
+        chart_path = chart.get("path")
+        if not chart_path or not os.path.isfile(chart_path):
+            raise RuntimeError(f"Cannot save a complete latest-cycle package: chart missing for {symbol}")
+        with open(chart_path, "rb") as image_file:
+            chart_images[symbol] = base64.b64encode(image_file.read()).decode("ascii")
+        durable_chart_manifest[symbol] = {key: value for key, value in chart.items() if key != "path"}
+
     latest_snapshot = {
-        "schema_version": "nexus.latest-results.v1",
+        "schema_version": "nexus.latest-results.v2",
         "completed_at": scan_at,
         "market_state": current_market_state,
         "engine1_report": engine1_report,
         "engine2_report": report,
         "engine3_report": entry_report,
+        "engine1_context": context,
         "engine2": ranked,
         "engine3": entry_result,
         "six_timeframe_technical": six_tf_analysis,
+        "chart_manifest": durable_chart_manifest,
+        "chart_images": chart_images,
+        "engine2_chart_symbols": engine2_chart_symbols,
+        "engine3_chart_symbols": engine3_chart_symbols,
+        "package_chart_symbols": package_chart_symbols,
     }
     latest_snapshot_sha = save_latest_results(
         latest_snapshot, github_token, repository
