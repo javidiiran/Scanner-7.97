@@ -127,6 +127,8 @@ def _btc_three_state(context: dict[str, Any]) -> str:
     regime = ((context.get("btc") or {}).get("regime_analysis") or {}).get("timeframes") or {}
     h1 = (regime.get("1h") or {}).get("direction")
     h4 = (regime.get("4h") or {}).get("direction")
+    if h1 not in ("bullish", "bearish") or h4 not in ("bullish", "bearish"):
+        return "unknown"
     if h1 == h4 == "bullish":
         return "bullish"
     if h1 == h4 == "bearish":
@@ -138,6 +140,8 @@ def _btc_regime_transition_changed(previous: Any, current: str) -> bool:
     """Only direction-regime changes (bullish/bearish/range) trigger a BTC notice."""
     if isinstance(previous, (list, tuple)):
         previous = previous[0] if previous else None
+    if current not in ("bullish", "bearish", "range"):
+        return False
     return previous != current
 
 
@@ -253,8 +257,8 @@ def run_engine1_cycle(token: str, repository: str) -> None:
         except Exception as exc:
             print(f"engine1: BTC status notification failed: {type(exc).__name__}: {exc}", flush=True)
     state.update({
-        "last_btc_regime_key": three_state if delivered else previous,
-        "last_btc_three_state": three_state,
+        "last_btc_regime_key": three_state if three_state in ("bullish", "bearish", "range") and delivered else previous,
+        "last_btc_three_state": three_state if three_state in ("bullish", "bearish", "range") and delivered else state.get("last_btc_three_state", previous_state),
         "last_btc_summary": summary,
         "last_notification_delivered": bool(delivered),
         "updated_at": utc_now().isoformat(),
