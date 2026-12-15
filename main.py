@@ -204,16 +204,19 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
 def build_entry_report(result: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None) -> str:
     lines = [
         "🎯 NEXUS FUTURES | موتور سوم: برنامه ورود و معامله",
-        f"نامزد بررسی‌شده: {result.get('candidate_count', 0)} | سطوح ورود/SL/TP محاسبه‌شده: {result.get('planned_level_count', 0)} | ستاپ تأییدشده: {result.get('setup_ready_count', 0)} | منتظر تأیید 5M: {result.get('waiting_confirmation_count', 0)}",
+        f"نامزدهای بررسی‌شده از موتور دوم: {result.get('candidate_count', 0)} | ستاپ‌های آماده ورود: {result.get('setup_ready_count', 0)} | موارد منتظر تأیید 5M: {result.get('waiting_confirmation_count', 0)}",
+        "در این گزارش فقط ارزهای دارای وضعیت SETUP_READY نمایش داده می‌شوند؛ سایر وضعیت‌ها در خروجی داخلی موتور سوم حفظ می‌شوند و جزئیاتشان اینجا نمی‌آید.",
         "قیمت‌ها بر پایه آخرین کندل بسته‌شده‌اند؛ پیش از اجرا باید قیمت زنده و اعتبار ساختار دوباره بررسی شود.",
         "اهرم پایه برنامه 10x است؛ اگر فاصله حد ضرر ریسک مارجین را از سقف 30٪ عبور دهد، ستاپ در 10x رد می‌شود.",
         "خرید: حد ضرر زیر کف ساختاری 1H؛ فروش: حد ضرر بالای سقف ساختاری 1H. TPها از سقف‌ها/کف‌های پیش‌روی تأییدشده در 1H استخراج می‌شوند و ضریب ثابت ندارند.",
-        "حتی بدون تأیید ستاپ 5M، در صورت کفایت داده و معتبر بودن جهت 1H، سطوح اولیه برای برنامه‌ریزی نمایش داده می‌شوند؛ وضعیت انتظار به معنی سیگنال قطعی نیست.",
         "",
     ]
-    plans = result.get("plans") or []
-    if not plans:
+    all_plans = result.get("plans") or []
+    plans = [plan for plan in all_plans if plan.get("status") == "setup_ready"]
+    if not all_plans:
         lines.append("موتور دوم نامزدی برای بررسی ورود انتخاب نکرده است.")
+    elif not plans:
+        lines.append("در میان نامزدهای موتور دوم، هنوز هیچ ستاپی به وضعیت SETUP_READY نرسیده است؛ با تکمیل شرایط ورود، فقط همان ارز در این گزارش نمایش داده می‌شود.")
     for index, plan in enumerate(plans, 1):
         direction = "خرید 🟢" if plan.get("side") == "long" else "فروش 🔴" if plan.get("side") == "short" else "بدون جهت"
         symbol = plan.get("symbol", "نامشخص")
@@ -338,7 +341,10 @@ def send_engine2_charts(manifest: dict[str, Any], ranked: dict[str, Any], six_tf
 
 
 def send_engine3_charts(manifest: dict[str, Any], entry_result: dict[str, Any], six_tf: dict[str, dict[str, Any]], token: str, chat_id: str) -> None:
-    for plan in entry_result.get("plans") or []:
+    # Keep Engine 3's internal plans intact; publish charts only for confirmed setups.
+    for plan in (entry_result.get("plans") or []):
+        if plan.get("status") != "setup_ready":
+            continue
         symbol = plan.get("symbol", "")
         chart = manifest.get(symbol) or {}
         path = chart.get("path")
