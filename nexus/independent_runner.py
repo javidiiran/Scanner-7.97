@@ -33,10 +33,10 @@ ENGINE3_ARCHIVE_PATH = "data/engine3_signal_archive.json"
 ENGINE3_STATUS_PATH = "data/engine3_status.json"
 
 SESSION_SECONDS = {"engine1": 1, "engine2": 1, "engine3": 340 * 60}
-INTERVALS = {"engine1": 30 * 60, "engine2": 30 * 60, "engine3": 60}
+INTERVALS = {"engine1": 15 * 60, "engine2": 1, "engine3": 60}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ACTIVE_CANDIDATES = 20
-CANDIDATE_TTL_SECONDS = 30 * 60
+CANDIDATE_TTL_SECONDS = 5 * 60 * 60
 BTC_SYMBOL = "PF_XBTUSD"
 API = "https://api.telegram.org"
 
@@ -408,7 +408,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     current_gate = raw_result.get("btc_gate") or {}
     source_snapshot_at = parse_time(context.get("generated_at"))
     reconsiderable_reasons = {
-        "thirty_minute_engine3_entry_window_expired", "thirty_minute_entry_window_expired",
+        "five_hour_engine3_entry_window_expired", "five_hour_entry_window_expired",
         "btc_direction_changed", "engine3_invalidated", "btc_final_direction_mismatch",
     }
 
@@ -425,7 +425,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             and block_at is not None and source_snapshot_at > block_at
         )
 
-    # Exclude resolved/blocked symbols before taking the ten slots, so a failed
+    # Exclude resolved/blocked symbols before taking the twenty slots, so a failed
     # or already-signalled candidate is replaced by the next best eligible asset.
     blocked_keys = set(signalled_keys)
     for key, block in blocked.items():
@@ -503,7 +503,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             }
             continue
         fresh_item = raw_by_key.get(key) if fresh and current_gate.get("active") else None
-        # Engine 3 receives exactly the latest Engine 2 top-ten handoff.
+        # Engine 3 receives exactly the latest Engine 2 top-twenty handoff.
         # Do not keep a dropped symbol alive merely because its old TTL remains.
         if fresh and current_gate.get("active") and fresh_item is None:
             continue
@@ -525,7 +525,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
 
         if fresh and effective_deadline is not None:
             # Every fresh Engine 2 output retaining this candidate renews its
-            # 30-minute window, even while the BTC gate is closed and Engine 3 pauses.
+            # five-hour window, even while the BTC gate is closed and Engine 3 pauses.
             kept["last_selected_at"] = now.isoformat()
             kept["expires_at"] = now.timestamp() + CANDIDATE_TTL_SECONDS
 
@@ -618,7 +618,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     print(json.dumps({
         "engine": "engine2", "status": "ok", "btc_gate": gate,
         "active_candidates": len(active), "new_candidates": document["newly_selected_count"],
-        "symbols": [x.get("symbol") for x in active[:10]],
+        "symbols": [x.get("symbol") for x in active[:MAX_ACTIVE_CANDIDATES]],
     }, ensure_ascii=False), flush=True)
 
 
@@ -850,7 +850,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             }
             candidate_windows[cid] = window
         first_seen = parse_time(window.get("first_seen_at")) or now
-        # Engine 2 is authoritative: a fresh 30-minute confirmation refreshes
+        # Engine 2 is authoritative: a fresh 15-minute confirmation refreshes
         # candidate["expires_at"]; Engine 3 must honor it without resetting it
         # on every 60-second monitoring cycle.
         candidate_deadline = candidate.get("expires_at")
