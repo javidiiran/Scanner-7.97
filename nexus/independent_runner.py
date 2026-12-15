@@ -249,8 +249,8 @@ def _format_technical_rating_all(value: dict[str, Any] | None) -> str:
     if isinstance(ratings.get("ratings"), dict):
         ratings = ratings["ratings"]
     labels = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
-    return " | ".join(
-        f"{timeframe}{labels.get(str(ratings.get(timeframe) or '').upper(), '⚪')}"
+    return "".join(
+        labels.get(str(ratings.get(timeframe) or "").upper(), "⚪")
         for timeframe in TECHNICAL_RATING_TIMEFRAMES
     )
 
@@ -306,7 +306,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
             + (" | نامزد قبلیِ متوقف تا بازشدن مجوز BTC"
                if item.get("retained") and not gate.get("active") else
                " | نامزد قبلیِ در حال پایش" if item.get("retained") else "")
-            + " | Technical Rating ALL: " + _format_technical_rating_all(item.get("technical_rating"))
+            + " | " + _format_technical_rating_all(item.get("technical_rating"))
         )
     return "\n".join(lines)
 
@@ -511,7 +511,7 @@ def _signal_message(event: dict[str, Any]) -> str:
         "🚨 NEXUS FUTURES | سیگنال خودکار نهایی موتور سوم",
         "🌟 نشان طلایی کنار نام ارز = امتیاز نامزد بالاتر از ۸۰.",
         f"ارز: {event.get('symbol')} {'🌟' if float(event.get('candidate_score') or 0) > 80 else ''} | امتیاز نامزد: {event.get('candidate_score', 'ناموجود')} | جهت: {side}",
-        "Technical Rating ALL: " + _format_technical_rating_all(event.get("technical_rating")),
+        _format_technical_rating_all(event.get("technical_rating")),
         f"زمان تحقق شرایط: {event.get('signal_at')}",
         f"قیمت زنده هنگام تأیید: {event.get('live_price', 0):.8g}",
         f"قیمت ورود محاسبه‌شده: {event.get('entry_price', 0):.8g}",
