@@ -40,20 +40,32 @@ def _clean_event(event: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def build_recommendation_events(ranked: dict[str, Any], context: dict[str, Any]) -> list[dict[str, Any]]:
-    """Capture every selected recommendation in this Engine 2 snapshot."""
+def build_recommendation_events(
+    ranked: dict[str, Any],
+    context: dict[str, Any],
+    previous_active: dict[str, str] | list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Capture only first entry into the active list, not every repeated scan."""
     generated_at = ranked.get("generated_at") or context.get("generated_at")
     moment = _dt(generated_at) or datetime.now(timezone.utc)
     assets = context.get("assets") or {}
+    if isinstance(previous_active, dict):
+        previous = {str(k): str(v) for k, v in previous_active.items()}
+    else:
+        previous = {str(symbol): "unknown" for symbol in (previous_active or [])}
     events = []
     for item in ranked.get("selected_top_10") or []:
         symbol = str(item.get("symbol") or "").strip()
         direction = item.get("direction")
         if not symbol or direction not in ("bullish", "bearish"):
             continue
+        # Remain silent while the same symbol/direction stays selected. A direction
+        # reversal is a new recommendation; after removal, a later re-entry is new.
+        old_direction = previous.get(symbol)
+        if symbol in previous and old_direction in ("unknown", direction):
+            continue
         price = (assets.get(symbol) or {}).get("last_price")
         if not isinstance(price, (int, float)) or isinstance(price, bool) or price <= 0:
-            # Do not substitute a closed-candle price for a missing live proposal-time price.
             continue
         events.append({
             "symbol": symbol,
