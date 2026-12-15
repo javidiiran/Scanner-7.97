@@ -169,8 +169,8 @@ class TelegramReportTests(unittest.TestCase):
         source_ratings = {
             "status": "ok", "source": "TradingView Recommend.All",
             "ticker": "KRAKEN:TESTUSD",
-            "ratings": {"5m": "BULLISH", "15m": "BEARISH", "1h": "NEUTRAL",
-                        "4h": "BULLISH", "1d": "BEARISH"},
+            "ratings": {"5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+                        "1h": "NEUTRAL", "4h": "BULLISH", "1d": "BEARISH"},
         }
         with patch("nexus.technical_ratings.fetch_technical_ratings",
                    return_value={"PF_TESTUSD": source_ratings}) as fetch:
