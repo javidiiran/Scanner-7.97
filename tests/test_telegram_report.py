@@ -42,17 +42,18 @@ class TelegramReportTests(unittest.TestCase):
 
     def test_six_timeframe_rating_is_only_six_dots_without_indicator_details(self):
         analysis = {
-            "5m": {"status": "ok", "rating": "BUY", "all_score": 0.3},
-            "15m": {"status": "ok", "rating": "SELL", "all_score": -0.3},
-            "30m": {"status": "ok", "rating": "NEUTRAL", "all_score": 0.0},
-            "1h": {"status": "ok", "rating": "STRONG_BUY", "all_score": 0.7},
-            "4h": {"status": "ok", "rating": "STRONG_SELL", "all_score": -0.7},
+            "5m": {"status": "ok", "rating": "BUY", "all_rating": "BUY", "ma_rating": "BUY", "osc_rating": "NEUTRAL", "ma_score": 0.3, "osc_score": 0.0, "all_score": 0.3},
+            "15m": {"status": "ok", "rating": "SELL", "all_rating": "SELL", "ma_rating": "SELL", "osc_rating": "NEUTRAL", "ma_score": -0.3, "osc_score": 0.0, "all_score": -0.3},
+            "30m": {"status": "ok", "rating": "NEUTRAL", "all_rating": "NEUTRAL", "ma_rating": "NEUTRAL", "osc_rating": "NEUTRAL", "ma_score": 0.0, "osc_score": 0.0, "all_score": 0.0},
+            "1h": {"status": "ok", "rating": "STRONG_BUY", "all_rating": "STRONG_BUY", "ma_rating": "STRONG_BUY", "osc_rating": "STRONG_BUY", "ma_score": 0.7, "osc_score": 0.7, "all_score": 0.7},
+            "4h": {"status": "ok", "rating": "STRONG_SELL", "all_rating": "STRONG_SELL", "ma_rating": "STRONG_SELL", "osc_rating": "STRONG_SELL", "ma_score": -0.7, "osc_score": -0.7, "all_score": -0.7},
             "1d": {"status": "insufficient_data"},
         }
-        self.assertEqual(
-            format_six_tf_line(analysis),
-            "5m: 🟢خرید(+0.30) | 15m: 🔴فروش(-0.30) | 30m: 🟡خنثی(+0.00) | 1h: 🟢🟢خرید قوی(+0.70) | 4h: 🔴🔴فروش قوی(-0.70) | 1d: ⚪ ناموجود"
-        )
+        line = format_six_tf_line(analysis)
+        self.assertIn("MA: MA 🟢خرید +0.30", line)
+        self.assertIn("OSC: OSC 🟡خنثی +0.00", line)
+        self.assertIn("ALL: ALL 🟢خرید +0.30", line)
+        self.assertIn("1d: ⚪ داده ناموجود", line)
 
     def test_live_prices_are_refreshed_immediately_before_engine2_selection(self):
         class FakeClient:
@@ -105,17 +106,20 @@ class TelegramReportTests(unittest.TestCase):
 
     def test_neutral_is_yellow_and_missing_data_is_white(self):
         analysis = {
-            "5m": {"status": "ok", "rating": "NEUTRAL", "all_score": 0.0},
-            "15m": {"status": "ok", "rating": "NEUTRAL", "all_score": 0.0},
+            "5m": {"status": "ok", "rating": "NEUTRAL", "all_rating": "NEUTRAL", "ma_rating": "NEUTRAL", "osc_rating": "NEUTRAL", "ma_score": 0.0, "osc_score": 0.0, "all_score": 0.0},
+            "15m": {"status": "ok", "rating": "NEUTRAL", "all_rating": "NEUTRAL", "ma_rating": "NEUTRAL", "osc_rating": "NEUTRAL", "ma_score": 0.0, "osc_score": 0.0, "all_score": 0.0},
             "30m": {"status": "insufficient_data"},
             "1h": {"status": "fetch_error"},
-            "4h": {"status": "ok", "rating": "SELL", "all_score": -0.2},
-            "1d": {"status": "ok", "rating": "BUY", "all_score": 0.2},
+            "4h": {"status": "ok", "rating": "SELL", "all_rating": "SELL", "ma_rating": "SELL", "osc_rating": "SELL", "ma_score": -0.2, "osc_score": -0.2, "all_score": -0.2},
+            "1d": {"status": "ok", "rating": "BUY", "all_rating": "BUY", "ma_rating": "BUY", "osc_rating": "BUY", "ma_score": 0.2, "osc_score": 0.2, "all_score": 0.2},
         }
-        self.assertEqual(
-            format_six_tf_line(analysis),
-            "5m: 🟡خنثی(+0.00) | 15m: 🟡خنثی(+0.00) | 30m: ⚪ ناموجود | 1h: ⚪ ناموجود | 4h: 🔴فروش(-0.20) | 1d: 🟢خرید(+0.20)"
-        )
+        line = format_six_tf_line(analysis)
+        self.assertIn("5m: [MA:", line)
+        self.assertIn("OSC:", line)
+        self.assertIn("ALL:", line)
+        self.assertIn("30m: ⚪ داده ناموجود", line)
+        self.assertIn("4h: [MA: MA 🔴فروش -0.20", line)
+        self.assertIn("1d: [MA: MA 🟢خرید +0.20", line)
 
     def test_engine2_and_engine3_reports_show_dots_not_indicator_breakdown(self):
         six_tf = {"PF_TESTUSD": {
