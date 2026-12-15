@@ -154,8 +154,13 @@ class TelegramControllerTests(unittest.TestCase):
             {"content": base64.b64encode(json.dumps(engine1).encode()).decode()},
         ]
         planner_class.return_value.run.return_value = {"plans": [
-            {"symbol": "PF_COIN0USD", "direction": "bullish", "side": "long", "status": "waiting_confirmation"}
+            {"symbol": "PF_COIN0USD", "direction": "bullish", "side": "long", "status": "waiting_confirmation",
+             "entry": 100.0, "entry_zone": {"low": 99.0, "high": 101.0}, "stop_loss": 98.0,
+             "targets": {"tp1": 102.0}}
         ]}
+        planner_class.return_value.client.get_perpetual_tickers.return_value = [
+            {"symbol": "PF_COIN0USD", "last": "101.0"}
+        ]
         send_entry_points_report()
         ranked = planner_class.return_value.run.call_args.args[0]
         self.assertEqual(len(ranked["selected_top_10"]), 10)
@@ -163,6 +168,9 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual(plan["score"], 90)
         self.assertEqual(plan["technical_rating"]["1d"], "BULLISH")
         self.assertEqual(plan["hourly"]["return_1h_pct"], 1.0)
+        self.assertEqual(plan["live_price"], 101.0)
+        self.assertAlmostEqual(plan["distance_live_to_entry_pct"], 1.0)
+        self.assertTrue(plan["live_price_inside_entry_zone"])
         self.assertEqual(build_report.call_args.kwargs["market_context"]["btc"]["daily_trend"]["direction"], "bullish")
         self.assertIn("PF_XAUTUSD", build_report.call_args.kwargs["market_context"]["assets"])
         send.assert_called_once()
