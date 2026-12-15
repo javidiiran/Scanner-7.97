@@ -1019,6 +1019,12 @@
       "direction": "bearish",
       "proposal_price": 0.04713,
       "proposed_at": "2026-12-15T19:03:13.756673+00:00"
+    },
+    {
+      "symbol": "PF_MANAUSD",
+      "direction": "bearish",
+      "proposal_price": 0.04713,
+      "proposed_at": "2026-12-15T19:08:13.737456+00:00"
     }
   ]
 }
