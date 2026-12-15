@@ -134,7 +134,7 @@ def send_latest_engine_report(engine: str) -> None:
         if not isinstance(report, str) or not report.strip():
             raise RuntimeError("گزارش ذخیره‌شده برای این موتور موجود نیست.")
         completed = snapshot.get("completed_at") or "زمان نامشخص"
-        send_report(f"🗃 {label}\\nآخرین چرخه کامل‌شده: {completed}\\n\\n{report}")
+        send_report(f"🗃 {label}\nآخرین چرخه کامل‌شده: {completed}\n\n{report}")
     except Exception as snapshot_error:
         # Backward compatibility: until the first durable snapshot is written,
         # retain access to the last successful Actions artifact.
@@ -144,7 +144,7 @@ def send_latest_engine_report(engine: str) -> None:
             old_report, _ = latest_report_bundle(filename, fallback)
             if not old_report.strip() or old_report == fallback:
                 raise RuntimeError(fallback)
-            send_report(f"🗃 {label}\\n(بسته خروجی قبلی)\\n\\n{old_report}")
+            send_report(f"🗃 {label}\n(بسته خروجی قبلی)\n\n{old_report}")
         except Exception as artifact_error:
             raise RuntimeError(
                 f"آخرین گزارش پایدار و بسته خروجی قبلی در دسترس نیست: "
