@@ -134,6 +134,49 @@ def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, An
     return "\n".join(lines)
 
 
+def build_market_state_change_report(
+    previous_state: str,
+    context: dict[str, Any],
+    six_tf: dict[str, dict[str, Any]],
+) -> str:
+    market = context.get("market") or {}
+    current_state = market.get("market_state", market.get("regime", "range"))
+    labels = {
+        "strong_bullish": "صعودی قدرتمند",
+        "strong_bearish": "نزولی قدرتمند",
+        "range": "رنج / بدون جهت غالب",
+    }
+    btc = context.get("btc") or {}
+    btc_tfs = btc.get("timeframes") or {}
+    xaut = (context.get("assets") or {}).get("PF_XAUTUSD") or {}
+    xaut_tfs = xaut.get("timeframes") or {}
+    def trend_line(source: dict[str, Any], timeframe: str) -> str:
+        item = source.get(timeframe) or {}
+        direction = item.get("direction", "نامشخص")
+        score = item.get("trend_score")
+        return f"{timeframe}: {direction} | قدرت {score if score is not None else 'ناموجود'}"
+    xaut_price = xaut.get("last_price")
+    return "\\n".join([
+        "🔔 NEXUS FUTURES | تغییر وضعیت رژیم بازار",
+        f"وضعیت قبلی: {labels.get(previous_state, previous_state)}",
+        f"وضعیت جدید: {labels.get(current_state, current_state)}",
+        f"زمان تشخیص: {context.get('generated_at', 'نامشخص')}",
+        "",
+        "بیت‌کوین (BTC):",
+        trend_line(btc_tfs, "1h"),
+        trend_line(btc_tfs, "4h"),
+        f"تکنیکال ریت شش‌تایم‌فریمی: {format_six_tf_line(six_tf.get('PF_XBTUSD', {}))}",
+        "",
+        "طلا (XAUT):",
+        f"قیمت: {xaut_price if xaut_price is not None else 'ناموجود'}",
+        trend_line(xaut_tfs, "1h"),
+        trend_line(xaut_tfs, "4h"),
+        f"تکنیکال ریت شش‌تایم‌فریمی: {format_six_tf_line(six_tf.get('PF_XAUTUSD', {}))}",
+        "",
+        "این پیام فقط هنگام تغییر واقعی یکی از سه وضعیت بازار ارسال می‌شود.",
+    ])
+
+
 def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None, market_context: dict[str, Any] | None = None) -> str:
     """Create a concise Persian Telegram report with evidence for every selected asset."""
     selected = ranked.get("selected_top_10") or []
@@ -516,7 +559,16 @@ def main():
     entry_report_path = os.path.join(args.output_dir, "engine3_entry_report.txt")
     write_report(context, context_path)
     ranked = TrendIntelligenceEngine().run(context)
-    recommendation_events = build_recommendation_events(ranked, context)
+    previous_active = cycle_state.get("active_selected_assets")
+    if not isinstance(previous_active, dict):
+        previous_symbols = cycle_state.get("previous_selected_symbols")
+        if previous_symbols is None:
+            previous_symbols = [
+                symbol for symbol in (cycle_state.get("previous_scan_symbols") or [])
+                if symbol not in ("PF_XBTUSD", "PF_XAUTUSD")
+            ]
+        previous_active = {symbol: "unknown" for symbol in previous_symbols}
+    recommendation_events = build_recommendation_events(ranked, context, previous_active)
     signal_archive = load_merge_and_persist(recommendation_events, github_token, repository)
     archive_output_path = os.path.join(args.output_dir, "signal_archive.json")
     with open(archive_output_path, "w", encoding="utf-8") as f:
@@ -547,15 +599,30 @@ def main():
     with open(asset_history_path, "w", encoding="utf-8") as f:
         json.dump(asset_history, f, ensure_ascii=False, indent=2)
 
+    current_market_state = (context.get("market") or {}).get("market_state", "range")
+    previous_market_state = cycle_state.get("last_market_state")
+    market_state_changed = (
+        previous_market_state in ("strong_bullish", "strong_bearish", "range")
+        and current_market_state != previous_market_state
+    )
+    active_selected_assets = {
+        item["symbol"]: item["direction"]
+        for item in (ranked.get("selected_top_10") or [])
+        if item.get("symbol") and item.get("direction") in ("bullish", "bearish")
+    }
     next_state = {
-        "schema_version": "nexus.technical-cycle.v1",
+        **cycle_state,
+        "schema_version": "nexus.technical-cycle.v2",
         "last_cycle_type": "scan",
         "last_cycle_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
         "last_scan_at": scan_at,
+        "last_market_state": current_market_state,
+        "last_market_state_change_at": scan_at if market_state_changed else cycle_state.get("last_market_state_change_at"),
+        "active_selected_assets": active_selected_assets,
+        "previous_selected_symbols": list(active_selected_assets),
         "previous_scan_symbols": technical_symbols,
         "technical_analysis": six_tf_analysis,
     }
-    state_sha = save_cycle_state(next_state, state_sha, github_token, repository)
 
     engine1_report = build_engine1_report(context, six_tf_analysis)
     report = build_telegram_report(ranked, six_tf_analysis, context)
@@ -568,6 +635,12 @@ def main():
     with open(entry_report_path, "w", encoding="utf-8") as f:
         f.write(entry_report)
     send_telegram_report(engine1_report, token, chat_id)
+    if market_state_changed:
+        transition_report = build_market_state_change_report(
+            previous_market_state, context, six_tf_analysis
+        )
+        send_telegram_report(transition_report, token, chat_id)
+    state_sha = save_cycle_state(next_state, state_sha, github_token, repository)
     for symbol, label in (("PF_XBTUSD", "BTC"), ("PF_XAUTUSD", "طلا XAUT")):
         chart = chart_manifest.get(symbol) or {}
         path = chart.get("path")
@@ -583,11 +656,11 @@ def main():
     send_telegram_report(entry_report, token, chat_id)
     send_engine3_charts(chart_manifest, entry_result, six_tf_analysis, token, chat_id)
     send_telegram_report(
-        "✅ اسکن کامل NEXUS به پایان رسید. گزارش موتور اول، ۱۰ ارز برتر موتور دوم و نقاط ورود موتور سوم ارسال شدند. چرخه بعد فقط اطلاعات تکنیکال همین فهرست را تکمیل می‌کند.",
+        "✅ چرخه کامل NEXUS به پایان رسید. بازار و فهرست نامزدهای ابتدای روند دوباره از نو ارزیابی شدند؛ چرخه بعد نیز اسکن و انتخاب تازه انجام می‌دهد.",
         token, chat_id,
     )
     print(json.dumps({
-        "status": "ok", "cycle": "market_scan", "next_cycle": "technical_completion",
+        "status": "ok", "cycle": "full_market_rescan", "next_cycle": "full_market_rescan",
         "telegram_status": "sent",
         "engine1_schema": context["schema_version"],
         "engine2_schema": ranked["schema_version"],
@@ -599,7 +672,7 @@ def main():
         "engine3_output": entry_path, "entry_report": entry_report_path,
         "chart_manifest": chart_manifest_path, "chart_count": len(chart_manifest),
         "six_tf_analysis": six_tf_path, "signal_archive": archive_output_path,
-        "selected_assets_hourly_archive": asset_history_path,
+        "selected_assets_hourly_archive": asset_history_path,\n        "new_recommendation_entries": len(recommendation_events),\n        "market_state_changed": market_state_changed,
         "telegram_report": telegram_path, "state_sha": state_sha,
     }, ensure_ascii=False))
 
