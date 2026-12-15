@@ -1,6 +1,10 @@
 name: NEXUS Engine 3 - Automatic Entry Signals
 
 on:
+  workflow_run:
+    workflows: ["NEXUS Engine 2 - BTC Regime and Candidate Selection"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -13,6 +17,7 @@ concurrency:
 
 jobs:
   engine3:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     name: engine3-continuous-entry-monitor
     runs-on: ubuntu-latest
     timeout-minutes: 350
