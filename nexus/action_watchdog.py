@@ -1,6 +1,8 @@
 """Preserve queued NEXUS requests and let the guardian append a current-code successor."""
 from __future__ import annotations
 
+import base64
+import json
 import os
 import sys
 import time
@@ -153,6 +155,88 @@ def check_telegram_connection(token: str) -> None:
     print("Telegram bot API connection is healthy.")
 
 
+def notify_latest_failed_scan(base: str, token: str, telegram_token: str, chat_id: str) -> None:
+    """Notify once when the newest completed market scan failed or was cancelled."""
+    if not telegram_token or not chat_id:
+        return
+    runs = request(
+        "GET", f"{base}/actions/workflows/{WORKFLOW}/runs", token,
+        params={"per_page": 20, "branch": "main"},
+    ).json().get("workflow_runs", [])
+    ordered = sorted(
+        (run for run in runs if run.get("head_branch") == "main"),
+        key=lambda run: (run.get("run_number", 0), run.get("created_at", "")),
+        reverse=True,
+    )
+    latest_scan = None
+    for run in ordered:
+        jobs = request(
+            "GET", f"{base}/actions/runs/{run['id']}/jobs", token,
+            params={"per_page": 100},
+        ).json().get("jobs", [])
+        job = next((item for item in jobs if item.get("name") == "market-snapshot"), None)
+        if job:
+            latest_scan = (run, job)
+            break
+    if not latest_scan:
+        return
+    run, job = latest_scan
+    if job.get("status") != "completed" or job.get("conclusion") not in (
+        "failure", "cancelled", "timed_out", "action_required"
+    ):
+        return
+
+    marker_path = "data/guardian_state.json"
+    marker_url = f"{base}/contents/{marker_path}"
+    marker_sha = None
+    marker = {}
+    try:
+        response = request("GET", marker_url, token, params={"ref": "main"})
+        marker_payload = response.json()
+        marker_sha = marker_payload.get("sha")
+        encoded = marker_payload.get("content") or ""
+        if encoded.strip():
+            marker = json.loads(base64.b64decode(encoded).decode("utf-8"))
+    except Exception:
+        marker = {}
+    if str(marker.get("last_notified_failed_run_id", "")) == str(run.get("id")):
+        return
+
+    conclusion = str(job.get("conclusion") or "نامشخص")
+    run_url = run.get("html_url") or ""
+    message = (
+        "🚨 هشدار NEXUS FUTURES: اجرای اسکن بازار متوقف شد یا ناموفق بود.\n"
+        f"شماره اجرا: #{run.get('run_number', 'نامشخص')}\n"
+        f"وضعیت: {conclusion}\n"
+        "Guardian درخواست اسکن تازه را بدون لغو درخواست‌های قبلی به صف اضافه می‌کند."
+        + (f"\n{run_url}" if run_url else "")
+    )
+    response = requests.post(
+        f"{TELEGRAM_API}/bot{telegram_token}/sendMessage",
+        json={"chat_id": chat_id, "text": message, "disable_web_page_preview": True},
+        timeout=TIMEOUT,
+    )
+    if response.status_code != 200 or not response.json().get("ok"):
+        raise RuntimeError(f"Telegram scan-stop notification failed: HTTP {response.status_code}")
+
+    updated_marker = {
+        "last_notified_failed_run_id": str(run.get("id")),
+        "last_notified_run_number": run.get("run_number"),
+        "last_notified_conclusion": conclusion,
+    }
+    body = {
+        "message": f"Record NEXUS Guardian notification for failed scan #{run.get('run_number')}",
+        "content": base64.b64encode(
+            json.dumps(updated_marker, ensure_ascii=False, indent=2).encode("utf-8")
+        ).decode("ascii"),
+        "branch": "main",
+    }
+    if marker_sha:
+        body["sha"] = marker_sha
+    request("PUT", marker_url, token, json=body)
+    print(f"Sent one-time Telegram stop notification for failed scan #{run.get('run_number')}.", flush=True)
+
+
 def repair_failed_telegram_listener(base: str, token: str) -> None:
     """Rerun the latest failed listener job without rerunning the market engines."""
     runs = request(
@@ -271,6 +355,14 @@ def main() -> int:
             f"(id={last_queued['id']}). All are preserved and will run sequentially."
         )
         return 0
+
+    if guardian_mode and telegram_token and os.environ.get("TELEGRAM_CHAT_ID"):
+        try:
+            notify_latest_failed_scan(
+                base, token, telegram_token, os.environ.get("TELEGRAM_CHAT_ID", "")
+            )
+        except Exception as exc:
+            print(f"SCAN STOP NOTIFICATION WARNING: {type(exc).__name__}: {exc}", flush=True)
 
     if not guardian_mode:
         print(
