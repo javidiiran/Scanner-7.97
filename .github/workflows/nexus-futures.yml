@@ -9,6 +9,7 @@ on:
       - "data/selected_assets_hourly.json"
       - "data/latest_scan_results.json"
       - "data/latest_cycles/**"
+      - "data/guardian_state.json"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
