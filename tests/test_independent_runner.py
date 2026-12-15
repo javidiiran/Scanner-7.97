@@ -139,6 +139,23 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(result["btc_1h_direction"], "bullish")
         self.assertEqual(result["btc_4h_direction"], "bullish")
 
+    def test_btc_final_gate_allows_transition_phase(self):
+        from unittest.mock import Mock
+        client = Mock()
+        client.get_candles.return_value = [{}]
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        fresh = [[{"time": now_ms - 1000}], [{"time": now_ms - 1000}]]
+        with patch("nexus.independent_runner._closed_candles", side_effect=fresh):
+            with patch("nexus.independent_runner.analyze_btc_market_regime", return_value={
+                "status": "ok",
+                "timeframes": {
+                    "1h": {"status": "ok", "direction": "bearish", "stage": "transition", "confidence": 40.0},
+                    "4h": {"status": "ok", "direction": "bearish"},
+                },
+            }):
+                result = _btc_final_signal_gate(client, "bearish")
+        self.assertTrue(result["allowed"])
+
     def test_btc_final_gate_rejects_late_or_range_phase(self):
         from unittest.mock import Mock
         client = Mock()
