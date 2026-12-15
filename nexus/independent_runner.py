@@ -106,7 +106,7 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     previous = state.get("last_btc_regime_key")
     delivered = previous == list(key)
     if previous != list(key):
-        message = "\\n".join([
+        message = "\n".join([
             "₿ NEXUS FUTURES | وضعیت بیت‌کوین — موتور اول",
             f"جهت 1H: {summary['direction']}",
             f"مرحله 1H: {summary['stage_fa']}",
