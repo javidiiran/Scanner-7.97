@@ -27,7 +27,7 @@ def candles(direction=1, count=260, amplitude=0.9, slope=0.28):
 class BTCRegimeTests(unittest.TestCase):
     def test_strong_rising_market_is_classified_bullish(self):
         result = analyze_btc_market_regime(candles(1), candles(1))
-        self.assertEqual(result["mode"], "observe_only")
+        self.assertEqual(result["mode"], "directional_scan_gate")
         self.assertEqual(result["timeframes"]["1h"]["direction"], "bullish")
         self.assertEqual(result["timeframes"]["4h"]["direction"], "bullish")
         self.assertGreaterEqual(result["timeframes"]["1h"]["confidence"], 50)
@@ -42,9 +42,9 @@ class BTCRegimeTests(unittest.TestCase):
         self.assertNotEqual(short["timeframes"]["1h"]["status"], "ok")
         self.assertEqual(short["timeframes"]["1h"]["direction"], "unknown")
 
-    def test_report_only_mode_is_explicit(self):
+    def test_directional_gate_mode_is_explicit(self):
         result = analyze_btc_market_regime(candles(1), candles(1))
-        self.assertEqual(result["mode"], "observe_only")
+        self.assertEqual(result["mode"], "directional_scan_gate")
         self.assertIn("timeframes", result)
         self.assertIn("method", result)
 
