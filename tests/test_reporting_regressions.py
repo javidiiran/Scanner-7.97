@@ -20,7 +20,7 @@ class ReportingRegressionTests(unittest.TestCase):
         self.assertIn("PF_TESTUSD (84.5)", report)
         self.assertNotIn("گزارش تکراری جداگانه ارسال نمی‌شود", report)
 
-    def test_market_transition_includes_numeric_breadth_and_btc_strength(self):
+    def test_market_transition_includes_numeric_breadth_and_btc_daily_context(self):
         context = {
             "generated_at": "2026-12-15T11:00:00Z",
             "market": {
@@ -46,9 +46,9 @@ class ReportingRegressionTests(unittest.TestCase):
         self.assertIn("شاخص خالص پهنای بازار", report)
         self.assertIn("+45.0", report)
         self.assertIn("65.0%", report)
-        self.assertIn("روند 1H BTC: صعودی | مرحله: میانه روند", report)
-        self.assertIn("تأیید 4H BTC: صعودی", report)
-        self.assertIn("قدرت: زیاد (72)", report)
+        self.assertIn("روند روزانه BTC: نزولی | مرحله: انتهای روند", report)
+        self.assertNotIn("روند 1H BTC:", report)
+        self.assertNotIn("تأیید 4H BTC:", report)
 
 
 if __name__ == "__main__":
