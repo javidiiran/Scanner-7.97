@@ -117,57 +117,66 @@ def latest_report(filename: str, fallback: str) -> str:
 
 def _load_latest_artifact_snapshot() -> dict[str, Any]:
     """Recover the latest completed cycle from its Actions artifact if the pointer is not published."""
-    runs = github_get(f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs?status=success&per_page=30")
-    for run in runs.get("workflow_runs", []):
-        if run.get("head_branch") != "main":
-            continue
-        artifacts = github_get(f"/repos/{REPO}/actions/runs/{run['id']}/artifacts")
-        artifact = next((item for item in artifacts.get("artifacts", [])
-                         if item.get("name") == "nexus-daily-market-and-top10"
-                         and not item.get("expired")), None)
-        if not artifact:
-            continue
-        response = requests.get(
-            f"{GITHUB_API}/repos/{REPO}/actions/artifacts/{artifact['id']}/zip",
-            headers={"Authorization": f"Bearer {GITHUB_TOKEN}",
-                     "Accept": "application/vnd.github+json"},
-            timeout=60,
+    # Search all recent successful workflow pages; test-only runs must not hide
+    # the latest completed market-scan artifact from Telegram report buttons.
+    for page in range(1, 11):
+        runs = github_get(
+            f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs"
+            f"?status=success&per_page=100&page={page}"
         )
-        response.raise_for_status()
-        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
-            names = archive.namelist()
-            def read_json(suffix: str) -> dict[str, Any]:
-                match = next((name for name in names if name.endswith(suffix)), None)
-                return json.loads(archive.read(match).decode("utf-8")) if match else {}
-            def read_text(suffix: str) -> str:
-                match = next((name for name in names if name.endswith(suffix)), None)
-                return archive.read(match).decode("utf-8") if match else ""
-            charts: dict[str, str] = {}
-            for name in names:
-                if name.lower().endswith(".png") and "/charts/" in f"/{name.lower()}":
-                    symbol = name.rsplit("/", 1)[-1][:-4]
-                    charts[symbol] = base64.b64encode(archive.read(name)).decode("ascii")
-            engine2 = read_json("engine2_top10.json")
-            engine3 = read_json("engine3_entry_plans.json")
-            engine2_symbols = [item.get("symbol") for item in engine2.get("selected_top_10", [])
-                               if item.get("symbol")]
-            engine3_symbols = [item.get("symbol") for item in engine3.get("plans", [])
-                               if item.get("status") == "setup_ready" and item.get("symbol")]
-            if not engine2_symbols and not read_text("engine2_telegram_report.txt"):
+        page_runs = runs.get("workflow_runs", [])
+        if not page_runs:
+            break
+        for run in page_runs:
+            if run.get("head_branch") != "main":
                 continue
-            return {
-                "schema_version": "nexus.latest-results.v2",
-                "completed_at": run.get("updated_at") or run.get("created_at"),
-                "engine2_report": read_text("engine2_telegram_report.txt"),
-                "engine3_report": read_text("engine3_entry_report.txt"),
-                "engine1_context": read_json("engine1_context.json"),
-                "engine2": engine2, "engine3": engine3,
-                "six_timeframe_technical": read_json("six_timeframe_technical.json"),
-                "engine2_chart_symbols": engine2_symbols,
-                "engine3_chart_symbols": engine3_symbols,
-                "chart_images": charts,
-            }
-    raise RuntimeError("هنوز بستهٔ کامل و ذخیره‌شده‌ای از اسکن بازار برای دکمه‌ها در دسترس نیست؛ پس از پایان یک اسکن کامل دوباره تلاش کنید.")
+            artifacts = github_get(f"/repos/{REPO}/actions/runs/{run['id']}/artifacts")
+            artifact = next((item for item in artifacts.get("artifacts", [])
+                             if item.get("name") == "nexus-daily-market-and-top10"
+                             and not item.get("expired")), None)
+            if not artifact:
+                continue
+            response = requests.get(
+                f"{GITHUB_API}/repos/{REPO}/actions/artifacts/{artifact['id']}/zip",
+                headers={"Authorization": f"Bearer {GITHUB_TOKEN}",
+                         "Accept": "application/vnd.github+json"},
+                timeout=60,
+            )
+            response.raise_for_status()
+            with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                names = archive.namelist()
+                def read_json(suffix: str) -> dict[str, Any]:
+                    match = next((name for name in names if name.endswith(suffix)), None)
+                    return json.loads(archive.read(match).decode("utf-8")) if match else {}
+                def read_text(suffix: str) -> str:
+                    match = next((name for name in names if name.endswith(suffix)), None)
+                    return archive.read(match).decode("utf-8") if match else ""
+                charts: dict[str, str] = {}
+                for name in names:
+                    if name.lower().endswith(".png") and "/charts/" in f"/{name.lower()}":
+                        symbol = name.rsplit("/", 1)[-1][:-4]
+                        charts[symbol] = base64.b64encode(archive.read(name)).decode("ascii")
+                engine2 = read_json("engine2_top10.json")
+                engine3 = read_json("engine3_entry_plans.json")
+                engine2_symbols = [item.get("symbol") for item in engine2.get("selected_top_10", [])
+                                   if item.get("symbol")]
+                engine3_symbols = [item.get("symbol") for item in engine3.get("plans", [])
+                                   if item.get("status") == "setup_ready" and item.get("symbol")]
+                if not engine2_symbols and not read_text("engine2_telegram_report.txt"):
+                    continue
+                return {
+                    "schema_version": "nexus.latest-results.v2",
+                    "completed_at": run.get("updated_at") or run.get("created_at"),
+                    "engine2_report": read_text("engine2_telegram_report.txt"),
+                    "engine3_report": read_text("engine3_entry_report.txt"),
+                    "engine1_context": read_json("engine1_context.json"),
+                    "engine2": engine2, "engine3": engine3,
+                    "six_timeframe_technical": read_json("six_timeframe_technical.json"),
+                    "engine2_chart_symbols": engine2_symbols,
+                    "engine3_chart_symbols": engine3_symbols,
+                    "chart_images": charts,
+                }
+        raise RuntimeError("هنوز بستهٔ کامل و ذخیره‌شده‌ای از اسکن بازار برای دکمه‌ها در دسترس نیست؛ پس از پایان یک اسکن کامل دوباره تلاش کنید.")
 
 
 def load_latest_results() -> dict[str, Any]:
