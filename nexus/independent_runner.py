@@ -452,7 +452,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
         "raw_eligible_count": raw_result.get("eligible_count", 0),
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "Only BTC 1H bullish/bearish direction in EARLY or MIDDLE stage, confirmed by the exact same 4H direction, opens Engine 2. TRANSITION, RANGE, LATE, stale/unknown data, or 4H disagreement closes the gate. BTC confidence is informational only; daily trend is supporting context. All selected assets match the single BTC 1H direction. A closed gate pauses Engine 3 but preserves unresolved candidates.",
+        "policy": "Only BTC daily_trend bullish/bearish direction in developing (early) or persistent (middle) stage opens Engine 2. Daily neutral/range, late, stale or unknown data closes the gate. BTC 1H/4H are context only and do not grant or revoke scan permission. Every selected asset matches the single BTC daily direction. A closed daily gate clears active candidates and pauses Engine 3 entry monitoring.",
     }
     old_hash = previous.get("candidate_set_hash")
     changed = document["candidate_set_hash"] != old_hash
