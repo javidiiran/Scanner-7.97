@@ -71,14 +71,44 @@ def build_asset_snapshot(
 
 
 def merge_hourly_history(existing: dict[str, Any] | None, snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Collect every distinct selected asset once per UTC hour, preserving its first entry."""
     snapshots = [
-        item for item in ((existing or {}).get("snapshots") or [])
+        dict(item) for item in ((existing or {}).get("snapshots") or [])
         if isinstance(item, dict) and item.get("hour_utc")
     ]
     by_hour = {item["hour_utc"]: item for item in snapshots}
     hour = snapshot["hour_utc"]
-    # One authoritative, latest snapshot per UTC hour; later hours are never overwritten.
-    by_hour[hour] = snapshot
+    current = by_hour.get(hour)
+    if current is None:
+        current = {
+            "hour_utc": hour,
+            "captured_at": snapshot.get("captured_at"),
+            "market_state": snapshot.get("market_state"),
+            "universe_count": snapshot.get("universe_count"),
+            "eligible_count": snapshot.get("eligible_count"),
+            "selected_count": 0,
+            "selected_assets": [],
+        }
+        by_hour[hour] = current
+    # Migrate the earlier snapshot format without losing the assets already stored.
+    stored = current.get("selected_assets")
+    if stored is None:
+        stored = current.get("assets") or []
+    assets = list(stored)
+    seen = {str(item.get("symbol")) for item in assets if isinstance(item, dict)}
+    for item in snapshot.get("selected_assets") or []:
+        if not isinstance(item, dict):
+            continue
+        symbol = str(item.get("symbol") or "").strip()
+        if not symbol or symbol in seen:
+            continue
+        assets.append(item)
+        seen.add(symbol)
+    current["selected_assets"] = assets
+    current["selected_count"] = len(assets)
+    # Keep the first capture time and first per-symbol snapshot for this hour.
+    current.setdefault("first_captured_at", snapshot.get("captured_at"))
+    current["last_observed_at"] = snapshot.get("captured_at")
     return {"snapshots": sorted(by_hour.values(), key=lambda item: item["hour_utc"])}
 
 
