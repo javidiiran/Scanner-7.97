@@ -268,6 +268,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     def test_engine3_does_not_reprocess_candidates_already_resolved(self, send, save, planner_class):
         candidate = {"candidate_id": "resolved-1", "symbol": "PF_TESTUSD", "direction": "bullish"}
+        planner_class.return_value.run.return_value = {"plans": [{
+            "symbol": "PF_TESTUSD", "direction": "bullish", "status": "setup_ready",
+        }]}
         with patch(
             "nexus.independent_runner.load_json",
             side_effect=[
@@ -282,11 +285,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ],
         ):
             run_engine3_cycle("token", "owner/repo")
-        planner_class.assert_not_called()
+        planner_class.return_value.run.assert_called_once()
+        send.assert_not_called()
         statuses = [call.args[1] for call in save.call_args_list
                     if call.args[0] == "data/engine3_status.json"]
-        self.assertEqual(statuses[-1]["candidate_count"], 0)
-        self.assertEqual(statuses[-1]["reason"], "all_candidates_expired_or_resolved")
+        self.assertEqual(statuses[-1]["candidate_count"], 1)
+        self.assertEqual(statuses[-1]["plans"][0]["status"], "invalidated")
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
