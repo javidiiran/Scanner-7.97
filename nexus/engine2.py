@@ -147,8 +147,8 @@ class TrendIntelligenceEngine:
         assets = engine1_context.get("assets") or {}
         market = engine1_context.get("market") or {}
         market_state = market.get("market_state", market.get("regime", "range"))
-        dominant_direction = ("bullish" if market_state in ("strong_bullish", "broad_risk_on") else
-                               "bearish" if market_state in ("strong_bearish", "broad_risk_off") else None)
+        dominant_direction = ("bullish" if market_state == "strong_bullish" else
+                               "bearish" if market_state == "strong_bearish" else None)
 
         def preliminary_direction(asset: dict[str, Any]) -> str:
             daily = asset.get("daily_trend") or {}
