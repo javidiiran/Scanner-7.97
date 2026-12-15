@@ -8,7 +8,7 @@ class RecommendationArchiveTests(unittest.TestCase):
     def test_builds_four_field_recommendation_with_live_proposal_price(self):
         ranked = {
             "generated_at": "2026-12-14T10:00:00+00:00",
-            "selected_top_10": [
+            "selected_top_20": [
                 {"symbol": "PF_XBTUSD", "direction": "bullish", "rank": 1},
                 {"symbol": "PF_ETHUSD", "direction": "bearish", "rank": 2},
             ],
@@ -45,13 +45,13 @@ class RecommendationArchiveTests(unittest.TestCase):
 
     def test_same_active_symbol_is_not_archived_again_each_scan(self):
         ranked = {"generated_at": "2026-12-14T10:05:00+00:00",
-                  "selected_top_10": [{"symbol": "PF_XBTUSD", "direction": "bullish"}]}
+                  "selected_top_20": [{"symbol": "PF_XBTUSD", "direction": "bullish"}]}
         context = {"assets": {"PF_XBTUSD": {"last_price": 91000}}}
         self.assertEqual(build_recommendation_events(ranked, context, {"PF_XBTUSD": "bullish"}), [])
 
     def test_symbol_reentering_after_removal_creates_a_new_entry_event(self):
         ranked = {"generated_at": "2026-12-14T10:10:00+00:00",
-                  "selected_top_10": [{"symbol": "PF_XBTUSD", "direction": "bullish"}]}
+                  "selected_top_20": [{"symbol": "PF_XBTUSD", "direction": "bullish"}]}
         context = {"assets": {"PF_XBTUSD": {"last_price": 92000}}}
         events = build_recommendation_events(ranked, context, {})
         self.assertEqual(len(events), 1)
@@ -59,7 +59,7 @@ class RecommendationArchiveTests(unittest.TestCase):
 
     def test_direction_reversal_while_selected_creates_a_new_recommendation(self):
         ranked = {"generated_at": "2026-12-14T10:15:00+00:00",
-                  "selected_top_10": [{"symbol": "PF_XBTUSD", "direction": "bearish"}]}
+                  "selected_top_20": [{"symbol": "PF_XBTUSD", "direction": "bearish"}]}
         context = {"assets": {"PF_XBTUSD": {"last_price": 90500}}}
         events = build_recommendation_events(ranked, context, {"PF_XBTUSD": "bullish"})
         self.assertEqual(events[0]["direction"], "bearish")
