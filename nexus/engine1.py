@@ -410,7 +410,24 @@ class MarketIntelligenceEngine:
         )
         btc_1h = btc_state["timeframes"].get("1h", {})
         btc_4h = btc_state["timeframes"].get("4h", {})
+        btc_adx = ((btc_1h.get("dmi_adx14") or {}).get("adx") or 0.0)
+        btc_score = btc_1h.get("trend_score") or 0
+        btc_confirms_bullish = (
+            btc_1h.get("status") == "ok" and btc_4h.get("status") == "ok"
+            and btc_1h.get("direction") == "bullish" and btc_4h.get("direction") == "bullish"
+            and btc_score >= 65 and btc_adx >= 25
+        )
+        btc_confirms_bearish = (
+            btc_1h.get("status") == "ok" and btc_4h.get("status") == "ok"
+            and btc_1h.get("direction") == "bearish" and btc_4h.get("direction") == "bearish"
+            and btc_score <= -65 and btc_adx >= 25
+        )
         regime = _classify_market_state(bull_pct, bear_pct, btc_1h, btc_4h)
+        market_phase = (
+            "strong_bullish_trend" if regime == "strong_bullish" else
+            "strong_bearish_trend" if regime == "strong_bearish" else
+            "range_or_transition"
+        )
         return {
             "schema_version": SCHEMA_VERSION, "engine":"market_intelligence",
             "generated_at":datetime.now(timezone.utc).isoformat(),
@@ -421,6 +438,7 @@ class MarketIntelligenceEngine:
                 "market_state":regime,
                 "dominant_direction":"bullish" if regime == "strong_bullish" else
                                      "bearish" if regime == "strong_bearish" else None,
+                "market_phase": market_phase,
                 "btc_direction_confirmation":{
                     "1h_direction":btc_1h.get("direction"),
                     "1h_trend_score":btc_1h.get("trend_score"),
@@ -447,7 +465,7 @@ class MarketIntelligenceEngine:
             "assets":assets,
             "handoff":{
                 "engine2":{"scope":"all_active_kraken_futures_perpetuals",
-                    "instruction":"Analyze every symbol independently using daily ADX/ER, 3/5/7-day persistence, smoothness, liquidity, 1h timing and late-stage risk. Rank at most ten qualified assets; daily direction is a priority context, not a hard gate for new trends.",
+                    "instruction":"Apply the three-state market regime first. In strong bullish/bearish markets, only score assets aligned with the dominant direction. In all market states, candidates must be at the beginning of a fresh 1h trend aligned with 4h; range permits both directions. Never fill the top ten with mid-trend, late, choppy or opposite-direction assets.",
                     "per_symbol_records":len(assets),"records_include_insufficient_data":True},
                 "engine3":{"scope":"same_universe_context","instruction":"Use each asset's 1h/4h structure, volatility, momentum and volume context when evaluating 5m entries; re-fetch fresh 5m candles for execution timing."},
                 "engine4":{"scope":"trade_planning_context","instruction":"Use volatility and structure as context for later risk planning; recompute entry/stop/targets from fresh price data."}
