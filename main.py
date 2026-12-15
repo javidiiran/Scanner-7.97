@@ -98,7 +98,16 @@ def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]]
     day_change = item.get("daily_return_24h_pct", daily.get("return_24h_pct"))
     def pct(value: Any) -> str:
         return f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
-    dots = format_six_tf_line((six_tf or {}).get(symbol, {}))
+    rating_source = (six_tf or {}).get(symbol)
+    if rating_source is not None:
+        dots = format_six_tf_line(rating_source)
+    else:
+        raw_ratings = item.get("technical_rating") or {}
+        if isinstance(raw_ratings.get("ratings"), dict):
+            raw_ratings = raw_ratings["ratings"]
+        rating_dots = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
+        dots = "".join(rating_dots.get(str(raw_ratings.get(tf) or "").upper(), "⚪")
+                       for tf in TECHNICAL_TIMEFRAMES)
     rank = item.get("rank")
     rank_text = f" | رتبه {rank}" if rank is not None else ""
     return (f"{circle} {symbol}{rank_text} | امتیاز {score_text} | "
