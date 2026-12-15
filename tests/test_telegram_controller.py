@@ -47,10 +47,33 @@ class TelegramControllerTests(unittest.TestCase):
 
 
 
-    @patch("telegram_controller.send_latest_engine_report")
-    def test_top10_button_uses_latest_completed_cycle_snapshot(self, latest):
+    @patch("telegram_controller.send_report")
+    @patch("telegram_controller.github_get")
+    def test_top10_report_uses_latest_candidates_and_filters_opposite_direction(self, github_get, send):
+        import base64
+        import json
+        candidates = [
+            {"symbol": f"PF_COIN{i}USD", "direction": "bullish", "score": float(i),
+             "hourly": {"return_1h_pct": 1.25}, "daily_return_24h_pct": 4.5,
+             "technical_rating": {"5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+                                  "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"}}
+            for i in range(12)
+        ]
+        candidates.append({"symbol": "PF_OPPOSITEUSD", "direction": "bearish", "score": 999})
+        github_get.return_value = {"content": base64.b64encode(json.dumps({
+            "btc_gate": {"active": True, "direction": "bullish", "stage_fa": "ابتدای روند"},
+            "generated_at": "2026-12-15T18:00:00Z", "active_candidates": candidates,
+        }).encode()).decode()}
         send_top10_candidates()
-        latest.assert_called_once_with("engine2")
+        report = send.call_args.args[0]
+        self.assertEqual(sum("PF_COIN" in line for line in report.splitlines()), 10)
+        self.assertNotIn("PF_OPPOSITEUSD", report)
+        self.assertIn("🟢 PF_COIN11USD | رتبه 1 | امتیاز 11.0/100", report)
+        self.assertIn("🟢🔴🟡🟢🟢🔴", report)
+        self.assertIn("رشد ۱ساعته: +1.25%", report)
+        self.assertIn("رشد ۲۴ساعته: +4.50%", report)
+        self.assertTrue(report.index("🟢 PF_COIN11USD") < report.index("Technical Rating ALL"))
+        self.assertIn("\n", report)
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.send_latest_engine_report")
