@@ -1,6 +1,6 @@
 import copy
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from nexus.independent_runner import (
@@ -241,7 +241,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "candidate_id": "candidate-1",
             "symbol": "PF_TESTUSD",
             "direction": "bullish",
-            "last_selected_at": datetime.now(timezone.utc).isoformat(),
+            "last_selected_at": (datetime.now(timezone.utc) - timedelta(minutes=25)).isoformat(),
         }
         planner = planner_class.return_value
         planner.run.return_value = {"plans": [{
@@ -291,7 +291,11 @@ class AutomaticSignalGateTests(unittest.TestCase):
             first_seen.timestamp() + CANDIDATE_TTL_SECONDS,
             delta=1,
         )
-        self.assertNotIn("expires_at", candidate)
+        last_selected = datetime.fromisoformat(candidate["last_selected_at"])
+        self.assertGreater(
+            initial_states[0]["candidate_windows"]["candidate-1"]["expires_at"],
+            last_selected.timestamp() + 29 * 60,
+        )
         archived_calls = [doc for path, doc in snapshots if path == "data/engine3_signal_archive.json"]
         self.assertEqual(len(archived_calls), 2)
         self.assertEqual(archived_calls[0]["events"][0]["delivery_status"], "pending")
