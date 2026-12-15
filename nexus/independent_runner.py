@@ -511,20 +511,37 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
         h4 = frames.get("4h") or {}
         btc_1h = h1.get("direction", "unknown")
         btc_4h = h4.get("direction", "unknown")
+        btc_stage = h1.get("stage")
+        btc_confidence = h1.get("confidence")
+        stage_allowed = btc_stage in ("early", "middle")
+        confidence_allowed = (
+            isinstance(btc_confidence, (int, float))
+            and btc_confidence >= TrendIntelligenceEngine.BTC_MIN_CONFIDENCE
+        )
         allowed = (
             regime.get("status") == "ok"
             and h1.get("status") == "ok"
             and h4.get("status") == "ok"
             and btc_1h == direction
             and btc_4h == direction
+            and stage_allowed
+            and confidence_allowed
         )
+        if allowed:
+            reason = "btc_direction_and_phase_confirmed"
+        elif not stage_allowed:
+            reason = "btc_late_range_or_unconfirmed_phase"
+        elif not confidence_allowed:
+            reason = "btc_regime_confidence_below_threshold"
+        else:
+            reason = "btc_direction_changed_or_unconfirmed"
         return {
             "allowed": allowed,
-            "reason": "btc_direction_confirmed" if allowed else "btc_direction_changed_or_unconfirmed",
+            "reason": reason,
             "btc_1h_direction": btc_1h,
             "btc_4h_direction": btc_4h,
-            "btc_1h_stage": h1.get("stage"),
-            "btc_1h_confidence": h1.get("confidence"),
+            "btc_1h_stage": btc_stage,
+            "btc_1h_confidence": btc_confidence,
             "checked_at": checked_at,
         }
     except Exception as exc:
