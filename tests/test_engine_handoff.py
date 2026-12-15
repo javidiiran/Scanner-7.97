@@ -129,7 +129,7 @@ class EngineHandoffTests(unittest.TestCase):
         )
         self.assertEqual(document["active_candidates"], [])
         self.assertEqual(document["resolved_blocks"]["PF_TESTUSD|bullish"]["reason"],
-                         "thirty_minute_since_last_engine2_selection_expired")
+                         "thirty_minute_engine3_entry_window_expired")
 
     def test_reselection_renews_thirty_minute_window_without_changing_candidate_id(self):
         now = datetime.now(timezone.utc)
@@ -234,6 +234,7 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(selected[0]["btc_direction"], "bullish")
         self.assertNotIn("first_seen_at", selected[0])
         self.assertTrue(selected[0]["selected_at"])
+        self.assertNotIn("expires_at", selected[0])
 
 
 if __name__ == "__main__":
