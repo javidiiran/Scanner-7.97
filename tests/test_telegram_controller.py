@@ -23,6 +23,9 @@ class TelegramControllerTests(unittest.TestCase):
         sent = [call.args[1].get("text", "") for call in tg.call_args_list
                 if call.args[0] == "sendMessage"]
         self.assertTrue(any("درخواست اسکن کامل" in value for value in sent))
+        confirmation = next(value for value in sent if "درخواست اسکن کامل" in value)
+        self.assertIn("ابتدای یا میانه", confirmation)
+        self.assertIn("گذار نامطمئن", confirmation)
 
     @patch("telegram_controller.telegram")
     def test_start_command_sends_menu(self, tg):
@@ -51,7 +54,10 @@ class TelegramControllerTests(unittest.TestCase):
         import json
         candidates = [
             {"symbol": f"PF_COIN{i}USD", "direction": "bullish", "score": float(i),
-             "phase": "early_trend"}
+             "phase": "early_trend", "technical_rating": {
+                 "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+                 "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH",
+             } if i == 11 else {}}
             for i in range(12)
         ]
         github_get.return_value = {"content": base64.b64encode(
@@ -64,6 +70,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("PF_COIN11USD", report)
         self.assertNotIn("PF_COIN0USD", report)
         self.assertEqual(sum(1 for line in report.splitlines() if "PF_COIN" in line), 10)
+        self.assertIn("Technical Rating ALL: 5m 🟢صعودی | 15m 🔴نزولی | 30m 🟡خنثی", report)
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.send_signal_archive_report")
@@ -83,7 +90,9 @@ class TelegramControllerTests(unittest.TestCase):
             {"symbol": f"PF_SIGNAL{i}USD", "direction": "bullish",
              "signal_at": f"2026-12-15T{i % 24:02d}:00:00+00:00",
              "live_price": 100 + i, "entry_price": 99 + i, "stop_loss": 95 + i,
-             "targets": {"tp1": 105 + i}, "delivery_status": "delivered"}
+             "targets": {"tp1": 105 + i}, "delivery_status": "delivered",
+             "technical_rating": {"5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+                                  "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"}}
             for i in range(45)
         ]
         github_get.return_value = {"content": base64.b64encode(
@@ -94,6 +103,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("تعداد سیگنال‌های ثبت‌شده: 45", report)
         for i in range(45):
             self.assertIn(f"PF_SIGNAL{i}USD", report)
+        self.assertIn("Technical Rating ALL: 5m 🟢صعودی | 15m 🔴نزولی | 30m 🟡خنثی", report)
 
     def test_manual_report_marks_directional_move_and_shows_both_prices(self):
         archive = {"events": [
