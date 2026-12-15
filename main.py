@@ -655,7 +655,9 @@ def main():
     engine3_chart_symbols = list(dict.fromkeys(
         plan.get("symbol") for plan in (entry_result.get("plans") or [])        if plan.get("status") == "setup_ready" and plan.get("symbol")
     ))
-    package_chart_symbols = list(dict.fromkeys(context_chart_symbols + engine2_chart_symbols))
+    package_chart_symbols = list(dict.fromkeys(
+        context_chart_symbols + engine2_chart_symbols + engine3_chart_symbols
+    ))
     chart_images: dict[str, str] = {}
     durable_chart_manifest: dict[str, dict[str, Any]] = {}
     for symbol in package_chart_symbols:
