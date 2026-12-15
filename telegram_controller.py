@@ -126,14 +126,50 @@ def load_latest_results() -> dict[str, Any]:
 
 
 def send_latest_engine_report(engine: str) -> None:
-    snapshot = load_latest_results()
     key = "engine2_report" if engine == "engine2" else "engine3_report"
     label = "موتور دوم | آخرین فهرست ۱۰ ارز" if engine == "engine2" else "موتور سوم | آخرین برنامه نقاط ورود"
-    report = snapshot.get(key)
-    if not isinstance(report, str) or not report.strip():
-        raise RuntimeError("گزارش ذخیره‌شده برای این موتور موجود نیست.")
-    completed = snapshot.get("completed_at") or "زمان نامشخص"
-    send_report(f"🗃 {label}\\nآخرین چرخه کامل‌شده: {completed}\\n\\n{report}")
+    try:
+        snapshot = load_latest_results()
+        report = snapshot.get(key)
+        if not isinstance(report, str) or not report.strip():
+            raise RuntimeError("گزارش ذخیره‌شده برای این موتور موجود نیست.")
+        completed = snapshot.get("completed_at") or "زمان نامشخص"
+        send_report(f"🗃 {label}\\nآخرین چرخه کامل‌شده: {completed}\\n\\n{report}")
+    except Exception as snapshot_error:
+        # Backward compatibility: until the first durable snapshot is written,
+        # retain access to the last successful Actions artifact.
+        filename = "engine2_telegram_report.txt" if engine == "engine2" else "engine3_entry_report.txt"
+        fallback = "آخرین بسته ذخیره‌شده در مخزن در دسترس نیست؛ اسکن کامل بعدی را اجرا کنید."
+        try:
+            old_report, _ = latest_report_bundle(filename, fallback)
+            if not old_report.strip() or old_report == fallback:
+                raise RuntimeError(fallback)
+            send_report(f"🗃 {label}\\n(بسته خروجی قبلی)\\n\\n{old_report}")
+        except Exception as artifact_error:
+            raise RuntimeError(
+                f"آخرین گزارش پایدار و بسته خروجی قبلی در دسترس نیست: "
+                f"{type(snapshot_error).__name__}; {type(artifact_error).__name__}"
+            ) from artifact_error
+
+    # Charts remain an optional supplement; their absence must never block the report.
+    try:
+        _, images = latest_report_bundle(
+            "engine2_telegram_report.txt" if engine == "engine2" else "engine3_entry_report.txt",
+            "",
+        )
+        for name, image_bytes in images:
+            symbol = name.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+            response = requests.post(
+                f"{API}/bot{BOT_TOKEN}/sendPhoto",
+                data={"chat_id": CHAT_ID, "caption": f"📈 {label} | {symbol}"},
+                files={"photo": (symbol + ".png", io.BytesIO(image_bytes), "image/png")},
+                timeout=45,
+            )
+            response.raise_for_status()
+            if not response.json().get("ok"):
+                raise RuntimeError(f"Telegram chart delivery failed for {symbol}")
+    except Exception as exc:
+        print(f"Optional chart delivery skipped; report was already sent: {type(exc).__name__}: {exc}", flush=True)
 
 
 
