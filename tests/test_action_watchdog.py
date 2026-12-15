@@ -45,15 +45,14 @@ class ActionWatchdogTests(unittest.TestCase):
         {"id": 21, "run_number": 21, "created_at": "2026-12-14T10:00:00Z"}
     ]])
     def test_guardian_does_not_duplicate_a_running_market_snapshot_job(self, list_runs, runtime_outdated, request, repair_listener, check_telegram):
-        jobs_response, latest_file, active_file = Mock(), Mock(), Mock()
+        jobs_response = Mock()
         jobs_response.json.return_value = {"jobs": [
             {"id": 99, "name": "market-snapshot", "status": "in_progress"}
         ]}
-        latest_file.json.return_value = {"sha": "same-runner-sha"}
-        active_file.json.return_value = {"sha": "same-runner-sha"}
-        request.side_effect = [jobs_response, latest_file, active_file]
+        request.return_value = jobs_response
         self.assertEqual(main(), 0)
-        self.assertEqual(request.call_count, 3)
+        runtime_outdated.assert_called_once()
+        self.assertEqual(request.call_count, 1)
 
     @patch.dict(os.environ, {
         "GITHUB_TOKEN": "test-token",
