@@ -313,12 +313,25 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
     last_volume = volumes[-1]
     volume_ratio = (last_volume / (sum(recent_volumes) / len(recent_volumes))
                     if last_volume is not None and recent_volumes and sum(recent_volumes) > 0 else None)
-    # Breakouts need normal/strong participation. A controlled pullback often
-    # contracts in volume, so continuation confirmation uses a modest 0.80x floor.
+    # A retest is valid only when the latest closed candle actually overlaps
+    # the directional 5M order block and closes back in the trend direction.
+    smc_box = confluence["smc_order_block"]
+    smc_retest = (
+        smc_box.get("status") == "valid"
+        and smc_box.get("side") == ("bullish" if side == "long" else "bearish")
+        and lows[-1] <= smc_box.get("high", float("-inf"))
+        and highs[-1] >= smc_box.get("low", float("inf"))
+        and (last_close >= smc_box["low"] and last_close > last_open if side == "long" else
+             last_close <= smc_box["high"] and last_close < last_open)
+    )
+
+    # Breakouts need normal/strong participation. Controlled continuation and
+    # genuine SMC retests may use the modest 0.80x participation floor.
     trigger = ("breakout" if breakout else
                "pullback_reclaim" if reclaim else
+               "smc_order_block_retest" if smc_retest else
                "healthy_pullback_continuation" if pullback_continuation else None)
-    volume_floor = 0.80 if trigger == "healthy_pullback_continuation" else 1.0
+    volume_floor = 0.80 if trigger in ("healthy_pullback_continuation", "smc_order_block_retest") else 1.0
     volume_ok = volume_ratio is not None and volume_ratio >= volume_floor
     result.update({
         "last_closed_5m_ms": m5[-1]["time"],
@@ -363,9 +376,12 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         # Keep the proposed buy limit below market and above structural invalidation.
         entry = min(entry, last_close - 0.10 * atr)
         smc_box = confluence["smc_order_block"]
-        if smc_box.get("status") == "valid" and swing < smc_box["high"] < last_close:
-            entry = smc_box["high"]
-            entry_basis = "smc_order_block_retest"
+        if (smc_box.get("status") == "valid" and swing < smc_box["high"]
+                and smc_box["low"] < last_close):
+            smc_entry = min(smc_box["high"], last_close - 0.10 * atr)
+            if swing < smc_entry < last_close:
+                entry = smc_entry
+                entry_basis = "smc_order_block_retest"
         entry_zone = {"low": max(swing, entry - 0.15 * atr), "high": entry + 0.10 * atr}
     else:
         swing = max(structure_highs)
@@ -373,9 +389,12 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         entry = min(swing - 0.20 * atr, raw_entry)
         entry = max(entry, last_close + 0.10 * atr)
         smc_box = confluence["smc_order_block"]
-        if smc_box.get("status") == "valid" and last_close < smc_box["low"] < swing:
-            entry = smc_box["low"]
-            entry_basis = "smc_order_block_retest"
+        if (smc_box.get("status") == "valid" and smc_box["high"] > swing
+                and last_close < smc_box["high"]):
+            smc_entry = max(smc_box["low"], last_close + 0.10 * atr)
+            if last_close < smc_entry < swing:
+                entry = smc_entry
+                entry_basis = "smc_order_block_retest"
         entry_zone = {"low": entry - 0.10 * atr, "high": min(swing, entry + 0.15 * atr)}
     if (side == "long" and entry >= last_close) or (side == "short" and entry <= last_close):
         result["status"] = "invalidated"
