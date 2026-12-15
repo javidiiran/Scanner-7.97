@@ -466,6 +466,9 @@ def _fresh_engine2_handoff(document: dict[str, Any]) -> bool:
 def _load_matching_engine1_context(document: dict[str, Any]) -> dict[str, Any] | None:
     if not _fresh_engine2_handoff(document):
         return None
+    embedded = document.get("market_context")
+    if isinstance(embedded, dict) and isinstance(embedded.get("btc"), dict):
+        return embedded
     payload = github_get(f"/repos/{REPO}/contents/data/engine1_latest.json?ref=main")
     stored = json.loads(base64.b64decode(payload.get("content", "")).decode("utf-8"))
     if stored.get("_nexus_storage_encoding") == "gzip+base64":
