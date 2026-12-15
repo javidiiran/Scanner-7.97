@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 
 import requests
 from main import (build_engine1_report, build_entry_report, build_telegram_report, build_high_score_alert_report,
+                  build_market_state_change_report,
                   format_six_tf_line, send_telegram_photo, telegram_keyboard,
                   build_six_timeframe_analysis)
 
@@ -145,6 +146,32 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("pullback_reclaim", entry)
         self.assertIn("not enough closed candles", entry)
         self.assertIn("ورود Limit بهینه", entry)
+
+    def test_market_state_change_report_contains_old_new_state_btc_and_gold(self):
+        context = {
+            "generated_at": "2026-12-15T10:00:00+00:00",
+            "btc": {"timeframes": {
+                "1h": {"direction": "نزولی", "trend_score": -75},
+                "4h": {"direction": "نزولی", "trend_score": -70},
+            }},
+            "assets": {"PF_XAUTUSD": {"last_price": 2500, "timeframes": {
+                "1h": {"direction": "صعودی", "trend_score": 40},
+                "4h": {"direction": "صعودی", "trend_score": 55},
+            }}},
+        }
+        six_tf = {
+            "PF_XBTUSD": {tf: {"status": "ok", "direction": "نزولی"}
+                          for tf in ("5m", "15m", "30m", "1h", "4h", "1d")},
+            "PF_XAUTUSD": {tf: {"status": "ok", "direction": "صعودی"}
+                           for tf in ("5m", "15m", "30m", "1h", "4h", "1d")},
+        }
+        report = build_market_state_change_report("strong_bullish", context, six_tf)
+        self.assertIn("وضعیت قبلی: صعودی قدرتمند", report)
+        self.assertIn("وضعیت جدید: رنج / بدون جهت غالب", report)
+        self.assertIn("بیت‌کوین (BTC)", report)
+        self.assertIn("طلا (XAUT)", report)
+        self.assertIn("2500", report)
+        self.assertGreaterEqual(len(report.splitlines()), 10)
 
     def test_engine1_report_shows_market_assets_six_dots(self):
         six_tf = {"PF_XBTUSD": {tf: {"status": "ok", "direction": "صعودی"} for tf in ("5m", "15m", "30m", "1h", "4h", "1d")},
