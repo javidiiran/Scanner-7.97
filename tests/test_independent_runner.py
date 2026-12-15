@@ -1,3 +1,4 @@
+import copy
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
@@ -150,17 +151,17 @@ class AutomaticSignalGateTests(unittest.TestCase):
                     ({"btc": {}, "assets": {}}, "engine1-sha"),
                 ],
             ):
-                with patch("nexus.independent_runner.save_json", side_effect=lambda *args, **kwargs: None) as save_mock:
+                snapshots = []
+                def capture_save(path, document, *args, **kwargs):
+                    snapshots.append((path, copy.deepcopy(document)))
+                with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                     run_engine3_cycle("token", "owner/repo")
         confirmed.assert_called_once()
         send.assert_called_once()
-        archived_calls = [
-            call for call in save_mock.call_args_list
-            if call.args[0] == "data/engine3_signal_archive.json"
-        ]
+        archived_calls = [doc for path, doc in snapshots if path == "data/engine3_signal_archive.json"]
         self.assertEqual(len(archived_calls), 2)
-        self.assertEqual(archived_calls[0].args[1]["events"][0]["delivery_status"], "pending")
-        self.assertEqual(archived_calls[1].args[1]["events"][0]["delivery_status"], "delivered")
+        self.assertEqual(archived_calls[0]["events"][0]["delivery_status"], "pending")
+        self.assertEqual(archived_calls[1]["events"][0]["delivery_status"], "delivered")
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
