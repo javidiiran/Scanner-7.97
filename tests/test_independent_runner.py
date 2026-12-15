@@ -194,6 +194,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
                     run_engine3_cycle("token", "owner/repo")
         confirmed.assert_called_once()
         send.assert_called_once()
+        initial_states = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
+        self.assertGreaterEqual(len(initial_states), 1)
+        self.assertIn("candidate-1", initial_states[0]["candidate_windows"])
+        self.assertIn("first_seen_at", initial_states[0]["candidate_windows"]["candidate-1"])
         archived_calls = [doc for path, doc in snapshots if path == "data/engine3_signal_archive.json"]
         self.assertEqual(len(archived_calls), 2)
         self.assertEqual(archived_calls[0]["events"][0]["delivery_status"], "pending")
