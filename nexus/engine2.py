@@ -156,6 +156,8 @@ class TrendIntelligenceEngine:
             reasons.append("btc_has_no_directional_regime")
         if stage in ("late", "range"):
             reasons.append("btc_is_late_or_range")
+        elif stage not in ("early", "middle", "transition"):
+            reasons.append("btc_regime_stage_unavailable")
         if h4.get("status") != "ok" or h4.get("direction") != direction:
             reasons.append("btc_4h_does_not_confirm_1h_direction")
         return {
