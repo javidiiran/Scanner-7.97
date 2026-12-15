@@ -69,25 +69,6 @@ def _market_data_is_incomplete(asset: dict[str, Any]) -> bool:
     return not isinstance(derivatives.get("quote_volume_24h"), (int, float))
 
 
-def _fill_missing_market_fields(target: dict[str, Any], source: dict[str, Any]) -> list[str]:
-    """Fill only absent/invalid Engine 1 fields; never overwrite valid calculations."""
-    filled: list[str] = []
-    for key, value in source.items():
-        current = target.get(key)
-        if isinstance(value, dict):
-            if not isinstance(current, dict):
-                target[key] = {}
-                current = target[key]
-            nested = _fill_missing_market_fields(current, value)
-            filled.extend(f"{key}.{name}" for name in nested)
-        elif current is None or key not in target or (
-            key == "status" and current not in ("ok", "available")
-        ):
-            target[key] = value
-            filled.append(key)
-    return filled
-
-
 def supplement_missing_engine1_futures_data(context: dict[str, Any]) -> dict[str, Any]:
     """Recover missing per-contract 1H/4H/1D market fields directly from Kraken Futures.
 
@@ -806,6 +787,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "resolved_blocks": blocked,
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
         "raw_eligible_count": raw_result.get("eligible_count", 0),
+        "futures_fallback": raw_result.get("futures_fallback") or context.get("futures_fallback") or {},
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
         "policy": "Only BTC daily_trend bullish/bearish direction in developing (early) or persistent (middle) stage opens Engine 2. Daily neutral/range, late, stale or unknown data closes the gate. BTC 1H/4H are context only. Engine 2 sends at most twenty aligned assets in early or exceptionally healthy persistent mid-trend phases; Engine 3 monitors all twenty from this latest handoff. A closed daily gate clears active candidates and pauses Engine 3.",
     }
