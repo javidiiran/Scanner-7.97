@@ -355,6 +355,7 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
     # Use closed-candle structure only; never chase the current/last close.
     structure_lows = lows[-13:-1]
     structure_highs = highs[-13:-1]
+    entry_basis = "calculated_structural_pullback_limit"
     if side == "long":
         swing = min(structure_lows)
         raw_entry = min(e20 - 0.15 * atr, last_close - 0.10 * atr)
@@ -364,6 +365,7 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         smc_box = confluence["smc_order_block"]
         if smc_box.get("status") == "valid" and swing < smc_box["high"] < last_close:
             entry = smc_box["high"]
+            entry_basis = "smc_order_block_retest"
         entry_zone = {"low": max(swing, entry - 0.15 * atr), "high": entry + 0.10 * atr}
     else:
         swing = max(structure_highs)
@@ -373,6 +375,7 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         smc_box = confluence["smc_order_block"]
         if smc_box.get("status") == "valid" and last_close < smc_box["low"] < swing:
             entry = smc_box["low"]
+            entry_basis = "smc_order_block_retest"
         entry_zone = {"low": entry - 0.10 * atr, "high": min(swing, entry + 0.15 * atr)}
     if (side == "long" and entry >= last_close) or (side == "short" and entry <= last_close):
         result["status"] = "invalidated"
@@ -397,7 +400,7 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
     distance_from_swing = (entry - swing) if side == "long" else (swing - entry)
     structural_plan = {
         "entry": entry, "limit_entry": entry, "entry_zone": entry_zone,
-        "entry_basis": "calculated_structural_pullback_limit",
+        "entry_basis": entry_basis,
         "swing_reference": swing,
         "swing_reference_type": "recent_5m_swing_low" if side == "long" else "recent_5m_swing_high",
         "distance_entry_from_swing": distance_from_swing,
