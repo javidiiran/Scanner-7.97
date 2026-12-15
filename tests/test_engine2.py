@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timedelta, timezone
 from nexus.engine2 import TrendIntelligenceEngine, _asset_score
 
 
@@ -25,6 +26,9 @@ def candidate(symbol="PF_TESTUSD", direction="bullish", score=None, volume=1_000
 
 def context(assets, direction="bullish", stage="early", confidence=82, h4_direction=None):
     h4_direction = h4_direction or direction
+    now = datetime.now(timezone.utc)
+    h1_time = int((now - timedelta(minutes=30)).timestamp() * 1000)
+    h4_time = int((now - timedelta(hours=2)).timestamp() * 1000)
     return {
         "schema_version": "test", "generated_at": "2026-12-15T00:00:00+00:00",
         "assets": assets,
@@ -43,8 +47,9 @@ def context(assets, direction="bullish", stage="early", confidence=82, h4_direct
             "timeframes": {
                 "1h": {"status": "ok", "direction": direction, "stage": stage,
                        "stage_fa": "ابتدای روند" if stage == "early" else stage,
-                       "confidence": confidence},
-                "4h": {"status": "ok", "direction": h4_direction, "stage": "middle"},
+                       "confidence": confidence, "last_closed_candle_time": h1_time},
+                "4h": {"status": "ok", "direction": h4_direction, "stage": "middle",
+                       "last_closed_candle_time": h4_time},
             },
         }},
     }
@@ -90,20 +95,17 @@ class EngineTwoTests(unittest.TestCase):
             result = TrendIntelligenceEngine().run(context(assets, "bullish", stage))
             self.assertFalse(result["btc_gate"]["active"], stage)
             self.assertEqual(result["selected_top_10"], [], stage)
-            self.assertIn("btc_daily_trend_is_late" if stage == "late" else "btc_daily_is_neutral_or_range",
-                          result["btc_gate"]["rejection_reasons"])
+            self.assertIn("btc_is_late_or_range", result["btc_gate"]["rejection_reasons"])
 
-    def test_btc_daily_neutral_closes_gate_even_if_hourly_is_directional(self):
+    def test_daily_neutral_does_not_override_valid_1h_4h_btc_gate(self):
         ctx = context({"PF_BULLUSD": candidate()}, "bullish", "early")
         ctx["btc"]["daily_trend"]["direction"] = "neutral"
         ctx["btc"]["daily_trend"]["trend_stage"] = "neutral"
         result = TrendIntelligenceEngine().run(ctx)
-        self.assertFalse(result["btc_gate"]["active"])
-        self.assertEqual(result["selected_top_10"], [])
-        self.assertIn("btc_daily_has_no_directional_trend",
-                      result["btc_gate"]["rejection_reasons"])
+        self.assertTrue(result["btc_gate"]["active"])
+        self.assertEqual(result["selected_top_10"][0]["direction"], "bullish")
 
-    def test_btc_daily_late_and_range_stages_close_gate(self):
+    def test_btc_1h_late_and_range_stages_close_gate(self):
         for stage in ("late", "range"):
             result = TrendIntelligenceEngine().run(
                 context({"PF_BULLUSD": candidate()}, "bullish", stage)
@@ -116,7 +118,7 @@ class EngineTwoTests(unittest.TestCase):
             context({"PF_BULLUSD": candidate()}, "bullish", "transition", 42.0)
         )
         self.assertFalse(result["btc_gate"]["active"])
-        self.assertIn("btc_daily_trend_stage_unavailable", result["btc_gate"]["rejection_reasons"])
+        self.assertIn("btc_regime_transition_not_confirmed", result["btc_gate"]["rejection_reasons"])
         self.assertEqual(result["selected_top_10"], [])
 
     def test_unknown_btc_phase_is_treated_as_unavailable(self):
@@ -124,15 +126,23 @@ class EngineTwoTests(unittest.TestCase):
             context({"PF_BULLUSD": candidate()}, "bullish", "unknown", 80.0)
         )
         self.assertFalse(result["btc_gate"]["active"])
-        self.assertIn("btc_daily_trend_stage_unavailable", result["btc_gate"]["rejection_reasons"])
+        self.assertIn("btc_regime_stage_unavailable", result["btc_gate"]["rejection_reasons"])
 
-    def test_btc_daily_gate_does_not_depend_on_1h_or_4h_direction(self):
+    def test_btc_4h_must_confirm_the_1h_direction(self):
         result = TrendIntelligenceEngine().run(
             context({"PF_BULLUSD": candidate()}, "bullish", "early", 90, "bearish")
         )
-        self.assertTrue(result["btc_gate"]["active"])
-        self.assertEqual(result["btc_gate"]["direction"], "bullish")
-        self.assertEqual(result["selected_top_10"][0]["direction"], "bullish")
+        self.assertFalse(result["btc_gate"]["active"])
+        self.assertEqual(result["selected_top_10"], [])
+        self.assertIn("btc_4h_does_not_confirm_1h_direction", result["btc_gate"]["rejection_reasons"])
+
+    def test_stale_btc_regime_data_closes_gate(self):
+        ctx = context({"PF_BULLUSD": candidate()}, "bullish", "early")
+        old = int((datetime.now(timezone.utc) - timedelta(hours=4)).timestamp() * 1000)
+        ctx["btc"]["regime_analysis"]["timeframes"]["1h"]["last_closed_candle_time"] = old
+        result = TrendIntelligenceEngine().run(ctx)
+        self.assertFalse(result["btc_gate"]["active"])
+        self.assertIn("btc_regime_data_stale", result["btc_gate"]["rejection_reasons"])
 
     def test_btc_low_confidence_does_not_close_a_valid_directional_gate(self):
         result = TrendIntelligenceEngine().run(
