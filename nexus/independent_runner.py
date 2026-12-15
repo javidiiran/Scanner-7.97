@@ -1292,6 +1292,16 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 published["status"] = "resolved"
             published["resolution_reason"] = resolution_reason
         published_plans.append(published)
+    # Engine 3's planner may internally sort by setup readiness. The persisted
+    # handoff must nevertheless preserve Engine 2's canonical candidate order
+    # exactly, because the Telegram entry report validates identity and order.
+    candidate_order = {
+        str(candidate.get("candidate_id") or ""): index
+        for index, candidate in enumerate(candidates)
+    }
+    published_plans.sort(
+        key=lambda plan: candidate_order.get(str(plan.get("candidate_id") or ""), len(candidate_order))
+    )
     # Reports and signal context must remain tied to the exact Engine 1 snapshot
     # embedded in the Engine 2 handoff; never mix a newer Engine 1 cycle into old plans.
     market_context = dict(document.get("market_context") or {})
