@@ -685,8 +685,20 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         "candidate_count": len(candidates),
         "signal_count": len(new_events),
         "plans": [
-            {"symbol": x.get("symbol"), "status": x.get("status"),
-             "entry_status": x.get("entry_status"), "reason": x.get("reason")}
+            {
+                "symbol": x.get("symbol"), "direction": x.get("direction"),
+                "status": x.get("status"), "entry_status": x.get("entry_status"),
+                "entry": x.get("entry"), "entry_zone": x.get("entry_zone"),
+                "distance_to_entry_pct": x.get("distance_to_entry_pct"),
+                "entry_confluence_score": x.get("entry_confluence_score"),
+                "entry_confluence_checks": x.get("entry_confluence_checks"),
+                "macd_confirmation": x.get("macd_confirmation"),
+                "sqzmom_confirmation": x.get("sqzmom_confirmation"),
+                "rsi14_5m": x.get("rsi14_5m"),
+                "smc_zone_status": x.get("smc_zone_status"),
+                "smc_order_block_5m": x.get("smc_order_block_5m"),
+                "reason": x.get("reason"),
+            }
             for x in (result.get("plans") or [])
         ],
     }
