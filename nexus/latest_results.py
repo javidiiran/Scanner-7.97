@@ -27,11 +27,12 @@ def save_latest_results(snapshot: dict[str, Any], token: str, repository: str) -
         sha = current.json().get("sha")
     elif current.status_code != 404:
         current.raise_for_status()
+    serialized = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(serialized) > 75 * 1024 * 1024:
+        raise RuntimeError("Complete latest-cycle package exceeds the safe GitHub storage limit")
     body: dict[str, Any] = {
-        "message": "Persist latest completed NEXUS engine results for Telegram buttons",
-        "content": base64.b64encode(
-            json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        ).decode("ascii"),
+        "message": "Persist complete latest NEXUS cycle package including chart images",
+        "content": base64.b64encode(serialized).decode("ascii"),
         "branch": "main",
     }
     if sha:
