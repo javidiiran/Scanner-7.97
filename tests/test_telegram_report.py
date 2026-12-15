@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 import requests
 from main import (build_engine1_report, build_entry_report, build_telegram_report,
                   build_market_state_change_report, refresh_live_ticker_prices,
-                  format_six_tf_line, send_telegram_photo, telegram_keyboard,
+                  format_six_tf_line, format_six_alignment_line, send_telegram_photo, telegram_keyboard,
                   build_six_timeframe_analysis)
 
 
@@ -188,6 +188,13 @@ class TelegramReportTests(unittest.TestCase):
                             for tf in ("5m", "15m", "30m", "1h", "4h", "1d")))
         self.assertEqual(result["PF_TESTUSD"]["4h"]["all_rating"], "BULLISH")
 
+
+    def test_asset_alignment_dots_are_relative_to_btc_permitted_direction(self):
+        item = {"symbol": "PF_TESTUSD", "direction": "bearish", "technical_rating": {
+            "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+            "1h": "BEARISH", "4h": "BULLISH", "1d": "BEARISH",
+        }}
+        self.assertEqual(format_six_alignment_line(item), "🔴🟢🟡🟢🔴🟢")
 
     def test_neutral_is_yellow_and_missing_data_is_white(self):
         analysis = {
