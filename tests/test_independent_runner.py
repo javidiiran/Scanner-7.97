@@ -125,6 +125,43 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(result["btc_1h_direction"], "bullish")
         self.assertEqual(result["btc_4h_direction"], "bullish")
 
+    def test_btc_final_gate_rejects_late_or_range_phase(self):
+        from unittest.mock import Mock
+        client = Mock()
+        client.get_candles.return_value = [{}]
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        fresh = [[{"time": now_ms - 1000}], [{"time": now_ms - 1000}]]
+        for stage in ("late", "range"):
+            with patch("nexus.independent_runner._closed_candles", side_effect=fresh):
+                with patch("nexus.independent_runner.analyze_btc_market_regime", return_value={
+                    "status": "ok",
+                    "timeframes": {
+                        "1h": {"status": "ok", "direction": "bullish", "stage": stage, "confidence": 90},
+                        "4h": {"status": "ok", "direction": "bullish"},
+                    },
+                }):
+                    result = _btc_final_signal_gate(client, "bullish")
+            self.assertFalse(result["allowed"], stage)
+            self.assertEqual(result["reason"], "btc_late_range_or_unconfirmed_phase")
+
+    def test_btc_final_gate_keeps_minimum_confidence_threshold(self):
+        from unittest.mock import Mock
+        client = Mock()
+        client.get_candles.return_value = [{}]
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        fresh = [[{"time": now_ms - 1000}], [{"time": now_ms - 1000}]]
+        with patch("nexus.independent_runner._closed_candles", side_effect=fresh):
+            with patch("nexus.independent_runner.analyze_btc_market_regime", return_value={
+                "status": "ok",
+                "timeframes": {
+                    "1h": {"status": "ok", "direction": "bullish", "stage": "middle", "confidence": 64.9},
+                    "4h": {"status": "ok", "direction": "bullish"},
+                },
+            }):
+                result = _btc_final_signal_gate(client, "bullish")
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["reason"], "btc_regime_confidence_below_threshold")
+
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     def test_pending_signal_is_delivered_even_when_engine2_has_no_candidates(self, send, save):
