@@ -365,6 +365,49 @@ def _snapshot(symbol: str, c1: list[dict], c4: list[dict], btc_ret: list[float],
     return base
 
 
+def _btc_1h_lifecycle_stage(item: dict[str, Any], last_price: float | None = None) -> dict[str, Any]:
+    """Classify BTC 1H lifecycle using trend, momentum, structure and exhaustion evidence."""
+    if item.get("status") != "ok":
+        return {"trend_lifecycle_stage": "unknown", "trend_lifecycle_stage_fa": "نامشخص"}
+    direction = item.get("direction")
+    if direction not in ("bullish", "bearish"):
+        return {"trend_lifecycle_stage": "transition", "trend_lifecycle_stage_fa": "گذار / بدون روند معتبر"}
+    sign = 1 if direction == "bullish" else -1
+    score = float(item.get("trend_score") or 0) * sign
+    dmi, ema = item.get("dmi_adx14") or {}, item.get("ema") or {}
+    adx = dmi.get("adx")
+    ema_aligned = ((ema.get("ema20") or 0) > (ema.get("ema50") or 0)) if sign > 0 else ((ema.get("ema20") or 0) < (ema.get("ema50") or 0))
+    macd = item.get("macd_12_26_9") or {}
+    hist, prev_hist = macd.get("histogram"), macd.get("histogram_previous")
+    macd_aligned = hist is not None and hist * sign > 0
+    macd_fading = hist is not None and prev_hist is not None and hist * sign < prev_hist * sign
+    rsi = item.get("rsi14")
+    momentum = item.get("momentum_pct") or {}
+    mom_aligned = momentum.get("6bar") is not None and momentum["6bar"] * sign > 0
+    structure = item.get("structure") or {}
+    breakout_aligned = structure.get("breakout") == ("up" if sign > 0 else "down")
+    breakout_opposite = structure.get("breakout") == ("down" if sign > 0 else "up")
+    atr, ema20 = item.get("atr14"), ema.get("ema20")
+    extension = abs(last_price - ema20) / atr if last_price and ema20 and atr else None
+    rsi_extreme = rsi is not None and (rsi >= 70 if sign > 0 else rsi <= 30)
+    exhaustion = ((extension is not None and extension >= 2.2 and rsi_extreme and macd_fading)
+                  or (breakout_opposite and rsi_extreme and macd_fading)
+                  or (adx is not None and adx >= 38 and rsi_extreme and macd_fading))
+    if exhaustion:
+        stage, fa = "late", "انتهای روند"
+    elif score >= 35 and ema_aligned and mom_aligned and macd_aligned and (breakout_aligned or (adx is not None and 18 <= adx < 28)):
+        stage, fa = "early", "ابتدای روند"
+    elif score >= 40 and ema_aligned and mom_aligned and adx is not None and adx >= 20:
+        stage, fa = "middle", "وسط روند"
+    else:
+        stage, fa = "transition", "گذار / روند ضعیف یا نامطمئن"
+    return {"trend_lifecycle_stage": stage, "trend_lifecycle_stage_fa": fa,
+            "trend_lifecycle_evidence": {"adx14": adx, "ema20_50_aligned": bool(ema_aligned),
+                "macd_aligned": bool(macd_aligned), "macd_fading": bool(macd_fading),
+                "rsi14": rsi, "extension_from_ema20_atr": extension,
+                "structure_breakout": structure.get("breakout")}}
+
+
 class MarketIntelligenceEngine:
     def __init__(self, client: KrakenPublicClient | None = None):
         self.client = client or KrakenPublicClient()
@@ -409,6 +452,28 @@ class MarketIntelligenceEngine:
             BTC_SYMBOL, btc1, btc4, btc_ret, btc_mom,
             ticker_map.get(BTC_SYMBOL, {}), btc1d,
         )
+        btc_1h = btc_state["timeframes"].get("1h", {})
+        btc_1h.update(_btc_1h_lifecycle_stage(btc_1h, btc_state.get("last_closed_price")))
+        btc_state["smc_15m_latest_box"] = {"status": "unavailable", "side": None, "color_fa": "نامشخص"}
+        if hasattr(self.client, "get_many_15m"):
+            try:
+                raw_15m, failed_15m = self.client.get_many_15m([BTC_SYMBOL], lookback_hours=72)
+                btc15 = _closed_candles(raw_15m.get(BTC_SYMBOL, []), 15 * 60, now_ms)
+                from .chart_reports import find_15m_order_blocks
+                boxes = find_15m_order_blocks(btc15)
+                if BTC_SYMBOL in failed_15m:
+                    btc_state["smc_15m_latest_box"].update(status="fetch_error")
+                elif boxes:
+                    latest_box = max(boxes, key=lambda box: box.get("time") or 0)
+                    side = latest_box.get("side")
+                    btc_state["smc_15m_latest_box"] = {
+                        "status": "ok", "side": side,
+                        "color_fa": "سبز (صعودی)" if side == "bullish" else "قرمز (نزولی)",
+                        "time": latest_box.get("time"), "low": latest_box.get("low"), "high": latest_box.get("high")}
+                else:
+                    btc_state["smc_15m_latest_box"].update(status="no_box_found", color_fa="باکس معتبری یافت نشد")
+            except Exception:
+                btc_state["smc_15m_latest_box"].update(status="fetch_error")
         btc_1h = btc_state["timeframes"].get("1h", {})
         btc_4h = btc_state["timeframes"].get("4h", {})
         btc_adx = ((btc_1h.get("dmi_adx14") or {}).get("adx") or 0.0)
