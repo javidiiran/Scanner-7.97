@@ -548,10 +548,9 @@ class MarketIntelligenceEngine:
             "assets":assets,
             "handoff":{
                 "engine2":{"scope":"all_active_kraken_futures_perpetuals",
-                    "instruction":"Apply the BTC daily_trend gate first: BTC daily direction must be bullish or bearish and daily trend_stage must be developing (early) or persistent (middle). Daily neutral/range, late_or_extended, or unavailable data closes the gate. BTC 1H/4H are not alternate scan permissions. When the gate is open, score only assets aligned with that one daily BTC direction and at the beginning of their own fresh 1H trend, with exact 4H confirmation for the asset itself.",
+                    "instruction":"Use btc.regime_analysis as the authoritative BTC scan gate. BTC 1H must have a valid bullish/bearish direction in EARLY or MIDDLE phase; TRANSITION, RANGE, LATE, unknown/stale data, or missing confirmation closes the gate. BTC 4H must confirm exactly the same direction. BTC confidence is informational only and has no independent cutoff. Daily trend and market breadth are supporting context, not alternate scan permissions. When the gate is open, score only assets aligned with that one BTC direction and at the beginning of their own fresh 1H trend, with exact 4H confirmation for each asset.",
                     "per_symbol_records":len(assets),"records_include_insufficient_data":True},
-                "engine3":{"scope":"same_universe_context","instruction":"Use each asset's 1h/4h structure, volatility, momentum and volume context when evaluating 5m entries; re-fetch fresh 5m candles for execution timing."},
-                "engine4":{"scope":"trade_planning_context","instruction":"Use volatility and structure as context for later risk planning; recompute entry/stop/targets from fresh price data."}
+                "engine3":{"scope":"engine2_active_candidates","instruction":"For each active Engine 2 candidate, re-fetch fresh 1H/5M candles and live ticker data. Require the asset's 1H/4H direction to remain aligned with its candidate and recheck BTC 1H/4H direction and phase before issuing a final signal. Require confirmed 5M trigger, volume and confluence; send the final signal automatically only when the live price is inside a valid structural limit-entry zone."}
             },
             "data_quality":{
                 "perpetual_universe_count":len(universe),"asset_records_emitted":len(assets),
