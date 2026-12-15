@@ -482,16 +482,13 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         "",
     ]
     if not gate.get("active"):
-        reasons = gate.get("rejection_reasons") or ["BTC در وضعیت مجاز روند نیست یا داده/تأیید لازم فراهم نشده است."]
-        lines.append("اسکن اولیهٔ جهت‌دار جدید آغاز نشده است: " + "، ".join(reasons))
-        lines.append("با بسته‌شدن مجوز BTC، اسکن و پایش موتور سوم متوقف می‌شود؛ نامزدهای حل‌نشده حفظ می‌شوند تا در صورت بازگشت مجوز، ادامهٔ پایش ممکن باشد.")
+        lines.append("اسکن جهت‌دار جدید آغاز نشده است؛ روند روزانهٔ BTC در مرحلهٔ مجاز نیست یا دادهٔ تازه در دسترس نیست.")
+        lines.append("با بسته‌شدن مجوز BTC، سیگنال جدید صادر نمی‌شود؛ پس از بازگشت مجوز، فقط فهرست تازهٔ موتور دوم پایش خواهد شد.")
     if not candidates:
         lines.append("در حال حاضر نامزد فعالی برای پایش وجود ندارد.")
     from main import format_asset_summary
-    for index, item in enumerate(candidates, 1):
-        display_item = dict(item)
-        display_item["rank"] = item.get("rank", index)
-        lines.append(format_asset_summary(display_item))
+    for item in candidates:
+        lines.append(format_asset_summary(item))
     lines.extend(["", f"جهت مجاز نهایی برای کل فهرست: {direction_fa} | مجوز روزانه BTC: {'فعال' if gate.get('active') else 'بسته'}"])
     return "\n".join(lines)
 
