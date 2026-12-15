@@ -551,6 +551,66 @@
       "direction": "bearish",
       "proposal_price": 0.02378,
       "proposed_at": "2026-12-15T08:45:30.084272+00:00"
+    },
+    {
+      "symbol": "PF_AAPLXUSD",
+      "direction": "bearish",
+      "proposal_price": 332.91,
+      "proposed_at": "2026-12-15T09:03:47.995092+00:00"
+    },
+    {
+      "symbol": "PF_ANTXUSD",
+      "direction": "bullish",
+      "proposal_price": 126.14,
+      "proposed_at": "2026-12-15T09:03:47.995092+00:00"
+    },
+    {
+      "symbol": "PF_GPSUSD",
+      "direction": "bearish",
+      "proposal_price": 0.006434,
+      "proposed_at": "2026-12-15T09:03:47.995092+00:00"
+    },
+    {
+      "symbol": "PF_KAIAUSD",
+      "direction": "bullish",
+      "proposal_price": 0.02688,
+      "proposed_at": "2026-12-15T09:03:47.995092+00:00"
+    },
+    {
+      "symbol": "PF_NATGASUSD",
+      "direction": "bearish",
+      "proposal_price": 3.3092,
+      "proposed_at": "2026-12-15T09:03:47.995092+00:00"
+    },
+    {
+      "symbol": "PF_NVDAXUSD",
+      "direction": "bearish",
+      "proposal_price": 124.15,
+      "proposed_at": "2026-12-15T09:03:47.995092+00:00"
+    },
+    {
+      "symbol": "PF_QNTUSD",
+      "direction": "bearish",
+      "proposal_price": 112.56,
+      "proposed_at": "2026-12-15T09:03:47.995092+00:00"
+    },
+    {
+      "symbol": "PF_SPCXXUSD",
+      "direction": "bullish",
+      "proposal_price": 146.78,
+      "proposed_at": "2026-12-15T09:03:47.995092+00:00"
+    },
+    {
+      "symbol": "PF_XMRUSD",
+      "direction": "bullish",
+      "proposal_price": 353.61,
+      "proposed_at": "2026-12-15T09:03:47.995092+00:00"
+    },
+    {
+      "symbol": "PF_ZIGUSD",
+      "direction": "bearish",
+      "proposal_price": 0.023,
+      "proposed_at": "2026-12-15T09:03:47.995092+00:00"
     }
   ]
 }
