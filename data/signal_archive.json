@@ -1319,6 +1319,66 @@
       "direction": "bearish",
       "proposal_price": 1.952,
       "proposed_at": "2026-12-15T11:17:57.793299+00:00"
+    },
+    {
+      "symbol": "PF_AAPLXUSD",
+      "direction": "bearish",
+      "proposal_price": 331.75,
+      "proposed_at": "2026-12-15T11:27:57.658175+00:00"
+    },
+    {
+      "symbol": "PF_APTUSD",
+      "direction": "bearish",
+      "proposal_price": 0.3214,
+      "proposed_at": "2026-12-15T11:27:57.658175+00:00"
+    },
+    {
+      "symbol": "PF_AXSUSD",
+      "direction": "bearish",
+      "proposal_price": 0.4911,
+      "proposed_at": "2026-12-15T11:27:57.658175+00:00"
+    },
+    {
+      "symbol": "PF_BICOUSD",
+      "direction": "bearish",
+      "proposal_price": 0.00695,
+      "proposed_at": "2026-12-15T11:27:57.658175+00:00"
+    },
+    {
+      "symbol": "PF_DASHUSD",
+      "direction": "bearish",
+      "proposal_price": 26.61,
+      "proposed_at": "2026-12-15T11:27:57.658175+00:00"
+    },
+    {
+      "symbol": "PF_FETUSD",
+      "direction": "bearish",
+      "proposal_price": 0.08411,
+      "proposed_at": "2026-12-15T11:27:57.658175+00:00"
+    },
+    {
+      "symbol": "PF_GOOGLXUSD",
+      "direction": "bearish",
+      "proposal_price": 267.96,
+      "proposed_at": "2026-12-15T11:27:57.658175+00:00"
+    },
+    {
+      "symbol": "PF_MANAUSD",
+      "direction": "bearish",
+      "proposal_price": 0.04716,
+      "proposed_at": "2026-12-15T11:27:57.658175+00:00"
+    },
+    {
+      "symbol": "PF_NEARUSD",
+      "direction": "bearish",
+      "proposal_price": 2.3058,
+      "proposed_at": "2026-12-15T11:27:57.658175+00:00"
+    },
+    {
+      "symbol": "PF_ORDIUSD",
+      "direction": "bearish",
+      "proposal_price": 1.961,
+      "proposed_at": "2026-12-15T11:27:57.658175+00:00"
     }
   ]
 }
