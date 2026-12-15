@@ -806,7 +806,6 @@ def _signal_message(event: dict[str, Any]) -> str:
     )
     display_item = {
         "symbol": event.get("symbol"), "direction": event.get("direction"),
-        "rank": event.get("candidate_rank"), "score": event.get("candidate_score"),
         "technical_rating": event.get("technical_rating"),
         "hourly": event.get("hourly") or {},
         "daily_return_24h_pct": event.get("daily_return_24h_pct"),
