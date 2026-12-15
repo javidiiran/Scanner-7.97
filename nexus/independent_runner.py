@@ -401,6 +401,13 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             continue
         kept = dict(old)
         current_gate = raw_result.get("btc_gate") or {}
+        asset_snapshot = (context.get("assets") or {}).get(str(old.get("symbol") or "")) or {}
+        source_rating = asset_snapshot.get("technical_rating") or {}
+        source_ratings = source_rating.get("ratings") or {}
+        kept["technical_rating"] = {
+            timeframe: source_ratings.get(timeframe)
+            for timeframe in TECHNICAL_RATING_TIMEFRAMES
+        }
         if current_gate.get("active") and old.get("direction") != current_gate.get("direction"):
             blocked[key] = {
                 "candidate_id": cid, "blocked_at": now.isoformat(),
