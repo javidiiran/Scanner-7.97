@@ -72,7 +72,7 @@ class TelegramReportTests(unittest.TestCase):
 
     def test_partial_candle_history_is_retried_before_reporting(self):
         class FakeClient:
-            def __init__(self):
+            def __init__(self, *args, **kwargs):
                 self.calls = {}
 
             def _many(self, symbols, timeframe):
@@ -81,7 +81,7 @@ class TelegramReportTests(unittest.TestCase):
                 interval = {"5m": 300_000, "15m": 900_000, "30m": 1_800_000,
                             "1h": 3_600_000, "4h": 14_400_000, "1d": 86_400_000}[timeframe]
                 now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-                count_rows = 209 if count == 1 else 220
+                count_rows = 200 if count == 1 else 220
                 rows = [{
                     "time": now_ms - (count_rows - i + 2) * interval,
                     "open": 100 + i, "high": 102 + i, "low": 99 + i,
