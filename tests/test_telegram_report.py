@@ -116,20 +116,35 @@ class TelegramReportTests(unittest.TestCase):
                  "reason": "waiting"},
             ]}, six_tf)
         self.assertIn("PF_READYUSD", entry)
-        self.assertNotIn("PF_WAITUSD", entry)
+        self.assertIn("PF_WAITUSD", entry)
         self.assertIn("SETUP_READY", entry)
+        self.assertLess(entry.index("PF_READYUSD"), entry.index("PF_WAITUSD"))
+        self.assertIn("سایر ارزهای منتخب موتور دوم", entry)
         self.assertNotIn("MACD", entry)
         self.assertNotIn("RSI", entry)
 
-    def test_entry_report_hides_all_non_ready_candidates(self):
-        entry = build_entry_report({"candidate_count": 2, "setup_ready_count": 0,
+    def test_entry_report_keeps_all_candidates_and_orders_ready_first(self):
+        entry = build_entry_report({"candidate_count": 3, "setup_ready_count": 1,
             "waiting_confirmation_count": 2, "plans": [
-                {"symbol": "PF_WAIT1USD", "status": "waiting_confirmation", "reason": "waiting"},
-                {"symbol": "PF_WAIT2USD", "status": "waiting_confirmation", "reason": "waiting"},
+                {"symbol": "PF_WAIT1USD", "side": "short", "status": "waiting_confirmation",
+                 "reason": "waiting", "entry": 12.5, "stop_loss": 13.2,
+                 "targets": {"tp1": 11.0}, "current_reference_price": 12.7,
+                 "entry_zone": {"low": 12.4, "high": 12.6}, "risk_pct_price": 5.6,
+                 "five_minute_trend_confirmed": False, "five_minute_volume_confirmed": True,
+                 "trigger": "pullback_reclaim"},
+                {"symbol": "PF_READYUSD", "side": "long", "status": "setup_ready",
+                 "reason": "confirmed"},
+                {"symbol": "PF_WAIT2USD", "side": "long", "status": "insufficient_data",
+                 "reason": "not enough closed candles"},
             ]})
-        self.assertIn("هیچ ستاپی به وضعیت SETUP_READY نرسیده", entry)
-        self.assertNotIn("PF_WAIT1USD", entry)
-        self.assertNotIn("PF_WAIT2USD", entry)
+        self.assertLess(entry.index("PF_READYUSD"), entry.index("PF_WAIT1USD"))
+        self.assertLess(entry.index("PF_WAIT1USD"), entry.index("PF_WAIT2USD"))
+        self.assertIn("12.5", entry)
+        self.assertIn("13.2", entry)
+        self.assertIn("TP1 11", entry)
+        self.assertIn("pullback_reclaim", entry)
+        self.assertIn("not enough closed candles", entry)
+        self.assertIn("ورود Limit بهینه", entry)
 
     def test_engine1_report_shows_market_assets_six_dots(self):
         six_tf = {"PF_XBTUSD": {tf: {"status": "ok", "direction": "صعودی"} for tf in ("5m", "15m", "30m", "1h", "4h", "1d")},
