@@ -135,58 +135,44 @@ class TelegramControllerTests(unittest.TestCase):
 
     @patch("telegram_controller.send_report")
     @patch("main.build_entry_report", return_value="ENTRY REPORT")
-    @patch("nexus.engine3.EntryTradePlanner")
     @patch("telegram_controller.github_get")
-    def test_manual_entry_report_calculates_all_latest_top_twenty_not_only_active_watchlist(
-        self, github_get, planner_class, build_report, send
+    def test_manual_entry_report_uses_the_latest_engine3_snapshot_without_recomputing(
+        self, github_get, build_report, send
     ):
         import base64
         import json
-        selected = [
-            {"symbol": f"PF_COIN{i}USD", "direction": "bullish", "score": 90-i,
-             "rank": i+1, "technical_rating": {"5m": "BULLISH", "15m": "BULLISH",
+        stamp = datetime.now(timezone.utc).isoformat()
+        plans = [
+            {"symbol": f"PF_COIN{i}USD", "direction": "bullish", "side": "long",
+             "score": 90-i, "rank": i+1, "status": "waiting_confirmation",
+             "entry": 100.0, "entry_zone": {"low": 99.0, "high": 101.0},
+             "stop_loss": 98.0, "targets": {"tp1": 102.0},
+             "technical_rating": {"5m": "BULLISH", "15m": "BULLISH",
                  "30m": "NEUTRAL", "1h": "BULLISH", "4h": "BULLISH", "1d": "BULLISH"},
-             "hourly": {"return_1h_pct": 1.0}, "daily_return_24h_pct": 5.0}
+             "hourly": {"return_1h_pct": 1.0}, "daily_return_24h_pct": 5.0,
+             "live_price": 101.0, "live_price_inside_entry_zone": True}
             for i in range(20)
         ]
-        stamp = datetime.now(timezone.utc).isoformat()
-        engine2 = {"btc_gate": {"active": True, "direction": "bullish", "stage": "early"},
-                   "generated_at": stamp, "source_engine1_generated_at": stamp,
-                   "source_engine1_fresh": True, "selected_top_20": selected,
-                   "active_candidates": selected[:3]}
-        engine1 = {"generated_at": stamp,
-                   "btc": {"daily_trend": {"direction": "bullish", "trend_stage": "developing"},
-                           "timeframes": {}, "technical_rating": {}},
-                   "assets": {"PF_XAUTUSD": {"daily_trend": {"direction": "bearish", "trend_stage": "persistent"},
-                           "timeframes": {}, "technical_rating": {}}}}
-        github_get.side_effect = [
-            {"content": base64.b64encode(json.dumps(engine2).encode()).decode()},
-            {"content": base64.b64encode(json.dumps(engine1).encode()).decode()},
-        ]
-        planner_class.return_value.run.return_value = {"plans": [
-            {"symbol": "PF_COIN0USD", "direction": "bullish", "side": "long", "status": "waiting_confirmation",
-             "entry": 100.0, "entry_zone": {"low": 99.0, "high": 101.0}, "stop_loss": 98.0,
-             "targets": {"tp1": 102.0}}
-        ]}
-        planner_class.return_value.client.get_perpetual_tickers.return_value = [
-            {"symbol": "PF_COIN0USD", "last": "101.0"}
-        ]
+        status = {
+            "schema_version": "nexus.engine3.status.v1",
+            "checked_at": stamp, "source_engine2_generated_at": stamp,
+            "candidate_count": 20, "setup_ready_count": 0,
+            "waiting_confirmation_count": 20, "btc_gate": {"active": True, "direction": "bullish"},
+            "market_context": {
+                "btc": {"daily_trend": {"direction": "bullish", "trend_stage": "developing"}},
+                "assets": {"PF_XAUTUSD": {"daily_trend": {"direction": "bearish", "trend_stage": "persistent"}}},
+            },
+            "plans": plans,
+        }
+        github_get.return_value = {"content": base64.b64encode(json.dumps(status).encode()).decode()}
         send_entry_points_report()
-        ranked = planner_class.return_value.run.call_args.args[0]
-        self.assertEqual(len(ranked["selected_top_20"]), 20)
-        plan = build_report.call_args.args[0]["plans"][0]
-        self.assertEqual(plan["score"], 90)
-        self.assertEqual(plan["technical_rating"]["1d"], "BULLISH")
-        self.assertEqual(plan["hourly"]["return_1h_pct"], 1.0)
-        self.assertEqual(plan["live_price"], 101.0)
-        self.assertAlmostEqual(plan["distance_live_to_entry_pct"], 1.0)
-        self.assertTrue(plan["live_price_inside_entry_zone"])
+        result = build_report.call_args.args[0]
+        self.assertEqual(len(result["plans"]), 20)
+        self.assertEqual(result["plans"][0]["symbol"], "PF_COIN0USD")
         self.assertEqual(build_report.call_args.kwargs["market_context"]["btc"]["daily_trend"]["direction"], "bullish")
-        self.assertIn("PF_XAUTUSD", build_report.call_args.kwargs["market_context"]["assets"])
-        send.assert_called_once()
+        self.assertIn("همان خروجی ۲۰تایی موتور دوم", send.call_args.args[0])
+        github_get.assert_called_once()
 
-    @patch("telegram_controller.telegram")
-    @patch("telegram_controller.send_signal_archive_report")
     def test_signal_archive_callback_sends_engine3_signal_history(self, manual, tg):
         update = {"callback_query": {"id": "q-manual", "data": "signal_archive",
                   "message": {"chat": {"id": 123}}}}
