@@ -1,6 +1,7 @@
 """NEXUS FUTURES Engine 2: select early asset trends in BTC's daily direction."""
 from __future__ import annotations
 from math import log1p
+import time
 from typing import Any
 
 from .technical_ratings import TV_INTERVAL_COLUMNS
@@ -165,41 +166,48 @@ class TrendIntelligenceEngine:
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
         btc = context.get("btc") or {}
-        daily = btc.get("daily_trend") or {}
-        direction = daily.get("direction")
-        raw_stage = daily.get("trend_stage")
-        # Engine 1's daily profile uses developing/persistent for the two
-        # permitted lifecycle phases. Keep the existing daily calculations;
-        # only map their labels to the scan-gate vocabulary here.
-        stage_map = {
-            "developing": "early",
-            "persistent": "middle",
-            "late_or_extended": "late",
-            "range_or_choppy": "range",
-            "neutral": "range",
-        }
-        stage = stage_map.get(raw_stage, "unknown")
-        reasons = []
-        if daily.get("status") != "ok":
-            reasons.append("btc_daily_data_unavailable")
+        regime = btc.get("regime_analysis") or {}
+        frames = regime.get("timeframes") or {}
+        h1, h4 = frames.get("1h") or {}, frames.get("4h") or {}
+        direction = h1.get("direction")
+        stage = h1.get("stage", "unknown")
+        reasons: list[str] = []
+
+        now_ms = int(time.time() * 1000)
+        h1_time = h1.get("last_closed_candle_time")
+        h4_time = h4.get("last_closed_candle_time")
+        try:
+            h1_age = now_ms - int(float(h1_time)) if h1_time is not None else None
+            h4_age = now_ms - int(float(h4_time)) if h4_time is not None else None
+        except (TypeError, ValueError, OverflowError):
+            h1_age = h4_age = None
+        if regime.get("status") != "ok" or h1.get("status") != "ok" or h4.get("status") != "ok":
+            reasons.append("btc_regime_data_unavailable")
+        if h1_age is None or h4_age is None or h1_age < 0 or h4_age < 0 or h1_age > 2 * 3600 * 1000 or h4_age > 8 * 3600 * 1000:
+            reasons.append("btc_regime_data_stale")
         if direction not in ("bullish", "bearish"):
-            reasons.append("btc_daily_has_no_directional_trend")
-        if daily.get("range_like") or stage == "range":
-            reasons.append("btc_daily_is_neutral_or_range")
-        elif daily.get("late_or_extended") or stage == "late":
-            reasons.append("btc_daily_trend_is_late")
+            reasons.append("btc_has_no_directional_regime")
+        if stage in ("late", "range"):
+            reasons.append("btc_is_late_or_range")
+        elif stage == "transition":
+            reasons.append("btc_regime_transition_not_confirmed")
         elif stage not in ("early", "middle"):
-            reasons.append("btc_daily_trend_stage_unavailable")
+            reasons.append("btc_regime_stage_unavailable")
+        if h4.get("direction") not in ("bullish", "bearish") or h4.get("direction") != direction:
+            reasons.append("btc_4h_does_not_confirm_1h_direction")
+
+        # Keep rejection reasons unique while preserving diagnostic order.
+        reasons = list(dict.fromkeys(reasons))
         return {
             "active": not reasons,
             "direction": direction if direction in ("bullish", "bearish") else None,
             "stage": stage,
-            "daily_stage": raw_stage or "unknown",
-            "confidence": None,
-            "stage_fa": ("ابتدای روند" if stage == "early" else
-                         "میانه روند" if stage == "middle" else
-                         "انتهای روند" if stage == "late" else "رنج / نامشخص"),
-            "timeframe": "1d",
+            "stage_fa": h1.get("stage_fa", "نامشخص"),
+            "confidence": h1.get("confidence"),  # informational only; never a gate
+            "h4_direction": h4.get("direction", "unknown"),
+            "h4_stage": h4.get("stage", "unknown"),
+            "h4_confidence": h4.get("confidence"),
+            "timeframe": "1h",
             "rejection_reasons": reasons,
         }
 
