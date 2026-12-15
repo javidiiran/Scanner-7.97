@@ -48,7 +48,7 @@ def format_six_alignment_line(
 
 
 def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None) -> str:
-    """Canonical minimal asset row: direction, symbol, daily/hourly change, six TR-ALL dots only."""
+    """Canonical minimal asset row: direction, symbol, candidate score, daily/hourly change, six TR-ALL dots only."""
     direction = item.get("direction")
     circle = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "⚪"
     symbol = item.get("symbol", "نامشخص")
