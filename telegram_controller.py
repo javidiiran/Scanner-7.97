@@ -505,7 +505,7 @@ def send_top10_candidates() -> None:
     btc_context = engine1_context.get("btc") or {}
     xaut_context = (engine1_context.get("assets") or {}).get("PF_XAUTUSD") or {}
     lines = [
-        "📊 NEXUS FUTURES | ۱۰ ارز برتر آخرین انتخاب موتور دوم",
+        "📊 NEXUS FUTURES | ۲۰ ارز برتر آخرین انتخاب موتور دوم",
         format_market_asset_summary("PF_XBTUSD", btc_context),
         format_market_asset_summary("PF_XAUTUSD", xaut_context),
         f"جهت مجاز BTC روزانه: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
@@ -543,7 +543,7 @@ def send_entry_points_report() -> None:
     document = json.loads(base64.b64decode(payload.get("content", "")).decode("utf-8"))
     gate = document.get("btc_gate") or {}
     permitted_direction = gate.get("direction") if gate.get("active") else None
-    source_candidates = document.get("selected_top_10") or []
+    source_candidates = document.get("selected_top_20") or document.get("selected_top_10") or []
     candidates = [item for item in source_candidates
                   if permitted_direction in ("bullish", "bearish")
                   and item.get("direction") == permitted_direction]
@@ -551,7 +551,7 @@ def send_entry_points_report() -> None:
         float(item.get("score") or 0.0),
         float(item.get("quote_volume_24h") or 0.0),
     ), reverse=True)
-    candidates = candidates[:10]
+    candidates = candidates[:20]
     if not candidates:
         send_report("🎯 NEXUS FUTURES | گزارش دستی نقطه ورود\nمجوز روزانه BTC بسته است یا نامزد هم‌جهتی برای محاسبه وجود ندارد. هیچ ارز مخالف جهتی جایگزین نمی‌شود.")
         return
@@ -562,7 +562,7 @@ def send_entry_points_report() -> None:
     from main import build_entry_report
     from nexus.engine3 import EntryTradePlanner
     planner = EntryTradePlanner()
-    result = planner.run({"selected_top_10": candidates})
+    result = planner.run({"selected_top_20": candidates, "selected_top_10": candidates})
     wanted_symbols = {str(item.get("symbol") or "").upper() for item in candidates}
     live_prices: dict[str, float] = {}
     try:
