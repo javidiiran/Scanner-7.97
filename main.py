@@ -159,7 +159,7 @@ def format_market_asset_summary(
     symbol: str, snapshot: dict[str, Any] | None,
     six_tf: dict[str, dict[str, Any]] | None = None,
 ) -> str:
-    """Use the same direction-first identity row for BTC, XAUT and ranked assets."""
+    """Keep BTC/XAUT identity rows in the same fixed order as every other asset."""
     snapshot = snapshot or {}
     daily = snapshot.get("daily_trend") or {}
     frames = snapshot.get("timeframes") or {}
@@ -167,39 +167,30 @@ def format_market_asset_summary(
     direction = daily.get("direction")
     if direction not in ("bullish", "bearish"):
         direction = h1.get("direction")
-    circle = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "⚪"
+    hourly_change = ((h1.get("momentum_pct") or {}).get("1bar"))
+    daily_change = daily.get("return_24h_pct")
+    item = {
+        "symbol": symbol, "direction": direction,
+        "technical_rating": snapshot.get("technical_rating") or {},
+        "hourly": {"return_1h_pct": hourly_change},
+        "daily_return_24h_pct": daily_change,
+    }
     stage = daily.get("trend_stage") or h1.get("trend_stage") or "unknown"
     stage_fa = {
         "developing": "ابتدای روند", "persistent": "میانه روند سالم",
         "late_or_extended": "انتهای روند/کشیده", "range_or_choppy": "رنج",
-        "neutral": "خنثی", "strong_trend": "روند قوی", "developing_trend": "روند در حال شکل‌گیری",
+        "neutral": "خنثی", "strong_trend": "روند قوی",
+        "developing_trend": "روند در حال شکل‌گیری",
         "weak_or_range": "ضعیف/رنج", "mixed": "ترکیبی",
     }.get(stage, stage)
-    hourly_change = ((h1.get("momentum_pct") or {}).get("1bar"))
-    daily_change = daily.get("return_24h_pct")
-    rating = snapshot.get("technical_rating") or {}
-    item = {
-        "symbol": symbol, "direction": direction, "technical_rating": rating,
-        "hourly": {"return_1h_pct": hourly_change},
-        "daily_return_24h_pct": daily_change,
-    }
-    dots = format_six_alignment_line(item, six_tf)
-    rating_detail = format_technical_rating_detail(rating)
-    if rating_detail.endswith("ناموجود") and six_tf and six_tf.get(symbol):
-        rating_detail = format_technical_rating_detail({
-            tf: (six_tf[symbol].get(tf) or {}).get("all_rating") for tf in TECHNICAL_TIMEFRAMES
-        })
     score = h1.get("trend_score")
     score_text = f"{float(score):+.0f}/100" if isinstance(score, (int, float)) else "ناموجود"
     price = snapshot.get("last_price", snapshot.get("last_closed_price"))
     direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(direction, "نامشخص")
-    def pct(value: Any) -> str:
-        return f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
     return (
-        f"{circle} {symbol} | جهت روزانه: {direction_fa} "
-        f"| مرحله: {stage_fa} | امتیاز روند 1H: {score_text} | شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {dots} | "
-        f"Technical Rating ALL: {rating_detail} | رشد ۱ساعته: {pct(hourly_change)} | "
-        f"رشد ۲۴ساعته: {pct(daily_change)} | قیمت: {price if price is not None else 'ناموجود'}"
+        f"{format_asset_summary(item, six_tf)} | جهت روزانه: {direction_fa} "
+        f"| مرحله: {stage_fa} | امتیاز روند 1H: {score_text} "
+        f"| قیمت: {price if price is not None else 'ناموجود'}"
     )
 
 
