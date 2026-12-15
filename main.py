@@ -482,10 +482,10 @@ def build_entry_report(
 
 
 def telegram_keyboard() -> dict[str, Any]:
-    return {"inline_keyboard": [        [{"text": "📊 نمایش ۱۰ ارز برتر", "callback_data": "show_top10"}],
+    return {"inline_keyboard": [
+        [{"text": "📊 نمایش ۱۰ ارز برتر", "callback_data": "show_top10"}],
         [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
-        [{"text": "🎯 گزارش نقاط ورود", "callback_data": "entry_report"}],
-        [{"text": "📚 گزارش دستی همه پیشنهادها", "callback_data": "manual_report"}],
+        [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
     ]}
 
 
