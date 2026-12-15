@@ -127,7 +127,7 @@ def _btc_three_state(context: dict[str, Any]) -> str:
     regime = ((context.get("btc") or {}).get("regime_analysis") or {}).get("timeframes") or {}
     h1 = (regime.get("1h") or {}).get("direction")
     h4 = (regime.get("4h") or {}).get("direction")
-    if h1 not in ("bullish", "bearish") or h4 not in ("bullish", "bearish"):
+    if h1 in (None, "unknown", "unavailable") or h4 in (None, "unknown", "unavailable"):
         return "unknown"
     if h1 == h4 == "bullish":
         return "bullish"
