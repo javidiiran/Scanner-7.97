@@ -369,7 +369,8 @@ def build_manual_recommendation_report(
         "strong_bearish": "نزولی قدرتمند",
         "range": "رنج بازار؛ مجوز جهت‌دار فقط با روند معتبر BTC",
     }.get(state, "نامشخص")
-    from main import format_six_tf_line, format_btc_regime_report_lines
+    from main import format_asset_summary, format_market_asset_summary, format_btc_regime_report_lines
+    xaut = (market_context.get("assets") or {}).get("PF_XAUTUSD") or {}
     lines = [
         "🌍 وضعیت بازار و روند غالب",
         f"بازار: {state_label} | پهنا: صعودی {market.get('bullish_count', 0)} "
@@ -377,8 +378,9 @@ def build_manual_recommendation_report(
         f"({market.get('bearish_pct', 0)}%)، خنثی {market.get('neutral_count', 0)}",
         "━━ وضعیت بیت‌کوین (BTC) ━━",
         *format_btc_regime_report_lines(btc),
-        "BTC: " + format_six_tf_line((six_tf or {}).get("PF_XBTUSD", {})),
-        "طلا XAUT: " + format_six_tf_line((six_tf or {}).get("PF_XAUTUSD", {})),
+        format_market_asset_summary("PF_XBTUSD", btc, six_tf),
+        "━━ وضعیت طلا (XAUT) ━━",
+        format_market_asset_summary("PF_XAUTUSD", xaut, six_tf),
         "",
         "📚 گزارش دستی NEXUS FUTURES | تمام پیشنهادهای ثبت‌شده",
         "آرشیو دائمی | ترتیب: زمان پیشنهاد",
@@ -413,8 +415,14 @@ def build_manual_recommendation_report(
             time_text = moment.strftime("%Y-%m-%d %H:%M:%S")
         except (TypeError, ValueError):
             time_text = "زمان نامشخص"
-        signal_circle = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "⚪"
-        lines.append(f"{index}. {signal_circle} {symbol} | {square} | جهت: {direction_fa} | {time_text} تهران")
+        display_item = {
+            "symbol": symbol,
+            "direction": direction,
+            "technical_rating": event.get("technical_rating") or {},
+            "hourly": event.get("hourly") or {},
+            "daily_return_24h_pct": event.get("daily_return_24h_pct"),
+        }
+        lines.append(f"{format_asset_summary(display_item, six_tf)} | {square} | {time_text} تهران")
         lines.append(
             f"   قیمت پیشنهاد: {proposed_text} | قیمت فعلی: {current_text} | تغییر: {change_text}"
         )
