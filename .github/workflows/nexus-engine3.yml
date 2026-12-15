@@ -1,12 +1,6 @@
 name: NEXUS Engine 3 - Automatic Entry Signals
 
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - "data/**"
-  schedule:
-    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 permissions:
