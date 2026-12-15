@@ -2,7 +2,9 @@ import unittest
 from nexus.engine2 import TrendIntelligenceEngine, _asset_score
 
 
-def candidate(symbol="PF_TESTUSD", direction="bullish", score=50, volume=1_000_000):
+def candidate(symbol="PF_TESTUSD", direction="bullish", score=None, volume=1_000_000):
+    if score is None:
+        score = 50 if direction == "bullish" else -50
     return {
         "symbol": symbol, "data_status": "ok",
         "daily_trend": {
