@@ -126,7 +126,7 @@ def verify_once() -> dict:
     for label, run in (("Engine 1", engine1_run), ("Engine 2", engine2_run)):
         if run.get("status") != "completed" or run.get("conclusion") != "success":
             raise RuntimeError(f"{label} latest run is not completed successfully.")
-        if not within_age(run.get("completed_at"), 20 * 60):
+        if not within_age(run.get("updated_at"), 20 * 60):
             raise RuntimeError(f"{label} has no successful cycle within the last 20 minutes.")
         compare_runtime_version(str(run.get("head_sha") or ""), main_sha)
 
