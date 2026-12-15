@@ -78,6 +78,7 @@ jobs:
       - run: python -m unittest discover -s tests -v
 
   market-snapshot:
+    timeout-minutes: 8
     concurrency:
       group: nexus-market-snapshot
       cancel-in-progress: false
