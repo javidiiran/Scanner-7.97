@@ -7,6 +7,7 @@ from nexus.engine2 import TrendIntelligenceEngine
 from nexus.engine3 import EntryTradePlanner
 from nexus.chart_reports import build_market_charts, closed_candles, macd_lines, rsi_series
 from nexus.signal_archive import build_recommendation_events, load_merge_and_persist
+from nexus.latest_results import save_latest_results
 from nexus.asset_history import build_asset_snapshot, load_merge_and_persist as persist_asset_snapshot, selected_list_age_minutes
 from nexus.cycle_state import load_cycle_state, save_cycle_state, previous_active_assets
 
@@ -627,6 +628,23 @@ def main():
         f.write(report)
     with open(entry_report_path, "w", encoding="utf-8") as f:
         f.write(entry_report)
+
+    # Publish one durable, atomic snapshot only after all three engines and reports
+    # are complete. Telegram buttons read this snapshot, never transient run files.
+    latest_snapshot = {
+        "schema_version": "nexus.latest-results.v1",
+        "completed_at": scan_at,
+        "market_state": current_market_state,
+        "engine1_report": engine1_report,
+        "engine2_report": report,
+        "engine3_report": entry_report,
+        "engine2": ranked,
+        "engine3": entry_result,
+        "six_timeframe_technical": six_tf_analysis,
+    }
+    latest_snapshot_sha = save_latest_results(
+        latest_snapshot, github_token, repository
+    )
     send_telegram_report(engine1_report, token, chat_id)
     if market_state_changed:
         transition_report = build_market_state_change_report(
@@ -668,7 +686,7 @@ def main():
         "selected_assets_hourly_archive": asset_history_path,
         "new_recommendation_entries": len(recommendation_events),
         "market_state_changed": market_state_changed,
-        "telegram_report": telegram_path, "state_sha": state_sha,
+        "telegram_report": telegram_path, "state_sha": state_sha,\n        "latest_results_sha": latest_snapshot_sha,
     }, ensure_ascii=False))
 
 
