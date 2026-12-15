@@ -16,6 +16,7 @@ from nexus.independent_runner import (
     _deliver_pending_signal_events,
     _engine2_watchlist_report,
     _signal_message,
+    engine1_snapshot_is_fresh,
     live_entry_confirmed,
     run_engine3_cycle,
 )
@@ -39,6 +40,19 @@ class AutomaticSignalGateTests(unittest.TestCase):
     def test_engine2_snapshot_freshness_matches_fifteen_minute_agreement(self):
         self.assertEqual(MAX_ENGINE1_AGE_SECONDS, 15 * 60)
         self.assertEqual(INTERVALS["engine1"], 15 * 60)
+
+    def test_engine2_rejects_future_dated_engine1_snapshot(self):
+        now = datetime.now(timezone.utc)
+        self.assertTrue(engine1_snapshot_is_fresh(
+            {"generated_at": (now - timedelta(minutes=14)).isoformat()}, now
+        ))
+        self.assertFalse(engine1_snapshot_is_fresh(
+            {"generated_at": (now + timedelta(seconds=1)).isoformat()}, now
+        ))
+        self.assertFalse(engine1_snapshot_is_fresh(
+            {"generated_at": (now - timedelta(minutes=16)).isoformat()}, now
+        ))
+        self.assertFalse(engine1_snapshot_is_fresh({}, now))
 
     def test_engine3_candidate_lifetime_is_five_hours(self):
         self.assertEqual(CANDIDATE_TTL_SECONDS, 5 * 60 * 60)
