@@ -6,7 +6,7 @@ def candidate(symbol="PF_TESTUSD", direction="bullish", score=None, volume=1_000
     if score is None:
         score = 50 if direction == "bullish" else -50
     return {
-        "symbol": symbol, "data_status": "ok",
+        "symbol": symbol, "data_status": "ok", "last_price": 100.0,
         "daily_trend": {
             "status":"ok","direction":direction,"trend_stage":"persistent",
             "adx14":30,"efficiency_ratio_7d":0.55,"efficiency_ratio_14d":0.48,
@@ -91,6 +91,13 @@ class EngineTwoTests(unittest.TestCase):
         self.assertEqual(result["universe_count"],14)
         self.assertEqual(result["selected_count"],10)
         self.assertEqual(len(result["all_asset_evaluations"]),14)
+
+    def test_rejects_candidates_without_a_live_price_for_first_entry_archive(self):
+        asset = candidate()
+        asset["last_price"] = None
+        result = _asset_score(asset, 1_000_000)
+        self.assertFalse(result["eligible"])
+        self.assertIn("live_proposal_price_unavailable", result["rejection_reasons"])
 
     def test_rejects_range_and_late_trend(self):
         a=candidate()
