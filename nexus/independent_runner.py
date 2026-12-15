@@ -1,0 +1,516 @@
+"""Independent, continuously running NEXUS Engine 1/2/3 processes.
+
+Engine 1 publishes market snapshots; Engine 2 consumes those snapshots and
+publishes a BTC-gated candidate handoff; Engine 3 consumes that handoff and
+is the only component allowed to publish final trade signals. No orders are sent.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import time
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+import requests
+
+from .engine1 import MarketIntelligenceEngine
+from .engine2 import TrendIntelligenceEngine
+from .engine3 import EntryTradePlanner
+from .pipeline_store import load_json, save_json
+from .market_data import KrakenPublicClient
+
+ENGINE1_PATH = "data/engine1_latest.json"
+ENGINE1_STATE_PATH = "data/engine1_state.json"
+ENGINE2_PATH = "data/engine2_candidates.json"
+ENGINE3_STATE_PATH = "data/engine3_state.json"
+ENGINE3_ARCHIVE_PATH = "data/engine3_signal_archive.json"
+ENGINE3_STATUS_PATH = "data/engine3_status.json"
+
+SESSION_SECONDS = 340 * 60
+INTERVALS = {"engine1": 300, "engine2": 60, "engine3": 60}
+MAX_ENGINE1_AGE_SECONDS = 15 * 60
+API = "https://api.telegram.org"
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def parse_time(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed
+    except (TypeError, ValueError):
+        return None
+
+
+def send_telegram(text: str) -> bool:
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
+    if not token or not chat_id:
+        print("Telegram credentials unavailable; report remains pending where applicable.", flush=True)
+        return False
+    response = requests.post(
+        f"{API}/bot{token}/sendMessage",
+        json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True},
+        timeout=30,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if not payload.get("ok"):
+        raise RuntimeError(f"Telegram rejected NEXUS message: {payload}")
+    return True
+
+
+def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
+    btc = context.get("btc") or {}
+    regime = btc.get("regime_analysis") or {}
+    frames = regime.get("timeframes") or {}
+    h1, h4 = frames.get("1h") or {}, frames.get("4h") or {}
+    smc = btc.get("smc_15m_latest_box") or {}
+    return {
+        "direction": h1.get("direction", "unknown"),
+        "stage": h1.get("stage", "unknown"),
+        "stage_fa": h1.get("stage_fa", "نامشخص"),
+        "confidence": h1.get("confidence"),
+        "strength": h1.get("trend_strength_fa", "نامشخص"),
+        "h4_direction": h4.get("direction", "unknown"),
+        "h4_stage": h4.get("stage", "unknown"),
+        "smc_15m_color": smc.get("color_fa", "نامشخص"),
+        "smc_15m_status": smc.get("status", "unavailable"),
+        "as_of": context.get("generated_at"),
+    }
+
+
+def run_engine1_cycle(token: str, repository: str) -> None:
+    context = MarketIntelligenceEngine().run()
+    context["handoff_metadata"] = {
+        "published_at": utc_now().isoformat(),
+        "producer": "engine1",
+        "independent_cycle_id": str(uuid.uuid4()),
+    }
+    save_json(
+        ENGINE1_PATH, context, token, repository,
+        "Publish latest independent NEXUS Engine 1 market snapshot",
+    )
+    summary = _btc_summary(context)
+    state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
+    state = state if isinstance(state, dict) else {}
+    key = (summary["direction"], summary["stage"], summary["h4_direction"])
+    previous = state.get("last_btc_regime_key")
+    if previous != list(key):
+        message = "\n".join([
+            "₿ NEXUS FUTURES | وضعیت بیت‌کوین — موتور اول",
+            f"جهت 1H: {summary['direction']}",
+            f"مرحله 1H: {summary['stage_fa']}",
+            f"قدرت روند: {summary['strength']} | اطمینان: {summary['confidence'] if summary['confidence'] is not None else 'ناموجود'}",
+            f"جهت زمینه 4H: {summary['h4_direction']}",
+            f"آخرین رنگ SMC Box در 15m: {summary['smc_15m_color']}",
+            "این گزارش فقط وضعیت BTC است؛ مجوز اسکن جهت‌دار را موتور دوم اعمال می‌کند.",
+        ])
+        send_telegram(message)
+    state.update({
+        "last_btc_regime_key": list(key),
+        "last_btc_summary": summary,
+        "updated_at": utc_now().isoformat(),
+    })
+    save_json(ENGINE1_STATE_PATH, state, token, repository,
+              "Persist NEXUS Engine 1 BTC regime transition state")
+    print(json.dumps({
+        "engine": "engine1", "status": "ok",
+        "generated_at": context.get("generated_at"),
+        "universe": len(context.get("assets") or {}),
+        "btc": summary,
+    }, ensure_ascii=False), flush=True)
+
+
+def _candidate_key(item: dict[str, Any]) -> str:
+    return f"{item.get('symbol', '')}|{item.get('direction', '')}"
+
+
+def _candidate_set_hash(items: list[dict[str, Any]], btc_gate: dict[str, Any]) -> str:
+    stable = {
+        "btc": (btc_gate.get("direction"), btc_gate.get("stage"), btc_gate.get("active")),
+        "candidates": sorted((x.get("candidate_id"), x.get("symbol"), x.get("direction")) for x in items),
+    }
+    return hashlib.sha256(json.dumps(stable, sort_keys=True).encode()).hexdigest()
+
+
+def _engine2_watchlist_report(document: dict[str, Any]) -> str:
+    gate = document.get("btc_gate") or {}
+    candidates = document.get("active_candidates") or []
+    direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(gate.get("direction"), "نامشخص")
+    lines = [
+        "🧠 NEXUS FUTURES | موتور دوم — فهرست نامزدهای هم‌جهت با BTC",
+        f"وضعیت مجوز BTC: {'فعال' if gate.get('active') else 'غیرفعال'}",
+        f"جهت BTC: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
+        f"اطمینان BTC: {gate.get('confidence') if gate.get('confidence') is not None else 'ناموجود'}",
+        f"نامزدهای فعال در پایش موتور سوم: {len(candidates)}/10",
+        "این فهرست فقط نامزدهای پایش است؛ سیگنال نهایی را فقط موتور سوم صادر می‌کند.",
+        "",
+    ]
+    if not gate.get("active"):
+        reasons = gate.get("rejection_reasons") or ["BTC در ابتدای روند تأییدشده نیست."]
+        lines.append("اسکن اولیهٔ جهت‌دار جدید آغاز نشده است: " + "، ".join(reasons))
+        lines.append("نامزدهای قبلیِ حل‌نشده برای از دست نرفتن فرصت ورود در موتور سوم حفظ می‌شوند.")
+    if not candidates:
+        lines.append("در حال حاضر نامزد فعالی برای پایش وجود ندارد.")
+    for item in candidates:
+        arrow = "🟢" if item.get("direction") == "bullish" else "🔴"
+        lines.append(
+            f"{item.get('rank', '-')}. {arrow} {item.get('symbol')} | "
+            f"{'خرید' if item.get('direction') == 'bullish' else 'فروش'} | "
+            f"امتیاز {item.get('score', 0):.1f}/100 | {item.get('phase', 'نامشخص')}"
+            + (" | نامزد قبلیِ در حال پایش" if item.get("retained") else "")
+        )
+    return "\n".join(lines)
+
+
+def run_engine2_cycle(token: str, repository: str) -> None:
+    context, _ = load_json(ENGINE1_PATH, token, repository, default=None)
+    if not isinstance(context, dict):
+        print("engine2: waiting for the first Engine 1 snapshot.", flush=True)
+        return
+    generated = parse_time(context.get("generated_at"))
+    if generated is None or (utc_now() - generated).total_seconds() > MAX_ENGINE1_AGE_SECONDS:
+        print("engine2: Engine 1 snapshot is stale; no new candidate selection is allowed.", flush=True)
+        fresh = False
+        raw_result = {
+            "btc_gate": {"active": False, "direction": None, "stage": "unknown",
+                         "stage_fa": "نامشخص", "confidence": None,
+                         "rejection_reasons": ["engine1_snapshot_stale"]},
+            "selected_top_10": [],
+        }
+    else:
+        fresh = True
+        raw_result = TrendIntelligenceEngine().run(context)
+
+    previous, _ = load_json(ENGINE2_PATH, token, repository, default={})
+    previous = previous if isinstance(previous, dict) else {}
+    engine3_state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
+    engine3_state = engine3_state if isinstance(engine3_state, dict) else {}
+    resolved = engine3_state.get("resolved_candidates") or {}
+    if isinstance(resolved, list):
+        resolved = {str(x): {"reason": "legacy_resolved"} for x in resolved}
+    resolved_ids = set(resolved)
+
+    blocked = previous.get("resolved_blocks") or {}
+    raw_selected = list(raw_result.get("selected_top_10") or [])
+    current_keys = {_candidate_key(x) for x in raw_selected}
+    blocked = {k: v for k, v in blocked.items() if k in current_keys}
+
+    previous_active = list(previous.get("active_candidates") or [])
+    active: list[dict[str, Any]] = []
+    active_keys: set[str] = set()
+    for old in previous_active:
+        cid = str(old.get("candidate_id") or "")
+        key = _candidate_key(old)
+        if cid and cid in resolved_ids:
+            blocked[key] = {"candidate_id": cid, "blocked_at": utc_now().isoformat()}
+            continue
+        if key in active_keys or not old.get("symbol") or old.get("direction") not in ("bullish", "bearish"):
+            continue
+        kept = dict(old)
+        kept["retained"] = True
+        kept["rank"] = len(active) + 1
+        active.append(kept)
+        active_keys.add(key)
+
+    # A resolved candidate cannot be immediately re-created from the same
+    # still-current Engine 1 snapshot. It becomes eligible again only after it
+    # disappears from the raw top-ten selection and later re-enters.
+    for item in raw_selected:
+        key = _candidate_key(item)
+        if key in active_keys or key in blocked or len(active) >= 10:
+            continue
+        candidate = dict(item)
+        candidate["candidate_id"] = str(uuid.uuid4())
+        candidate["retained"] = False
+        candidate["rank"] = len(active) + 1
+        candidate["source_engine1_generated_at"] = context.get("generated_at")
+        candidate["btc_direction"] = (raw_result.get("btc_gate") or {}).get("direction")
+        active.append(candidate)
+        active_keys.add(key)
+
+    # If an active candidate is still present in the new raw selection, preserve
+    # its stable candidate ID and refresh only its ranking evidence.
+    raw_by_key = {_candidate_key(x): x for x in raw_selected}
+    for index, item in enumerate(active, 1):
+        fresh_item = raw_by_key.get(_candidate_key(item))
+        if fresh_item and item.get("retained"):
+            for field in ("score", "phase", "daily", "hourly", "evidence", "components"):
+                if field in fresh_item:
+                    item[field] = fresh_item[field]
+        item["rank"] = index
+
+    gate = dict(raw_result.get("btc_gate") or {})
+    document = {
+        "schema_version": "nexus.engine2.candidates.v2",
+        "engine": "engine2_btc_gated_candidate_selector",
+        "generated_at": utc_now().isoformat(),
+        "source_engine1_generated_at": context.get("generated_at"),
+        "source_engine1_fresh": fresh,
+        "btc_gate": gate,
+        "active_candidates": active[:10],
+        "selected_top_10": active[:10],
+        "newly_selected_count": sum(1 for x in active if not x.get("retained")),
+        "resolved_blocks": blocked,
+        "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
+        "raw_eligible_count": raw_result.get("eligible_count", 0),
+        "candidate_set_hash": _candidate_set_hash(active[:10], gate),
+        "policy": "BTC 1H early trend + 4H same-direction confirmation opens the scan gate. Engine 2 chooses only early aligned assets and hands them to Engine 3. Unresolved prior candidates remain active until Engine 3 signals or invalidates them.",
+    }
+    old_hash = previous.get("candidate_set_hash")
+    save_json(ENGINE2_PATH, document, token, repository,
+              "Publish NEXUS Engine 2 BTC-aligned candidate handoff")
+    if document["candidate_set_hash"] != old_hash:
+        send_telegram(_engine2_watchlist_report(document))
+    print(json.dumps({
+        "engine": "engine2", "status": "ok", "btc_gate": gate,
+        "active_candidates": len(active), "new_candidates": document["newly_selected_count"],
+        "symbols": [x.get("symbol") for x in active[:10]],
+    }, ensure_ascii=False), flush=True)
+
+
+def live_entry_confirmed(plan: dict[str, Any], live_price: float | None) -> bool:
+    """Require a confirmed 5M trigger plus a live ticker inside the planned entry zone."""
+    if plan.get("status") != "setup_ready" or live_price is None or live_price <= 0:
+        return False
+    if plan.get("entry_status") != "entry_zone_reached_waiting_live_confirmation":
+        return False
+    zone = plan.get("entry_zone") or {}
+    low, high = zone.get("low"), zone.get("high")
+    if not isinstance(low, (int, float)) or not isinstance(high, (int, float)) or low > high:
+        return False
+    targets = plan.get("targets") or {}
+    if not targets:
+        return False
+    entry, stop = plan.get("entry"), plan.get("stop_loss")
+    if not isinstance(entry, (int, float)) or not isinstance(stop, (int, float)):
+        return False
+    if plan.get("side") == "long" and not stop < entry < min(targets.values()):
+        return False
+    if plan.get("side") == "short" and not max(targets.values()) < entry < stop:
+        return False
+    return float(low) <= live_price <= float(high)
+
+
+def _signal_message(event: dict[str, Any]) -> str:
+    side = "خرید 🟢 (BUY)" if event.get("direction") == "bullish" else "فروش 🔴 (SELL)"
+    targets = event.get("targets") or {}
+    target_text = " | ".join(
+        f"TP{i}: {targets[key]:.8g}" for i, key in enumerate(("tp1", "tp2", "tp3", "tp4"), 1)
+        if key in targets
+    )
+    return "\n".join([
+        "🚨 NEXUS FUTURES | سیگنال خودکار نهایی موتور سوم",
+        f"ارز: {event.get('symbol')} | جهت: {side}",
+        f"زمان تحقق شرایط: {event.get('signal_at')}",
+        f"قیمت زنده هنگام تأیید: {event.get('live_price', 0):.8g}",
+        f"قیمت ورود محاسبه‌شده: {event.get('entry_price', 0):.8g}",
+        f"محدوده ورود: {event.get('entry_zone', {}).get('low', 0):.8g} تا {event.get('entry_zone', {}).get('high', 0):.8g}",
+        f"حد ضرر ساختاری 1H: {event.get('stop_loss', 0):.8g}",
+        f"اهداف ساختاری 1H: {target_text}",
+        f"ریسک قیمتی تا حد ضرر: {event.get('risk_pct_price', 0):.2f}%",
+        f"اهرم محاسباتی: {event.get('recommended_leverage', 10)}x | زیان مارجین برآوردی تا SL: {event.get('margin_loss_pct_at_recommended_leverage', 0):.1f}%",
+        f"محرک ورود: {event.get('trigger', 'نامشخص')} | نسبت حجم 5M: {event.get('volume_ratio_5m') if event.get('volume_ratio_5m') is not None else 'ناموجود'}",
+        "این پیام سیگنال تحلیلی است؛ هیچ سفارش معاملاتی به صرافی ارسال نشده است.",
+    ])
+
+
+def _load_ticker_prices(client: KrakenPublicClient, symbols: list[str]) -> dict[str, float]:
+    wanted = {str(x).upper() for x in symbols}
+    prices: dict[str, float] = {}
+    for ticker in client.get_perpetual_tickers():
+        symbol = str(ticker.get("symbol") or "").upper()
+        if symbol not in wanted:
+            continue
+        try:
+            price = float(ticker.get("last"))
+        except (TypeError, ValueError):
+            continue
+        if price > 0:
+            prices[symbol] = price
+    return prices
+
+
+def run_engine3_cycle(token: str, repository: str) -> None:
+    document, _ = load_json(ENGINE2_PATH, token, repository, default={})
+    document = document if isinstance(document, dict) else {}
+    candidates = list(document.get("active_candidates") or [])
+    if not candidates:
+        print("engine3: no active Engine 2 candidates to monitor.", flush=True)
+        return
+
+    archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
+    archive = archive if isinstance(archive, dict) else {"events": []}
+    events = list(archive.get("events") or [])
+    signalled_ids = {str(x.get("candidate_id")) for x in events if x.get("candidate_id")}
+    state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
+    state = state if isinstance(state, dict) else {}
+    resolved = state.get("resolved_candidates") or {}
+    if isinstance(resolved, list):
+        resolved = {str(x): {"reason": "legacy_resolved"} for x in resolved}
+    resolved = dict(resolved)
+
+    pending = [x for x in events if x.get("delivery_status") == "pending"]
+    for event in pending:
+        try:
+            if send_telegram(_signal_message(event)):
+                event["delivery_status"] = "delivered"
+                event["delivered_at"] = utc_now().isoformat()
+                save_json(ENGINE3_ARCHIVE_PATH, {"schema_version": "nexus.engine3.signals.v1", "events": events},
+                          token, repository, "Mark NEXUS Engine 3 signal as delivered")
+        except Exception as exc:
+            print(f"engine3: signal delivery remains pending: {type(exc).__name__}: {exc}", flush=True)
+
+    planner = EntryTradePlanner()
+    ranked = {"selected_top_10": candidates, "generated_at": document.get("generated_at")}
+    result = planner.run(ranked)
+    symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
+    prices = _load_ticker_prices(planner.client, symbols)
+    candidate_by_symbol = {str(x.get("symbol")): x for x in candidates}
+    new_events = []
+    for plan in result.get("plans") or []:
+        symbol = str(plan.get("symbol") or "")
+        candidate = candidate_by_symbol.get(symbol) or {}
+        candidate_id = str(candidate.get("candidate_id") or "")
+        if not candidate_id:
+            continue
+        if plan.get("status") == "invalidated":
+            resolved[candidate_id] = {
+                "symbol": symbol, "direction": candidate.get("direction"),
+                "reason": "engine3_invalidated", "resolved_at": utc_now().isoformat(),
+            }
+            continue
+        if candidate_id in signalled_ids:
+            resolved[candidate_id] = {
+                "symbol": symbol, "direction": candidate.get("direction"),
+                "reason": "signal_already_archived", "resolved_at": utc_now().isoformat(),
+            }
+            continue
+        live_price = prices.get(symbol.upper())
+        if not live_entry_confirmed(plan, live_price):
+            continue
+        signal_id = hashlib.sha256(candidate_id.encode()).hexdigest()[:24]
+        event = {
+            "signal_id": signal_id,
+            "candidate_id": candidate_id,
+            "symbol": symbol,
+            "direction": candidate.get("direction"),
+            "signal_at": utc_now().isoformat(),
+            "live_price": live_price,
+            "entry_price": plan.get("entry"),
+            "entry_zone": plan.get("entry_zone"),
+            "stop_loss": plan.get("stop_loss"),
+            "targets": plan.get("targets") or {},
+            "risk_pct_price": plan.get("risk_pct_price"),
+            "recommended_leverage": plan.get("recommended_leverage"),
+            "margin_loss_pct_at_recommended_leverage": plan.get("margin_loss_pct_at_recommended_leverage"),
+            "trigger": plan.get("trigger"),
+            "volume_ratio_5m": plan.get("volume_ratio_5m"),
+            "entry_basis": plan.get("entry_basis"),
+            "source_engine2_generated_at": document.get("generated_at"),
+            "source_engine1_generated_at": document.get("source_engine1_generated_at"),
+            "btc_gate": document.get("btc_gate") or {},
+            "delivery_status": "pending",
+        }
+        new_events.append(event)
+        signalled_ids.add(candidate_id)
+        resolved[candidate_id] = {
+            "symbol": symbol, "direction": candidate.get("direction"),
+            "reason": "signal_issued", "resolved_at": event["signal_at"],
+        }
+
+    if new_events:
+        events.extend(new_events)
+        archive = {"schema_version": "nexus.engine3.signals.v1", "events": events}
+        save_json(ENGINE3_ARCHIVE_PATH, archive, token, repository,
+                  "Archive automatic NEXUS Engine 3 final signals")
+
+    # Resolve any candidate whose signal was already archived before this cycle.
+    for candidate in candidates:
+        cid = str(candidate.get("candidate_id") or "")
+        if cid and cid in signalled_ids and cid not in resolved:
+            resolved[cid] = {
+                "symbol": candidate.get("symbol"), "direction": candidate.get("direction"),
+                "reason": "signal_already_archived", "resolved_at": utc_now().isoformat(),
+            }
+
+    state = {
+        "schema_version": "nexus.engine3.state.v1",
+        "updated_at": utc_now().isoformat(),
+        "resolved_candidates": resolved,
+    }
+    save_json(ENGINE3_STATE_PATH, state, token, repository,
+              "Persist NEXUS Engine 3 candidate resolution state")
+    status = {
+        "schema_version": "nexus.engine3.status.v1",
+        "checked_at": utc_now().isoformat(),
+        "candidate_count": len(candidates),
+        "signal_count": len(new_events),
+        "plans": [
+            {"symbol": x.get("symbol"), "status": x.get("status"),
+             "entry_status": x.get("entry_status"), "reason": x.get("reason")}
+            for x in (result.get("plans") or [])
+        ],
+    }
+    save_json(ENGINE3_STATUS_PATH, status, token, repository,
+              "Publish NEXUS Engine 3 monitoring status")
+    print(json.dumps({
+        "engine": "engine3", "status": "ok", "candidates": len(candidates),
+        "signals_created": len(new_events),
+        "signal_symbols": [x.get("symbol") for x in new_events],
+        "invalidated": sum(1 for x in result.get("plans", []) if x.get("status") == "invalidated"),
+    }, ensure_ascii=False), flush=True)
+
+
+def run_once(engine: str, token: str, repository: str) -> None:
+    if engine == "engine1":
+        run_engine1_cycle(token, repository)
+    elif engine == "engine2":
+        run_engine2_cycle(token, repository)
+    elif engine == "engine3":
+        run_engine3_cycle(token, repository)
+    else:
+        raise ValueError(f"Unsupported engine: {engine}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Independent continuous NEXUS engine runner")
+    parser.add_argument("--engine", choices=("engine1", "engine2", "engine3"), required=True)
+    parser.add_argument("--once", action="store_true", help="Run one cycle and exit.")
+    args = parser.parse_args()
+    token = os.environ.get("GITHUB_TOKEN", "")
+    repository = os.environ.get("GITHUB_REPOSITORY", "")
+    if not token or not repository:
+        raise RuntimeError("GITHUB_TOKEN and GITHUB_REPOSITORY are required.")
+    interval = INTERVALS[args.engine]
+    session_started = time.monotonic()
+    cycle_number = 0
+    while True:
+        cycle_number += 1
+        started = time.monotonic()
+        try:
+            run_once(args.engine, token, repository)
+        except Exception as exc:
+            print(
+                f"{args.engine} cycle #{cycle_number} failed: {type(exc).__name__}: {exc}",
+                flush=True,
+            )
+        if args.once or time.monotonic() - session_started >= SESSION_SECONDS:
+            break
+        elapsed = time.monotonic() - started
+        time.sleep(max(5.0, interval - elapsed))
+    print(f"{args.engine} session ended after {cycle_number} cycle(s).", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
