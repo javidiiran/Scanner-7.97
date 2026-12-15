@@ -473,8 +473,8 @@ def send_top10_candidates() -> None:
             f"{item.get('rank', '-')}. {item.get('symbol', 'نامشخص')} {'🌟' if float(item.get('score') or 0) > 80 else ''} | {arrow} | "
             f"امتیاز {item.get('score', 0):.1f}/100 | {item.get('phase', 'نامشخص')}"
             + (" | در حال پایش از چرخه قبل" if item.get("retained") else "")
+            + " | Technical Rating ALL: " + format_technical_rating_all(item.get("technical_rating"))
         )
-        lines.append("Technical Rating ALL: " + format_technical_rating_all(item.get("technical_rating")))
     send_report("\n".join(lines))
 
 
@@ -508,8 +508,8 @@ def send_signal_archive_report() -> None:
         lines.extend([
             f"{index}. {event.get('symbol')} {'🌟' if float(event.get('candidate_score') or 0) > 80 else ''} | {direction} | امتیاز {event.get('candidate_score', 'ناموجود')} | {event.get('signal_at', 'زمان نامشخص')}",
             f"   قیمت زنده: {event.get('live_price', 'ناموجود')} | ورود: {event.get('entry_price', 'ناموجود')} | SL: {event.get('stop_loss', 'ناموجود')}",
-            f"   {target_text} | وضعیت ارسال: {event.get('delivery_status', 'نامشخص')}",
-            "   Technical Rating ALL: " + format_technical_rating_all(event.get("technical_rating")),
+            f"   {target_text} | وضعیت ارسال: {event.get('delivery_status', 'نامشخص')} | "
+            "Technical Rating ALL: " + format_technical_rating_all(event.get("technical_rating")),
         ])
     send_report("\n".join(lines))
 
