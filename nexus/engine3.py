@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from .engine1 import _closed_candles, _ema, _atr
+from .engine1 import _closed_candles, _ema, _atr, _macd, _rsi, _bollinger, _dmi_adx, _structure
 from .market_data import KrakenPublicClient
 
 SCHEMA_VERSION = "nexus.engine3.entry-plan.v1"
@@ -21,6 +21,117 @@ def _ema_series(values: list[float], period: int) -> list[float]:
         current = alpha * value + (1.0 - alpha) * current
         result.append(current)
     return result
+
+
+
+def _linreg_endpoint(values: list[float]) -> float | None:
+    n = len(values)
+    if n < 2:
+        return None
+    x_mean = (n - 1) / 2
+    y_mean = sum(values) / n
+    denominator = sum((i - x_mean) ** 2 for i in range(n))
+    if denominator <= 0:
+        return values[-1]
+    slope = sum((i - x_mean) * (values[i] - y_mean) for i in range(n)) / denominator
+    return y_mean + slope * (n - 1 - x_mean)
+
+
+def _sqzmom_series(candles: list[dict], length: int = 20) -> list[float]:
+    """LazyBear-style squeeze momentum: linreg of detrended price vs range midpoint."""
+    highs = [float(x["high"]) for x in candles]
+    lows = [float(x["low"]) for x in candles]
+    closes = [float(x["close"]) for x in candles]
+    raw = []
+    for i in range(length - 1, len(candles)):
+        hi, lo = max(highs[i-length+1:i+1]), min(lows[i-length+1:i+1])
+        sma = sum(closes[i-length+1:i+1]) / length
+        raw.append(closes[i] - (((hi + lo) / 2.0 + sma) / 2.0))
+    result = []
+    for i in range(length, len(raw) + 1):
+        value = _linreg_endpoint(raw[i-length:i])
+        if value is not None:
+            result.append(value)
+    return result
+
+
+def _smc_order_block(candles: list[dict], side: str, atr: float) -> dict[str, Any]:
+    """Find the latest opposite candle before a confirmed 5M structure displacement."""
+    if len(candles) < 16 or atr <= 0:
+        return {"status": "unavailable"}
+    start = max(10, len(candles) - 12)
+    for i in range(len(candles) - 1, start - 1, -1):
+        prior = candles[max(0, i - 10):i]
+        if len(prior) < 5:
+            continue
+        candle = candles[i]
+        if side == "long" and candle["close"] > max(x["high"] for x in prior):
+            for j in range(i - 1, max(-1, i - 6), -1):
+                source = candles[j]
+                if source["close"] < source["open"]:
+                    low, high = float(source["low"]), float(source["open"])
+                    return {"status": "valid", "side": "bullish", "low": low, "high": high,
+                            "displacement_time": candle.get("time"), "source_time": source.get("time")}
+        if side == "short" and candle["close"] < min(x["low"] for x in prior):
+            for j in range(i - 1, max(-1, i - 6), -1):
+                source = candles[j]
+                if source["close"] > source["open"]:
+                    low, high = float(source["open"]), float(source["high"])
+                    return {"status": "valid", "side": "bearish", "low": low, "high": high,
+                            "displacement_time": candle.get("time"), "source_time": source.get("time")}
+    return {"status": "no_recent_displacement"}
+
+
+def _entry_confluence(candles: list[dict], side: str, atr: float) -> dict[str, Any]:
+    closes = [float(x["close"]) for x in candles]
+    macd_now = _macd(closes)
+    macd_prev = _macd(closes[:-1])
+    hist_now, hist_prev = macd_now.get("histogram"), macd_prev.get("histogram")
+    macd_ok = hist_now is not None and hist_prev is not None and (
+        hist_now > hist_prev if side == "long" else hist_now < hist_prev
+    )
+    sqz = _sqzmom_series(candles)
+    sqz_now = sqz[-1] if sqz else None
+    sqz_prev = sqz[-2] if len(sqz) >= 2 else None
+    sqz_ok = sqz_now is not None and sqz_prev is not None and (
+        sqz_now > sqz_prev if side == "long" else sqz_now < sqz_prev
+    )
+    rsi_now = _rsi(closes, 14)
+    rsi_prev = _rsi(closes[:-1], 14)
+    rsi_ok = rsi_now is not None and rsi_prev is not None and (
+        25 <= rsi_now <= 62 and rsi_now > rsi_prev if side == "long" else
+        38 <= rsi_now <= 75 and rsi_now < rsi_prev
+    )
+    smc = _smc_order_block(candles, side, atr)
+    last = closes[-1]
+    if smc.get("status") == "valid":
+        distance = max(0.0, smc["low"] - last, last - smc["high"]) / atr
+        smc["distance_atr"] = distance
+        smc_ok = smc["low"] <= last <= smc["high"] or distance <= 0.60
+    else:
+        smc_ok = False
+    volume = [x.get("volume") for x in candles[-21:-1] if x.get("volume") is not None]
+    last_volume = candles[-1].get("volume")
+    volume_ratio = last_volume / (sum(volume) / len(volume)) if last_volume is not None and volume and sum(volume) > 0 else None
+    volume_ok = volume_ratio is not None and volume_ratio >= 0.80
+    checks = {"macd": macd_ok, "sqzmom": sqz_ok, "rsi_recovery": rsi_ok, "smc_order_block": smc_ok, "volume": volume_ok}
+    return {
+        "score": sum(1 for value in checks.values() if value),
+        "checks": checks,
+        "macd_confirmation": "momentum_rising" if side == "long" and macd_ok else "momentum_falling" if side == "short" and macd_ok else "not_confirmed",
+        "sqzmom_confirmation": "histogram_rising" if side == "long" and sqz_ok else "histogram_falling" if side == "short" and sqz_ok else "not_confirmed",
+        "sqzmom_value": sqz_now,
+        "sqzmom_previous": sqz_prev,
+        "rsi14": rsi_now,
+        "rsi_recovery": rsi_ok,
+        "smc_order_block": smc,
+        "smc_zone_status": "near_or_inside_valid_order_block" if smc_ok else smc.get("status", "unavailable"),
+        "volume_ratio": volume_ratio,
+        "volume_ok": volume_ok,
+        "bollinger": _bollinger(closes, 20),
+        "dmi_adx": _dmi_adx(candles, 14),
+        "structure": _structure(candles, 20),
+    }
 
 
 def _hourly_swing_levels(candles: list[dict], side: str, entry: float, atr: float) -> tuple[float | None, dict[str, float]]:
@@ -138,6 +249,7 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         result["reason"] = "5M ATR is unavailable."
         return result
 
+    confluence = _entry_confluence(m5, side, atr)
     prior_high = max(highs[-13:-1])
     prior_low = min(lows[-13:-1])
     breakout = last_close > prior_high if side == "long" else last_close < prior_low
@@ -190,6 +302,20 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         "breakout_confirmed": breakout, "pullback_reclaim_confirmed": reclaim,
         "healthy_pullback_continuation_confirmed": pullback_continuation,
         "volume_confirmation_floor": volume_floor,
+        "entry_confluence_score": confluence["score"],
+        "entry_confluence_checks": confluence["checks"],
+        "macd_confirmation": confluence["macd_confirmation"],
+        "macd_histogram_5m": macd_now.get("histogram"),
+        "macd_histogram_previous_5m": macd_prev.get("histogram"),
+        "sqzmom_confirmation": confluence["sqzmom_confirmation"],
+        "sqzmom_value_5m": confluence["sqzmom_value"],
+        "sqzmom_previous_5m": confluence["sqzmom_previous"],
+        "rsi14_5m": confluence["rsi14"],
+        "smc_order_block_5m": confluence["smc_order_block"],
+        "smc_zone_status": confluence["smc_zone_status"],
+        "bollinger_5m": confluence["bollinger"],
+        "dmi_adx_5m": confluence["dmi_adx"],
+        "structure_5m": confluence["structure"],
     })
     confirmation_reasons = []
     if not trend_5m:
@@ -209,12 +335,18 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         entry = max(swing + 0.20 * atr, raw_entry)
         # Keep the proposed buy limit below market and above structural invalidation.
         entry = min(entry, last_close - 0.10 * atr)
+        smc_box = confluence["smc_order_block"]
+        if smc_box.get("status") == "valid" and swing < smc_box["high"] < last_close:
+            entry = smc_box["high"]
         entry_zone = {"low": max(swing, entry - 0.15 * atr), "high": entry + 0.10 * atr}
     else:
         swing = max(structure_highs)
         raw_entry = max(e20 + 0.15 * atr, last_close + 0.10 * atr)
         entry = min(swing - 0.20 * atr, raw_entry)
         entry = max(entry, last_close + 0.10 * atr)
+        smc_box = confluence["smc_order_block"]
+        if smc_box.get("status") == "valid" and last_close < smc_box["low"] < swing:
+            entry = smc_box["low"]
         entry_zone = {"low": entry - 0.10 * atr, "high": min(swing, entry + 0.15 * atr)}
     if (side == "long" and entry >= last_close) or (side == "short" and entry <= last_close):
         result["status"] = "invalidated"
@@ -278,7 +410,8 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         return result
     entry_reached = (last_close <= entry_zone["high"] if side == "long"
                      else last_close >= entry_zone["low"])
-    confirmation_ok = trend_5m and trigger is not None and volume_ok
+    confluence_ok = confluence["score"] >= 2
+    confirmation_ok = trend_5m and trigger is not None and volume_ok and confluence_ok
     result.update({
         "status": "setup_ready" if confirmation_ok else "waiting_confirmation",
         "plan_status": "confirmed_5m_trigger" if confirmation_ok else "provisional_structural_plan",
@@ -290,7 +423,7 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
             "5M trigger and volume are confirmed. Wait for the calculated limit zone and live structural confirmation."
             if confirmation_ok else
             "Structural entry, stop and targets are calculated for planning only; " +
-            "; ".join(confirmation_reasons) + ". No confirmed entry signal yet."
+            "; ".join(confirmation_reasons + ([] if confluence_ok else ["MACD/SQZMOM/RSI/SMC confluence below 2 of 5"])) + ". No confirmed entry signal yet."
         ),
         "leverage_assumption": LEVERAGE,
         "recommended_leverage": recommended_leverage,
