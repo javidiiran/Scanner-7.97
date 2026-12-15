@@ -17,6 +17,7 @@ from nexus.independent_runner import (
     _engine2_watchlist_report,
     _signal_message,
     engine1_snapshot_is_fresh,
+    engine2_handoff_is_fresh,
     live_entry_confirmed,
     run_engine3_cycle,
     supplement_missing_engine1_futures_data,
@@ -106,6 +107,20 @@ class AutomaticSignalGateTests(unittest.TestCase):
             {"generated_at": (now - timedelta(minutes=16)).isoformat()}, now
         ))
         self.assertFalse(engine1_snapshot_is_fresh({}, now))
+
+    def test_engine2_handoff_requires_fresh_engine2_and_engine1_snapshots(self):
+        now = datetime.now(timezone.utc)
+        current = now.isoformat()
+        fresh = {
+            "generated_at": current,
+            "source_engine1_generated_at": current,
+            "source_engine1_fresh": True,
+        }
+        self.assertTrue(engine2_handoff_is_fresh(fresh, now))
+        self.assertFalse(engine2_handoff_is_fresh({**fresh, "source_engine1_fresh": False}, now))
+        self.assertFalse(engine2_handoff_is_fresh({**fresh, "generated_at": (now - timedelta(minutes=16)).isoformat()}, now))
+        self.assertFalse(engine2_handoff_is_fresh({**fresh, "source_engine1_generated_at": (now + timedelta(seconds=1)).isoformat()}, now))
+        self.assertFalse(engine2_handoff_is_fresh({"generated_at": current}, now))
 
     def test_engine3_candidate_lifetime_is_five_hours(self):
         self.assertEqual(CANDIDATE_TTL_SECONDS, 5 * 60 * 60)
@@ -309,7 +324,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
         with patch(
             "nexus.independent_runner.load_json",
             side_effect=[
-                ({"selected_top_20": [candidate],
+                ({"generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_fresh": True, "selected_top_20": [candidate],
                   "btc_gate": {"active": False, "direction": None, "stage": "range"}},
                  "engine2-sha"),
                 ({"events": []}, "archive-sha"),
@@ -337,7 +354,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
         with patch(
             "nexus.independent_runner.load_json",
             side_effect=[
-                ({"selected_top_20": [candidate], "btc_gate": {"active": True, "direction": "bullish"}}, "engine2-sha"),
+                ({"generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_fresh": True, "selected_top_20": [candidate], "btc_gate": {"active": True, "direction": "bullish"}}, "engine2-sha"),
                 ({"events": []}, "archive-sha"),
                 ({"resolved_candidates": {"resolved-1": {
                     "symbol": "PF_TESTUSD", "direction": "bullish",
@@ -427,7 +446,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
             with patch(
                 "nexus.independent_runner.load_json",
                 side_effect=[
-                    ({"selected_top_20": [candidate], "generated_at": "2026-12-15T12:00:00+00:00",
+                    ({"generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_fresh": True, "selected_top_20": [candidate],
                       "btc_gate": {"active": True, "direction": "bullish", "stage": "middle"}}, "engine2-sha"),
                     ({"events": []}, "archive-sha"),
                     ({"resolved_candidates": {}}, "state-sha"),
@@ -484,7 +505,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "allowed": False, "reason": "btc_direction_changed_or_unconfirmed",
         }):
             with patch("nexus.independent_runner.load_json", side_effect=[
-                ({"selected_top_20": [candidate], "generated_at": "2026-12-15T12:00:00+00:00",
+                ({"generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_fresh": True, "selected_top_20": [candidate],
                   "btc_gate": {"active": True, "direction": "bullish", "stage": "middle"}}, "engine2"),
                 ({"events": []}, "archive"),
                 ({"resolved_candidates": {}}, "state"),
