@@ -1,4 +1,4 @@
-"""Keep the newest queued NEXUS run and let the independent guardian restart an idle engine."""
+"""Preserve queued NEXUS requests and let the guardian append a current-code successor."""
 from __future__ import annotations
 
 import os
@@ -18,6 +18,12 @@ def newest_run(runs: list[dict[str, Any]]) -> dict[str, Any] | None:
     if not runs:
         return None
     return max(runs, key=lambda run: (run.get("run_number", 0), run.get("created_at", "")))
+
+
+def oldest_run(runs: list[dict[str, Any]]) -> dict[str, Any] | None:
+    if not runs:
+        return None
+    return min(runs, key=lambda run: (run.get("created_at", ""), run.get("run_number", 0)))
 
 
 def request(method: str, url: str, token: str, **kwargs):
@@ -73,7 +79,11 @@ def _runtime_is_outdated(base: str, token: str, run_ref: str) -> bool:
         "nexus/asset_history.py",
         "nexus/signal_archive.py",
         "nexus/market_data.py",
+        "nexus/technical_ratings.py",
+        "nexus/chart_reports.py",
+        "nexus/latest_results.py",
         "nexus/cycle_state.py",
+        "telegram_controller.py",
     )
     for path in runtime_paths:
         latest_sha = _file_blob_sha(base, token, path, "main")
@@ -203,12 +213,20 @@ def main() -> int:
         runtime_is_outdated = _runtime_is_outdated(
             base, token, active_run.get("head_sha", "")
         )
-        queued_run = newest_run(queued)
-        queued_is_outdated = (
-            bool(queued_run)
-            and _runtime_is_outdated(base, token, queued_run.get("head_sha", ""))
+        oldest_queued = oldest_run(queued)
+        newest_queued = newest_run(queued)
+        oldest_is_outdated = (
+            bool(oldest_queued)
+            and _runtime_is_outdated(base, token, oldest_queued.get("head_sha", ""))
         )
-        if guardian_mode and (queued_is_outdated or (runtime_is_outdated and not queued_run)):
+        newest_is_outdated = (
+            bool(newest_queued)
+            and _runtime_is_outdated(base, token, newest_queued.get("head_sha", ""))
+        )
+        if guardian_mode and (
+            (oldest_is_outdated and newest_is_outdated)
+            or (runtime_is_outdated and not newest_queued)
+        ):
             request(
                 "POST", f"{base}/actions/workflows/{WORKFLOW}/dispatches", token,
                 json={"ref": "main", "inputs": {"run_market_snapshot": "true", "continuous": "true"}},
@@ -227,15 +245,18 @@ def main() -> int:
             )
         return 0
     if queued:
-        keep = newest_run(queued)
-        if guardian_mode and _runtime_is_outdated(base, token, keep.get("head_sha", "")):
+        first_queued = oldest_run(queued)
+        last_queued = newest_run(queued)
+        first_is_outdated = _runtime_is_outdated(base, token, first_queued.get("head_sha", ""))
+        last_is_outdated = _runtime_is_outdated(base, token, last_queued.get("head_sha", ""))
+        if guardian_mode and first_is_outdated and last_is_outdated:
             request(
                 "POST", f"{base}/actions/workflows/{WORKFLOW}/dispatches", token,
                 json={"ref": "main", "inputs": {"run_market_snapshot": "true", "continuous": "true"}},
             )
             print(
-                f"Queued scanner run #{keep.get('run_number')} used outdated code; "
-                "a replacement session with the latest scanner code was queued."
+                f"The first queued scan (run #{first_queued.get('run_number')}) uses older code; "
+                "a current-code scan was appended after the existing queue. Earlier requests remain untouched."
             )
             return 0
         print(
