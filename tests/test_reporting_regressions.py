@@ -46,7 +46,7 @@ class ReportingRegressionTests(unittest.TestCase):
         self.assertIn("شاخص خالص پهنای بازار", report)
         self.assertIn("+45.0", report)
         self.assertIn("65.0%", report)
-        self.assertIn("روند 1H BTC: صعودی | مرحله: میانه روند", report)
+        self.assertIn("روند روزانه BTC: نزولی | مرحله: انتهای روند", report)
         self.assertIn("تأیید 4H BTC: صعودی", report)
         self.assertIn("قدرت: زیاد (72)", report)
 
