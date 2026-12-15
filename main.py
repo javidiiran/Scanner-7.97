@@ -25,14 +25,6 @@ def selected_list_age_minutes(scan_at: str | None, now: datetime | None = None) 
     return max(0.0, (current - formed).total_seconds() / 60.0)
 
 
-def format_six_tf_line(analysis: dict[str, Any]) -> str:
-    """Return exactly six direction dots in fixed order: 5m, 15m, 30m, 1h, 4h, 1d."""
-    labels = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
-    return "".join(
-        labels.get((analysis.get(tf) or {}).get("all_rating"), "⚪")
-        for tf in TECHNICAL_TIMEFRAMES
-    )
-
 def format_six_alignment_line(
     item: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None,
 ) -> str:
