@@ -1,4 +1,4 @@
-"""Persistent alternating scan / technical-completion cycle state for NEXUS FUTURES."""
+"""Persistent state helpers for repeated full NEXUS market scans."""
 from __future__ import annotations
 
 import base64
@@ -30,11 +30,9 @@ def previous_active_assets(state: dict[str, Any] | None) -> dict[str, str]:
 
 
 def resolve_cycle_mode(requested: str, state: dict[str, Any] | None) -> str:
-    if requested in ("scan", "complete"):
-        return requested
-    if requested != "auto":
-        raise ValueError(f"Unsupported cycle mode: {requested}")
-    # Automatic operation always performs a fresh market scan and rebuilds Engine 2's list.
+    if requested not in ("auto", "scan"):
+        raise ValueError(f"Unsupported cycle mode: {requested}; technical-completion cycles are disabled")
+    # Every cycle is a complete fresh market scan and top-ten rebuild.
     return "scan"
 
 
