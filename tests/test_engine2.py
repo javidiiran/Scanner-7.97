@@ -65,13 +65,23 @@ class EngineTwoTests(unittest.TestCase):
         self.assertEqual(result["btc_gate"]["direction"], "bearish")
         self.assertEqual([x["symbol"] for x in result["selected_top_10"]], ["PF_BEARUSD"])
 
-    def test_btc_middle_late_range_or_transition_closes_initial_scan(self):
+    def test_btc_middle_phase_opens_scan_in_its_direction(self):
+        assets = {
+            "PF_BULLUSD": candidate("PF_BULLUSD", "bullish", 45),
+            "PF_BEARUSD": candidate("PF_BEARUSD", "bearish", -45),
+        }
+        result = TrendIntelligenceEngine().run(context(assets, "bullish", "middle", 82))
+        self.assertTrue(result["btc_gate"]["active"])
+        self.assertEqual(result["btc_gate"]["direction"], "bullish")
+        self.assertEqual([x["symbol"] for x in result["selected_top_10"]], ["PF_BULLUSD"])
+
+    def test_btc_late_range_transition_or_unknown_closes_initial_scan(self):
         assets = {"PF_BULLUSD": candidate("PF_BULLUSD", "bullish", 45)}
-        for stage in ("middle", "late", "range", "transition", "unknown"):
+        for stage in ("late", "range", "transition", "unknown"):
             result = TrendIntelligenceEngine().run(context(assets, "bullish", stage))
             self.assertFalse(result["btc_gate"]["active"], stage)
             self.assertEqual(result["selected_top_10"], [], stage)
-            self.assertIn("btc_is_not_at_the_beginning_of_a_trend",
+            self.assertIn("btc_is_late_range_or_not_in_a_valid_trend_phase",
                           result["btc_gate"]["rejection_reasons"])
 
     def test_btc_4h_must_confirm_1h_direction(self):
