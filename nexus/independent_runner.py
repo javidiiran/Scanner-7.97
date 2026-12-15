@@ -79,14 +79,31 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
     frames = regime.get("timeframes") or {}
     h1, h4 = frames.get("1h") or {}, frames.get("4h") or {}
     smc = btc.get("smc_15m_latest_box") or {}
+    gate = TrendIntelligenceEngine._btc_gate(context)
+    direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(h1.get("direction"), "نامشخص")
+    h4_direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(h4.get("direction"), "نامشخص")
+    reason_labels = {
+        "btc_regime_data_unavailable": "داده معتبر روند بیت‌کوین در دسترس نیست",
+        "btc_has_no_directional_regime": "جهت مشخص صعودی یا نزولی ندارد",
+        "btc_is_late_range_or_not_in_a_valid_trend_phase": "بیت‌کوین در انتهای روند، رنج یا مرحله نامعتبر است",
+        "btc_4h_does_not_confirm_1h_direction": "روند ۴ساعته، جهت ۱ساعته را تأیید نمی‌کند",
+        "btc_regime_confidence_below_threshold": f"اطمینان روند کمتر از حداقل {gate.get('minimum_confidence', 65)} است",
+    }
+    rejection_reasons = gate.get("rejection_reasons") or []
     return {
         "direction": h1.get("direction", "unknown"),
+        "direction_fa": direction_fa,
         "stage": h1.get("stage", "unknown"),
         "stage_fa": h1.get("stage_fa", "نامشخص"),
         "confidence": h1.get("confidence"),
         "strength": h1.get("trend_strength_fa", "نامشخص"),
         "h4_direction": h4.get("direction", "unknown"),
+        "h4_direction_fa": h4_direction_fa,
         "h4_stage": h4.get("stage", "unknown"),
+        "h4_stage_fa": h4.get("stage_fa", "نامشخص"),
+        "scan_allowed": bool(gate.get("active")),
+        "scan_reasons_fa": [reason_labels.get(reason, reason) for reason in rejection_reasons],
+        "minimum_confidence": gate.get("minimum_confidence", 65),
         "smc_15m_color": smc.get("color_fa", "نامشخص"),
         "smc_15m_status": smc.get("status", "unavailable"),
         "as_of": context.get("generated_at"),
@@ -183,20 +200,25 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
     three_state = _btc_three_state(context)
-    key = (three_state,)
+    key = (three_state, summary["stage"], summary["scan_allowed"])
     previous = state.get("last_btc_regime_key")
     delivered = previous == list(key)
     if previous != list(key):
         state_labels = {"bullish": "صعودی", "bearish": "نزولی", "range": "رنج", "unknown": "نامشخص"}
         old_state = state.get("last_btc_three_state", "unknown")
+        scan_status = "مجاز" if summary["scan_allowed"] else "غیرمجاز"
+        scan_reason = "؛ ".join(summary["scan_reasons_fa"]) if summary["scan_reasons_fa"] else "جهت و مرحله روند معتبر است"
+        confidence = summary["confidence"]
+        confidence_text = f"{confidence}/100" if confidence is not None else "ناموجود"
         message = "\\n".join([
-            "₿ NEXUS FUTURES | تغییر وضعیت سه‌حالتهٔ بیت‌کوین",
-            f"تغییر وضعیت: {state_labels.get(old_state, 'نامشخص')} ← {state_labels[three_state]}",
-            f"جهت 1H: {summary['direction']} | مرحله: {summary['stage_fa']}",
-            f"قدرت روند: {summary['strength']} | اطمینان: {summary['confidence'] if summary['confidence'] is not None else 'ناموجود'}",
-            f"جهت 4H: {summary['h4_direction']}",
+            "₿ NEXUS FUTURES | گزارش وضعیت بیت‌کوین",
+            f"روند بیت‌کوین: {summary['direction_fa']} | موقعیت روند: {summary['stage_fa']}",
+            f"وضعیت مجوز اسکن و انتخاب ۱۰ ارز و صدور سیگنال نهایی: {scan_status}",
+            f"دلیل وضعیت مجوز: {scan_reason}",
+            f"بیت‌کوین 1H: {summary['direction_fa']} — {summary['stage_fa']} | قدرت: {summary['strength']} | اطمینان: {confidence_text}",
+            f"بیت‌کوین 4H: {summary['h4_direction_fa']} — {summary['h4_stage_fa']}",
+            f"حداقل اطمینان لازم: {summary['minimum_confidence']}/100",
             f"آخرین SMC Box در 15m: {summary['smc_15m_color']}",
-            "تغییر وضعیت بازار در سه حالت صعودی، نزولی یا رنج ثبت شد.",
         ])
         try:
             delivered = send_telegram(message)
