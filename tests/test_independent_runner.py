@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from nexus.independent_runner import (
+    _btc_final_signal_gate,
     _deliver_pending_signal_events,
     live_entry_confirmed,
     run_engine3_cycle,
@@ -47,6 +48,42 @@ class AutomaticSignalGateTests(unittest.TestCase):
     def test_no_signal_when_structural_stop_or_target_is_invalid(self):
         self.assertFalse(live_entry_confirmed(self.plan(stop_loss=101.0), 100.0))
         self.assertFalse(live_entry_confirmed(self.plan(targets={"tp1": 99.0}), 100.0))
+
+
+    def test_btc_final_gate_rejects_signal_when_4h_direction_changed(self):
+        from unittest.mock import Mock
+        client = Mock()
+        client.get_candles.return_value = [{}]
+        fresh = [[{"time": 1}], [{"time": 1}]]
+        with patch("nexus.independent_runner._closed_candles", side_effect=fresh):
+            with patch("nexus.independent_runner.analyze_btc_market_regime", return_value={
+                "status": "ok",
+                "timeframes": {
+                    "1h": {"status": "ok", "direction": "bullish", "stage": "middle"},
+                    "4h": {"status": "ok", "direction": "bearish"},
+                },
+            }):
+                result = _btc_final_signal_gate(client, "bullish")
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["reason"], "btc_direction_changed_or_unconfirmed")
+
+    def test_btc_final_gate_requires_fresh_matching_1h_and_4h(self):
+        from unittest.mock import Mock
+        client = Mock()
+        client.get_candles.return_value = [{}]
+        fresh = [[{"time": 1}], [{"time": 1}]]
+        with patch("nexus.independent_runner._closed_candles", side_effect=fresh):
+            with patch("nexus.independent_runner.analyze_btc_market_regime", return_value={
+                "status": "ok",
+                "timeframes": {
+                    "1h": {"status": "ok", "direction": "bullish", "stage": "middle", "confidence": 80},
+                    "4h": {"status": "ok", "direction": "bullish"},
+                },
+            }):
+                result = _btc_final_signal_gate(client, "bullish")
+        self.assertTrue(result["allowed"])
+        self.assertEqual(result["btc_1h_direction"], "bullish")
+        self.assertEqual(result["btc_4h_direction"], "bullish")
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
@@ -99,15 +136,16 @@ class AutomaticSignalGateTests(unittest.TestCase):
         planner.client.get_perpetual_tickers.return_value = [
             {"symbol": "PF_TESTUSD", "last": 100.0}
         ]
-        with patch(
-            "nexus.independent_runner.load_json",
-            side_effect=[
-                ({"active_candidates": [candidate], "generated_at": "2026-12-15T12:00:00+00:00"}, "engine2-sha"),
-                ({"events": []}, "archive-sha"),
-                ({"resolved_candidates": {}}, "state-sha"),
-            ],
-        ):
-            run_engine3_cycle("token", "owner/repo")
+        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True}):
+            with patch(
+                "nexus.independent_runner.load_json",
+                side_effect=[
+                    ({"active_candidates": [candidate], "generated_at": "2026-12-15T12:00:00+00:00"}, "engine2-sha"),
+                    ({"events": []}, "archive-sha"),
+                    ({"resolved_candidates": {}}, "state-sha"),
+                ],
+            ):
+                run_engine3_cycle("token", "owner/repo")
         confirmed.assert_called_once()
         send.assert_called_once()
         archived_calls = [
