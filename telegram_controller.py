@@ -423,14 +423,20 @@ def send_top10_candidates() -> None:
             raise
         document = {}
     gate = document.get("btc_gate") or {}
-    candidates = document.get("active_candidates") or []
+    active_candidates = list(document.get("active_candidates") or [])
+    candidates = sorted(
+        active_candidates,
+        key=lambda item: float(item.get("score") or 0),
+        reverse=True,
+    )[:10]
     direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(gate.get("direction"), "نامشخص")
     lines = [
         "🧠 NEXUS FUTURES | ده نامزد برتر موتور دوم",
         f"مجوز اسکن BTC: {'فعال' if gate.get('active') else 'غیرفعال'}",
         f"جهت BTC: {direction} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
         f"اطمینان BTC: {gate.get('confidence') if gate.get('confidence') is not None else 'ناموجود'}",
-        f"نامزدهای در حال پایش موتور سوم: {len(candidates)}/10",
+        f"نامزدهای فعال در کل فهرست پایش: {len(active_candidates)}/60",
+        "در ادامه ۱۰ نامزد با بالاترین امتیاز از فهرست فعال نمایش داده می‌شوند.",
         "این فهرست سیگنال نیست؛ فقط نامزدهایی است که موتور سوم تا تعیین تکلیف پایش می‌کند.",
         "🌟 نشان طلایی = امتیاز ارز بالاتر از ۸۰ از ۱۰۰.",
         "",
