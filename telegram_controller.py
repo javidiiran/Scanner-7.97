@@ -259,6 +259,13 @@ def send_entry_points_report() -> None:
          str(item.get("direction") or ""))
         for item in engine2_candidates
     ]
+    engine2_active_identity = [
+        (str(item.get("candidate_id") or ""), str(item.get("symbol") or "").upper(),
+         str(item.get("direction") or ""))
+        for item in (engine2_document.get("active_candidates") or [])
+    ]
+    engine2_gate = engine2_document.get("btc_gate") or {}
+    status_gate = status.get("btc_gate") or {}
     engine3_identity = [
         (str(item.get("candidate_id") or ""), str(item.get("symbol") or "").upper(),
          str(item.get("direction") or ""))
@@ -271,8 +278,13 @@ def send_entry_points_report() -> None:
         or engine2_source_at != engine2_generated_at
         or status.get("source_engine1_generated_at") != engine2_document.get("source_engine1_generated_at")
         or not _fresh_engine2_handoff(engine2_document)
+        or len(engine2_candidates) > 20
+        or engine2_document.get("selected_count") != len(engine2_candidates)
+        or engine2_identity != engine2_active_identity
         or engine2_identity != engine3_identity
         or len(engine2_identity) != len(engine3_identity)
+        or engine2_gate.get("active") != status_gate.get("active")
+        or engine2_gate.get("direction") != status_gate.get("direction")
         or any(not item[0] for item in engine2_identity)
     ):
         send_report(
