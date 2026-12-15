@@ -85,9 +85,8 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
     reason_labels = {
         "btc_regime_data_unavailable": "داده معتبر روند بیت‌کوین در دسترس نیست",
         "btc_has_no_directional_regime": "جهت مشخص صعودی یا نزولی ندارد",
-        "btc_is_late_range_or_not_in_a_valid_trend_phase": "بیت‌کوین در انتهای روند، رنج یا مرحله نامعتبر است",
+        "btc_is_late_or_range": "بیت‌کوین در رنج یا انتهای روند است",
         "btc_4h_does_not_confirm_1h_direction": "روند ۴ساعته، جهت ۱ساعته را تأیید نمی‌کند",
-        "btc_regime_confidence_below_threshold": f"اطمینان روند کمتر از حداقل {gate.get('minimum_confidence', 65)} است",
     }
     rejection_reasons = gate.get("rejection_reasons") or []
     evidence_fields = (
@@ -115,7 +114,6 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
         "h4_stage_fa": h4.get("stage_fa", "نامشخص"),
         "scan_allowed": bool(gate.get("active")),
         "scan_reasons_fa": [reason_labels.get(reason, reason) for reason in rejection_reasons],
-        "minimum_confidence": gate.get("minimum_confidence", 65),
         "smc_15m_color": smc.get("color_fa", "نامشخص"),
         "smc_15m_status": smc.get("status", "unavailable"),
         "as_of": context.get("generated_at"),
@@ -447,7 +445,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
         "raw_eligible_count": raw_result.get("eligible_count", 0),
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "BTC 1H bullish/bearish early or middle phase, confidence >=65, and same-direction BTC 4H confirmation open the scan gate. Engine 2 chooses only assets at the beginning of their own aligned trend and hands them to Engine 3. Engine 3 continuously searches for entry while a candidate remains on Engine 2's active list. Each fresh Engine 2 output that continues to include the candidate renews its 30-minute entry-search window; after removal from Engine 2, the last confirmed window may run out.",
+        "policy": "BTC 1H valid bullish/bearish direction outside RANGE and LATE, plus same-direction BTC 4H confirmation, opens the scan gate; confidence is informational only. Engine 2 chooses only assets at the beginning of their own aligned trend and hands them to Engine 3. Engine 3 continuously searches for entry while a candidate remains on Engine 2's active list. Each fresh Engine 2 output that continues to include the candidate renews its 30-minute entry-search window; after removal from Engine 2, the last confirmed window may run out.",
     }
     old_hash = previous.get("candidate_set_hash")
     changed = document["candidate_set_hash"] != old_hash
@@ -594,11 +592,7 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
         btc_4h = h4.get("direction", "unknown")
         btc_stage = h1.get("stage")
         btc_confidence = h1.get("confidence")
-        stage_allowed = btc_stage in ("early", "middle")
-        confidence_allowed = (
-            isinstance(btc_confidence, (int, float))
-            and btc_confidence >= TrendIntelligenceEngine.BTC_MIN_CONFIDENCE
-        )
+        stage_allowed = btc_stage not in ("late", "range")
         allowed = (
             regime.get("status") == "ok"
             and h1.get("status") == "ok"
@@ -606,14 +600,11 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
             and btc_1h == direction
             and btc_4h == direction
             and stage_allowed
-            and confidence_allowed
         )
         if allowed:
             reason = "btc_direction_and_phase_confirmed"
         elif not stage_allowed:
             reason = "btc_late_range_or_unconfirmed_phase"
-        elif not confidence_allowed:
-            reason = "btc_regime_confidence_below_threshold"
         else:
             reason = "btc_direction_changed_or_unconfirmed"
         return {
