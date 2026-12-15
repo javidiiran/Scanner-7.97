@@ -77,6 +77,13 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertTrue(coin_line.index("🟢 PF_COIN11USD") < coin_line.index("Technical Rating ALL"))
         self.assertIn("\n", report)
 
+    def test_six_dots_encode_alignment_not_raw_rating_direction(self):
+        from telegram_controller import format_technical_rating_all
+        ratings = {"5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+                   "1h": "BEARISH", "4h": "BULLISH", "1d": "BEARISH"}
+        self.assertEqual(format_technical_rating_all(ratings, "bearish"), "🔴🟢🟡🟢🔴🟢")
+        self.assertEqual(format_technical_rating_all(ratings, "bullish"), "🟢🔴🟡🔴🟢🔴")
+
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.send_entry_points_report")
     def test_entry_points_button_recalculates_latest_manual_plans(self, latest, tg):
