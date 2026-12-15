@@ -227,6 +227,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "stop_loss": 97.0, "targets": {"tp1": 102.0}, "risk_pct_price": 2.0,
             "recommended_leverage": 10.0, "margin_loss_pct_at_recommended_leverage": 20.0,
             "trigger": "pullback", "entry_confluence_score": 4,
+            "five_minute_trend_confirmed": True, "five_minute_volume_confirmed": True,
             "entry_confluence_checks": {"macd": True, "sqzmom": True},
             "macd_confirmation": "momentum_rising", "sqzmom_confirmation": "histogram_rising",
             "btc_final_check": {"allowed": True, "reason": "btc_daily_direction_and_phase_confirmed",
@@ -243,13 +244,17 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("🟢🟡🔴", message)
         self.assertIn("بیت‌کوین", message)
         self.assertIn("طلا / XAUT", message)
-        self.assertIn("ارز سیگنال", message)
-        self.assertIn("فیلتر نهایی BTC روزانه", message)
+        self.assertNotIn("ارز سیگنال", message)
+        self.assertIn("مجوز روند روزانه BTC: فعال", message)
+        self.assertIn("وضعیت تأیید ورود 5M: تکمیل شده", message)
         self.assertIn("مرحله: middle", message)
         self.assertNotIn("SQZMOM", message)
         self.assertNotIn("MACD", message)
         self.assertNotIn("RSI", message)
         self.assertNotIn("SMC", message)
+        self.assertNotIn("ADX", message)
+        self.assertNotIn("ATR", message)
+        self.assertNotIn("محرک ورود:", message)
 
     def _run_btc_final_gate(self, profile=None, direction="bullish", stale_hours=24):
         from unittest.mock import Mock
