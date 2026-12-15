@@ -274,6 +274,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "candidate_id": "candidate-1",
             "symbol": "PF_TESTUSD",
             "direction": "bullish",
+            "technical_rating": {"5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+                                 "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"},
             "last_selected_at": (datetime.now(timezone.utc) - timedelta(minutes=25)).isoformat(),
         }
         planner = planner_class.return_value
@@ -330,6 +332,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
             initial_states[0]["candidate_windows"]["candidate-1"]["expires_at"],
             last_selected.timestamp() + 29 * 60,
         )
+        status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
+        self.assertEqual(status_docs[-1]["plans"][0]["technical_rating"], candidate["technical_rating"])
+        self.assertTrue(status_docs[-1]["plans"][0]["live_price_inside_entry_zone"])
         archived_calls = [doc for path, doc in snapshots if path == "data/engine3_signal_archive.json"]
         self.assertEqual(len(archived_calls), 2)
         self.assertEqual(archived_calls[0]["events"][0]["delivery_status"], "pending")
