@@ -169,16 +169,14 @@ def load_latest_chart(symbol: str, snapshot: dict[str, Any]) -> bytes:
 
 def send_latest_engine_report(engine: str) -> None:
     key = "engine2_report" if engine == "engine2" else "engine3_report"
-    label = "موتور دوم | آخرین فهرست ۱۰ ارز" if engine == "engine2" else "موتور سوم | آخرین برنامه نقاط ورود"
     snapshot = load_latest_results()
     report = snapshot.get(key)
     if not isinstance(report, str) or not report.strip():
         raise RuntimeError("گزارش ذخیره‌شده برای این موتور موجود نیست.")
-    completed = snapshot.get("completed_at") or "زمان نامشخص"
     symbols_key = "engine2_chart_symbols" if engine == "engine2" else "engine3_chart_symbols"
     symbols = snapshot.get(symbols_key) or []
     images = [(symbol, load_latest_chart(symbol, snapshot)) for symbol in symbols]
-    send_report(f"🗃 {label}\nآخرین چرخه کامل‌شده: {completed}\n\n{report}")
+    send_report(report)
     for symbol, image_bytes in images:
         response = requests.post(
             f"{API}/bot{BOT_TOKEN}/sendPhoto",
@@ -238,13 +236,39 @@ def current_futures_prices(symbols: list[str]) -> dict[str, float]:
     return prices
 
 
-def build_manual_recommendation_report(archive: dict[str, Any],
-                                       prices: dict[str, float]) -> str:
+def build_manual_recommendation_report(
+    archive: dict[str, Any],
+    prices: dict[str, float],
+    market_context: dict[str, Any] | None = None,
+    six_tf: dict[str, dict[str, Any]] | None = None,
+) -> str:
     events = sorted(
         archive.get("events") or [],
         key=lambda item: (item.get("proposed_at") or "", item.get("symbol") or ""),
     )
+    market_context = market_context or {}
+    market = market_context.get("market") or {}
+    btc = market_context.get("btc") or {}
+    btc_tf = btc.get("timeframes") or {}
+    btc_daily = btc.get("daily_trend") or {}
+    state = market.get("market_state", market.get("regime", "نامشخص"))
+    state_label = {
+        "strong_bullish": "صعودی قدرتمند",
+        "strong_bearish": "نزولی قدرتمند",
+        "range": "رنج؛ هر دو جهت مجاز",
+    }.get(state, "نامشخص")
+    from main import format_six_tf_line
     lines = [
+        "🌍 وضعیت بازار و روند غالب",
+        f"بازار: {state_label} | پهنا: صعودی {market.get('bullish_count', 0)} "
+        f"({market.get('bullish_pct', 0)}%)، نزولی {market.get('bearish_count', 0)} "
+        f"({market.get('bearish_pct', 0)}%)، خنثی {market.get('neutral_count', 0)}",
+        "━━ وضعیت بیت‌کوین (BTC) ━━",
+        f"1H: {(btc_tf.get('1h') or {}).get('direction', 'نامشخص')} | قدرت {(btc_tf.get('1h') or {}).get('trend_score', 'ناموجود')}",
+        f"4H: {(btc_tf.get('4h') or {}).get('direction', 'نامشخص')} | قدرت {(btc_tf.get('4h') or {}).get('trend_score', 'ناموجود')}",
+        f"روزانه: {btc_daily.get('direction', 'نامشخص')} | مرحله {btc_daily.get('trend_stage', 'نامشخص')}",
+        "تکنیکال ریت BTC: " + format_six_tf_line((six_tf or {}).get("PF_XBTUSD", {})),
+        "",
         "📚 گزارش دستی NEXUS FUTURES | تمام پیشنهادهای ثبت‌شده",
         "آرشیو دائمی | ترتیب: زمان پیشنهاد",
         "🟩 حرکت هم‌جهت | 🟥 حرکت خلاف جهت | ⬜ قیمت زنده ناموجود یا بدون تغییر",
@@ -302,7 +326,14 @@ def send_manual_recommendation_report() -> None:
         # The manual archive report must remain available even if the live ticker API is down.
         print(f"Live prices unavailable for manual report: {type(exc).__name__}: {exc}", flush=True)
         prices = {}
-    send_report(build_manual_recommendation_report(archive, prices))
+    try:
+        snapshot = load_latest_results()
+        market_context = snapshot.get("engine1_context") or {}
+        six_tf = snapshot.get("six_timeframe_technical") or {}
+    except Exception as exc:
+        print(f"Latest market context unavailable for manual report: {type(exc).__name__}: {exc}", flush=True)
+        market_context, six_tf = {}, {}
+    send_report(build_manual_recommendation_report(archive, prices, market_context, six_tf))
 
 
 def trigger_full_scan() -> None:
