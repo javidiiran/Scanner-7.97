@@ -35,7 +35,8 @@ class TechnicalRatingsTests(unittest.TestCase):
         self.assertEqual(_classify(0.51), "STRONG_BUY")
         self.assertEqual(_classify(0.10), "BUY")
         self.assertEqual(_classify(0.0), "NEUTRAL")
-        self.assertEqual(_classify(-0.10), "SELL")
+        self.assertEqual(_classify(-0.10), "NEUTRAL")
+        self.assertEqual(_classify(-0.11), "SELL")
         self.assertEqual(_classify(-0.51), "STRONG_SELL")
 
     def test_insufficient_history_never_generates_a_direction(self):
