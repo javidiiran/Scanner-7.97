@@ -259,9 +259,10 @@ def main() -> int:
                 "a current-code scan was appended after the existing queue. Earlier requests remain untouched."
             )
             return 0
+        last_queued = newest_run(queued)
         print(
-            f"NEXUS has {len(queued)} queued run(s); newest is #{keep.get('run_number')} "
-            f"(id={keep['id']}). All are preserved and will run sequentially."
+            f"NEXUS has {len(queued)} queued run(s); newest is #{last_queued.get('run_number')} "
+            f"(id={last_queued['id']}). All are preserved and will run sequentially."
         )
         return 0
 
