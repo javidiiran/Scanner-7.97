@@ -1,6 +1,6 @@
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from unittest.mock import Mock, patch
 
 import requests
@@ -146,6 +146,18 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("pullback_reclaim", entry)
         self.assertIn("not enough closed candles", entry)
         self.assertIn("ورود Limit بهینه", entry)
+
+    def test_main_report_warns_if_previous_top_ten_was_older_than_30_minutes(self):
+        now = datetime.now(timezone.utc)
+        old_list = (now - timedelta(minutes=45)).isoformat()
+        report = build_telegram_report(
+            {"generated_at": now.isoformat(), "universe_count": 100,
+             "eligible_count": 0, "selected_top_10": []},
+            previous_scan_at=old_list,
+        )
+        self.assertIn("فهرست قبلی 45 دقیقه عمر داشت", report)
+        self.assertIn("از حد ۳۰ دقیقه عبور کرده بود", report)
+        self.assertIn("از نو اسکن و جایگزین شد", report)
 
     def test_market_state_change_report_contains_old_new_state_btc_and_gold(self):
         context = {
