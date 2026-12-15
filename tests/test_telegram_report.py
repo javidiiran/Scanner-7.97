@@ -41,12 +41,10 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn("دلایل:", report)
 
     def test_full_cycle_report_includes_market_btc_and_signal_direction(self):
-        timeframes = ("5m", "15m", "30m", "1h", "4h", "1d")
+        timeframes = ("5m", "15m", "1h", "4h", "1d")
         six_tf = {
             symbol: {
-                tf: {"status": "ok", "rating": "BUY", "all_rating": "BUY",
-                     "ma_rating": "BUY", "osc_rating": "BUY",
-                     "ma_score": 0.4, "osc_score": 0.3, "all_score": 0.35}
+                tf: {"status": "ok", "all_rating": "BULLISH"}
                 for tf in timeframes
             }
             for symbol in ("PF_XBTUSD", "PF_XAUTUSD", "PF_BUYUSD", "PF_SELLUSD")
@@ -133,20 +131,22 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("SMC Box 15M آخرین رنگ: سبز (صعودی)", reports[0])
         self.assertIn("شواهد تشخیص 1H", reports[0])
 
-    def test_six_timeframe_rating_is_only_six_dots_without_indicator_details(self):
+    def test_scanner_76_rating_displays_only_source_categories(self):
         analysis = {
-            "5m": {"status": "ok", "rating": "BUY", "all_rating": "BUY", "ma_rating": "BUY", "osc_rating": "NEUTRAL", "ma_score": 0.3, "osc_score": 0.0, "all_score": 0.3},
-            "15m": {"status": "ok", "rating": "SELL", "all_rating": "SELL", "ma_rating": "SELL", "osc_rating": "NEUTRAL", "ma_score": -0.3, "osc_score": 0.0, "all_score": -0.3},
-            "30m": {"status": "ok", "rating": "NEUTRAL", "all_rating": "NEUTRAL", "ma_rating": "NEUTRAL", "osc_rating": "NEUTRAL", "ma_score": 0.0, "osc_score": 0.0, "all_score": 0.0},
-            "1h": {"status": "ok", "rating": "STRONG_BUY", "all_rating": "STRONG_BUY", "ma_rating": "STRONG_BUY", "osc_rating": "STRONG_BUY", "ma_score": 0.7, "osc_score": 0.7, "all_score": 0.7},
-            "4h": {"status": "ok", "rating": "STRONG_SELL", "all_rating": "STRONG_SELL", "ma_rating": "STRONG_SELL", "osc_rating": "STRONG_SELL", "ma_score": -0.7, "osc_score": -0.7, "all_score": -0.7},
-            "1d": {"status": "insufficient_data"},
+            "5m": {"status": "ok", "all_rating": "BULLISH"},
+            "15m": {"status": "ok", "all_rating": "BEARISH"},
+            "1h": {"status": "ok", "all_rating": "NEUTRAL"},
+            "4h": {"status": "ok", "all_rating": "BEARISH"},
+            "1d": {"status": "unavailable", "all_rating": "UNAVAILABLE"},
         }
         line = format_six_tf_line(analysis)
-        self.assertIn("MA: 🟢خرید +0.30", line)
-        self.assertIn("OSC: 🟡خنثی +0.00", line)
-        self.assertIn("ALL: 🟢خرید +0.30", line)
-        self.assertIn("1d: ⚪ داده ناموجود", line)
+        self.assertIn("5m: 🟢صعودی", line)
+        self.assertIn("15m: 🔴نزولی", line)
+        self.assertIn("1h: 🟡خنثی", line)
+        self.assertIn("1d: ⚪ناموجود", line)
+        self.assertNotIn("MA:", line)
+        self.assertNotIn("OSC:", line)
+
 
     def test_live_prices_are_refreshed_immediately_before_engine2_selection(self):
         class FakeClient:
@@ -163,62 +163,42 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIsNone(result["assets"]["PF_B"]["last_price"])
         self.assertIsNotNone(result["price_refresh_at"])
 
-    def test_partial_candle_history_is_retried_before_reporting(self):
-        class FakeClient:
-            def __init__(self, *args, **kwargs):
-                self.calls = {}
-
-            def _many(self, symbols, timeframe):
-                count = self.calls.get(timeframe, 0) + 1
-                self.calls[timeframe] = count
-                interval = {"5m": 300_000, "15m": 900_000, "30m": 1_800_000,
-                            "1h": 3_600_000, "4h": 14_400_000, "1d": 86_400_000}[timeframe]
-                now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-                count_rows = 200 if count == 1 else 220
-                rows = [{
-                    "time": now_ms - (count_rows - i + 2) * interval,
-                    "open": 100 + i, "high": 102 + i, "low": 99 + i,
-                    "close": 101 + i, "volume": 1000,
-                } for i in range(count_rows)]
-                return {symbol: rows for symbol in symbols}, []
-
-            def get_many_5m(self, symbols, **kwargs): return self._many(symbols, "5m")
-            def get_many_15m(self, symbols, **kwargs): return self._many(symbols, "15m")
-            def get_many_30m(self, symbols, **kwargs): return self._many(symbols, "30m")
-            def get_many_1h(self, symbols, **kwargs): return self._many(symbols, "1h")
-            def get_many_4h(self, symbols, **kwargs): return self._many(symbols, "4h")
-            def get_many_1d(self, symbols, **kwargs): return self._many(symbols, "1d")
-
-        fake = FakeClient()
-        with patch("nexus.market_data.KrakenPublicClient", return_value=fake):
+    def test_technical_ratings_are_loaded_from_tradingview_source(self):
+        source_ratings = {
+            "status": "ok", "source": "TradingView Recommend.All",
+            "ticker": "KRAKEN:TESTUSD",
+            "ratings": {"5m": "BULLISH", "15m": "BEARISH", "1h": "NEUTRAL",
+                        "4h": "BULLISH", "1d": "BEARISH"},
+        }
+        with patch("nexus.technical_ratings.fetch_technical_ratings",
+                   return_value={"PF_TESTUSD": source_ratings}) as fetch:
             result = build_six_timeframe_analysis(["PF_TESTUSD"])
+        fetch.assert_called_once_with(["PF_TESTUSD"])
         self.assertTrue(all(result["PF_TESTUSD"][tf]["status"] == "ok"
-                            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")))
-        self.assertTrue(all(fake.calls[tf] == 2
-                            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")))
+                            for tf in ("5m", "15m", "1h", "4h", "1d")))
+        self.assertEqual(result["PF_TESTUSD"]["4h"]["all_rating"], "BULLISH")
+
 
     def test_neutral_is_yellow_and_missing_data_is_white(self):
         analysis = {
-            "5m": {"status": "ok", "rating": "NEUTRAL", "all_rating": "NEUTRAL", "ma_rating": "NEUTRAL", "osc_rating": "NEUTRAL", "ma_score": 0.0, "osc_score": 0.0, "all_score": 0.0},
-            "15m": {"status": "ok", "rating": "NEUTRAL", "all_rating": "NEUTRAL", "ma_rating": "NEUTRAL", "osc_rating": "NEUTRAL", "ma_score": 0.0, "osc_score": 0.0, "all_score": 0.0},
-            "30m": {"status": "insufficient_data"},
-            "1h": {"status": "fetch_error"},
-            "4h": {"status": "ok", "rating": "SELL", "all_rating": "SELL", "ma_rating": "SELL", "osc_rating": "SELL", "ma_score": -0.2, "osc_score": -0.2, "all_score": -0.2},
-            "1d": {"status": "ok", "rating": "BUY", "all_rating": "BUY", "ma_rating": "BUY", "osc_rating": "BUY", "ma_score": 0.2, "osc_score": 0.2, "all_score": 0.2},
+            "5m": {"status": "ok", "all_rating": "NEUTRAL"},
+            "15m": {"status": "ok", "all_rating": "NEUTRAL"},
+            "1h": {"status": "unavailable", "all_rating": "UNAVAILABLE"},
+            "4h": {"status": "ok", "all_rating": "BEARISH"},
+            "1d": {"status": "ok", "all_rating": "BULLISH"},
         }
         line = format_six_tf_line(analysis)
-        self.assertIn("5m [MA:", line)
-        self.assertIn("OSC:", line)
-        self.assertIn("ALL:", line)
-        self.assertIn("30m: ⚪ داده ناموجود", line)
-        self.assertIn("4h [MA: 🔴فروش -0.20", line)
-        self.assertIn("1d [MA: 🟢خرید +0.20", line)
+        self.assertIn("5m: 🟡خنثی", line)
+        self.assertIn("1h: ⚪ناموجود", line)
+        self.assertIn("4h: 🔴نزولی", line)
+        self.assertIn("1d: 🟢صعودی", line)
+
 
     def test_engine2_and_engine3_reports_show_dots_not_indicator_breakdown(self):
         six_tf = {"PF_TESTUSD": {
             tf: {"status": "ok", "direction": "صعودی", "macd_direction": "صعودی",
                  "macd_line": 1.2, "signal_line": 1.0, "rsi14": 61}
-            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+            for tf in ("5m", "15m", "1h", "4h", "1d")
         }}
         ranked = {"universe_count": 1, "eligible_count": 1, "selected_top_10": [{
             "rank": 1, "symbol": "PF_TESTUSD", "direction": "bullish",
@@ -305,7 +285,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("2500", report)
         self.assertGreaterEqual(len(report.splitlines()), 10)
 
-    def test_engine1_report_shows_market_assets_six_dots(self):
+    def test_engine1_report_shows_market_assets_five_source_ratings(self):
         six_tf = {"PF_XBTUSD": {tf: {"status": "ok", "direction": "صعودی"} for tf in ("5m", "15m", "30m", "1h", "4h", "1d")},
                   "PF_XAUTUSD": {tf: {"status": "ok", "direction": "نزولی"} for tf in ("5m", "15m", "30m", "1h", "4h", "1d")}}
         report = build_engine1_report({"market": {}, "btc": {}, "leaders": []}, six_tf)
