@@ -40,10 +40,11 @@ class ActionWatchdogTests(unittest.TestCase):
     @patch("nexus.action_watchdog.check_telegram_connection")
     @patch("nexus.action_watchdog.repair_failed_telegram_listener")
     @patch("nexus.action_watchdog.request")
+    @patch("nexus.action_watchdog._runtime_is_outdated", return_value=False)
     @patch("nexus.action_watchdog._list_runs", side_effect=[[], [], [
         {"id": 21, "run_number": 21, "created_at": "2026-12-14T10:00:00Z"}
     ]])
-    def test_guardian_does_not_duplicate_a_running_market_snapshot_job(self, list_runs, request, repair_listener, check_telegram):
+    def test_guardian_does_not_duplicate_a_running_market_snapshot_job(self, list_runs, runtime_outdated, request, repair_listener, check_telegram):
         jobs_response, latest_file, active_file = Mock(), Mock(), Mock()
         jobs_response.json.return_value = {"jobs": [
             {"id": 99, "name": "market-snapshot", "status": "in_progress"}
@@ -89,20 +90,20 @@ class ActionWatchdogTests(unittest.TestCase):
     @patch("nexus.action_watchdog.check_telegram_connection")
     @patch("nexus.action_watchdog.repair_failed_telegram_listener")
     @patch("nexus.action_watchdog.request")
+    @patch("nexus.action_watchdog._runtime_is_outdated", return_value=True)
     @patch("nexus.action_watchdog._list_runs", side_effect=[[], [], [
         {"id": 23, "run_number": 23, "head_sha": "old-commit", "created_at": "2026-12-14T10:10:00Z"}
     ]])
-    def test_guardian_queues_new_runner_version_without_interrupting_active_job(self, list_runs, request, repair_listener, check_telegram):
-        jobs_response, latest_file, active_file, dispatch_response = Mock(), Mock(), Mock(), Mock()
+    def test_guardian_queues_new_runner_version_without_interrupting_active_job(self, list_runs, runtime_outdated, request, repair_listener, check_telegram):
+        jobs_response, dispatch_response = Mock(), Mock()
         jobs_response.json.return_value = {"jobs": [
             {"id": 101, "name": "market-snapshot", "status": "in_progress"}
         ]}
-        latest_file.json.return_value = {"sha": "new-runner-sha"}
-        active_file.json.return_value = {"sha": "old-runner-sha"}
-        request.side_effect = [jobs_response, latest_file, active_file, dispatch_response]
+        request.side_effect = [jobs_response, dispatch_response]
         dispatch_response.status_code = 204
         self.assertEqual(main(), 0)
-        self.assertEqual(request.call_count, 4)
+        runtime_outdated.assert_called_once()
+        self.assertEqual(request.call_count, 2)
         self.assertEqual(request.call_args_list[-1].args[:3], (
             "POST",
             "https://api.github.com/repos/owner/repo/actions/workflows/nexus-futures.yml/dispatches",
