@@ -453,9 +453,8 @@ class MarketIntelligenceEngine:
             BTC_SYMBOL, btc1, btc4, btc_ret, btc_mom,
             ticker_map.get(BTC_SYMBOL, {}), btc1d,
         )
-        # Independent BTC regime analysis is report-only during its validation phase.
-        # Keep the existing BTC direction/score fields untouched because Engine 2
-        # currently consumes them for its established market-regime logic.
+        # This multi-factor BTC regime is authoritative for the directional scan gate.
+        # Legacy timeframe metrics remain as auxiliary market-breadth/report context.
         from .btc_regime import analyze_btc_market_regime
         btc_regime = analyze_btc_market_regime(btc1, btc4)
         btc_state["regime_analysis"] = btc_regime
@@ -549,7 +548,7 @@ class MarketIntelligenceEngine:
             "assets":assets,
             "handoff":{
                 "engine2":{"scope":"all_active_kraken_futures_perpetuals",
-                    "instruction":"Apply the BTC directional gate first: BTC 1H must be bullish or bearish in early or middle phase, confidence >=65, and BTC 4H must confirm the same direction. If BTC is range, late, transition, unknown, low-confidence, or 4H disagrees, do not select new assets. When the gate is open, only score assets aligned with BTC and at the beginning of their own fresh 1H trend, confirmed by 4H.",
+                    "instruction":"Apply the authoritative btc.regime_analysis gate first: BTC 1H must have a valid bullish/bearish direction in early, middle, or valid transition phase; RANGE and LATE are blocked; BTC 4H must confirm the exact same direction. BTC confidence is informational only and has no independent threshold. Unknown/stale data or an unavailable phase fails closed. When the gate is open, score only assets aligned with BTC and at the beginning of their own fresh 1H trend, with exact 4H directional confirmation.",
                     "per_symbol_records":len(assets),"records_include_insufficient_data":True},
                 "engine3":{"scope":"same_universe_context","instruction":"Use each asset's 1h/4h structure, volatility, momentum and volume context when evaluating 5m entries; re-fetch fresh 5m candles for execution timing."},
                 "engine4":{"scope":"trade_planning_context","instruction":"Use volatility and structure as context for later risk planning; recompute entry/stop/targets from fresh price data."}
