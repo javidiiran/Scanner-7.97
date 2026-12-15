@@ -6,6 +6,7 @@ on:
     paths-ignore:
       - "data/technical_cycle_state.json"
       - "data/signal_archive.json"
+      - "data/selected_assets_hourly.json"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
