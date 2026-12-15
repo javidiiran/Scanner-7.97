@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.event.workflow_run.head_sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -60,6 +60,7 @@ jobs:
       - name: Publish the verified master file as a GitHub Release asset
         env:
           GH_TOKEN: ${{ github.token }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           TAG="nexus-futures-master-$(date -u +%Y%m%d-%H%M%S)"
           gh release create "$TAG" \
@@ -67,4 +68,4 @@ jobs:
             MASTER_VERIFICATION.txt \
             --title "NEXUS FUTURES MASTER - $TAG" \
             --notes "Verified master package. The attached verification report records the successful regression run, active three-engine workflows, fresh Engine 1/2/3 snapshots, BTC daily gate, and exact Engine 2 to Engine 3 candidate identity/order check." \
-            --target "$GITHUB_SHA"
+            --target "$TESTED_SHA"
