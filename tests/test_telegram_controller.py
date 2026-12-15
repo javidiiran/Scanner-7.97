@@ -160,8 +160,6 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("صعودی قدرتمند", report)
         self.assertIn("روند 1H BTC: صعودی", report)
         self.assertIn("تأیید 4H BTC: صعودی", report)
-        self.assertNotIn("روند 1H BTC:", report)
-        self.assertNotIn("تأیید 4H BTC:", report)
 
     def test_engine1_report_is_readable_multiline_summary(self):
         report = build_engine1_report({
