@@ -138,17 +138,46 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
 
 
 class TrendIntelligenceEngine:
+    """Select only early asset trends aligned with BTC's validated early 1H regime."""
+
+    BTC_MIN_CONFIDENCE = 65.0
+
+    @staticmethod
+    def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
+        btc = context.get("btc") or {}
+        regime = btc.get("regime_analysis") or {}
+        frames = regime.get("timeframes") or {}
+        h1, h4 = frames.get("1h") or {}, frames.get("4h") or {}
+        direction = h1.get("direction")
+        confidence = h1.get("confidence")
+        stage = h1.get("stage")
+        reasons = []
+        if regime.get("status") != "ok" or h1.get("status") != "ok":
+            reasons.append("btc_regime_data_unavailable")
+        if direction not in ("bullish", "bearish"):
+            reasons.append("btc_has_no_directional_regime")
+        if stage != "early":
+            reasons.append("btc_is_not_at_the_beginning_of_a_trend")
+        if h4.get("status") != "ok" or h4.get("direction") != direction:
+            reasons.append("btc_4h_does_not_confirm_1h_direction")
+        if not isinstance(confidence, (int, float)) or confidence < TrendIntelligenceEngine.BTC_MIN_CONFIDENCE:
+            reasons.append("btc_regime_confidence_below_threshold")
+        return {
+            "active": not reasons,
+            "direction": direction if direction in ("bullish", "bearish") else None,
+            "stage": stage or "unknown",
+            "confidence": confidence,
+            "stage_fa": h1.get("stage_fa", "نامشخص"),
+            "h4_direction": h4.get("direction", "unknown"),
+            "rejection_reasons": reasons,
+            "minimum_confidence": TrendIntelligenceEngine.BTC_MIN_CONFIDENCE,
+        }
+
     def run(self, engine1_context: dict[str, Any]) -> dict[str, Any]:
         assets = engine1_context.get("assets") or {}
-        market = engine1_context.get("market") or {}
-        raw_market_state = market.get("market_state")
-        if raw_market_state not in ("strong_bullish", "strong_bearish", "range"):
-            raw_market_state = market.get("regime")
-        market_state = raw_market_state if raw_market_state in (
-            "strong_bullish", "strong_bearish", "range"
-        ) else "range"
-        dominant_direction = ("bullish" if market_state == "strong_bullish" else
-                               "bearish" if market_state == "strong_bearish" else None)
+        btc_gate = self._btc_gate(engine1_context)
+        btc_direction = btc_gate.get("direction")
+        gate_active = bool(btc_gate.get("active"))
 
         def preliminary_direction(asset: dict[str, Any]) -> str:
             daily = asset.get("daily_trend") or {}
@@ -157,28 +186,34 @@ class TrendIntelligenceEngine:
             daily_direction = daily.get("direction")
             if daily_direction in ("bullish", "bearish"):
                 return daily_direction
-            emerging = (h1.get("direction") in ("bullish", "bearish")
-                        and h4.get("direction") == h1.get("direction")
-                        and (daily.get("efficiency_ratio_7d") or 0.0) >= 0.30)
+            emerging = (
+                h1.get("direction") in ("bullish", "bearish")
+                and h4.get("direction") == h1.get("direction")
+                and (daily.get("efficiency_ratio_7d") or 0.0) >= 0.30
+            )
             return h1.get("direction") if emerging else "unknown"
 
-        # In a strong one-sided market, opposite-direction assets are excluded
-        # before scoring; they are not ranked or passed through _asset_score.
         scoring_assets = {
             sym: asset for sym, asset in assets.items()
-            if dominant_direction is None or preliminary_direction(asset) == dominant_direction
+            if gate_active and preliminary_direction(asset) == btc_direction
         }
-        skipped = [{
-            "symbol": sym, "direction": preliminary_direction(asset),
-            "phase": "skipped_by_market_direction_gate", "score": None, "eligible": False,
-            "evaluation_status": "not_scored",
-            "rejection_reasons": ["does_not_confirm_strong_market_direction"],
-            "evidence": [], "daily": {}, "hourly": {},
-            "quote_volume_24h": (asset.get("derivatives") or {}).get("quote_volume_24h"),
-            "daily_leader": False, "wave2_review": False,
-        } for sym, asset in assets.items()
-          if dominant_direction is not None
-          and preliminary_direction(asset) != dominant_direction]
+        skipped = []
+        for sym, asset in assets.items():
+            if sym in scoring_assets:
+                continue
+            skipped.append({
+                "symbol": sym, "direction": preliminary_direction(asset),
+                "phase": "skipped_by_btc_regime_gate" if not gate_active or preliminary_direction(asset) != btc_direction else "not_scored",
+                "score": None, "eligible": False, "evaluation_status": "not_scored",
+                "rejection_reasons": (
+                    list(btc_gate.get("rejection_reasons") or ["btc_direction_alignment_required"])
+                    if not gate_active else ["asset_direction_does_not_match_btc"]
+                ),
+                "evidence": [], "daily": {}, "hourly": {},
+                "quote_volume_24h": (asset.get("derivatives") or {}).get("quote_volume_24h"),
+                "daily_leader": False, "wave2_review": False,
+            })
+
         volumes = [(a.get("derivatives") or {}).get("quote_volume_24h")
                    for a in scoring_assets.values()]
         max_volume = max((v for v in volumes if isinstance(v, (int, float)) and v > 0), default=0.0)
@@ -188,56 +223,69 @@ class TrendIntelligenceEngine:
         top_gainers = sorted((x for x in valid_movers if x[1] > 0), key=lambda x: x[1], reverse=True)[:10]
         top_losers = sorted((x for x in valid_movers if x[1] < 0), key=lambda x: x[1])[:10]
         daily_leader_symbols = {sym for sym, _ in top_gainers + top_losers}
-        directional_gate_active = dominant_direction in ("bullish", "bearish")
-        evaluations = [_asset_score(asset, max_volume, sym in daily_leader_symbols)
-                       for sym, asset in scoring_assets.items()]
-        for item in evaluations:
-            item["evaluation_status"] = "scored"
+
+        evaluations = []
+        if gate_active:
+            evaluations = [
+                _asset_score(asset, max_volume, sym in daily_leader_symbols)
+                for sym, asset in scoring_assets.items()
+            ]
+            for item in evaluations:
+                item["evaluation_status"] = "scored"
+                item["btc_direction"] = btc_direction
         evaluations.extend(skipped)
         eligible = [x for x in evaluations if x["eligible"]]
         eligible.sort(key=lambda x: (x["score"], x["quote_volume_24h"] or 0), reverse=True)
         selected = eligible[:MAX_CANDIDATES]
         for index, item in enumerate(selected, 1):
             item["rank"] = index
+            item["btc_direction"] = btc_direction
+
         return {
-            "schema_version": SCHEMA_VERSION, "engine": "trend_intelligence_brain",
+            "schema_version": SCHEMA_VERSION,
+            "engine": "btc_gated_trend_intelligence_brain",
             "generated_at": engine1_context.get("generated_at"),
             "source_schema": engine1_context.get("schema_version"),
+            "btc_gate": btc_gate,
             "market_direction_gate": {
-                "active": directional_gate_active,
-                "market_state": market_state,
-                "dominant_direction": dominant_direction,
+                "active": gate_active,
+                "market_state": "btc_early_bullish" if btc_direction == "bullish" and gate_active else
+                                "btc_early_bearish" if btc_direction == "bearish" and gate_active else "btc_gate_closed",
+                "dominant_direction": btc_direction if gate_active else None,
                 "excluded_before_scoring_count": len(skipped),
-                "policy": "Only exact strong_bullish/strong_bearish/range states are accepted; legacy labels normalize to range. Strong states exclude opposite-direction assets before scoring. Every selected asset in every state must have aligned 1h+4h direction and a fresh 1h trend score in [25,65)."
+                "policy": "Engine 2 starts a directional market scan only when BTC 1H is classified EARLY with confidence >=65 and BTC 4H confirms the same direction. Only assets aligned with BTC are scored.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
                 "ranking_priority": [
-                    "persistent_daily_direction_and_ADX_ER",
-                    "fresh_beginning_of_1h_trend_confirmed_by_4h",
-                    "multi_day_smoothness_and_directional_consistency",
+                    "early_1h_asset_trend_aligned_with_btc",
+                    "4h_directional_confirmation",
+                    "daily_ADX_ER_quality_and_persistence",
+                    "multi_day_smoothness",
                     "24h_quote_volume_liquidity",
-                    "relative_strength_vs_BTC",
+                    "relative_strength_vs_btc",
                 ],
                 "excluded_conditions": [
-                    "range_or_choppy_daily_market", "late_or_overextended_daily_trend",
-                    "weak_daily_persistence", "not_at_beginning_of_trend", "insufficient_data",
+                    "btc_gate_closed", "asset_direction_opposes_btc",
+                    "asset_not_at_beginning_of_1h_trend", "late_or_overextended",
+                    "range_or_choppy", "insufficient_data",
                 ],
-                "note": "All selected assets must be at the beginning of a fresh 1h trend confirmed by 4h. Strong markets additionally require alignment with the dominant market direction; range allows both directions. The list may contain fewer than ten if fewer qualify.",
+                "note": "The top-ten list is a watchlist/handoff only. It is not a trade signal. Fewer than ten are returned when fewer qualify.",
             },
             "universe_count": len(assets),
+            "scored_count": len(scoring_assets),
             "eligible_count": len(eligible),
             "selected_count": len(selected),
             "selected_top_10": selected,
             "daily_leader_review": {
-                "policy": "Review top 10 positive and negative 24h movers; only recovered leaders with a fresh aligned early 1h wave can qualify. Exhausted or merely paused leaders are excluded.",
+                "policy": "Daily leaders are only secondary ranking context; they cannot bypass the BTC direction gate or the asset's early-trend requirement.",
                 "gainers": [{"symbol": sym, "return_24h_pct": ret} for sym, ret in top_gainers],
                 "losers": [{"symbol": sym, "return_24h_pct": ret} for sym, ret in top_losers],
                 "wave2_watchlist": [x for x in selected if x.get("phase") == "leader_wave2_early"],
             },
             "all_asset_evaluations": evaluations,
             "handoff_to_engine3": {
-                "instruction": "Evaluate fresh 5m entry timing only for selected candidates. Revalidate trend direction, structure and invalidation before producing a trade plan.",
+                "instruction": "Continuously monitor only active candidates. Emit a final signal only after Engine 3 confirms its entry trigger, volume, live price touch, and valid structural risk levels.",
                 "candidate_symbols": [x["symbol"] for x in selected],
                 "wave2_review_symbols": [x["symbol"] for x in selected if x.get("wave2_review")],
             },
