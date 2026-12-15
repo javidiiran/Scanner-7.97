@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from nexus.independent_runner import (
     MAX_ENGINE1_AGE_SECONDS,
+    _rank_active_candidates,
     _btc_final_signal_gate,
     _btc_three_state,
     _btc_regime_transition_changed,
@@ -18,6 +19,18 @@ from nexus.independent_runner import (
 class AutomaticSignalGateTests(unittest.TestCase):
     def test_engine2_snapshot_freshness_matches_fifteen_minute_agreement(self):
         self.assertEqual(MAX_ENGINE1_AGE_SECONDS, 15 * 60)
+
+    def test_retained_candidates_are_reranked_after_score_refresh(self):
+        candidates = [
+            {"symbol": "PF_OLD_TOP", "score": 62.0, "quote_volume_24h": 100},
+            {"symbol": "PF_NEW_TOP", "score": 78.0, "quote_volume_24h": 50},
+            {"symbol": "PF_TIE", "score": 78.0, "quote_volume_24h": 200},
+        ]
+        ranked = _rank_active_candidates(candidates)
+        self.assertEqual([x["symbol"] for x in ranked],
+                         ["PF_TIE", "PF_NEW_TOP", "PF_OLD_TOP"])
+        self.assertEqual([x["rank"] for x in ranked], [1, 2, 3])
+
 
     def plan(self, **updates):
         value = {
