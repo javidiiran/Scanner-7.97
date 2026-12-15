@@ -75,7 +75,7 @@ def format_technical_rating_detail(value: dict[str, Any] | None) -> str:
 
 
 def format_technical_rating_all(value: dict[str, Any] | None, direction: str | None = None) -> str:
-    """Six dots are alignment markers relative to the permitted asset direction."""
+    """Six dots encode the raw Technical Rating ALL direction, independent of trade side."""
     ratings = value or {}
     if isinstance(ratings.get("ratings"), dict):
         ratings = ratings["ratings"]
