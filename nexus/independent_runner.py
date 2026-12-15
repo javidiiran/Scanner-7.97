@@ -302,80 +302,24 @@ def _market_snapshot(context: dict[str, Any], symbol: str, live_prices: dict[str
 
 
 def _format_market_snapshot(title: str, snapshot: dict[str, Any]) -> list[str]:
+    """Minimal market block: daily/hourly change, six TR-ALL dots, and BTC/XAUT daily phase."""
     if not snapshot or snapshot.get("data_status") == "unavailable":
-        return [f"{title}: دادهٔ تحلیلی در دسترس نیست."]
-    lines = [f"— {title} ({snapshot.get('symbol', 'N/A')}) —"]
-    price = snapshot.get("live_price_at_signal", snapshot.get("last_price"))
-    if price is None:
-        price = snapshot.get("last_closed_price")
-    lines.append(f"قیمت زنده/آخرین: {price if price is not None else 'ناموجود'}")
+        return [f"{title}: دادهٔ بازار در دسترس نیست."]
+    from main import format_market_asset_summary, format_asset_summary
+    symbol = str(snapshot.get("symbol") or title)
+    if symbol in (BTC_SYMBOL, "PF_XAUTUSD"):
+        return [f"— {title} —", format_market_asset_summary(symbol, snapshot)]
     daily = snapshot.get("daily_trend") or {}
-    frames = snapshot.get("timeframes") or {}
-    h1_context = frames.get("1h") or {}
-    daily_direction = {"صعودی": "bullish", "نزولی": "bearish"}.get(daily.get("direction"), daily.get("direction"))
-    direction = daily_direction if daily_direction in ("bullish", "bearish") else None
-    h1_direction = {"صعودی": "bullish", "نزولی": "bearish"}.get(h1_context.get("direction"), h1_context.get("direction"))
-    h1_direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(h1_direction, "نامشخص")
-    circle = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "⚪"
-    direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(direction, "نامشخص")
-    stage = daily.get("trend_stage") or h1_context.get("trend_stage") or "نامشخص"
-    stage_fa = {"developing": "ابتدای روند", "persistent": "میانه روند سالم",
-                "late_or_extended": "انتهای روند/کشیده", "range_or_choppy": "رنج",
-                "neutral": "خنثی"}.get(stage, stage)
-    score = h1_context.get("trend_score")
-    score_text = f"{float(score):+.0f}/100" if isinstance(score, (int, float)) else "ناموجود"
-    hourly_change = ((h1_context.get("momentum_pct") or {}).get("1bar"))
-    daily_change = daily.get("return_24h_pct")
-    pct = lambda value: f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
-    rating = snapshot.get("technical_rating") or {}
-    lines.append(
-        f"{circle} {snapshot.get('symbol', 'N/A')} | جهت روزانه: {direction_fa} | مرحله: {stage_fa} | روند 1H: {h1_direction_fa} | امتیاز روند 1H: {score_text}"
-    )
-    lines.append(
-        f"شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {_format_technical_rating_all(rating, direction)} | "
-        f"Technical Rating ALL: {_format_technical_rating_detail(rating)} | رشد ۱ساعته: {pct(hourly_change)} | رشد ۲۴ساعته: {pct(daily_change)}"
-    )
-    regime_frames = (snapshot.get("regime_analysis") or {}).get("timeframes") or {}
-    for tf in ("1h", "4h"):
-        raw = _snapshot_tf(snapshot, tf)
-        regime = regime_frames.get(tf) or {}
-        ema = raw.get("ema") or {}
-        macd = raw.get("macd_12_26_9") or {}
-        dmi = raw.get("dmi_adx14") or {}
-        bb = raw.get("bollinger20_2") or {}
-        volume = raw.get("volume") or {}
-        structure = raw.get("structure") or {}
-        direction = regime.get("direction", raw.get("direction", "unknown"))
-        stage = regime.get("stage_fa", raw.get("trend_stage", "نامشخص"))
-        lines.append(
-            f"{tf}: جهت {direction} | مرحله {stage} | RSI {raw.get('rsi14', 'N/A')} | "
-            f"MACD H {macd.get('histogram', regime.get('macd_histogram', 'N/A'))} | "
-            f"ADX {dmi.get('adx', regime.get('adx14', 'N/A'))} | "
-            f"EMA20/50/200 {ema.get('ema20', regime.get('ema20', 'N/A'))}/"
-            f"{ema.get('ema50', regime.get('ema50', 'N/A'))}/{ema.get('ema200', regime.get('ema200', 'N/A'))} | "
-            f"ATR {raw.get('atr14', 'N/A')} | BB%B {bb.get('percent_b', 'N/A')} | "
-            f"Vol× {volume.get('volume_ratio', 'N/A')} | ساختار {structure.get('state', regime.get('structure_direction', 'N/A'))}"
-        )
-    daily = snapshot.get("daily_trend") or {}
-    derivatives = snapshot.get("derivatives") or {}
-    if daily:
-        lines.append(
-            f"روزانه: {daily.get('direction', 'N/A')} | مرحله {daily.get('trend_stage', 'N/A')} | "
-            f"RSI {daily.get('rsi14', 'N/A')} | ADX {daily.get('adx14', 'N/A')} | "
-            f"بازده 24h {daily.get('return_24h_pct', 'N/A')}%"
-        )
-    if derivatives:
-        lines.append(
-            f"مشتقات: حجم مظنه 24h {derivatives.get('quote_volume_24h', 'N/A')} | "
-            f"OI {derivatives.get('open_interest', 'N/A')} | Funding {derivatives.get('funding_rate', 'N/A')}"
-        )
-    box = snapshot.get("smc_15m_latest_box") or {}
-    if box:
-        lines.append(
-            f"SMC 15m: {box.get('color_fa', box.get('side', 'N/A'))} | "
-            f"باکس {box.get('low', 'N/A')} تا {box.get('high', 'N/A')} | {box.get('status', 'N/A')}"
-        )
-    return lines
+    h1 = (snapshot.get("timeframes") or {}).get("1h") or {}
+    direction = daily.get("direction")
+    item = {
+        "symbol": symbol,
+        "direction": direction,
+        "technical_rating": snapshot.get("technical_rating") or {},
+        "hourly": {"return_1h_pct": (h1.get("momentum_pct") or {}).get("1bar")},
+        "daily_return_24h_pct": daily.get("return_24h_pct"),
+    }
+    return [f"— {title} —", format_asset_summary(item)]
 
 
 def run_engine1_cycle(token: str, repository: str) -> None:
@@ -407,14 +351,8 @@ def run_engine1_cycle(token: str, repository: str) -> None:
             "₿ NEXUS FUTURES | گزارش تغییر وضعیت مجوز روند روزانه بیت‌کوین",
             f"تغییر وضعیت جهت روزانه BTC: {state_labels.get(old_state, 'نامشخص')} ← {state_labels.get(three_state, 'نامشخص')}",
             f"روند روزانه BTC: {summary['direction_fa']} | مرحله: {summary['stage_fa']}",
-            f"اطلاعات 1H BTC: جهت {(summary.get('hourly_context') or {}).get('1h_direction', 'نامشخص')} | مرحله {(summary.get('hourly_context') or {}).get('1h_stage', 'نامشخص')} | امتیاز {shown((summary.get('hourly_context') or {}).get('1h_trend_score'))} | ADX {shown((summary.get('hourly_context') or {}).get('1h_adx14'))}",
-            f"تأیید 4H BTC: جهت {(summary.get('hourly_context') or {}).get('4h_direction', 'نامشخص')} | مرحله {(summary.get('hourly_context') or {}).get('4h_stage', 'نامشخص')} | امتیاز {shown((summary.get('hourly_context') or {}).get('4h_trend_score'))} | ADX {shown((summary.get('hourly_context') or {}).get('4h_adx14'))}",
-            f"تأیید 4H BTC: {summary.get('h4_direction', 'نامشخص')} | مرحله: {summary.get('h4_stage_fa', 'نامشخص')}",
             f"وضعیت مجوز موتور دوم و انتخاب حداکثر ۲۰ ارز: {scan_status}",
             f"دلیل وضعیت مجوز: {scan_reason}",
-            f"قدرت 1H: امتیاز {shown((summary.get('h1_evidence') or {}).get('trend_score'))} | ADX {shown((summary.get('h1_evidence') or {}).get('adx14'))} | RSI {shown((summary.get('h1_evidence') or {}).get('rsi14'))}",
-            f"قدرت تأیید 4H: امتیاز {shown((summary.get('h4_evidence') or {}).get('trend_score'))} | ADX {shown((summary.get('h4_evidence') or {}).get('adx14'))} | RSI {shown((summary.get('h4_evidence') or {}).get('rsi14'))}",
-            f"آخرین SMC Box در 15m: {summary['smc_15m_color']}",
         ])
         try:
             delivered = send_telegram(message)
@@ -849,7 +787,7 @@ def _signal_message(event: dict[str, Any]) -> str:
     from main import format_asset_summary
     lines = [
         "🚨 NEXUS FUTURES | سیگنال خودکار نهایی موتور سوم",
-        "🌟 نشان طلایی کنار نام ارز = امتیاز نامزد بالاتر از ۸۰.",
+
         format_asset_summary(display_item),
         f"مرحله روند: {phase_label} | جهت سیگنال: {side}",
         f"زمان تحقق شرایط: {event.get('signal_at')}",
@@ -864,8 +802,7 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"ریسک قیمتی تا حد ضرر: {event.get('risk_pct_price', 0):.2f}%",
         f"اهرم محاسباتی: {event.get('recommended_leverage', 10)}x | زیان مارجین برآوردی تا SL: {event.get('margin_loss_pct_at_recommended_leverage', 0):.1f}%",
         f"محرک ورود: {event.get('trigger', 'نامشخص')} | نسبت حجم 5M: {event.get('volume_ratio_5m') if event.get('volume_ratio_5m') is not None else 'ناموجود'}",
-        f"همگرایی 3 از 8: {event.get('entry_confluence_score', 'N/A')}/8 | MACD: {event.get('macd_confirmation', 'N/A')} | SQZMOM: {event.get('sqzmom_confirmation', 'N/A')} | RSI5m: {event.get('rsi14_5m', 'N/A')} | SMC: {event.get('smc_zone_status', 'N/A')}",
-        f"تأییدهای ورود: {event.get('entry_confluence_checks', {})} | BB%B: {(event.get('bollinger_5m') or {}).get('percent_b', 'N/A')} | ADX5m: {(event.get('dmi_adx_5m') or {}).get('adx', 'N/A')} | ساختار5m: {(event.get('structure_5m') or {}).get('state', 'N/A')}",
+        f"وضعیت تأیید ورود 5M: {'تکمیل شده' if event.get('five_minute_trend_confirmed') and event.get('five_minute_volume_confirmed') else 'در انتظار تکمیل'}",
         f"فیلتر نهایی BTC روزانه: {event.get('btc_final_check', {}).get('reason', 'N/A')} | جهت: {event.get('btc_final_check', {}).get('btc_daily_direction', 'N/A')} | مرحله: {event.get('btc_final_check', {}).get('btc_daily_stage', 'N/A')} | زمان بررسی: {event.get('btc_final_check', {}).get('checked_at', 'N/A')}",
     ]
     lines.extend(_format_market_snapshot("بیت‌کوین", event.get("btc_market") or {}))
