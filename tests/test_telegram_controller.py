@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 from datetime import datetime, timezone
 
-from telegram_controller import handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top10_candidates, send_entry_points_report
+from telegram_controller import handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top10_candidates, send_entry_points_report, _load_matching_engine1_context
 from main import build_engine1_report
 from telegram_controller import build_manual_recommendation_report
 
@@ -47,6 +47,19 @@ class TelegramControllerTests(unittest.TestCase):
         latest.assert_called_once_with()
 
 
+
+    @patch("telegram_controller.github_get")
+    def test_manual_report_loader_decodes_compressed_engine1_snapshot(self, github_get):
+        import base64
+        import gzip
+        import json
+        stamp = datetime.now(timezone.utc).isoformat()
+        context = {"generated_at": stamp, "btc": {"daily_trend": {"direction": "bullish"}}}
+        compressed = base64.b64encode(gzip.compress(json.dumps(context).encode())).decode()
+        stored = {"_nexus_storage_encoding": "gzip+base64", "data": compressed}
+        github_get.return_value = {"content": base64.b64encode(json.dumps(stored).encode()).decode()}
+        document = {"source_engine1_fresh": True, "source_engine1_generated_at": stamp}
+        self.assertEqual(_load_matching_engine1_context(document), context)
 
     @patch("telegram_controller.send_report")
     @patch("telegram_controller.github_get")
