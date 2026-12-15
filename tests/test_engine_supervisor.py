@@ -1,0 +1,65 @@
+import unittest
+from unittest.mock import Mock, patch
+
+from nexus.engine_supervisor import ensure_engine_workflow
+
+
+def response(payload=None, status=200, text=""):
+    value = Mock()
+    value.status_code = status
+    value.text = text
+    value.json.return_value = payload or {}
+    value.raise_for_status.return_value = None
+    return value
+
+
+class EngineSupervisorTests(unittest.TestCase):
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
+    def test_cancels_stale_runner_and_keeps_current_main_runner(self, get, post):
+        get.return_value = response({"workflow_runs": [
+            {
+                "id": 10, "run_number": 10, "head_branch": "main",
+                "head_sha": "old-sha", "status": "in_progress",
+                "created_at": "2026-12-15T10:00:00Z",
+            },
+            {
+                "id": 11, "run_number": 11, "head_branch": "main",
+                "head_sha": "current-sha", "status": "pending",
+                "created_at": "2026-12-15T10:01:00Z",
+            },
+        ]})
+        post.return_value = response(status=202)
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine1.yml", "current-sha")
+        self.assertIn("current main pending run #11", result)
+        self.assertIn("cancelled stale runs [10]", result)
+        self.assertEqual(post.call_count, 1)
+        self.assertIn("/actions/runs/10/cancel", post.call_args.args[0])
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
+    def test_dispatches_when_no_current_or_active_runner_exists(self, get, post):
+        get.return_value = response({"workflow_runs": []})
+        post.return_value = response(status=204)
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine2.yml", "current-sha")
+        self.assertIn("dispatched current main current-s", result)
+        self.assertIn("/actions/workflows/nexus-engine2.yml/dispatches", post.call_args.args[0])
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
+    def test_cancels_old_runner_and_dispatches_when_current_version_is_not_queued(self, get, post):
+        get.return_value = response({"workflow_runs": [{
+            "id": 12, "run_number": 12, "head_branch": "main",
+            "head_sha": "old-sha", "status": "in_progress",
+            "created_at": "2026-12-15T10:00:00Z",
+        }]})
+        post.side_effect = [response(status=202), response(status=204)]
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine3.yml", "current-sha")
+        self.assertIn("dispatched current main", result)
+        self.assertEqual(post.call_count, 2)
+        self.assertIn("/actions/runs/12/cancel", post.call_args_list[0].args[0])
+        self.assertIn("/dispatches", post.call_args_list[1].args[0])
+
+
+if __name__ == "__main__":
+    unittest.main()
