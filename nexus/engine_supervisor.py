@@ -1,10 +1,11 @@
-"""Restart any independent NEXUS engine workflow that is not queued or running."""
+"""Keep all independent NEXUS engines running the current main-branch version."""
 from __future__ import annotations
 
 import os
 import requests
 
 API = "https://api.github.com"
+ACTIVE_STATUSES = {"queued", "in_progress", "pending", "requested", "waiting"}
 WORKFLOWS = (
     "nexus-engine1.yml",
     "nexus-engine2.yml",
@@ -20,31 +21,72 @@ def _headers(token: str) -> dict[str, str]:
     }
 
 
-def ensure_engine_workflow(repository: str, token: str, workflow: str) -> str:
+def _main_sha(repository: str, token: str) -> str:
+    response = requests.get(
+        f"{API}/repos/{repository}/commits/main",
+        headers=_headers(token), timeout=25,
+    )
+    response.raise_for_status()
+    sha = str(response.json().get("sha") or "")
+    if not sha:
+        raise RuntimeError("GitHub did not return the current main commit SHA.")
+    return sha
+
+
+def ensure_engine_workflow(
+    repository: str, token: str, workflow: str, current_sha: str | None = None
+) -> str:
+    current_sha = current_sha or _main_sha(repository, token)
     url = f"{API}/repos/{repository}/actions/workflows/{workflow}/runs"
     response = requests.get(
         url, headers=_headers(token),
-        params={"branch": "main", "per_page": 20}, timeout=25,
+        params={"branch": "main", "per_page": 50}, timeout=25,
     )
     response.raise_for_status()
     runs = response.json().get("workflow_runs", [])
     active = [
         run for run in runs
         if run.get("head_branch") == "main"
-        and run.get("status") in ("queued", "in_progress", "pending", "requested", "waiting")
+        and run.get("status") in ACTIVE_STATUSES
     ]
-    if active:
-        newest = max(active, key=lambda x: x.get("created_at") or "")
-        return f"{workflow}: active/queued run #{newest.get('run_number')}"
+    current_runs = [run for run in active if run.get("head_sha") == current_sha]
+    stale_runs = [run for run in active if run.get("head_sha") != current_sha]
+
+    cancelled = []
+    for run in stale_runs:
+        run_id = run.get("id")
+        if not run_id:
+            continue
+        cancel = requests.post(
+            f"{API}/repos/{repository}/actions/runs/{run_id}/cancel",
+            headers=_headers(token), timeout=25,
+        )
+        # A run can finish between listing and cancellation. In that case the
+        # next supervisor pass will observe the final state and recover safely.
+        if cancel.status_code not in (202, 409, 404):
+            cancel.raise_for_status()
+        cancelled.append(run.get("run_number"))
+
+    if current_runs:
+        newest = max(current_runs, key=lambda x: x.get("created_at") or "")
+        state = newest.get("status")
+        suffix = f"; cancelled stale runs {cancelled}" if cancelled else ""
+        return (
+            f"{workflow}: current main {state} run #{newest.get('run_number')}"
+            f" ({current_sha[:8]}){suffix}"
+        )
+
     dispatch = requests.post(
         f"{API}/repos/{repository}/actions/workflows/{workflow}/dispatches",
         headers=_headers(token), json={"ref": "main"}, timeout=25,
     )
     if dispatch.status_code not in (201, 204):
         raise RuntimeError(
-            f"Could not restart {workflow}: HTTP {dispatch.status_code} {dispatch.text[:400]}"
+            f"Could not dispatch current {workflow}: "
+            f"HTTP {dispatch.status_code} {dispatch.text[:400]}"
         )
-    return f"{workflow}: dispatched a replacement runner"
+    suffix = f"; cancelled stale runs {cancelled}" if cancelled else ""
+    return f"{workflow}: dispatched current main {current_sha[:8]}{suffix}"
 
 
 def main() -> int:
@@ -52,10 +94,11 @@ def main() -> int:
     repository = os.environ.get("GITHUB_REPOSITORY", "")
     if not token or not repository:
         raise RuntimeError("GITHUB_TOKEN and GITHUB_REPOSITORY are required.")
+    current_sha = _main_sha(repository, token)
     results = []
     for workflow in WORKFLOWS:
         try:
-            results.append(ensure_engine_workflow(repository, token, workflow))
+            results.append(ensure_engine_workflow(repository, token, workflow, current_sha))
         except Exception as exc:
             results.append(f"{workflow}: supervisor error {type(exc).__name__}: {exc}")
     for line in results:
