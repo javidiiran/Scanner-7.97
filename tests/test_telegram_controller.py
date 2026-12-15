@@ -150,8 +150,8 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual(plan["score"], 90)
         self.assertEqual(plan["technical_rating"]["1d"], "BULLISH")
         self.assertEqual(plan["hourly"]["return_1h_pct"], 1.0)
-        self.assertEqual(build_report.call_args.args[2]["btc"]["daily_trend"]["direction"], "bullish")
-        self.assertIn("PF_XAUTUSD", build_report.call_args.args[2]["assets"])
+        self.assertEqual(build_report.call_args.kwargs["market_context"]["btc"]["daily_trend"]["direction"], "bullish")
+        self.assertIn("PF_XAUTUSD", build_report.call_args.kwargs["market_context"]["assets"])
         send.assert_called_once()
 
     @patch("telegram_controller.telegram")
