@@ -10,11 +10,17 @@ import time
 import requests
 
 CYCLE_INTERVAL_SECONDS = 300
-MAX_SESSION_SECONDS = 320 * 60
+MAX_SESSION_SECONDS = 300 * 60
+CYCLE_TIMEOUT_SECONDS = 2400
 
 
 def next_cycle_delay(elapsed_seconds: float, interval_seconds: float = CYCLE_INTERVAL_SECONDS) -> float:
     return max(5.0, interval_seconds - elapsed_seconds)
+
+
+def cycle_command(output_dir: str) -> list[str]:
+    # Every continuous cycle must rebuild Engine 1 and reselect the top ten in Engine 2.
+    return [sys.executable, "main.py", "--output-dir", output_dir, "--cycle-mode", "scan"]
 
 
 def dispatch_successor(token: str, repository: str) -> bool:
@@ -49,19 +55,29 @@ def main() -> int:
         cycle_number += 1
         started = time.monotonic()
         print(f"Starting continuous NEXUS cycle #{cycle_number}.", flush=True)
-        result = subprocess.run(
-            [sys.executable, "main.py", "--output-dir", args.output_dir, "--cycle-mode", "auto"],
-            check=False,
-        )
-        elapsed = time.monotonic() - started
-        if result.returncode:
+        try:
+            result = subprocess.run(
+                cycle_command(args.output_dir),
+                check=False,
+                timeout=CYCLE_TIMEOUT_SECONDS,
+            )
+            return_code = result.returncode
+        except subprocess.TimeoutExpired:
+            return_code = 124
             print(
-                f"NEXUS cycle #{cycle_number} failed with exit code {result.returncode}; "
-                "persistent cycle state is authoritative, retrying on the next interval.",
+                f"NEXUS cycle #{cycle_number} exceeded {CYCLE_TIMEOUT_SECONDS}s and was stopped; "
+                "a fresh full scan will be attempted next cycle.",
+                flush=True,
+            )
+        elapsed = time.monotonic() - started
+        if return_code:
+            print(
+                f"NEXUS full-scan cycle #{cycle_number} failed with exit code {return_code}; "
+                "retrying a fresh market scan on the next interval.",
                 flush=True,
             )
         else:
-            print(f"NEXUS cycle #{cycle_number} completed successfully in {elapsed:.1f}s.", flush=True)
+            print(f"NEXUS full-scan cycle #{cycle_number} completed successfully in {elapsed:.1f}s.", flush=True)
         session_elapsed = time.monotonic() - session_started
         if session_elapsed >= MAX_SESSION_SECONDS:
             token = os.environ.get("GITHUB_TOKEN", "")
