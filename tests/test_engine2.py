@@ -148,6 +148,30 @@ class EngineTwoTests(unittest.TestCase):
         self.assertFalse(weak["eligible"])
         self.assertIn("1h_trend_has_not_reached_directional_start_threshold", weak["rejection_reasons"])
 
+    def test_tradingview_ratings_add_weighted_confluence_without_becoming_a_gate(self):
+        aligned = candidate()
+        aligned["technical_rating"] = {
+            "status": "ok",
+            "ratings": {"1h": "BULLISH", "4h": "BULLISH", "1d": "BULLISH"},
+        }
+        opposed = candidate()
+        opposed["technical_rating"] = {
+            "status": "ok",
+            "ratings": {"1h": "BEARISH", "4h": "BEARISH", "1d": "BEARISH"},
+        }
+        aligned_result = _asset_score(aligned, 1_000_000)
+        opposed_result = _asset_score(opposed, 1_000_000)
+        self.assertTrue(aligned_result["eligible"])
+        self.assertTrue(opposed_result["eligible"])
+        self.assertEqual(aligned_result["components"]["technical_rating_confluence"], 11.0)
+        self.assertEqual(opposed_result["components"]["technical_rating_confluence"], 0.0)
+        self.assertAlmostEqual(aligned_result["score"] - opposed_result["score"], 11.0)
+
+    def test_missing_tradingview_ratings_receive_neutral_credit(self):
+        result = _asset_score(candidate(), 1_000_000)
+        self.assertTrue(result["eligible"])
+        self.assertEqual(result["components"]["technical_rating_confluence"], 5.5)
+
     def test_candidate_without_price_is_rejected(self):
         asset = candidate()
         asset["last_price"] = None
