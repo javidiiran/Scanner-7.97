@@ -288,8 +288,7 @@ def build_market_state_change_report(
         "",
         "طلا (XAUT):",
         format_market_asset_summary("PF_XAUTUSD", xaut, six_tf),
-        trend_line(xaut_tfs, "1h"),
-        trend_line(xaut_tfs, "4h"),
+
         "",
         "این پیام فقط هنگام تغییر واقعی یکی از سه وضعیت بازار ارسال می‌شود.",
     ])
@@ -335,57 +334,12 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         "",
         "📋 فهرست بیست ارز منتخب | تحلیل تکنیکال و دلایل انتخاب:",
     ]
-    high_score_items = [
-        item for item in selected
-        if isinstance(item.get("score"), (int, float))
-        and item["score"] >= HIGH_SCORE_ALERT_THRESHOLD
-    ]
-    if high_score_items:
-        high_score_names = "، ".join(
-            f"{item.get('symbol', 'نامشخص')} ({item['score']:.1f})"
-            for item in high_score_items
-        )
-        lines.extend([
-            "",
-            f"🔥 هشدار امتیاز بسیار بالا (حداقل {HIGH_SCORE_ALERT_THRESHOLD:.0f}/100)",
-            f"ارزهای واجد هشدار: {high_score_names}",
-            "",
-        ])
     if not selected:
         lines.append("امروز ارزی واجد شرایط انتخاب نشد؛ برای تکمیل فهرست، ارز رنج یا فرسوده اضافه نشده است.")
     for item in selected:
-        daily = item.get("daily") or {}
-        hourly = item.get("hourly") or {}
-        direction = "صعودی" if item.get("direction") == "bullish" else "نزولی" if item.get("direction") == "bearish" else "خنثی"
-        phase = PHASE_FA.get(item.get("phase"), item.get("phase", "نامشخص"))
-        er7, er14 = daily.get("efficiency_ratio_7d"), daily.get("efficiency_ratio_14d")
-        consistency, adx = daily.get("directional_consistency_7d"), daily.get("adx14")
-        ret7, atr = daily.get("return_7d_pct"), daily.get("atr_pct")
-        def fmt(value, suffix="", digits=2):
-            return "ناموجود" if value is None else f"{value:.{digits}f}{suffix}"
-        evidence = item.get("evidence") or []
-        reasons = []
-        if "multi_day_adx_er_persistence_confirmed" in evidence:
-            reasons.append("قدرت و پایداری روند چندروزه با ADX/ER")
-        if "daily_directional_trend_is_eligible" in evidence:
-            reasons.append("جهت روزانه معتبر و قابل پیگیری")
-        if "daily_leader_recovered_from_exhaustion_and_new_wave_is_early" in evidence:
-            reasons.append("رهبر روزانه از فرسودگی عبور کرده و موج تازه‌اش در ابتدای مسیر است")
-        if "1h_trend_is_developing_in_daily_direction" in evidence:
-            reasons.append("روند ۱ساعته در جهت روند روزانه تازه در حال شکل‌گیری است")
-        if "1h_trend_is_established_and_aligned" in evidence:
-            reasons.append("روند ۱ساعته سالم و هم‌جهت با ۴ساعته/روزانه است")
-        if "emerging_1h_4h_trend_allowed_before_daily_confirmation" in evidence:
-            reasons.append("شروع روند در ۱ساعته و ۴ساعته؛ پیش از تأیید کامل روزانه")
-        if item.get("daily_leader"):
-            reasons.append("در گروه رهبران مثبت/منفی ۲۴ساعته بررسی ویژه شده است")
-        lines.extend([
-            format_asset_summary(item, six_tf) + f" | جهت: {direction}",
-            f"مرحله: {phase}",
-            "",
-        ])
+        lines.append(format_asset_summary(item, six_tf))
     lines.extend([
-        "ترتیب شش دایره Technical Rating ALL: 5m، 15m، 30m، 1h، 4h، 1d.",
+        "Technical Rating ALL فقط با شش دایره جهت‌دار نمایش داده می‌شود: 5m، 15m، 30m، 1h، 4h، 1d.",
         "موتور دوم فقط رتبه‌بندی و انتخاب نامزد انجام می‌دهد؛ برنامه ورود هر ۲۰ نامزد در دکمه مستقل «نقطه ورود» ارائه می‌شود.",
     ])
     return "\n".join(lines)
@@ -438,7 +392,7 @@ def build_entry_report(
         dots = format_six_tf_line((six_tf or {}).get(symbol, {}))
         phase_value = plan.get("phase") or plan.get("candidate_phase")
         phase_label = PHASE_FA.get(phase_value, phase_value or "نامشخص")
-        lines.append(format_asset_summary(plan, six_tf) + f" | مرحله: {phase_label} | {direction} | وضعیت: {plan.get('status', 'نامشخص')}")
+        lines.append(format_asset_summary(plan, six_tf) + f" | وضعیت ستاپ: {plan.get('status', 'نامشخص')}")
         if plan.get("entry") is not None and plan.get("stop_loss") is not None:
             live_distance = plan.get("distance_live_to_entry_pct")
             live_distance_text = f"{live_distance:.3f}%" if isinstance(live_distance, (int, float)) else "ناموجود"
@@ -454,7 +408,7 @@ def build_entry_report(
                 f"کف/سقف ساختاری ۱ساعته: کف {plan.get('hourly_structural_floor_1h', 0):.8g} | سقف {plan.get('hourly_structural_ceiling_1h', 0):.8g}",
                 f"ورود Limit بهینه: {plan['entry']:.8g} | محدوده: {plan.get('entry_zone', {}).get('low', plan['entry']):.8g} تا {plan.get('entry_zone', {}).get('high', plan['entry']):.8g}",
                 f"فاصله ورود از کف/سقف ساختاری: {plan.get('distance_entry_from_swing_pct', 0):.3f}% | فاصله قیمت مرجع 5M تا ورود: {plan.get('distance_to_entry_pct', 0):.3f}%",
-                f"حد ضرر بر اساس کف/سقف 1H: {plan['stop_loss']:.8g} ({plan.get('stop_reference', 'ساختار 1H')}) | سطح ساختاری مبنا: {plan.get('stop_structure_level_1h', 0):.8g} | حاشیه ATR: {plan.get('stop_atr_buffer_1h', 0):.8g} | فاصله SL: {plan.get('risk_pct_price', 0):.2f}%",
+                f"حد ضرر بر اساس کف/سقف 1H: {plan['stop_loss']:.8g} ({plan.get('stop_reference', 'ساختار 1H')}) | فاصله SL: {plan.get('risk_pct_price', 0):.2f}%",
                 f"حد سودهای ساختاری 1H: {target_text if target_text else 'مقاومت/حمایت تأییدشدهٔ پیش‌رو پیدا نشد؛ هدف عددی جعل نشد.'}",
                 f"فاصله ساختاری اهداف از ورود: {' | '.join(f'{key.upper()} {value:.2f}%' for key, value in (plan.get('target_distances_pct') or {}).items()) or 'ناموجود؛ بدون ضریب ثابت'}",
             ])
@@ -465,7 +419,7 @@ def build_entry_report(
                 lines.append(f"بازده مارجین در اهرم پیشنهادی: TP1 {gains.get('tp1', 0):.1f}% | TP2 {gains.get('tp2', 0):.1f}% | TP3 {gains.get('tp3', 0):.1f}%")
             if margin:
                 lines.append(f"بازده مارجین در اهرم ثابت 10x: TP1 {margin.get('tp1', 0):.1f}% | TP2 {margin.get('tp2', 0):.1f}% | TP3 {margin.get('tp3', 0):.1f}%")
-            lines.append(f"تأیید 5M: روند {'تأیید' if plan.get('five_minute_trend_confirmed') else 'تأیید نشده'} | حجم {'تأیید' if plan.get('five_minute_volume_confirmed') else 'تأیید نشده'} | محرک: {plan.get('trigger') or 'هنوز تشکیل نشده'}")
+            lines.append(f"وضعیت تأیید ورود 5M: {'تکمیل شده' if plan.get('five_minute_trend_confirmed') and plan.get('five_minute_volume_confirmed') else 'در انتظار تکمیل'}")
             if plan.get("risk_warning"):
                 lines.append("⚠️ " + plan["risk_warning"])
             if planned:
