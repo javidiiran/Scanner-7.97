@@ -33,6 +33,8 @@ def refresh_live_ticker_prices(context: dict[str, Any]) -> dict[str, Any]:
         str(item.get("symbol") or "").upper(): item
         for item in tickers if item.get("symbol")
     }
+    if not latest or len(latest) < max(10, int(len(context.get("assets") or {}) * 0.5)):
+        raise RuntimeError("Fresh Kraken ticker snapshot is incomplete; refusing to rank or archive recommendations at stale prices.")
     updated = 0
     for symbol, asset in (context.get("assets") or {}).items():
         ticker = latest.get(str(symbol).upper())
