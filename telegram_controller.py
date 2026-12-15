@@ -351,7 +351,7 @@ def build_manual_recommendation_report(
     state_label = {
         "strong_bullish": "صعودی قدرتمند",
         "strong_bearish": "نزولی قدرتمند",
-        "range": "رنج؛ هر دو جهت مجاز",
+        "range": "رنج بازار؛ مجوز جهت‌دار فقط با روند معتبر BTC",
     }.get(state, "نامشخص")
     from main import format_six_tf_line
     lines = [
