@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import gzip
 import json
 import time
 from typing import Any
@@ -11,6 +12,25 @@ import requests
 API = "https://api.github.com"
 BRANCH = "main"
 TIMEOUT = 35
+_ENCODING_KEY = "_nexus_storage_encoding"
+
+
+def encode_value(value: Any, compress: bool = False) -> Any:
+    if not compress:
+        return value
+    raw = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    packed = gzip.compress(raw, compresslevel=6, mtime=0)
+    return {
+        _ENCODING_KEY: "gzip+base64",
+        "data": base64.b64encode(packed).decode("ascii"),
+    }
+
+
+def decode_value(value: Any) -> Any:
+    if isinstance(value, dict) and value.get(_ENCODING_KEY) == "gzip+base64":
+        packed = base64.b64decode(value.get("data") or "", validate=True)
+        return json.loads(gzip.decompress(packed).decode("utf-8"))
+    return value
 
 
 def _headers(token: str) -> dict[str, str]:
@@ -35,20 +55,20 @@ def load_json(path: str, token: str, repository: str,
     payload = response.json()
     encoded = payload.get("content") or ""
     if not encoded.strip():
-        return default, payload.get("sha")
+        raise RuntimeError(f"GitHub returned no inline content for NEXUS handoff {path}.")
     raw = base64.b64decode(encoded).decode("utf-8")
-    value = json.loads(raw)
-    return value, payload.get("sha")
+    return decode_value(json.loads(raw)), payload.get("sha")
 
 
 def save_json(path: str, value: Any, token: str, repository: str,
-              message: str, attempts: int = 6) -> str:
+              message: str, attempts: int = 6, compress: bool = False) -> str:
     """Write one engine-owned file, refreshing its blob SHA after concurrent branch updates."""
     if not token or not repository:
         raise RuntimeError("GITHUB_TOKEN and GITHUB_REPOSITORY are required for NEXUS engine handoffs.")
     url = f"{API}/repos/{repository}/contents/{path}"
+    stored_value = encode_value(value, compress=compress)
     encoded = base64.b64encode(
-        json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        json.dumps(stored_value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     ).decode("ascii")
     for attempt in range(attempts):
         current = requests.get(
@@ -63,7 +83,7 @@ def save_json(path: str, value: Any, token: str, repository: str,
             if existing_content.strip():
                 try:
                     existing = json.loads(base64.b64decode(existing_content).decode("utf-8"))
-                    if existing == value:
+                    if existing == stored_value:
                         return str(sha or "")
                 except (ValueError, json.JSONDecodeError):
                     pass
