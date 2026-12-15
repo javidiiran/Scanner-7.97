@@ -5,7 +5,9 @@ from unittest.mock import patch
 
 from nexus.independent_runner import (
     _btc_final_signal_gate,
+    _btc_three_state,
     _deliver_pending_signal_events,
+    _signal_message,
     live_entry_confirmed,
     run_engine3_cycle,
 )
@@ -51,6 +53,40 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertFalse(live_entry_confirmed(self.plan(stop_loss=101.0), 100.0))
         self.assertFalse(live_entry_confirmed(self.plan(targets={"tp1": 99.0}), 100.0))
 
+
+    def test_btc_market_state_has_exactly_three_directions(self):
+        def context(one_hour, four_hour):
+            return {"btc": {"regime_analysis": {"timeframes": {
+                "1h": {"direction": one_hour}, "4h": {"direction": four_hour},
+            }}}}
+        self.assertEqual(_btc_three_state(context("bullish", "bullish")), "bullish")
+        self.assertEqual(_btc_three_state(context("bearish", "bearish")), "bearish")
+        self.assertEqual(_btc_three_state(context("bullish", "bearish")), "range")
+        self.assertEqual(_btc_three_state(context("neutral", "bearish")), "range")
+
+    def test_signal_message_contains_btc_gold_and_asset_market_blocks(self):
+        snapshot = {"data_status": "ok", "symbol": "PF_XBTUSD", "live_price_at_signal": 100.0,
+                    "timeframes": {}, "daily_trend": {"direction": "bullish"}}
+        event = {
+            "symbol": "PF_TESTUSD", "direction": "bullish", "signal_at": "now",
+            "live_price": 100.0, "entry_price": 99.0, "entry_zone": {"low": 98.8, "high": 99.2},
+            "stop_loss": 97.0, "targets": {"tp1": 102.0}, "risk_pct_price": 2.0,
+            "recommended_leverage": 10.0, "margin_loss_pct_at_recommended_leverage": 20.0,
+            "trigger": "pullback", "entry_confluence_score": 4,
+            "entry_confluence_checks": {"macd": True, "sqzmom": True},
+            "macd_confirmation": "momentum_rising", "sqzmom_confirmation": "histogram_rising",
+            "btc_final_check": {"allowed": True, "reason": "btc_direction_confirmed",
+                                "btc_1h_direction": "bullish", "btc_4h_direction": "bullish"},
+            "btc_market": snapshot,
+            "gold_market": {**snapshot, "symbol": "PF_XAUTUSD"},
+            "asset_market": {**snapshot, "symbol": "PF_TESTUSD"},
+        }
+        message = _signal_message(event)
+        self.assertIn("بیت‌کوین", message)
+        self.assertIn("طلا / XAUT", message)
+        self.assertIn("ارز سیگنال", message)
+        self.assertIn("فیلتر نهایی BTC", message)
+        self.assertIn("SQZMOM", message)
 
     def test_btc_final_gate_rejects_signal_when_4h_direction_changed(self):
         from unittest.mock import Mock
