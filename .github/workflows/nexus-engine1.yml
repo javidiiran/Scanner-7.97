@@ -1,12 +1,8 @@
 name: NEXUS Engine 1 - Market Intelligence
 
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - "data/**"
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "*/30 * * * *"
   workflow_dispatch:
 
 permissions:
