@@ -650,6 +650,12 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "paused_candidates": len(candidates),
         }, ensure_ascii=False), flush=True)
         return
+    permitted_direction = btc_gate.get("direction")
+    if permitted_direction in ("bullish", "bearish"):
+        candidates = [candidate for candidate in candidates
+                      if candidate.get("direction") == permitted_direction]
+    else:
+        candidates = []
     if not candidates:
         empty_status = {
             "schema_version": "nexus.engine3.status.v1",
