@@ -471,6 +471,38 @@ def send_top10_candidates() -> None:
     send_report("\n".join(lines))
 
 
+def send_entry_points_report() -> None:
+    """Calculate fresh manual entry plans for the latest ten BTC-aligned candidates."""
+    payload = github_get(f"/repos/{REPO}/contents/data/engine2_candidates.json?ref=main")
+    document = json.loads(base64.b64decode(payload.get("content", "")).decode("utf-8"))
+    gate = document.get("btc_gate") or {}
+    permitted_direction = gate.get("direction") if gate.get("active") else None
+    candidates = [item for item in (document.get("active_candidates") or [])
+                  if permitted_direction in ("bullish", "bearish")
+                  and item.get("direction") == permitted_direction]
+    candidates.sort(key=lambda item: (
+        float(item.get("score") or 0.0),
+        float(item.get("quote_volume_24h") or 0.0),
+    ), reverse=True)
+    candidates = candidates[:10]
+    if not candidates:
+        send_report("🎯 NEXUS FUTURES | گزارش دستی نقطه ورود\nمجوز روزانه BTC بسته است یا نامزد هم‌جهتی برای محاسبه وجود ندارد. هیچ ارز مخالف جهتی جایگزین نمی‌شود.")
+        return
+    from main import build_entry_report
+    from nexus.engine3 import EntryTradePlanner
+    result = EntryTradePlanner().run({"selected_top_10": candidates})
+    market_context = {
+        "btc": {"daily_trend": {
+            "status": "ok", "direction": permitted_direction,
+            "trend_stage": gate.get("stage", "unknown"),
+        }}
+    }
+    report = build_entry_report(result, six_tf=None, market_context=market_context)
+    report = (f"آخرین انتخاب موتور دوم: {document.get('generated_at', 'نامشخص')}\n"
+              f"جهت مجاز: {permitted_direction} | تعداد نامزدهای محاسبه‌شده: {len(candidates)}\n\n" + report)
+    send_report(report)
+
+
 def send_signal_archive_report() -> None:
     try:
         payload = github_get(f"/repos/{REPO}/contents/data/engine3_signal_archive.json?ref=main")
@@ -570,7 +602,7 @@ def handle_update(update: dict[str, Any]) -> bool:
                 "reply_markup": keyboard(),
             })
         elif action == "entry_points":
-            send_latest_engine_report("engine3")
+            send_entry_points_report()
         elif action == "signal_archive":
             send_signal_archive_report()
         else:
