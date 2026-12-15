@@ -615,8 +615,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             },
         },
         "active_candidates": active[:MAX_ACTIVE_CANDIDATES],
-        "selected_top_20": raw_selected,
-        "selected_top_10": raw_selected,  # Backward-compatible alias for older readers.
+        # The button and Engine 3 must consume the exact same final twenty-asset handoff.
+        "selected_top_20": active[:MAX_ACTIVE_CANDIDATES],
+        "selected_top_10": active[:MAX_ACTIVE_CANDIDATES],  # Legacy readers resolve to the same canonical handoff.
         "newly_selected_count": sum(1 for x in active if not x.get("retained")),
         "resolved_blocks": blocked,
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
@@ -796,7 +797,9 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
 def run_engine3_cycle(token: str, repository: str) -> None:
     document, _ = load_json(ENGINE2_PATH, token, repository, default={})
     document = document if isinstance(document, dict) else {}
-    candidates = list(document.get("active_candidates") or [])
+    # Engine 2 publishes one canonical twenty-candidate handoff for both
+    # the Telegram list button and this setup planner.
+    candidates = list(document.get("selected_top_20") or document.get("active_candidates") or [])
     archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
     archive = archive if isinstance(archive, dict) else {"events": []}
     events = list(archive.get("events") or [])
@@ -1085,63 +1088,57 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     }
     save_json(ENGINE3_STATE_PATH, state, token, repository,
               "Persist NEXUS Engine 3 candidate resolution state")
+    published_plans = []
+    for plan in (result.get("plans") or []):
+        candidate = candidate_by_symbol.get(str(plan.get("symbol") or "")) or {}
+        live_price = prices.get(str(plan.get("symbol") or "").upper())
+        zone = plan.get("entry_zone") or {}
+        published = dict(plan)
+        published.update({
+            "rank": candidate.get("rank"),
+            "score": candidate.get("score"),
+            "phase": candidate.get("phase"),
+            "daily": candidate.get("daily") or {},
+            "daily_return_24h_pct": candidate.get("daily_return_24h_pct"),
+            "technical_rating": candidate.get("technical_rating") or {},
+            "hourly": candidate.get("hourly") or {},
+            "live_price": live_price,
+            "live_price_inside_entry_zone": (
+                live_price is not None
+                and isinstance(zone.get("low"), (int, float))
+                and isinstance(zone.get("high"), (int, float))
+                and zone["low"] <= live_price <= zone["high"]
+            ),
+            "distance_live_to_entry_pct": (
+                abs(live_price / plan["entry"] - 1.0) * 100.0
+                if live_price is not None and isinstance(plan.get("entry"), (int, float)) and plan["entry"] > 0
+                else None
+            ),
+        })
+        published_plans.append(published)
+    market_context = {
+        "btc": (engine1_context.get("btc") or (document.get("market_context") or {}).get("btc") or {}),
+        "assets": {
+            "PF_XAUTUSD": (engine1_context.get("assets") or {}).get("PF_XAUTUSD")
+            or ((document.get("market_context") or {}).get("assets") or {}).get("PF_XAUTUSD") or {},
+        },
+        "market": engine1_context.get("market") or {},
+        "generated_at": engine1_context.get("generated_at") or document.get("source_engine1_generated_at"),
+    }
     status = {
         "schema_version": "nexus.engine3.status.v1",
         "checked_at": utc_now().isoformat(),
+        "source_engine2_generated_at": document.get("generated_at"),
+        "source_engine1_generated_at": document.get("source_engine1_generated_at"),
+        "btc_gate": btc_gate,
+        "market_context": market_context,
         "candidate_count": len(candidates),
+        "setup_ready_count": sum(1 for x in published_plans if x.get("status") == "setup_ready"),
+        "waiting_confirmation_count": sum(1 for x in published_plans if x.get("status") == "waiting_confirmation"),
+        "planned_level_count": sum(1 for x in published_plans if x.get("entry") is not None and x.get("stop_loss") is not None),
         "signal_count": len(new_events),
-        "plans": [
-            {
-                "symbol": x.get("symbol"), "direction": x.get("direction"),
-                "score": (candidate_by_symbol.get(str(x.get("symbol") or "")) or {}).get("score"),
-                "rank": (candidate_by_symbol.get(str(x.get("symbol") or "")) or {}).get("rank"),
-                "phase": (candidate_by_symbol.get(str(x.get("symbol") or "")) or {}).get("phase"),
-                "hourly": (candidate_by_symbol.get(str(x.get("symbol") or "")) or {}).get("hourly") or {},
-                "daily": (candidate_by_symbol.get(str(x.get("symbol") or "")) or {}).get("daily") or {},
-                "daily_return_24h_pct": (candidate_by_symbol.get(str(x.get("symbol") or "")) or {}).get("daily_return_24h_pct"),
-                "technical_rating": (candidate_by_symbol.get(str(x.get("symbol") or "")) or {}).get("technical_rating") or {},
-                "swing_low_5m": x.get("swing_low_5m"),
-                "swing_high_5m": x.get("swing_high_5m"),
-                "hourly_structural_floor_1h": x.get("hourly_structural_floor_1h"),
-                "hourly_structural_ceiling_1h": x.get("hourly_structural_ceiling_1h"),
-                "swing_reference": x.get("swing_reference"),
-                "swing_reference_type": x.get("swing_reference_type"),
-                "current_reference_price": x.get("current_reference_price"),
-                "distance_entry_from_swing_pct": x.get("distance_entry_from_swing_pct"),
-                "stop_loss": x.get("stop_loss"),
-                "stop_reference": x.get("stop_reference"),
-                "risk_pct_price": x.get("risk_pct_price"),
-                "targets": x.get("targets") or {},
-                "recommended_leverage": x.get("recommended_leverage"),
-                "margin_loss_pct_at_recommended_leverage": x.get("margin_loss_pct_at_recommended_leverage"),
-                "trigger": x.get("trigger"),
-                "volume_ratio_5m": x.get("volume_ratio_5m"),
-                "entry_basis": x.get("entry_basis"),
-                "live_price": prices.get(str(x.get("symbol") or "").upper()),
-                "live_price_inside_entry_zone": (
-                    prices.get(str(x.get("symbol") or "").upper()) is not None
-                    and isinstance((x.get("entry_zone") or {}).get("low"), (int, float))
-                    and isinstance((x.get("entry_zone") or {}).get("high"), (int, float))
-                    and (x.get("entry_zone") or {}).get("low")
-                    <= prices.get(str(x.get("symbol") or "").upper())
-                    <= (x.get("entry_zone") or {}).get("high")
-                ),
-                "status": x.get("status"), "entry_status": x.get("entry_status"),
-                "entry": x.get("entry"), "entry_zone": x.get("entry_zone"),
-                "distance_to_entry_pct": x.get("distance_to_entry_pct"),
-                "entry_confluence_score": x.get("entry_confluence_score"),
-                "entry_confluence_checks": x.get("entry_confluence_checks"),
-                "live_price": x.get("live_price"),
-                "live_entry_confirmed": x.get("live_entry_confirmed", False),
-                "macd_confirmation": x.get("macd_confirmation"),
-                "sqzmom_confirmation": x.get("sqzmom_confirmation"),
-                "rsi14_5m": x.get("rsi14_5m"),
-                "smc_zone_status": x.get("smc_zone_status"),
-                "smc_order_block_5m": x.get("smc_order_block_5m"),
-                "reason": x.get("reason"),
-            }
-            for x in (result.get("plans") or [])
-        ],
+        "pending_delivery_count": sum(1 for event in events if event.get("delivery_status") == "pending"),
+        "plans": published_plans,
     }
     save_json(ENGINE3_STATUS_PATH, status, token, repository,
               "Publish NEXUS Engine 3 monitoring status")
