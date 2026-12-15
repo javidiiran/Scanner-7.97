@@ -22,6 +22,8 @@ from .engine2 import TrendIntelligenceEngine
 from .engine3 import EntryTradePlanner
 from .pipeline_store import load_json, save_json
 from .market_data import KrakenPublicClient
+from .btc_regime import analyze_btc_market_regime
+from .engine1 import _closed_candles
 
 ENGINE1_PATH = "data/engine1_latest.json"
 ENGINE1_STATE_PATH = "data/engine1_state.json"
@@ -30,9 +32,12 @@ ENGINE3_STATE_PATH = "data/engine3_state.json"
 ENGINE3_ARCHIVE_PATH = "data/engine3_signal_archive.json"
 ENGINE3_STATUS_PATH = "data/engine3_status.json"
 
-SESSION_SECONDS = 340 * 60
-INTERVALS = {"engine1": 300, "engine2": 60, "engine3": 60}
-MAX_ENGINE1_AGE_SECONDS = 15 * 60
+SESSION_SECONDS = {"engine1": 25 * 60, "engine2": 25 * 60, "engine3": 340 * 60}
+INTERVALS = {"engine1": 30 * 60, "engine2": 30 * 60, "engine3": 60}
+MAX_ENGINE1_AGE_SECONDS = 40 * 60
+MAX_ACTIVE_CANDIDATES = 60
+CANDIDATE_TTL_SECONDS = 3 * 60 * 60
+BTC_SYMBOL = "PF_XBTUSD"
 API = "https://api.telegram.org"
 
 
@@ -156,7 +161,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         f"وضعیت مجوز BTC: {'فعال' if gate.get('active') else 'غیرفعال'}",
         f"جهت BTC: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
         f"اطمینان BTC: {gate.get('confidence') if gate.get('confidence') is not None else 'ناموجود'}",
-        f"نامزدهای فعال در پایش موتور سوم: {len(candidates)}/10",
+        f"نامزدهای فعال در پایش موتور سوم: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}",
         "این فهرست فقط نامزدهای پایش است؛ سیگنال نهایی را فقط موتور سوم صادر می‌کند.",
         "",
     ]
@@ -216,6 +221,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     previous_active = list(previous.get("active_candidates") or [])
     active: list[dict[str, Any]] = []
     active_keys: set[str] = set()
+    now = utc_now()
     for old in previous_active:
         cid = str(old.get("candidate_id") or "")
         key = _candidate_key(old)
@@ -224,7 +230,15 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             continue
         if key in active_keys or not old.get("symbol") or old.get("direction") not in ("bullish", "bearish"):
             continue
+        first_seen = parse_time(old.get("first_seen_at") or old.get("added_at"))
+        if first_seen is None:
+            first_seen = parse_time(previous.get("generated_at")) or now
+        if (now - first_seen).total_seconds() >= CANDIDATE_TTL_SECONDS:
+            blocked[key] = {"candidate_id": cid, "expired_at": now.isoformat(), "reason": "three_hour_entry_window_expired"}
+            continue
         kept = dict(old)
+        kept["first_seen_at"] = first_seen.isoformat()
+        kept["expires_at"] = first_seen.timestamp() + CANDIDATE_TTL_SECONDS
         kept["retained"] = True
         kept["rank"] = len(active) + 1
         active.append(kept)
@@ -235,11 +249,13 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     # disappears from the raw top-ten selection and later re-enters.
     for item in raw_selected:
         key = _candidate_key(item)
-        if key in active_keys or key in blocked or len(active) >= 10:
+        if key in active_keys or key in blocked or len(active) >= MAX_ACTIVE_CANDIDATES:
             continue
         candidate = dict(item)
         candidate["candidate_id"] = str(uuid.uuid4())
         candidate["retained"] = False
+        candidate["first_seen_at"] = now.isoformat()
+        candidate["expires_at"] = now.timestamp() + CANDIDATE_TTL_SECONDS
         candidate["rank"] = len(active) + 1
         candidate["source_engine1_generated_at"] = context.get("generated_at")
         candidate["btc_direction"] = (raw_result.get("btc_gate") or {}).get("direction")
@@ -265,13 +281,13 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "source_engine1_generated_at": context.get("generated_at"),
         "source_engine1_fresh": fresh,
         "btc_gate": gate,
-        "active_candidates": active[:10],
-        "selected_top_10": active[:10],
+        "active_candidates": active[:MAX_ACTIVE_CANDIDATES],
+        "selected_top_10": raw_selected,
         "newly_selected_count": sum(1 for x in active if not x.get("retained")),
         "resolved_blocks": blocked,
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
         "raw_eligible_count": raw_result.get("eligible_count", 0),
-        "candidate_set_hash": _candidate_set_hash(active[:10], gate),
+        "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
         "policy": "BTC 1H early trend + 4H same-direction confirmation opens the scan gate. Engine 2 chooses only early aligned assets and hands them to Engine 3. Unresolved prior candidates remain active until Engine 3 signals or invalidates them.",
     }
     old_hash = previous.get("candidate_set_hash")
@@ -545,6 +561,7 @@ def main() -> int:
     if not token or not repository:
         raise RuntimeError("GITHUB_TOKEN and GITHUB_REPOSITORY are required.")
     interval = INTERVALS[args.engine]
+    session_limit = SESSION_SECONDS[args.engine]
     session_started = time.monotonic()
     cycle_number = 0
     while True:
@@ -557,7 +574,7 @@ def main() -> int:
                 f"{args.engine} cycle #{cycle_number} failed: {type(exc).__name__}: {exc}",
                 flush=True,
             )
-        if args.once or time.monotonic() - session_started >= SESSION_SECONDS:
+        if args.once or time.monotonic() - session_started >= session_limit:
             break
         elapsed = time.monotonic() - started
         time.sleep(max(5.0, interval - elapsed))
