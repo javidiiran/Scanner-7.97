@@ -71,7 +71,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("PF_COIN11USD", report)
         self.assertNotIn("PF_COIN0USD", report)
         self.assertEqual(sum(1 for line in report.splitlines() if "PF_COIN" in line), 10)
-        self.assertIn("Technical Rating ALL: 5m 🟢صعودی | 15m 🔴نزولی | 30m 🟡خنثی", report)
+        self.assertIn("Technical Rating ALL: 5m🟢 | 15m🔴 | 30m🟡", report)
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.send_signal_archive_report")
@@ -158,8 +158,9 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertLess(report.index("وضعیت بیت‌کوین (BTC)"),
                         report.index("تمام پیشنهادهای ثبت‌شده"))
         self.assertIn("صعودی قدرتمند", report)
-        self.assertIn("روند 1H BTC: صعودی", report)
-        self.assertIn("تأیید 4H BTC: صعودی", report)
+        self.assertIn("روند روزانه BTC: صعودی | مرحله: میانه روند", report)
+        self.assertNotIn("روند 1H BTC:", report)
+        self.assertNotIn("تأیید 4H BTC:", report)
 
     def test_engine1_report_is_readable_multiline_summary(self):
         report = build_engine1_report({
