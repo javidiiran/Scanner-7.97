@@ -903,62 +903,62 @@
     {
       "symbol": "PF_ATOMUSD",
       "direction": "bearish",
-      "proposal_price": 0.929,
-      "proposed_at": "2026-12-15T15:33:13.959272+00:00"
+      "proposal_price": 0.931,
+      "proposed_at": "2026-12-15T15:38:14.171715+00:00"
     },
     {
       "symbol": "PF_EWYUSD",
       "direction": "bearish",
-      "proposal_price": 119.76,
-      "proposed_at": "2026-12-15T15:33:13.959272+00:00"
+      "proposal_price": 119.48,
+      "proposed_at": "2026-12-15T15:38:14.171715+00:00"
     },
     {
       "symbol": "PF_EWZUSD",
       "direction": "bearish",
       "proposal_price": 28.9,
-      "proposed_at": "2026-12-15T15:33:13.959272+00:00"
+      "proposed_at": "2026-12-15T15:38:14.171715+00:00"
     },
     {
       "symbol": "PF_KAITOUSD",
       "direction": "bearish",
       "proposal_price": 0.1019,
-      "proposed_at": "2026-12-15T15:33:13.959272+00:00"
+      "proposed_at": "2026-12-15T15:38:14.171715+00:00"
     },
     {
       "symbol": "PF_NIGHTUSD",
       "direction": "bearish",
-      "proposal_price": 0.03461,
-      "proposed_at": "2026-12-15T15:33:13.959272+00:00"
+      "proposal_price": 0.03458,
+      "proposed_at": "2026-12-15T15:38:14.171715+00:00"
     },
     {
       "symbol": "PF_SPCXXUSD",
       "direction": "bullish",
-      "proposal_price": 147.85,
-      "proposed_at": "2026-12-15T15:33:13.959272+00:00"
+      "proposal_price": 148.18,
+      "proposed_at": "2026-12-15T15:38:14.171715+00:00"
     },
     {
       "symbol": "PF_TRXUSD",
       "direction": "bullish",
-      "proposal_price": 0.27831,
-      "proposed_at": "2026-12-15T15:33:13.959272+00:00"
+      "proposal_price": 0.27825,
+      "proposed_at": "2026-12-15T15:38:14.171715+00:00"
     },
     {
       "symbol": "PF_WIFUSD",
       "direction": "bearish",
       "proposal_price": 0.0986,
-      "proposed_at": "2026-12-15T15:33:13.959272+00:00"
+      "proposed_at": "2026-12-15T15:38:14.171715+00:00"
     },
     {
       "symbol": "PF_YFIUSD",
       "direction": "bearish",
       "proposal_price": 1292.0,
-      "proposed_at": "2026-12-15T15:33:13.959272+00:00"
+      "proposed_at": "2026-12-15T15:38:14.171715+00:00"
     },
     {
       "symbol": "PF_ZECUSD",
       "direction": "bearish",
-      "proposal_price": 607.0,
-      "proposed_at": "2026-12-15T15:33:13.959272+00:00"
+      "proposal_price": 606.92,
+      "proposed_at": "2026-12-15T15:38:14.171715+00:00"
     }
   ]
 }
