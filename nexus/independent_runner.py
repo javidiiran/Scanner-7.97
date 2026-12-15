@@ -210,7 +210,7 @@ def run_engine1_cycle(token: str, repository: str) -> None:
         scan_reason = "؛ ".join(summary["scan_reasons_fa"]) if summary["scan_reasons_fa"] else "جهت و مرحله روند معتبر است"
         confidence = summary["confidence"]
         confidence_text = f"{confidence}/100" if confidence is not None else "ناموجود"
-        message = "\\n".join([
+        message = "\n".join([
             "₿ NEXUS FUTURES | گزارش وضعیت بیت‌کوین",
             f"روند بیت‌کوین: {summary['direction_fa']} | موقعیت روند: {summary['stage_fa']}",
             f"وضعیت مجوز اسکن و انتخاب ۱۰ ارز و صدور سیگنال نهایی: {scan_status}",
