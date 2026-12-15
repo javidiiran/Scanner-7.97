@@ -90,7 +90,19 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
         "btc_regime_confidence_below_threshold": f"اطمینان روند کمتر از حداقل {gate.get('minimum_confidence', 65)} است",
     }
     rejection_reasons = gate.get("rejection_reasons") or []
+    evidence_fields = (
+        "trend_score", "adx14", "plus_di14", "minus_di14",
+        "ema20", "ema50", "ema200", "ema20_slope_atr_6bars",
+        "rsi14", "macd_histogram", "supertrend_direction",
+        "structure_direction", "structure_breakout", "bars_since_breakout",
+        "extension_from_ema20_atr", "efficiency_ratio_14", "obv_slope_20",
+        "exhaustion_confirmed",
+    )
+    h1_evidence = {key: h1.get(key) for key in evidence_fields}
+    h4_evidence = {key: h4.get(key) for key in evidence_fields}
     return {
+        "h1_evidence": h1_evidence,
+        "h4_evidence": h4_evidence,
         "direction": h1.get("direction", "unknown"),
         "direction_fa": direction_fa,
         "stage": h1.get("stage", "unknown"),
@@ -210,13 +222,19 @@ def run_engine1_cycle(token: str, repository: str) -> None:
         scan_reason = "؛ ".join(summary["scan_reasons_fa"]) if summary["scan_reasons_fa"] else "جهت و مرحله روند معتبر است"
         confidence = summary["confidence"]
         confidence_text = f"{confidence}/100" if confidence is not None else "ناموجود"
+        h1e, h4e = summary["h1_evidence"], summary["h4_evidence"]
+        def shown(value):
+            return "N/A" if value is None else f"{value:.2f}" if isinstance(value, (int, float)) else str(value)
         message = "\n".join([
             "₿ NEXUS FUTURES | گزارش وضعیت بیت‌کوین",
             f"روند بیت‌کوین: {summary['direction_fa']} | موقعیت روند: {summary['stage_fa']}",
-            f"وضعیت مجوز اسکن و انتخاب ۱۰ ارز و صدور سیگنال نهایی: {scan_status}",
+            f"وضعیت مجوز اسکن، انتخاب ۱۰ ارز و صدور سیگنال نهایی: {scan_status}",
             f"دلیل وضعیت مجوز: {scan_reason}",
-            f"بیت‌کوین 1H: {summary['direction_fa']} — {summary['stage_fa']} | قدرت: {summary['strength']} | اطمینان: {confidence_text}",
-            f"بیت‌کوین 4H: {summary['h4_direction_fa']} — {summary['h4_stage_fa']}",
+            f"1H: {summary['direction_fa']} — {summary['stage_fa']} | امتیاز جهت {shown(h1e['trend_score'])} | اطمینان {confidence_text} | قدرت {summary['strength']}",
+            f"1H شاخص‌ها: ADX {shown(h1e['adx14'])} | +DI/-DI {shown(h1e['plus_di14'])}/{shown(h1e['minus_di14'])} | RSI {shown(h1e['rsi14'])}",
+            f"1H روند/شتاب: EMA20/50/200 {shown(h1e['ema20'])}/{shown(h1e['ema50'])}/{shown(h1e['ema200'])} | شیب EMA20/ATR {shown(h1e['ema20_slope_atr_6bars'])} | MACD-H {shown(h1e['macd_histogram'])} | Supertrend {shown(h1e['supertrend_direction'])}",
+            f"1H ساختار/مرحله: ساختار {shown(h1e['structure_direction'])} | شکست {shown(h1e['structure_breakout'])} | کندل از شکست {shown(h1e['bars_since_breakout'])} | ER14 {shown(h1e['efficiency_ratio_14'])} | فاصله EMA20/ATR {shown(h1e['extension_from_ema20_atr'])} | OBV {shown(h1e['obv_slope_20'])} | فرسودگی {shown(h1e['exhaustion_confirmed'])}",
+            f"4H: {summary['h4_direction_fa']} — {summary['h4_stage_fa']} | امتیاز جهت {shown(h4e['trend_score'])} | ADX {shown(h4e['adx14'])} | RSI {shown(h4e['rsi14'])} | EMA20/50/200 {shown(h4e['ema20'])}/{shown(h4e['ema50'])}/{shown(h4e['ema200'])} | MACD-H {shown(h4e['macd_histogram'])} | ساختار {shown(h4e['structure_direction'])}",
             f"حداقل اطمینان لازم: {summary['minimum_confidence']}/100",
             f"آخرین SMC Box در 15m: {summary['smc_15m_color']}",
         ])
