@@ -163,7 +163,7 @@ class EngineHandoffTests(unittest.TestCase):
         ] + [
             {"symbol": f"PF_NEXT{i}USD", "direction": "bullish", "score": 90.0-i,
              "eligible": True, "quote_volume_24h": 100.0-i}
-            for i in range(10)
+            for i in range(25)
         ]
         document = self._run_engine2(
             previous,
@@ -178,8 +178,9 @@ class EngineHandoffTests(unittest.TestCase):
                 "universe_count": 11, "eligible_count": 11,
             },
         )
-        self.assertEqual(len(document["selected_top_10"]), 10)
-        self.assertEqual(len(document["active_candidates"]), 10)
+        self.assertEqual(len(document["selected_top_20"]), 20)
+        self.assertEqual(len(document["selected_top_10"]), 20)
+        self.assertEqual(len(document["active_candidates"]), 20)
         self.assertNotIn("PF_TESTUSD", [x["symbol"] for x in document["active_candidates"]])
         self.assertEqual(document["selected_top_10"][0]["symbol"], "PF_NEXT0USD")
 
