@@ -36,7 +36,7 @@ SESSION_SECONDS = {"engine1": 1, "engine2": 1, "engine3": 340 * 60}
 INTERVALS = {"engine1": 30 * 60, "engine2": 30 * 60, "engine3": 60}
 MAX_ENGINE1_AGE_SECONDS = 40 * 60
 MAX_ACTIVE_CANDIDATES = 60
-CANDIDATE_TTL_SECONDS = 3 * 60 * 60
+CANDIDATE_TTL_SECONDS = 30 * 60
 BTC_SYMBOL = "PF_XBTUSD"
 API = "https://api.telegram.org"
 
@@ -200,7 +200,7 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
     three_state = _btc_three_state(context)
-    key = (three_state, summary["direction"], summary["h4_direction"], summary["stage"], summary["scan_allowed"])
+    key = (three_state, summary["direction"], summary["h4_direction"], summary["stage"], summary["h4_stage"], summary["scan_allowed"])
     previous = state.get("last_btc_regime_key")
     delivered = previous == list(key)
     if previous != list(key):
@@ -335,7 +335,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         first_seen = parse_time((window or {}).get("first_seen_at") or old.get("first_seen_at") or old.get("added_at"))
         expires_at = (window or {}).get("expires_at") or old.get("expires_at")
         if first_seen is not None and (now - first_seen).total_seconds() >= CANDIDATE_TTL_SECONDS:
-            blocked[key] = {"candidate_id": cid, "expired_at": now.isoformat(), "reason": "three_hour_entry_window_expired"}
+            blocked[key] = {"candidate_id": cid, "expired_at": now.isoformat(), "reason": "thirty_minute_entry_window_expired"}
             continue
         kept = dict(old)
         if first_seen is not None:
@@ -389,7 +389,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
         "raw_eligible_count": raw_result.get("eligible_count", 0),
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "BTC 1H early trend + 4H same-direction confirmation opens the scan gate. Engine 2 chooses only early aligned assets and hands them to Engine 3. Unresolved prior candidates remain active until Engine 3 signals or invalidates them.",
+        "policy": "BTC 1H bullish/bearish early or middle phase, confidence >=65, and same-direction BTC 4H confirmation open the scan gate. Engine 2 chooses only assets at the beginning of their own aligned trend and hands them to Engine 3. Each candidate receives a fixed 30-minute Engine 3 entry window from first observation; reselection never extends it.",
     }
     old_hash = previous.get("candidate_set_hash")
     changed = document["candidate_set_hash"] != old_hash
@@ -628,7 +628,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         if expires_at <= now.timestamp():
             resolved[cid] = {
                 "symbol": candidate.get("symbol"), "direction": candidate.get("direction"),
-                "reason": "three_hour_entry_window_expired", "resolved_at": now.isoformat(),
+                "reason": "thirty_minute_entry_window_expired", "resolved_at": now.isoformat(),
             }
             candidate_windows.pop(cid, None)
             continue
@@ -655,7 +655,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         "updated_at": utc_now().isoformat(),
         "resolved_candidates": resolved,
         "candidate_windows": candidate_windows,
-    }, token, repository, "Start and persist NEXUS Engine 3 three-hour candidate windows")
+    }, token, repository, "Start and persist NEXUS Engine 3 thirty-minute candidate windows")
 
     engine1_context, _ = load_json(ENGINE1_PATH, token, repository, default={})
     engine1_context = engine1_context if isinstance(engine1_context, dict) else {}
@@ -675,7 +675,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             continue
         expires_at = candidate.get("expires_at")
         if expires_at is not None and float(expires_at) <= utc_now().timestamp():
-            resolved[candidate_id] = {"symbol": symbol, "direction": candidate.get("direction"), "reason": "three_hour_entry_window_expired", "resolved_at": utc_now().isoformat()}
+            resolved[candidate_id] = {"symbol": symbol, "direction": candidate.get("direction"), "reason": "thirty_minute_entry_window_expired", "resolved_at": utc_now().isoformat()}
             candidate_windows.pop(candidate_id, None)
             continue
         if plan.get("direction") != candidate.get("direction"):
