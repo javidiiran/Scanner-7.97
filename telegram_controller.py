@@ -115,6 +115,28 @@ def latest_report_bundle(filename: str, fallback: str) -> tuple[str, list[tuple[
 def latest_report(filename: str, fallback: str) -> str:
     return latest_report_bundle(filename, fallback)[0]
 
+def load_latest_results() -> dict[str, Any]:
+    """Read the last fully completed engine snapshot, independent of active scans."""
+    payload = github_get(f"/repos/{REPO}/contents/data/latest_scan_results.json?ref=main")
+    raw = base64.b64decode(payload.get("content", "")).decode("utf-8")
+    snapshot = json.loads(raw)
+    if not isinstance(snapshot, dict) or snapshot.get("schema_version") != "nexus.latest-results.v1":
+        raise RuntimeError("آخرین بسته نتایج اسکن معتبر نیست.")
+    return snapshot
+
+
+def send_latest_engine_report(engine: str) -> None:
+    snapshot = load_latest_results()
+    key = "engine2_report" if engine == "engine2" else "engine3_report"
+    label = "موتور دوم | آخرین فهرست ۱۰ ارز" if engine == "engine2" else "موتور سوم | آخرین برنامه نقاط ورود"
+    report = snapshot.get(key)
+    if not isinstance(report, str) or not report.strip():
+        raise RuntimeError("گزارش ذخیره‌شده برای این موتور موجود نیست.")
+    completed = snapshot.get("completed_at") or "زمان نامشخص"
+    send_report(f"🗃 {label}\\nآخرین چرخه کامل‌شده: {completed}\\n\\n{report}")
+
+
+
 
 def send_report_bundle(filename: str, fallback: str, report_label: str) -> None:
     report_text, images = latest_report_bundle(filename, fallback)
@@ -283,11 +305,7 @@ def handle_update(update: dict[str, Any]) -> bool:
     try:
         telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ درخواست دریافت شد؛ در حال پردازش است.", "reply_markup": keyboard()})
         if action == "show_top10":
-            send_report_bundle(
-                "engine2_telegram_report.txt",
-                "هنوز گزارش موفقی از موتور دوم ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید.",
-                "موتور دوم",
-            )
+            send_latest_engine_report("engine2")
         elif action == "full_scan":
             trigger_full_scan()
             telegram("sendMessage", {
@@ -296,11 +314,7 @@ def handle_update(update: dict[str, Any]) -> bool:
                 "reply_markup": keyboard(),
             })
         elif action == "entry_report":
-            send_report_bundle(
-                "engine3_entry_report.txt",
-                "هنوز گزارش موتور سوم در خروجی ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید.",
-                "موتور سوم",
-            )
+            send_latest_engine_report("engine3")
         elif action == "manual_report":
             send_manual_recommendation_report()
         else:
