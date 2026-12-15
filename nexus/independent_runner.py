@@ -511,7 +511,12 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         active.append(candidate)
         active_keys.add(key)
 
-    active = _rank_active_candidates(active)
+    active = _rank_active_candidates(active)[:MAX_ACTIVE_CANDIDATES]
+    active_candidate_ids = {str(item.get("candidate_id")) for item in active if item.get("candidate_id")}
+    candidate_windows = {
+        cid: window for cid, window in candidate_windows.items()
+        if cid in active_candidate_ids
+    }
 
     gate = dict(raw_result.get("btc_gate") or {})
     document = {
