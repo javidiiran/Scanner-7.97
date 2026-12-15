@@ -1,15 +1,6 @@
-name: NEXUS FUTURES Guardian
+name: NEXUS Independent Engines Guardian
 
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - "data/technical_cycle_state.json"
-      - "data/signal_archive.json"
-      - "data/selected_assets_hourly.json"
-      - "data/latest_scan_results.json"
-      - "data/latest_cycles/**"
-      - "data/guardian_state.json"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
@@ -19,11 +10,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: nexus-futures-guardian
+  group: nexus-independent-engines-guardian
   cancel-in-progress: false
 
 jobs:
-  guard-engine:
+  supervise:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -31,12 +22,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -r requirements.txt
-      - name: Check the main NEXUS action and restart only when idle
-        run: python -m nexus.action_watchdog
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Ensure each independent engine has a live runner
+        run: python -m nexus.engine_supervisor
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          NEXUS_GUARDIAN: "1"
