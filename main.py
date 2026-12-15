@@ -319,7 +319,6 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
             "",
             f"🔥 هشدار امتیاز بسیار بالا (حداقل {HIGH_SCORE_ALERT_THRESHOLD:.0f}/100)",
             f"ارزهای واجد هشدار: {high_score_names}",
-            "این هشدار در همین گزارش ادغام شده است؛ گزارش تکراری جداگانه ارسال نمی‌شود.",
             "",
         ])
     if not selected:
@@ -365,36 +364,6 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
 
 
 HIGH_SCORE_ALERT_THRESHOLD = 80.0
-
-
-def build_high_score_alert_report(
-    ranked: dict[str, Any],
-    six_tf: dict[str, dict[str, Any]] | None = None,
-    market_context: dict[str, Any] | None = None,
-    previous_scan_at: str | None = None,
-) -> str | None:
-    """Build a separate full top-ten alert when any selected asset scores at least 80."""
-    selected = ranked.get("selected_top_10") or []
-    qualifying = [
-        item for item in selected
-        if isinstance(item.get("score"), (int, float))
-        and item["score"] >= HIGH_SCORE_ALERT_THRESHOLD
-    ]
-    if not qualifying:
-        return None
-    symbols = ", ".join(
-        f"{item.get('symbol', 'نامشخص')} ({item['score']:.1f})"
-        for item in qualifying
-    )
-    full_list_report = build_telegram_report(ranked, six_tf, market_context, previous_scan_at)
-    return "\n".join(build_market_context_header(market_context, six_tf) + [
-        "🔥 NEXUS FUTURES | هشدار امتیاز بسیار بالا",
-        f"حداقل یک ارز از فهرست منتخب موتور دوم به امتیاز {HIGH_SCORE_ALERT_THRESHOLD:.0f}/100 یا بالاتر رسیده است.",
-        f"ارزهای فعال‌کننده هشدار: {symbols}",
-        "گزارش کامل همان فهرست ده‌ارزی در ادامه آمده است:",
-        "",
-        full_list_report,
-    ])
 
 
 def build_entry_report(
