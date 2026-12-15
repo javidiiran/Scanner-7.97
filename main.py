@@ -159,7 +159,6 @@ def build_market_context_header(
         f"({market.get('bullish_pct', 0)}%)، نزولی {market.get('bearish_count', 0)} "
         f"({market.get('bearish_pct', 0)}%)، خنثی {market.get('neutral_count', 0)}",
         "━━ وضعیت بیت‌کوین (BTC) ━━",
-        f"روند روزانه BTC: {daily_direction} | مرحله: {daily_stage} | مجوز موتور دوم: {'فعال' if daily.get('direction') in ('bullish', 'bearish') and daily.get('trend_stage') in ('developing', 'persistent') and daily.get('status') == 'ok' else 'غیرفعال'}",
         *format_btc_regime_report_lines(btc),
         "",
     ]
