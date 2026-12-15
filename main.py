@@ -217,8 +217,7 @@ def build_market_state_change_report(
 ) -> str:
     market = context.get("market") or {}
     current_state = market.get("market_state", market.get("regime", "range"))
-    labels = {
-        "strong_bullish": "صعودی قدرتمند",
+    labels = {        "strong_bullish": "صعودی قدرتمند",
         "strong_bearish": "نزولی قدرتمند",
         "range": "رنج / بدون جهت غالب",
     }
@@ -232,11 +231,20 @@ def build_market_state_change_report(
         score = item.get("trend_score")
         return f"{timeframe}: {direction} | قدرت {score if score is not None else 'ناموجود'}"
     xaut_price = xaut.get("last_price")
+    bullish_pct = float(market.get("bullish_pct") or 0.0)
+    bearish_pct = float(market.get("bearish_pct") or 0.0)
+    net_breadth = bullish_pct - bearish_pct
+    universe_count = market.get("perpetual_universe_count", 0)
     return "\n".join([
         "🔔 NEXUS FUTURES | تغییر وضعیت رژیم بازار",
         f"وضعیت قبلی: {labels.get(previous_state, previous_state)}",
         f"وضعیت جدید: {labels.get(current_state, current_state)}",
         f"زمان تشخیص: {context.get('generated_at', 'نامشخص')}",
+        "",
+        "📊 شاخص‌های عددی بازار:",
+        f"تعداد قراردادهای بررسی‌شده: {universe_count}",
+        f"پهنای صعودی: {market.get('bullish_count', 0)} ({bullish_pct:.1f}%) | پهنای نزولی: {market.get('bearish_count', 0)} ({bearish_pct:.1f}%) | خنثی: {market.get('neutral_count', 0)}",
+        f"شاخص خالص پهنای بازار (صعودی منهای نزولی): {net_breadth:+.1f} واحد درصد",
         "",
         "بیت‌کوین (BTC):",
         trend_line(btc_tfs, "1h"),
@@ -297,6 +305,23 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         "",
         "📋 فهرست ده ارز منتخب | تحلیل تکنیکال و دلایل انتخاب:",
     ]
+    high_score_items = [
+        item for item in selected
+        if isinstance(item.get("score"), (int, float))
+        and item["score"] >= HIGH_SCORE_ALERT_THRESHOLD
+    ]
+    if high_score_items:
+        high_score_names = "، ".join(
+            f"{item.get('symbol', 'نامشخص')} ({item['score']:.1f})"
+            for item in high_score_items
+        )
+        lines.extend([
+            "",
+            f"🔥 هشدار امتیاز بسیار بالا (حداقل {HIGH_SCORE_ALERT_THRESHOLD:.0f}/100)",
+            f"ارزهای واجد هشدار: {high_score_names}",
+            "این هشدار در همین گزارش ادغام شده است؛ گزارش تکراری جداگانه ارسال نمی‌شود.",
+            "",
+        ])
     if not selected:
         lines.append("امروز ارزی واجد شرایط انتخاب نشد؛ برای تکمیل فهرست، ارز رنج یا فرسوده اضافه نشده است.")
     for item in selected:
@@ -437,8 +462,7 @@ def build_entry_report(
 
 
 def telegram_keyboard() -> dict[str, Any]:
-    return {"inline_keyboard": [
-        [{"text": "📊 نمایش ۱۰ ارز برتر", "callback_data": "show_top10"}],
+    return {"inline_keyboard": [        [{"text": "📊 نمایش ۱۰ ارز برتر", "callback_data": "show_top10"}],
         [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
         [{"text": "🎯 گزارش نقاط ورود", "callback_data": "entry_report"}],
         [{"text": "📚 گزارش دستی همه پیشنهادها", "callback_data": "manual_report"}],
@@ -657,8 +681,7 @@ def main():
         if item.get("symbol")
     ))
     engine3_chart_symbols = list(dict.fromkeys(
-        plan.get("symbol") for plan in (entry_result.get("plans") or [])
-        if plan.get("status") == "setup_ready" and plan.get("symbol")
+        plan.get("symbol") for plan in (entry_result.get("plans") or [])        if plan.get("status") == "setup_ready" and plan.get("symbol")
     ))
     package_chart_symbols = list(dict.fromkeys(context_chart_symbols + engine2_chart_symbols))
     chart_images: dict[str, str] = {}
@@ -707,9 +730,6 @@ def main():
         dots = format_six_tf_line(six_tf_analysis.get(symbol, {}))
         send_telegram_photo(path, f"🌍 نمای کلی بازار | {label} | تکنیکال ریت: {dots} | پیش از فهرست ده ارز منتخب", token, chat_id)
     send_telegram_report(report, token, chat_id)
-    high_score_report = build_high_score_alert_report(ranked, six_tf_analysis, context, cycle_state.get("last_scan_at"))
-    if high_score_report:
-        send_telegram_report(high_score_report, token, chat_id)
     send_engine2_charts(chart_manifest, ranked, six_tf_analysis, token, chat_id)
     send_telegram_report(entry_report, token, chat_id)
     send_engine3_charts(chart_manifest, entry_result, six_tf_analysis, token, chat_id)
