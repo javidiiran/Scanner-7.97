@@ -1019,6 +1019,42 @@
       "direction": "bearish",
       "proposal_price": 0.04713,
       "proposed_at": "2026-12-15T19:03:13.756673+00:00"
+    },
+    {
+      "symbol": "PF_FETUSD",
+      "direction": "bearish",
+      "proposal_price": 0.0819,
+      "proposed_at": "2026-12-15T20:03:13.462881+00:00"
+    },
+    {
+      "symbol": "PF_GRTUSD",
+      "direction": "bearish",
+      "proposal_price": 0.0137,
+      "proposed_at": "2026-12-15T20:03:13.462881+00:00"
+    },
+    {
+      "symbol": "PF_IMXUSD",
+      "direction": "bearish",
+      "proposal_price": 0.0675,
+      "proposed_at": "2026-12-15T20:03:13.462881+00:00"
+    },
+    {
+      "symbol": "PF_KAITOUSD",
+      "direction": "bearish",
+      "proposal_price": 0.1024,
+      "proposed_at": "2026-12-15T20:03:13.462881+00:00"
+    },
+    {
+      "symbol": "PF_NEIROUSD",
+      "direction": "bearish",
+      "proposal_price": 3.563e-05,
+      "proposed_at": "2026-12-15T20:03:13.462881+00:00"
+    },
+    {
+      "symbol": "PF_TURBOUSD",
+      "direction": "bearish",
+      "proposal_price": 0.000449,
+      "proposed_at": "2026-12-15T20:03:13.462881+00:00"
     }
   ]
 }
