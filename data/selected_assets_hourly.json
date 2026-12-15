@@ -821,7 +821,7 @@
       ]
     },
     {
-      "captured_at": "2026-12-15T10:17:57.881033+00:00",
+      "captured_at": "2026-12-15T10:27:57.802186+00:00",
       "hour_utc": "2026-12-15T10:00:00+00:00",
       "market_state": "range",
       "universe_count": 195,
@@ -834,7 +834,7 @@
           "direction": "bullish",
           "phase": "leader_wave2_early",
           "score": 71.9,
-          "price": 125.11,
+          "price": 125.04,
           "daily_trend": {
             "status": "ok",
             "direction": "bullish",
@@ -869,43 +869,43 @@
             "correlation_1h_returns_48bars": 0.07286553367696658,
             "classification": "outperforming"
           },
-          "quote_volume_24h": 14205281.7437,
+          "quote_volume_24h": 14174632.3695,
           "technical": {
             "5m": {
               "status": "ok",
               "direction": "نزولی",
               "closed_candles": 863,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "15m": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "30m": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "1h": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "4h": {
               "status": "ok",
               "direction": "صعودی",
               "closed_candles": 190,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "1d": {
               "status": "insufficient_data",
               "direction": "نامشخص",
               "closed_candles": 32,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             }
           }
         },
@@ -915,7 +915,7 @@
           "direction": "bearish",
           "phase": "early_trend",
           "score": 65.91,
-          "price": 82.52,
+          "price": 82.272,
           "daily_trend": {
             "status": "ok",
             "direction": "bearish",
@@ -950,43 +950,43 @@
             "correlation_1h_returns_48bars": 0.053007363578822436,
             "classification": "outperforming"
           },
-          "quote_volume_24h": 490179.3307,
+          "quote_volume_24h": 496461.2595,
           "technical": {
             "5m": {
               "status": "ok",
-              "direction": "ترکیبی",
+              "direction": "نزولی",
               "closed_candles": 863,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "15m": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "30m": {
               "status": "ok",
               "direction": "نزولی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "1h": {
               "status": "ok",
               "direction": "نزولی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "4h": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 359,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "1d": {
               "status": "ok",
               "direction": "نزولی",
               "closed_candles": 117,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             }
           }
         },
@@ -995,8 +995,8 @@
           "symbol": "PF_AAPLXUSD",
           "direction": "bearish",
           "phase": "early_trend",
-          "score": 65.52,
-          "price": 331.94,
+          "score": 65.51,
+          "price": 331.95,
           "daily_trend": {
             "status": "ok",
             "direction": "bearish",
@@ -1031,43 +1031,43 @@
             "correlation_1h_returns_48bars": -0.06703939971290776,
             "classification": "outperforming"
           },
-          "quote_volume_24h": 694702.8326,
+          "quote_volume_24h": 685211.9699,
           "technical": {
             "5m": {
               "status": "ok",
               "direction": "نزولی",
               "closed_candles": 863,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "15m": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "30m": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "1h": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "4h": {
               "status": "ok",
               "direction": "نزولی",
               "closed_candles": 359,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "1d": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 119,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             }
           }
         },
@@ -1077,7 +1077,7 @@
           "direction": "bullish",
           "phase": "leader_wave2_early",
           "score": 63.85,
-          "price": 0.02762,
+          "price": 0.02749,
           "daily_trend": {
             "status": "ok",
             "direction": "neutral",
@@ -1112,43 +1112,43 @@
             "correlation_1h_returns_48bars": -0.10401007319225897,
             "classification": "outperforming"
           },
-          "quote_volume_24h": 16116.70046,
+          "quote_volume_24h": 16341.45567,
           "technical": {
             "5m": {
               "status": "ok",
               "direction": "صعودی",
               "closed_candles": 863,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "15m": {
               "status": "ok",
               "direction": "صعودی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "30m": {
               "status": "ok",
               "direction": "صعودی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "1h": {
               "status": "ok",
               "direction": "صعودی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "4h": {
               "status": "ok",
               "direction": "صعودی",
               "closed_candles": 359,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "1d": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 119,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             }
           }
         },
@@ -1158,7 +1158,7 @@
           "direction": "bearish",
           "phase": "early_trend",
           "score": 57.88,
-          "price": 3.315,
+          "price": 3.312,
           "daily_trend": {
             "status": "ok",
             "direction": "bearish",
@@ -1193,43 +1193,43 @@
             "correlation_1h_returns_48bars": 0.008405981219747682,
             "classification": "outperforming"
           },
-          "quote_volume_24h": 333666.5925,
+          "quote_volume_24h": 331638.5332,
           "technical": {
             "5m": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 863,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "15m": {
               "status": "ok",
               "direction": "نزولی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "30m": {
               "status": "ok",
               "direction": "نزولی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "1h": {
               "status": "ok",
               "direction": "نزولی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "4h": {
               "status": "ok",
               "direction": "نزولی",
               "closed_candles": 359,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "1d": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 119,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             }
           }
         },
@@ -1238,7 +1238,7 @@
           "symbol": "PF_ZIGUSD",
           "direction": "bearish",
           "phase": "leader_wave2_early",
-          "score": 53.79,
+          "score": 53.77,
           "price": 0.02516,
           "daily_trend": {
             "status": "ok",
@@ -1274,43 +1274,43 @@
             "correlation_1h_returns_48bars": -0.045281572121773896,
             "classification": "underperforming"
           },
-          "quote_volume_24h": 14625.958,
+          "quote_volume_24h": 14205.958,
           "technical": {
             "5m": {
               "status": "ok",
               "direction": "صعودی",
               "closed_candles": 863,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "15m": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "30m": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "1h": {
               "status": "ok",
               "direction": "نزولی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "4h": {
               "status": "ok",
               "direction": "نزولی",
               "closed_candles": 359,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "1d": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 119,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             }
           }
         },
@@ -1355,43 +1355,43 @@
             "correlation_1h_returns_48bars": 0.4014215772932861,
             "classification": "underperforming"
           },
-          "quote_volume_24h": 85252.47301,
+          "quote_volume_24h": 85202.38801,
           "technical": {
             "5m": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 863,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "15m": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "30m": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "1h": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "4h": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 359,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "1d": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 119,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             }
           }
         },
@@ -1401,7 +1401,7 @@
           "direction": "bearish",
           "phase": "early_trend",
           "score": 43.61,
-          "price": 0.4084,
+          "price": 0.4082,
           "daily_trend": {
             "status": "ok",
             "direction": "bearish",
@@ -1436,43 +1436,43 @@
             "correlation_1h_returns_48bars": 0.5984360869186776,
             "classification": "underperforming"
           },
-          "quote_volume_24h": 74756.6139,
+          "quote_volume_24h": 76555.3208,
           "technical": {
             "5m": {
               "status": "ok",
-              "direction": "صعودی",
+              "direction": "ترکیبی",
               "closed_candles": 863,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "15m": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "30m": {
               "status": "ok",
               "direction": "ترکیبی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "1h": {
               "status": "ok",
               "direction": "نزولی",
               "closed_candles": 479,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "4h": {
               "status": "ok",
               "direction": "نزولی",
               "closed_candles": 359,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             },
             "1d": {
               "status": "ok",
               "direction": "نزولی",
               "closed_candles": 119,
-              "updated_at": 1797329887975
+              "updated_at": 1797330488123
             }
           }
         }
