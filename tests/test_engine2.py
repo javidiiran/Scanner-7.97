@@ -145,13 +145,38 @@ class EngineTwoTests(unittest.TestCase):
         self.assertFalse(result["eligible"])
         self.assertIn("daily_trend_is_late_or_overextended", result["rejection_reasons"])
 
-    def test_allows_early_and_healthy_midtrend(self):
-        early=_asset_score(candidate(score=45),1_000_000)
-        mid=_asset_score(candidate(score=75),1_000_000)
+    def test_only_beginning_of_trend_is_eligible(self):
+        early = _asset_score(candidate(score=45), 1_000_000)
+        mature = _asset_score(candidate(score=75), 1_000_000)
+        weak = _asset_score(candidate(score=15), 1_000_000)
         self.assertTrue(early["eligible"])
-        self.assertEqual(early["phase"],"early_trend")
-        self.assertTrue(mid["eligible"])
-        self.assertEqual(mid["phase"],"healthy_mid_trend")
+        self.assertEqual(early["phase"], "early_trend")
+        self.assertFalse(mature["eligible"])
+        self.assertIn("trend_is_already_established_not_at_beginning", mature["rejection_reasons"])
+        self.assertFalse(weak["eligible"])
+        self.assertIn("1h_trend_has_not_reached_directional_start_threshold", weak["rejection_reasons"])
+
+    def test_range_allows_both_directions_but_only_early_phase(self):
+        assets = {
+            "PF_BULLUSD": candidate("PF_BULLUSD", "bullish", score=45),
+            "PF_BEARUSD": candidate("PF_BEARUSD", "bearish", score=-45),
+            "PF_MATUREUSD": candidate("PF_MATUREUSD", "bullish", score=80),
+        }
+        context = {"schema_version":"test","generated_at":"now","assets":assets,
+                   "market":{"market_state":"range"}}
+        result = TrendIntelligenceEngine().run(context)
+        selected = {x["symbol"] for x in result["selected_top_10"]}
+        self.assertEqual(selected, {"PF_BULLUSD", "PF_BEARUSD"})
+        self.assertNotIn("PF_MATUREUSD", selected)
+
+    def test_legacy_market_state_never_activates_directional_gate(self):
+        context = {"schema_version":"test","generated_at":"now",
+                   "assets":{"PF_BULLUSD":candidate("PF_BULLUSD","bullish"),
+                             "PF_BEARUSD":candidate("PF_BEARUSD","bearish")},
+                   "market":{"market_state":"broad_risk_off"}}
+        result = TrendIntelligenceEngine().run(context)
+        self.assertEqual(result["market_direction_gate"]["market_state"], "range")
+        self.assertFalse(result["market_direction_gate"]["active"])
 
 
 if __name__ == "__main__":
