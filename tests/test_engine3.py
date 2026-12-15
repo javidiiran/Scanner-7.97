@@ -112,6 +112,10 @@ class EngineThreeTests(unittest.TestCase):
         self.assertLessEqual(len(target_values), 4)
         self.assertTrue(all(x > result["entry"] for x in target_values))
         self.assertEqual(target_values, sorted(target_values))
+        self.assertEqual(set(result["target_distances_pct"]), set(result["targets"]))
+        self.assertTrue(all(value > 0 for value in result["target_distances_pct"].values()))
+        self.assertAlmostEqual(result["stop_structure_level_1h"] - result["stop_loss"],
+                               result["stop_atr_buffer_1h"])
 
     def test_confirmed_smc_order_block_retest_is_an_entry_trigger(self):
         h1 = [candle(self.now - (100-i)*3600000, 100+i*0.08) for i in range(90)]
@@ -175,6 +179,25 @@ class EngineThreeTests(unittest.TestCase):
         self.assertLessEqual(len(target_values), 4)
         self.assertTrue(all(x < result["entry"] for x in target_values))
         self.assertEqual(target_values, sorted(target_values, reverse=True))
+
+    def test_long_stop_uses_latest_intact_hourly_swing_not_a_broken_pivot(self):
+        lows = [98, 97, 96, 90, 96, 88, 92, 86, 94, 96, 93, 97, 98, 99, 100, 101]
+        h1 = []
+        for i, low in enumerate(lows):
+            close = low + 0.5
+            if i in (5, 7):
+                close = low + 0.2
+            h1.append({
+                "time": self.now - (len(lows)-i)*3600000,
+                "open": close - 0.1, "high": close + 1.0,
+                "low": low, "close": close, "volume": 1000,
+            })
+        stop, _ = _hourly_swing_levels(h1, "long", 105.0, 1.0)
+        # The 90 and 88 swing lows were subsequently closed through.
+        # The later 93 swing is intact, so the 0.25 ATR buffer belongs below 93.
+        self.assertIsNotNone(stop)
+        self.assertGreater(stop, 90.0)
+        self.assertAlmostEqual(stop, 92.75)
 
     def test_targets_use_intact_hourly_resistance_zone_edges_and_ignore_broken_zones(self):
         values = [100, 110, 105, 100, 108, 104, 99, 106, 102, 98,
