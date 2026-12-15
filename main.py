@@ -365,7 +365,7 @@ def build_market_state_change_report(
 
 def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None, market_context: dict[str, Any] | None = None, previous_scan_at: str | None = None) -> str:
     """Create a concise Persian Telegram report with evidence for every selected asset."""
-    selected = ranked.get("selected_top_20") or ranked.get("selected_top_10") or []
+    selected = ranked.get("selected_top_20") or ranked.get("selected_top_20") or ranked.get("selected_top_10") or []
     market = (market_context or {}).get("market") or {}
     btc = (market_context or {}).get("btc") or {}
     btc_tf = btc.get("timeframes") or {}
@@ -714,7 +714,7 @@ def main():
     with open(entry_path, "w", encoding="utf-8") as f:
         json.dump(entry_result, f, ensure_ascii=False, indent=2)
     chart_dir = os.path.join(args.output_dir, "charts")
-    chart_symbols = [x.get("symbol") for x in ranked.get("selected_top_10", []) if x.get("symbol")]
+    chart_symbols = [x.get("symbol") for x in ranked.get("selected_top_20") or ranked.get("selected_top_10", []) if x.get("symbol")]
     context_chart_symbols = ["PF_XBTUSD", "PF_XAUTUSD"]
     chart_manifest = build_market_charts(list(dict.fromkeys(context_chart_symbols + chart_symbols)), chart_dir)
     leader_symbols = [
