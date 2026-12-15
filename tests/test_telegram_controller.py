@@ -126,7 +126,7 @@ class TelegramControllerTests(unittest.TestCase):
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.send_entry_points_report")
-    def test_entry_points_button_recalculates_latest_manual_plans(self, latest, tg):
+    def test_entry_points_button_reads_latest_engine3_snapshot(self, latest, tg):
         update = {"callback_query": {"id": "q-entry", "data": "entry_points",
                   "message": {"chat": {"id": 123}}}}
         with patch("telegram_controller.CHAT_ID", "123"):
@@ -173,6 +173,8 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("همان خروجی ۲۰تایی موتور دوم", send.call_args.args[0])
         github_get.assert_called_once()
 
+    @patch("telegram_controller.telegram")
+    @patch("telegram_controller.send_signal_archive_report")
     def test_signal_archive_callback_sends_engine3_signal_history(self, manual, tg):
         update = {"callback_query": {"id": "q-manual", "data": "signal_archive",
                   "message": {"chat": {"id": 123}}}}
