@@ -509,10 +509,14 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
     market_context = document.get("market_context") or {}
     btc_context = market_context.get("btc") or {}
     xaut_context = (market_context.get("assets") or {}).get("PF_XAUTUSD") or {}
+    from main import format_market_asset_summary, format_btc_regime_report_lines
     lines = [
         "🧠 NEXUS FUTURES | موتور دوم — فهرست نامزدهای هم‌جهت با BTC",
-        *_format_market_snapshot("BTC", btc_context)[:4],
-        *_format_market_snapshot("طلا / XAUT", xaut_context)[:4],
+        *format_btc_regime_report_lines(btc_context, include_smc=False),
+        "وضعیت بیت‌کوین:",
+        format_market_asset_summary(BTC_SYMBOL, btc_context),
+        "روند طلا / XAUT:",
+        format_market_asset_summary("PF_XAUTUSD", xaut_context),
         f"وضعیت مجوز BTC: {'فعال' if gate.get('active') else 'غیرفعال'}",
         f"جهت مجاز BTC بر پایه روند روزانه: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
         f"نامزدهای هم‌جهت فعال در پایش موتور سوم: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}",
