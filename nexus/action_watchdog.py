@@ -77,6 +77,25 @@ def _active_market_jobs(base: str, token: str,
             active.append((run, market_job))
     return active
 
+def _queued_market_runs(base: str, token: str,
+                        queued_runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Ignore queued push/test runs whose market-snapshot job is skipped."""
+    selected: list[dict[str, Any]] = []
+    for run in queued_runs:
+        if run.get("event") != "workflow_dispatch":
+            continue
+        response = request(
+            "GET", f"{base}/actions/runs/{run['id']}/jobs", token,
+            params={"per_page": 100},
+        )
+        jobs = response.json().get("jobs", [])
+        market_job = next((job for job in jobs if job.get("name") == "market-snapshot"), None)
+        # GitHub can briefly expose a dispatched run before its job list is populated.
+        if market_job is None or market_job.get("status") == "queued":
+            selected.append(run)
+    return selected
+
+
 def _cancel_and_delete_stale_queued(base: str, token: str,
                                     queued: list[dict[str, Any]]) -> int:
     keep = newest_run(queued)
@@ -170,9 +189,9 @@ def main() -> int:
         except Exception as exc:
             print(f"TELEGRAM BUTTON HEALTH WARNING: {type(exc).__name__}: {exc}", flush=True)
             # Telegram failure must not stop the independent engine watchdog.
-    queued = _list_runs(base, "queued", token)
-    pending = _list_runs(base, "pending", token)
-    queued.extend(pending)
+    queued_workflows = _list_runs(base, "queued", token)
+    queued_workflows.extend(_list_runs(base, "pending", token))
+    queued = _queued_market_runs(base, token, queued_workflows)
     in_progress = _list_runs(base, "in_progress", token)
     stale_count = _cancel_and_delete_stale_queued(base, token, queued)
 
