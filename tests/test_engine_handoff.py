@@ -236,7 +236,7 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(document["active_candidates"], [])
         self.assertNotIn("PF_TESTUSD|bullish", document["resolved_blocks"])
 
-    def test_reselection_renews_thirty_minute_window_without_changing_candidate_id(self):
+    def test_reselection_migrates_legacy_deadline_to_fixed_five_hour_window(self):
         now = datetime.now(timezone.utc)
         first_seen = now - timedelta(minutes=25)
         old = candidate()
@@ -264,10 +264,10 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(kept["candidate_id"], old["candidate_id"])
         self.assertEqual(kept["first_seen_at"], first_seen.isoformat())
         self.assertGreater(kept["expires_at"], old["expires_at"])
-        self.assertAlmostEqual(kept["expires_at"], datetime.now(timezone.utc).timestamp() + 30 * 60, delta=3)
+        self.assertAlmostEqual(kept["expires_at"], first_seen.timestamp() + 5 * 60 * 60, delta=3)
         self.assertIn("last_selected_at", kept)
 
-    def test_candidate_remains_active_after_old_deadline_when_still_in_engine2_selection(self):
+    def test_candidate_remains_active_until_five_hour_deadline_when_still_selected(self):
         now = datetime.now(timezone.utc)
         old = candidate()
         old["selected_at"] = (now - timedelta(minutes=31)).isoformat()
