@@ -113,23 +113,24 @@ def ensure_engine_workflow(
     # Engines 1 and 2 run one scheduled cycle every 30 minutes.
     # Do not let the guardian turn them into five-minute polling jobs.
     if workflow in {"nexus-engine1.yml", "nexus-engine2.yml"}:
-        completed = [
-            run for run in runs
-            if run.get("head_branch") == "main"
-            and same_version(run)
-            and run.get("status") == "completed"
-            and run.get("completed_at")
-        ]
-        if completed:
-            latest = max(completed, key=lambda x: x.get("completed_at") or "")
-            from datetime import datetime, timezone
-            stamp = datetime.fromisoformat(latest["completed_at"].replace("Z", "+00:00"))
-            age = (datetime.now(timezone.utc) - stamp).total_seconds()
-            if age < 35 * 60:
-                return (
-                    f"{workflow}: last half-hour cycle completed "
-                    f"{int(age)}s ago; waiting for its next scheduled cycle"
-                )
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc)
+        recent_completed = []
+        for run in runs:
+            completed_at = run.get("completed_at")
+            if run.get("head_branch") != "main" or run.get("status") != "completed" or not completed_at:
+                continue
+            stamp = datetime.fromisoformat(completed_at.replace("Z", "+00:00"))
+            age = (now - stamp).total_seconds()
+            if 0 <= age < 35 * 60:
+                recent_completed.append((run, age))
+        recent_completed = [(run, age) for run, age in recent_completed if same_version(run)]
+        if recent_completed:
+            latest, age = min(recent_completed, key=lambda item: item[1])
+            return (
+                f"{workflow}: last half-hour cycle completed "
+                f"{int(age)}s ago; waiting for its next scheduled cycle"
+            )
 
     dispatch = requests.post(
         f"{API}/repos/{repository}/actions/workflows/{workflow}/dispatches",
