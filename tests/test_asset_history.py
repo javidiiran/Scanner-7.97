@@ -1,9 +1,10 @@
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 from nexus.asset_history import (
     merge_hourly_history, selected_list_age_minutes, build_asset_snapshot,
 )
+from main import build_technical_completion_report
 
 
 class AssetHistoryTests(unittest.TestCase):
@@ -21,6 +22,18 @@ class AssetHistoryTests(unittest.TestCase):
         self.assertEqual(selected_list_age_minutes("2026-12-15T09:20:00+00:00", now), 40.0)
         self.assertEqual(selected_list_age_minutes("2026-12-15T09:45:00+00:00", now), 15.0)
         self.assertIsNone(selected_list_age_minutes("not-a-date", now))
+
+    def test_completion_report_warns_when_selected_list_is_older_than_30_minutes(self):
+        formed = (datetime.now(timezone.utc) - timedelta(minutes=45)).isoformat()
+        report = build_technical_completion_report({}, ["PF_TEST"], formed)
+        self.assertIn("هشدار تازگی فهرست", report)
+        self.assertIn("بیش از حد ۳۰ دقیقه", report)
+
+    def test_completion_report_marks_recent_selected_list_fresh(self):
+        formed = (datetime.now(timezone.utc) - timedelta(minutes=12)).isoformat()
+        report = build_technical_completion_report({}, ["PF_TEST"], formed)
+        self.assertIn("تازگی فهرست منتخب", report)
+        self.assertNotIn("هشدار تازگی فهرست", report)
 
     def test_snapshot_contains_selected_assets_and_technical_context(self):
         ranked = {"generated_at": "2026-12-15T09:00:00+00:00", "universe_count": 100,
