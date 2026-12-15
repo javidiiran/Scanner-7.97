@@ -145,44 +145,56 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
 class TrendIntelligenceEngine:
     def run(self, engine1_context: dict[str, Any]) -> dict[str, Any]:
         assets = engine1_context.get("assets") or {}
+        market = engine1_context.get("market") or {}
+        market_state = market.get("market_state", market.get("regime", "range"))
+        dominant_direction = ("bullish" if market_state in ("strong_bullish", "broad_risk_on") else
+                               "bearish" if market_state in ("strong_bearish", "broad_risk_off") else None)
+
+        def preliminary_direction(asset: dict[str, Any]) -> str:
+            daily = asset.get("daily_trend") or {}
+            tfs = asset.get("timeframes") or {}
+            h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
+            daily_direction = daily.get("direction")
+            if daily_direction in ("bullish", "bearish"):
+                return daily_direction
+            emerging = (h1.get("direction") in ("bullish", "bearish")
+                        and h4.get("direction") == h1.get("direction")
+                        and (daily.get("efficiency_ratio_7d") or 0.0) >= 0.30)
+            return h1.get("direction") if emerging else "unknown"
+
+        # In a strong one-sided market, opposite-direction assets are excluded
+        # before scoring; they are not ranked or passed through _asset_score.
+        scoring_assets = {
+            sym: asset for sym, asset in assets.items()
+            if dominant_direction is None or preliminary_direction(asset) in (dominant_direction, "unknown")
+        }
+        skipped = [{
+            "symbol": sym, "direction": preliminary_direction(asset),
+            "phase": "skipped_by_market_direction_gate", "score": None, "eligible": False,
+            "evaluation_status": "not_scored",
+            "rejection_reasons": ["opposes_strong_btc_led_market_direction"],
+            "evidence": [], "daily": {}, "hourly": {},
+            "quote_volume_24h": (asset.get("derivatives") or {}).get("quote_volume_24h"),
+            "daily_leader": False, "wave2_review": False,
+        } for sym, asset in assets.items()
+          if dominant_direction is not None
+          and preliminary_direction(asset) in ("bullish", "bearish")
+          and preliminary_direction(asset) != dominant_direction]
         volumes = [(a.get("derivatives") or {}).get("quote_volume_24h")
-                   for a in assets.values()]
+                   for a in scoring_assets.values()]
         max_volume = max((v for v in volumes if isinstance(v, (int, float)) and v > 0), default=0.0)
         movers = [(sym, (asset.get("daily_trend") or {}).get("return_24h_pct"))
-                  for sym, asset in assets.items()]
+                  for sym, asset in scoring_assets.items()]
         valid_movers = [(sym, float(ret)) for sym, ret in movers if isinstance(ret, (int, float))]
         top_gainers = sorted((x for x in valid_movers if x[1] > 0), key=lambda x: x[1], reverse=True)[:10]
         top_losers = sorted((x for x in valid_movers if x[1] < 0), key=lambda x: x[1])[:10]
         daily_leader_symbols = {sym for sym, _ in top_gainers + top_losers}
-        # Apply a market-wide directional gate only when BTC itself confirms
-        # a strong trend in the same direction as broad market breadth.
-        market = engine1_context.get("market") or {}
-        btc = engine1_context.get("btc") or {}
-        btc_tfs = btc.get("timeframes") or {}
-        btc_1h = btc_tfs.get("1h") or {}
-        btc_4h = btc_tfs.get("4h") or {}
-        btc_dmi = btc_1h.get("dmi_adx14") or {}
-        broad_direction = ("bullish" if market.get("regime") == "broad_risk_on" else
-                           "bearish" if market.get("regime") == "broad_risk_off" else None)
-        btc_direction = btc_1h.get("direction")
-        btc_strength = abs(btc_1h.get("trend_score") or 0)
-        btc_adx = btc_dmi.get("adx") or 0
-        directional_gate_active = bool(
-            broad_direction in ("bullish", "bearish")
-            and btc_1h.get("status") == "ok"
-            and btc_4h.get("status") == "ok"
-            and btc_direction == broad_direction
-            and btc_4h.get("direction") == broad_direction
-            and btc_strength >= 65
-            and btc_adx >= 25
-        )
+        directional_gate_active = dominant_direction in ("bullish", "bearish")
         evaluations = [_asset_score(asset, max_volume, sym in daily_leader_symbols)
-                       for sym, asset in assets.items()]
-        if directional_gate_active:
-            for item in evaluations:
-                if item.get("direction") in ("bullish", "bearish") and item["direction"] != broad_direction:
-                    item["eligible"] = False
-                    item["rejection_reasons"].append("opposes_strong_btc_led_market_direction")
+                       for sym, asset in scoring_assets.items()]
+        for item in evaluations:
+            item["evaluation_status"] = "scored"
+        evaluations.extend(skipped)
         eligible = [x for x in evaluations if x["eligible"]]
         eligible.sort(key=lambda x: (x["score"], x["quote_volume_24h"] or 0), reverse=True)
         selected = eligible[:MAX_CANDIDATES]
@@ -194,12 +206,10 @@ class TrendIntelligenceEngine:
             "source_schema": engine1_context.get("schema_version"),
             "market_direction_gate": {
                 "active": directional_gate_active,
-                "dominant_direction": broad_direction if directional_gate_active else None,
-                "btc_1h_direction": btc_direction,
-                "btc_1h_trend_strength": btc_strength,
-                "btc_1h_adx14": btc_adx,
-                "btc_4h_direction": btc_4h.get("direction"),
-                "policy": "When market breadth is at least 60% in one direction and BTC confirms the same direction on 1h and 4h with 1h trend score >=65 and ADX >=25, reject candidates in the opposite direction. Otherwise retain both directions subject to existing filters."
+                "market_state": market_state,
+                "dominant_direction": dominant_direction,
+                "excluded_before_scoring_count": len(skipped),
+                "policy": "strong_bullish: bullish breadth >=60% plus BTC 1h/4h bullish, 1h score >=65 and ADX >=25; strong_bearish: mirrored bearish criteria. In either strong state, opposite-direction assets are not scored. range: both directions proceed through existing filters."
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
@@ -214,9 +224,9 @@ class TrendIntelligenceEngine:
                     "range_or_choppy_daily_market", "late_or_overextended_daily_trend",
                     "weak_daily_persistence", "insufficient_data",
                 ],
-                "note": "All universe assets are evaluated; liquidity influences ranking but does not replace trend quality.",
+                "note": "Only directionally eligible assets are scored in strong one-sided markets; in range, both directions are scored. Liquidity influences ranking but does not replace trend quality.",
             },
-            "universe_count": len(evaluations),
+            "universe_count": len(assets),
             "eligible_count": len(eligible),
             "selected_count": len(selected),
             "selected_top_10": selected,
