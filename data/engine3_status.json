@@ -1,1 +1,1 @@
-{"schema_version":"nexus.engine3.status.v1","checked_at":"2026-12-15T19:36:51.991782+00:00","candidate_count":0,"signal_count":0,"pending_delivery_count":0,"plans":[],"reason":"all_candidates_expired_or_resolved"}
+{"schema_version":"nexus.engine3.status.v1","checked_at":"2026-12-15T19:37:17.301749+00:00","candidate_count":0,"signal_count":0,"pending_delivery_count":0,"plans":[],"reason":"no_active_engine2_candidates"}
