@@ -1,6 +1,10 @@
 name: NEXUS Independent Engines Guardian
 
 on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "data/**"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
