@@ -12,6 +12,9 @@ from nexus.latest_results import save_latest_results
 from nexus.asset_history import build_asset_snapshot, load_merge_and_persist as persist_asset_snapshot, selected_list_age_minutes
 from nexus.cycle_state import load_cycle_state, save_cycle_state, previous_active_assets
 
+HIGH_SCORE_ALERT_THRESHOLD = 80.0
+
+
 PHASE_FA = {
     "leader_wave2_early": "شروع موج دوم پس از بازیابی از فرسودگی",
     "emerging_trend": "شروع روند تازه",
