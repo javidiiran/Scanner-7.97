@@ -1,4 +1,4 @@
-"""NEXUS FUTURES Engine 2: select early asset trends aligned with BTC 1H, confirmed by 4H."""
+"""NEXUS FUTURES Engine 2: rank early and exceptionally healthy middle-stage trends aligned with BTC daily."""
 from __future__ import annotations
 from math import log1p
 import time
@@ -73,20 +73,35 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     aligned_4h = h4dir == direction
     h1_score = h1.get("trend_score") or 0
     directional_h1 = h1_score if direction == "bullish" else -h1_score
-    # Asset-level eligibility remains early-only; BTC's middle-phase allowance
-    # is implemented separately in TrendIntelligenceEngine._btc_gate.
     beginning_of_trend = aligned_1h and aligned_4h and 25 <= directional_h1 < 65
+    # A mature candidate is admitted only when the daily lifecycle itself says
+    # persistent and objective quality/extension checks still support continuation.
+    healthy_mid_trend = (
+        aligned_1h and aligned_4h and 65 <= directional_h1 < 85
+        and daily.get("trend_stage") == "persistent"
+        and adx >= 23 and er14 >= 0.30 and er7 >= 0.35
+        and consistency >= 0.65
+        and (extension is None or extension <= 2.0)
+    )
     if beginning_of_trend:
         timing = 20.0 if not emerging else 17.0
         phase = "emerging_trend" if emerging else "early_trend"
         reasons.append("fresh_1h_trend_at_beginning_with_4h_confirmation")
+    elif healthy_mid_trend:
+        timing = 16.0
+        phase = "healthy_mid_trend"
+        reasons.append("exceptionally_healthy_persistent_mid_trend_with_1h_4h_alignment")
     else:
         timing = 0.0
         phase = "not_qualified"
         if not aligned_1h or not aligned_4h:
             rejects.append("1h_and_4h_must_confirm_same_direction")
+        elif directional_h1 >= 85:
+            rejects.append("trend_is_too_extended_for_safe_continuation_entry")
+        elif directional_h1 >= 65 and daily.get("trend_stage") != "persistent":
+            rejects.append("mid_trend_requires_persistent_daily_lifecycle")
         elif directional_h1 >= 65:
-            rejects.append("trend_is_already_established_not_at_beginning")
+            rejects.append("mid_trend_quality_or_extension_checks_failed")
         else:
             rejects.append("1h_trend_has_not_reached_directional_start_threshold")
     if daily_leader:
@@ -94,8 +109,8 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             phase = "leader_wave2_early"
             timing = max(timing, 22.0)
             reasons.append("daily_leader_recovered_and_a_fresh_early_wave_has_started")
-        else:
-            rejects.append("daily_leader_next_wave_not_at_early_stage")
+        elif not healthy_mid_trend:
+            rejects.append("daily_leader_next_wave_not_at_early_or_healthy_mid_stage")
 
     smoothness = 12 * _clamp((0.60 * er7 + 0.40 * consistency) / 0.75)
     atr_pct = daily.get("atr_pct")
@@ -292,7 +307,7 @@ class TrendIntelligenceEngine:
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
                 "ranking_priority": [
-                    "early_1h_asset_trend_aligned_with_btc",
+                    "early_1h_asset_trend_aligned_with_btc_or_exceptionally_healthy_persistent_mid_trend",
                     "4h_directional_confirmation",
                     "daily_ADX_ER_quality_and_persistence",
                     "multi_day_smoothness",
@@ -301,10 +316,10 @@ class TrendIntelligenceEngine:
                 ],
                 "excluded_conditions": [
                     "btc_gate_closed", "asset_direction_opposes_btc",
-                    "asset_not_at_beginning_of_1h_trend", "late_or_overextended",
+                    "asset_not_at_beginning_or_healthy_persistent_mid_trend", "late_or_overextended",
                     "range_or_choppy", "insufficient_data",
                 ],
-                "note": "The top-ten list is a watchlist/handoff only. It is not a trade signal. Fewer than ten are returned when fewer qualify.",
+                "note": "The top-ten list includes fresh early trends and objectively healthy persistent middle trends. It is a watchlist/handoff only, not a trade signal. Fewer than ten are returned when fewer qualify.",
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
