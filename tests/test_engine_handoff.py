@@ -66,6 +66,26 @@ class EngineHandoffTests(unittest.TestCase):
         })
         self.assertFalse(document["btc_gate"]["active"])
 
+    def test_fresh_engine2_output_renews_retained_candidate_even_when_btc_gate_is_closed(self):
+        now = datetime.now(timezone.utc)
+        old = candidate()
+        first_seen = now - timedelta(minutes=20)
+        old_deadline = now.timestamp() + 90
+        state = {"resolved_candidates": {}, "candidate_windows": {
+            "candidate-1": {
+                "first_seen_at": first_seen.isoformat(),
+                "expires_at": old_deadline,
+            }
+        }}
+        document = self._run_engine2(
+            {"active_candidates": [old], "resolved_blocks": {}}, state,
+            {"btc_gate": closed_gate(), "selected_top_10": [], "universe_count": 1},
+        )
+        self.assertGreater(
+            document["active_candidates"][0]["expires_at"],
+            old_deadline + 29 * 60,
+        )
+
     def test_btc_direction_change_removes_all_old_direction_candidates(self):
         old = candidate("candidate-old-bear")
         old.update({"symbol": "PF_OLDUSD", "direction": "bearish"})
