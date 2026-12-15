@@ -133,7 +133,7 @@ class EngineTwoTests(unittest.TestCase):
         a["timeframes"]["1h"]["trend_score"] = 0
         result = _asset_score(a, 1_000_000, daily_leader=True)
         self.assertFalse(result["eligible"])
-        self.assertIn("daily_leader_has_not_started_its_next_directional_wave",
+        self.assertIn("daily_leader_next_wave_not_at_early_stage",
                       result["rejection_reasons"])
 
     def test_daily_leader_cannot_qualify_while_exhausted(self):
