@@ -75,37 +75,19 @@ def send_telegram(text: str) -> bool:
 
 def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
     btc = context.get("btc") or {}
-    regime = btc.get("regime_analysis") or {}
-    frames = regime.get("timeframes") or {}
     daily = btc.get("daily_trend") or {}
     smc = btc.get("smc_15m_latest_box") or {}
     gate = TrendIntelligenceEngine._btc_gate(context)
-    direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(daily.get("direction"), "نامشخص")
+    direction_fa = {"bullish": "صعودی", "bearish": "نزولی",
+                    "neutral": "خنثی"}.get(daily.get("direction"), "نامشخص")
     reason_labels = {
-        "btc_regime_data_unavailable": "داده معتبر روند بیت‌کوین در دسترس نیست",
-        "btc_has_no_directional_regime": "جهت مشخص صعودی یا نزولی ندارد",
-        "btc_is_late_or_range": "بیت‌کوین در رنج یا انتهای روند است",
-        "btc_regime_stage_unavailable": "مرحله روند بیت‌کوین نامشخص است",
         "btc_daily_data_unavailable": "داده معتبر روند روزانه بیت‌کوین در دسترس نیست",
         "btc_daily_has_no_directional_trend": "روند روزانه بیت‌کوین جهت صعودی یا نزولی مشخصی ندارد",
         "btc_daily_is_neutral_or_range": "روند روزانه بیت‌کوین خنثی یا رنج است",
         "btc_daily_trend_is_late": "بیت‌کوین در انتهای روند روزانه است",
         "btc_daily_trend_stage_unavailable": "مرحله روند روزانه بیت‌کوین نامشخص است",
     }
-    rejection_reasons = gate.get("rejection_reasons") or []
-    evidence_fields = (
-        "trend_score", "adx14", "plus_di14", "minus_di14",
-        "ema20", "ema50", "ema200", "ema20_slope_atr_6bars",
-        "rsi14", "macd_histogram", "supertrend_direction",
-        "structure_direction", "structure_breakout", "bars_since_breakout",
-        "extension_from_ema20_atr", "efficiency_ratio_14", "obv_slope_20",
-        "exhaustion_confirmed",
-    )
-    h1_evidence = {key: h1.get(key) for key in evidence_fields}
-    h4_evidence = {key: h4.get(key) for key in evidence_fields}
     return {
-        "h1_evidence": h1_evidence,
-        "h4_evidence": h4_evidence,
         "direction": daily.get("direction", "unknown"),
         "direction_fa": direction_fa,
         "stage": gate.get("stage", "unknown"),
@@ -113,12 +95,14 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
         "daily_stage": daily.get("trend_stage", "unknown"),
         "timeframe": "1d",
         "scan_allowed": bool(gate.get("active")),
-        "scan_reasons_fa": [reason_labels.get(reason, reason) for reason in rejection_reasons],
+        "scan_reasons_fa": [
+            reason_labels.get(reason, reason)
+            for reason in gate.get("rejection_reasons") or []
+        ],
         "smc_15m_color": smc.get("color_fa", "نامشخص"),
         "smc_15m_status": smc.get("status", "unavailable"),
         "as_of": context.get("generated_at"),
     }
-
 
 
 def _btc_three_state(context: dict[str, Any]) -> str:
