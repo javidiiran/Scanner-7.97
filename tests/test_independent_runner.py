@@ -211,6 +211,30 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(saved_status[0]["paused_candidate_count"], 1)
         self.assertEqual(saved_status[0]["plans"], [])
 
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    def test_engine3_does_not_reprocess_candidates_already_resolved(self, send, save, planner_class):
+        candidate = {"candidate_id": "resolved-1", "symbol": "PF_TESTUSD", "direction": "bullish"}
+        with patch(
+            "nexus.independent_runner.load_json",
+            side_effect=[
+                ({"active_candidates": [candidate], "btc_gate": {"active": True, "direction": "bullish"}}, "engine2-sha"),
+                ({"events": []}, "archive-sha"),
+                ({"resolved_candidates": {"resolved-1": {
+                    "symbol": "PF_TESTUSD", "direction": "bullish",
+                    "reason": "engine3_invalidated", "resolved_at": datetime.now(timezone.utc).isoformat(),
+                }}, "candidate_windows": {"resolved-1": {"expires_at": datetime.now(timezone.utc).timestamp()+60}},
+                 }, "state-sha"),
+            ],
+        ):
+            run_engine3_cycle("token", "owner/repo")
+        planner_class.assert_not_called()
+        statuses = [call.args[1] for call in save.call_args_list
+                    if call.args[0] == "data/engine3_status.json"]
+        self.assertEqual(statuses[-1]["candidate_count"], 0)
+        self.assertEqual(statuses[-1]["reason"], "all_candidates_expired_or_resolved")
+
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     def test_pending_signal_is_delivered_even_when_engine2_has_no_candidates(self, send, save):
