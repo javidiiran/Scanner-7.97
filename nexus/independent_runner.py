@@ -397,6 +397,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     }
 
     blocked = previous.get("resolved_blocks") or {}
+    if not isinstance(blocked, dict):
+        blocked = {}
     current_gate = raw_result.get("btc_gate") or {}
     source_snapshot_at = parse_time(context.get("generated_at"))
     reconsiderable_reasons = {
@@ -405,6 +407,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     }
 
     def block_can_reconsider(block: dict[str, Any]) -> bool:
+        if not isinstance(block, dict):
+            return False
         resolved_block = resolved.get(str(block.get("candidate_id") or "")) or {}
         reason = block.get("reason") or resolved_block.get("reason")
         block_at = parse_time(
