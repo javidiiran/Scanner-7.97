@@ -884,7 +884,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     # or the BTC scan gate is closed.
     _deliver_pending_signal_events(events, token, repository)
     btc_gate = document.get("btc_gate") or {}
-    if candidates and not btc_gate.get("active"):
+    if not btc_gate.get("active"):
         paused_status = {
             "schema_version": "nexus.engine3.status.v1",
             "checked_at": utc_now().isoformat(),
@@ -896,6 +896,9 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             ),
             "plans": [],
             "btc_gate": btc_gate,
+            "market_context": document.get("market_context") or {},
+            "source_engine2_generated_at": document.get("generated_at"),
+            "source_engine1_generated_at": document.get("source_engine1_generated_at"),
             "reason": "btc_gate_closed_monitoring_paused",
         }
         save_json(ENGINE3_STATUS_PATH, paused_status, token, repository,
@@ -922,6 +925,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 1 for event in events if event.get("delivery_status") == "pending"
             ),
             "plans": [],
+            "btc_gate": btc_gate,
+            "market_context": document.get("market_context") or {},
+            "source_engine2_generated_at": document.get("generated_at"),
+            "source_engine1_generated_at": document.get("source_engine1_generated_at"),
             "reason": "no_active_engine2_candidates",
         }
         save_json(ENGINE3_STATUS_PATH, empty_status, token, repository,
@@ -982,7 +989,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     last_refill_request = parse_time(state.get("last_engine2_refill_request_at"))
     refill_allowed = (
         removed_from_handoff > 0
-        and len(candidates) < MAX_ACTIVE_CANDIDATES
+        and len(active_for_entry) < MAX_ACTIVE_CANDIDATES
         and (last_refill_request is None or (now - last_refill_request).total_seconds() >= 300)
     )
     if refill_allowed:
