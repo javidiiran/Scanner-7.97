@@ -526,15 +526,24 @@ def send_top20_candidates() -> None:
         score = item.get("score")
         score_text = f"{float(score):.1f}/100" if isinstance(score, (int, float)) else "ناموجود"
         hourly = item.get("hourly") or {}
+        daily = item.get("daily") or {}
         hour_change = hourly.get("return_1h_pct")
         day_change = item.get("daily_return_24h_pct")
         pct = lambda value: f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
+        stage_fa = {"early_trend": "ابتدای روند", "emerging_trend": "شروع زودهنگام",
+                    "leader_wave2_early": "موج دوم تازه", "healthy_mid_trend": "میانه روند سالم"}.get(item.get("phase"), item.get("phase", "نامشخص"))
+        adx = daily.get("adx14")
+        er7 = daily.get("efficiency_ratio_7d")
+        er14 = daily.get("efficiency_ratio_14d")
+        h1_direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(hourly.get("direction"), "نامشخص")
         lines.append(
             f"{direction_circle} {item.get('symbol', 'نامشخص')} | رتبه {index} | امتیاز {score_text} | "
             f"شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {format_technical_rating_all(item.get('technical_rating'), item.get('direction'))} | "
             f"Technical Rating ALL: {format_technical_rating_detail(item.get('technical_rating'))} | "
-            f"رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)}"
+            f"روند روزانه: {stage_fa} | ADX روزانه: {pct(adx) if adx is not None else 'ناموجود'} | ER7/ER14: {pct(er7) if er7 is not None else 'ناموجود'}/{pct(er14) if er14 is not None else 'ناموجود'} | "
+            f"جهت ۱ساعته: {h1_direction} | رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)}"
         )
+    lines.extend(["", f"جهت مجاز نهایی برای کل فهرست: {direction_fa} | مجوز روزانه BTC: {'فعال' if gate.get('active') else 'بسته'}"])
     send_report("\n".join(lines))
 
 
