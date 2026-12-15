@@ -12,6 +12,7 @@ from nexus.independent_runner import (
     _btc_three_state,
     _btc_regime_transition_changed,
     _deliver_pending_signal_events,
+    _engine2_watchlist_report,
     _signal_message,
     live_entry_confirmed,
     run_engine3_cycle,
@@ -111,6 +112,26 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(_btc_regime_transition_changed("range", "bullish"))
         self.assertTrue(_btc_regime_transition_changed(None, "bearish"))
         self.assertFalse(_btc_regime_transition_changed("bullish", "unknown"))
+
+    def test_engine2_watchlist_report_includes_full_btc_and_xaut_rows(self):
+        ratings = {tf: "BULLISH" for tf in ("5m", "15m", "30m", "1h", "4h", "1d")}
+        btc = {"symbol": "PF_XBTUSD", "data_status": "ok", "last_price": 90000,
+               "daily_trend": {"direction": "bullish", "trend_stage": "developing", "return_24h_pct": 2.0},
+               "timeframes": {"1h": {"trend_score": 70, "momentum_pct": {"1bar": 0.5}}},
+               "technical_rating": {"ratings": ratings}}
+        xaut = {"symbol": "PF_XAUTUSD", "data_status": "ok", "last_price": 2600,
+                "daily_trend": {"direction": "bearish", "trend_stage": "persistent", "return_24h_pct": -1.0},
+                "timeframes": {"1h": {"trend_score": -65, "momentum_pct": {"1bar": -0.3}}},
+                "technical_rating": {"ratings": {tf: "BEARISH" for tf in ratings}}}
+        report = _engine2_watchlist_report({
+            "btc_gate": {"active": True, "direction": "bullish", "stage_fa": "ابتدای روند"},
+            "market_context": {"btc": btc, "assets": {"PF_XAUTUSD": xaut}},
+            "active_candidates": [],
+        })
+        self.assertIn("🟢 PF_XBTUSD | جهت روزانه: صعودی", report)
+        self.assertIn("🔴 PF_XAUTUSD | جهت روزانه: نزولی", report)
+        self.assertIn("Technical Rating ALL:", report)
+        self.assertIn("رشد ۱ساعته: +0.50% | رشد ۲۴ساعته: +2.00%", report)
 
     def test_signal_message_contains_btc_gold_and_asset_market_blocks(self):
         snapshot = {"data_status": "ok", "symbol": "PF_XBTUSD", "live_price_at_signal": 100.0,
