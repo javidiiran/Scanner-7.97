@@ -16,6 +16,11 @@ on:
         required: false
         type: boolean
         default: true
+      continuous:
+        description: "Keep alternating NEXUS scan and technical-completion cycles running continuously"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -78,13 +83,13 @@ jobs:
       - run: python -m unittest discover -s tests -v
 
   market-snapshot:
-    timeout-minutes: 8
+    timeout-minutes: 350
     concurrency:
       group: nexus-market-snapshot
       cancel-in-progress: false
     permissions:
       contents: write
-    if: github.event.schedule == '*/5 * * * *' || (github.event_name == 'workflow_dispatch' && inputs.run_market_snapshot) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[nexus-engine3-run]'))
+    if: (github.event_name == 'workflow_dispatch' && inputs.run_market_snapshot) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[nexus-engine3-run]'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -92,10 +97,17 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
-      - name: Alternate full market scan and technical completion cycle
-        run: >-
-          python main.py --output-dir output
-          --cycle-mode "${{ github.event_name == 'schedule' && 'auto' || 'scan' }}"
+      - name: Run continuous alternating market and technical cycles
+        if: github.event_name == 'workflow_dispatch' && inputs.continuous
+        run: python -m nexus.continuous_runner --output-dir output
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+      - name: Run one requested market scan
+        if: !(github.event_name == 'workflow_dispatch' && inputs.continuous)
+        run: python main.py --output-dir output --cycle-mode "scan"
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
