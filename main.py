@@ -86,39 +86,17 @@ def format_six_tf_line(analysis: dict[str, Any]) -> str:
     )
 
 def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool = True) -> list[str]:
-    """Show the authoritative BTC 1H regime and its required 4H direction confirmation."""
+    """Show BTC daily direction and lifecycle only; this is the Engine 2 scan permission."""
     btc = btc or {}
-    regime = btc.get("regime_analysis") or {}
-    frames = regime.get("timeframes") or {}
-    legacy = btc.get("timeframes") or {}
-    h1 = frames.get("1h") or legacy.get("1h") or {}
-    h4 = frames.get("4h") or legacy.get("4h") or {}
-
-    def direction_text(frame: dict[str, Any]) -> str:
-        value = frame.get("direction_fa") or frame.get("direction") or "نامشخص"
-        return {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی",
-                "unknown": "نامشخص"}.get(value, value)
-
-    def phase_text(frame: dict[str, Any]) -> str:
-        if frame.get("stage_fa") or frame.get("trend_lifecycle_stage_fa"):
-            return str(frame.get("stage_fa") or frame.get("trend_lifecycle_stage_fa"))
-        raw = frame.get("stage") or frame.get("trend_lifecycle_stage") or frame.get("trend_stage") or "نامشخص"
-        return {"early": "ابتدای روند", "middle": "میانه روند",
-                "late": "انتهای روند", "range": "رنج", "transition": "گذار نامطمئن",
-                "developing": "ابتدای روند", "persistent": "میانه روند",
-                "late_or_extended": "انتهای روند", "range_or_choppy": "رنج"}.get(raw, raw)
-
-    def strength_text(frame: dict[str, Any]) -> str:
-        score = frame.get("trend_score")
-        strength = frame.get("trend_strength_fa") or "ناموجود"
-        return f"{strength} ({score})" if score is not None else str(strength)
-
-    confidence = h1.get("confidence")
-    confidence_text = f"{confidence}/100" if confidence is not None else "ناموجود"
-    lines = [
-        f"روند 1H BTC: {direction_text(h1)} | مرحله: {phase_text(h1)} | قدرت: {strength_text(h1)} | اطمینان: {confidence_text}",
-        f"تأیید 4H BTC: {direction_text(h4)} | مرحله: {phase_text(h4)} | قدرت: {strength_text(h4)}",
-    ]
+    daily = btc.get("daily_trend") or {}
+    direction = {"bullish": "صعودی", "bearish": "نزولی",
+                 "neutral": "خنثی", "unknown": "نامشخص"}.get(
+                     daily.get("direction"), daily.get("direction", "نامشخص"))
+    raw_stage = daily.get("trend_stage", "نامشخص")
+    stage = {"developing": "ابتدای روند", "persistent": "میانه روند",
+             "late_or_extended": "انتهای روند",
+             "range_or_choppy": "رنج", "neutral": "خنثی"}.get(raw_stage, raw_stage)
+    lines = [f"روند روزانه BTC: {direction} | مرحله: {stage}"]
     if include_smc:
         box = btc.get("smc_15m_latest_box") or {}
         lines.append(f"SMC Box 15M آخرین رنگ: {box.get('color_fa', 'نامشخص')}")
@@ -270,7 +248,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         "",
         f"ارزیابی کل بازار: {ranked.get('universe_count', 0)} ارز | واجد شرایط: {ranked.get('eligible_count', 0)} | انتخاب نهایی: {len(selected)} از ۱۰",
         f"پوشش تکنیکال ریت فهرست منتخب: {complete_ratings}/{len(selected)} ارز با هر شش تایم‌فریم کامل؛ کمبود تاریخچه از خطای دریافت جداگانه نمایش داده می‌شود.",
-        "مجوز اصلی انتخاب ده ارز فقط رژیم 1H بیت‌کوین است: جهت صعودی/نزولی معتبر با مرحله ابتدای یا میانه روند و تأیید دقیق همان جهت در 4H. گذار نامطمئن، رنج، انتهای روند، داده قدیمی/نامعتبر یا اختلاف جهت 4H، موتور دوم را متوقف می‌کند. اطمینان عددی BTC به‌تنهایی فیلتر نیست. روزانه و پهنای بازار فقط اطلاعات پشتیبان‌اند. در زمان مجاز بودن اسکن، همه ارزهای منتخب فقط در همان یک جهت BTC هستند.",
+        "فیلتر اصلی انتخاب ده ارز فقط روند روزانه BTC است: جهت صعودی/نزولی با مرحله ابتدای/میانه روند. روزانه خنثی، رنج، انتهای روند یا داده نامعتبر/قدیمی، موتور دوم را متوقف می‌کند. جهت 1H/4H بیت‌کوین مجوز جایگزین نیست. در زمان مجاز بودن اسکن، همه ارزهای منتخب فقط در همان یک جهت روزانه BTC هستند؛ وضعیت کلی بازار صرفاً اطلاعاتی است و مجوز جداگانه نیست.",
         "توجه: این فهرست نامزد بررسی ورود است، نه دستور معامله.",
         "",
         "📋 فهرست ده ارز منتخب | تحلیل تکنیکال و دلایل انتخاب:",
