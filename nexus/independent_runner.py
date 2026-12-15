@@ -23,7 +23,7 @@ from .engine3 import EntryTradePlanner, _valid_entry_zone
 from .pipeline_store import load_json, save_json
 from .market_data import KrakenPublicClient
 from .btc_regime import analyze_btc_market_regime
-from .engine1 import _closed_candles
+from .engine1 import _closed_candles, _snapshot, _returns
 
 ENGINE1_PATH = "data/engine1_latest.json"
 ENGINE1_STATE_PATH = "data/engine1_state.json"
@@ -53,6 +53,158 @@ def parse_time(value: str | None) -> datetime | None:
         return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed
     except (TypeError, ValueError):
         return None
+
+def _market_data_is_incomplete(asset: dict[str, Any]) -> bool:
+    """Identify missing Engine 1 market fields that can be recovered from Kraken Futures."""
+    if not isinstance(asset, dict) or asset.get("data_status") != "ok":
+        return True
+    frames = asset.get("timeframes") or {}
+    if any((frames.get(tf) or {}).get("status") != "ok" for tf in ("1h", "4h")):
+        return True
+    if (asset.get("daily_trend") or {}).get("status") != "ok":
+        return True
+    if not isinstance(asset.get("last_price"), (int, float)) or asset.get("last_price") <= 0:
+        return True
+    derivatives = asset.get("derivatives") or {}
+    return not isinstance(derivatives.get("quote_volume_24h"), (int, float))
+
+
+def _fill_missing_market_fields(target: dict[str, Any], source: dict[str, Any]) -> list[str]:
+    """Fill only absent/invalid Engine 1 fields; never overwrite valid calculations."""
+    filled: list[str] = []
+    for key, value in source.items():
+        current = target.get(key)
+        if isinstance(value, dict):
+            if not isinstance(current, dict):
+                target[key] = {}
+                current = target[key]
+            nested = _fill_missing_market_fields(current, value)
+            filled.extend(f"{key}.{name}" for name in nested)
+        elif current is None or key not in target or (
+            key == "status" and current not in ("ok", "available")
+        ):
+            target[key] = value
+            filled.append(key)
+    return filled
+
+
+def supplement_missing_engine1_futures_data(context: dict[str, Any]) -> dict[str, Any]:
+    """Recover missing per-contract 1H/4H/1D market fields directly from Kraken Futures.
+
+    BTC's daily regime is also recovered when absent, but is never inferred from
+    1H/4H data. If Futures cannot provide sufficient closed daily candles, Engine 2
+    keeps the BTC gate closed.
+    """
+    if not isinstance(context, dict):
+        return {"attempted": 0, "updated": 0, "failed": 0, "symbols": []}
+    assets = context.get("assets") if isinstance(context.get("assets"), dict) else {}
+    targets = [
+        symbol for symbol, asset in assets.items()
+        if _market_data_is_incomplete(asset)
+    ]
+    btc = context.get("btc") if isinstance(context.get("btc"), dict) else {}
+    if _market_data_is_incomplete(btc):
+        targets.append(BTC_SYMBOL)
+    targets = sorted(set(str(symbol).upper() for symbol in targets))
+    if not targets:
+        context["futures_fallback"] = {
+            "checked_at": utc_now().isoformat(), "source": "Kraken Futures",
+            "attempted": 0, "updated": 0, "failed": 0, "symbols": [],
+        }
+        return context["futures_fallback"]
+
+    attempted = len(targets)
+    updated: list[str] = []
+    failed: list[str] = []
+    try:
+        client = KrakenPublicClient()
+        tickers = client.get_perpetual_tickers()
+        ticker_map = {str(item.get("symbol") or "").upper(): item for item in tickers}
+        fetch_symbols = sorted(set(targets) | {BTC_SYMBOL})
+        available = [symbol for symbol in fetch_symbols if symbol in ticker_map]
+        missing_tickers = sorted(set(targets) - set(available))
+        failed.extend(missing_tickers)
+        if not available:
+            raise RuntimeError("Kraken Futures returned no tickers for incomplete contracts")
+        candles1, fail1 = client.get_many_1h(available, lookback_hours=240)
+        candles4, fail4 = client.get_many_4h(available, lookback_hours=24 * 60)
+        candles1d, fail1d = client.get_many_1d(available, lookback_days=60)
+        now_ms = int(utc_now().timestamp() * 1000)
+        btc1 = _closed_candles(candles1.get(BTC_SYMBOL, []), 3600, now_ms)
+        btc_closes = [item["close"] for item in btc1]
+        btc_returns = _returns(btc_closes)
+        btc_momentum = (
+            (btc_closes[-1] / btc_closes[-25] - 1.0) * 100.0
+            if len(btc_closes) >= 25 and btc_closes[-25] else None
+        )
+        for symbol in targets:
+            if symbol not in ticker_map:
+                continue
+            c1 = _closed_candles(candles1.get(symbol, []), 3600, now_ms)
+            c4 = _closed_candles(candles4.get(symbol, []), 4 * 3600, now_ms)
+            c1d = _closed_candles(candles1d.get(symbol, []), 24 * 3600, now_ms)
+            if symbol in fail1 or symbol in fail4 or symbol in fail1d:
+                failed.append(symbol)
+            supplemental = _snapshot(
+                symbol, c1, c4, btc_returns, btc_momentum, ticker_map[symbol], c1d
+            )
+            target = btc if symbol == BTC_SYMBOL else assets.setdefault(symbol, {})
+            if not isinstance(target, dict):
+                target = {}
+                if symbol == BTC_SYMBOL:
+                    context["btc"] = target
+                else:
+                    assets[symbol] = target
+            filled: list[str] = []
+            if target.get("data_status") != "ok" and supplemental.get("data_status") == "ok":
+                for field in ("data_status", "last_closed_price", "last_price",
+                              "last_price_source", "last_closed_candle_ms",
+                              "closed_1h_candles", "closed_4h_candles"):
+                    target[field] = supplemental.get(field)
+                    filled.append(field)
+            for timeframe in ("1h", "4h"):
+                current_frame = (target.get("timeframes") or {}).get(timeframe) or {}
+                source_frame = (supplemental.get("timeframes") or {}).get(timeframe) or {}
+                if current_frame.get("status") != "ok" and source_frame.get("status") == "ok":
+                    target.setdefault("timeframes", {})[timeframe] = source_frame
+                    filled.append(f"timeframes.{timeframe}")
+            current_daily = target.get("daily_trend") or {}
+            source_daily = supplemental.get("daily_trend") or {}
+            if current_daily.get("status") != "ok" and source_daily.get("status") == "ok":
+                target["daily_trend"] = source_daily
+                filled.append("daily_trend")
+            elif current_daily.get("status") == "ok":
+                for key, value in source_daily.items():
+                    if current_daily.get(key) is None and value is not None:
+                        current_daily[key] = value
+                        filled.append(f"daily_trend.{key}")
+            if target.get("last_price") is None and supplemental.get("last_price") is not None:
+                target["last_price"] = supplemental["last_price"]
+                target["last_price_source"] = "Kraken Futures fallback"
+                filled.append("last_price")
+            target_derivatives = target.setdefault("derivatives", {})
+            for key, value in (supplemental.get("derivatives") or {}).items():
+                if target_derivatives.get(key) is None and value is not None:
+                    target_derivatives[key] = value
+                    filled.append(f"derivatives.{key}")
+            if filled:
+                updated.append(symbol)
+                target["futures_fallback_fields"] = sorted(set(filled))
+            if symbol != BTC_SYMBOL:
+                target["symbol"] = symbol
+        context["assets"] = assets
+    except Exception as exc:
+        failed.extend(symbol for symbol in targets if symbol not in failed)
+        context["futures_fallback_error"] = f"{type(exc).__name__}: {exc}"
+    metadata = {
+        "checked_at": utc_now().isoformat(), "source": "Kraken Futures",
+        "attempted": attempted, "updated": len(updated),
+        "failed": len(set(failed)), "symbols": updated,
+        "failed_symbols": sorted(set(failed)),
+    }
+    context["futures_fallback"] = metadata
+    return metadata
+
 
 def engine1_snapshot_is_fresh(context: dict[str, Any], now: datetime | None = None) -> bool:
     """Accept only a valid Engine 1 snapshot from the previous 15 minutes."""
@@ -432,7 +584,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         }
     else:
         fresh = True
+        fallback = supplement_missing_engine1_futures_data(context)
         raw_result = TrendIntelligenceEngine().run(context)
+        raw_result["futures_fallback"] = fallback
 
     previous, _ = load_json(ENGINE2_PATH, token, repository, default={})
     previous = previous if isinstance(previous, dict) else {}
