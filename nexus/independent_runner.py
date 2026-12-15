@@ -309,15 +309,16 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             continue
         if key in active_keys or not old.get("symbol") or old.get("direction") not in ("bullish", "bearish"):
             continue
-        first_seen = parse_time(old.get("first_seen_at") or old.get("added_at"))
-        if first_seen is None:
-            first_seen = parse_time(previous.get("generated_at")) or now
-        if (now - first_seen).total_seconds() >= CANDIDATE_TTL_SECONDS:
+        window = (engine3_state.get("candidate_windows") or {}).get(cid) if cid else None
+        first_seen = parse_time((window or {}).get("first_seen_at") or old.get("first_seen_at") or old.get("added_at"))
+        expires_at = (window or {}).get("expires_at") or old.get("expires_at")
+        if first_seen is not None and (now - first_seen).total_seconds() >= CANDIDATE_TTL_SECONDS:
             blocked[key] = {"candidate_id": cid, "expired_at": now.isoformat(), "reason": "three_hour_entry_window_expired"}
             continue
         kept = dict(old)
-        kept["first_seen_at"] = first_seen.isoformat()
-        kept["expires_at"] = first_seen.timestamp() + CANDIDATE_TTL_SECONDS
+        if first_seen is not None:
+            kept["first_seen_at"] = first_seen.isoformat()
+            kept["expires_at"] = float(expires_at) if expires_at is not None else first_seen.timestamp() + CANDIDATE_TTL_SECONDS
         kept["retained"] = True
         kept["rank"] = len(active) + 1
         active.append(kept)
@@ -333,8 +334,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         candidate = dict(item)
         candidate["candidate_id"] = str(uuid.uuid4())
         candidate["retained"] = False
-        candidate["first_seen_at"] = now.isoformat()
-        candidate["expires_at"] = now.timestamp() + CANDIDATE_TTL_SECONDS
+        candidate["selected_at"] = now.isoformat()
         candidate["rank"] = len(active) + 1
         candidate["source_engine1_generated_at"] = context.get("generated_at")
         candidate["btc_direction"] = (raw_result.get("btc_gate") or {}).get("direction")
