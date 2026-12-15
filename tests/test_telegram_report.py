@@ -85,7 +85,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("🟢 PF_BUYUSD | امتیاز", report)
         self.assertNotIn("PF_SELLUSD", report)
         self.assertIn("🟢🟢🟢🟢🟢🟢", report)
-        self.assertNotIn("Technical Rating ALL", report)
+        self.assertIn("Technical Rating ALL", report)
 
     def test_btc_report_shows_lifecycle_stage_and_latest_15m_smc_box_color(self):
         context = {"market": {}, "btc": {
@@ -303,7 +303,7 @@ class TelegramReportTests(unittest.TestCase):
         report = build_engine1_report({"market": {}, "btc": {}, "leaders": []}, six_tf)
         self.assertIn("BTC: 🟢🟢🟢🟢🟢🟢", report)
         self.assertIn("طلا XAUT: 🔴🔴🔴🔴🔴🔴", report)
-        self.assertNotIn("Technical Rating ALL", report)
+        self.assertIn("Technical Rating ALL", report)
         self.assertNotIn("5m", report)
         self.assertNotIn("30m", report)
         self.assertNotIn("MACD", report)
