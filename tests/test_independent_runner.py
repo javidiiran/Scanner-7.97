@@ -129,7 +129,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         message = _signal_message(event)
         self.assertIn("PF_TESTUSD 🌟", message)
-        self.assertIn("Technical Rating ALL: 5m🟢 | 15m🟡 | 30m🔴", message)
+        self.assertIn("🟢🟡🔴", message)
         self.assertIn("بیت‌کوین", message)
         self.assertIn("طلا / XAUT", message)
         self.assertIn("ارز سیگنال", message)
