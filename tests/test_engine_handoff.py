@@ -181,6 +181,10 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(len(document["selected_top_20"]), 20)
         self.assertEqual(len(document["selected_top_10"]), 20)
         self.assertEqual(len(document["active_candidates"]), 20)
+        self.assertEqual(
+            [x["symbol"] for x in document["selected_top_20"]],
+            [x["symbol"] for x in document["active_candidates"]],
+        )
         self.assertNotIn("PF_TESTUSD", [x["symbol"] for x in document["active_candidates"]])
         self.assertEqual(document["selected_top_10"][0]["symbol"], "PF_NEXT0USD")
 
