@@ -611,6 +611,13 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         }, token, repository, "Publish NEXUS Engine 3 expired candidate status")
         return
 
+    save_json(ENGINE3_STATE_PATH, {
+        "schema_version": "nexus.engine3.state.v1",
+        "updated_at": utc_now().isoformat(),
+        "resolved_candidates": resolved,
+        "candidate_windows": candidate_windows,
+    }, token, repository, "Start and persist NEXUS Engine 3 three-hour candidate windows")
+
     engine1_context, _ = load_json(ENGINE1_PATH, token, repository, default={})
     engine1_context = engine1_context if isinstance(engine1_context, dict) else {}
     planner = EntryTradePlanner()
