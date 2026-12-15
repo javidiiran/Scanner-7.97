@@ -41,7 +41,7 @@ class TechnicalRatingsTests(unittest.TestCase):
         self.assertEqual(_classify(-0.51), "STRONG_SELL")
 
     def test_insufficient_history_never_generates_a_direction(self):
-        result = calculate_technical_rating(self.candles(209))
+        result = calculate_technical_rating(self.candles(200))
         self.assertEqual(result["status"], "insufficient_data")
         self.assertEqual(result["direction"], "نامشخص")
         self.assertIsNone(result["all_score"])
