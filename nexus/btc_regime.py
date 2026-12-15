@@ -1,7 +1,7 @@
-"""BTC multi-timeframe market-regime classifier.
+"""BTC multi-timeframe market-regime classifier and first directional scan gate.
 
-Uses closed OHLCV candles only. This module is descriptive/observe-only:
-its output is not wired into Engine 2/3 eligibility or signal gates.
+Uses closed OHLCV candles only. Engine 2 consumes the 1H direction/stage and
+requires 4H confirmation before it may select aligned early-trend assets.
 """
 from __future__ import annotations
 
@@ -366,7 +366,7 @@ def analyze_btc_market_regime(candles_1h: list[dict], candles_4h: list[dict]) ->
     one_hour = _classify_timeframe(candles_1h, higher_direction)
     return {
         "status": "ok" if one_hour.get("status") == "ok" else one_hour.get("status"),
-        "mode": "observe_only",
+        "mode": "directional_scan_gate",
         "timeframes": {"1h": one_hour, "4h": four_hour},
         "method": "confirmed_swings+EMA20/50/200+ADX_DI+Supertrend10_3+MACD+RSI+OBV+ATR",
     }
