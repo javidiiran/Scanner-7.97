@@ -4,9 +4,9 @@ from nexus.cycle_state import resolve_cycle_mode, merge_technical_results
 
 
 class TechnicalCycleTests(unittest.TestCase):
-    def test_auto_alternates_scan_then_completion(self):
+    def test_auto_always_rebuilds_market_and_selected_top_ten(self):
         self.assertEqual(resolve_cycle_mode("auto", {}), "scan")
-        self.assertEqual(resolve_cycle_mode("auto", {"last_cycle_type": "scan"}), "complete")
+        self.assertEqual(resolve_cycle_mode("auto", {"last_cycle_type": "scan"}), "scan")
         self.assertEqual(resolve_cycle_mode("auto", {"last_cycle_type": "complete"}), "scan")
 
     def test_explicit_mode_overrides_persisted_state(self):
