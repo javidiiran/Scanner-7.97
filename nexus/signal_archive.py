@@ -80,18 +80,25 @@ def merge_archive(existing: dict[str, Any] | None, current_recommendations: list
                   now: datetime | None = None) -> dict[str, Any]:
     """Keep one record per entry episode; collapse repeated scans of a still-active asset."""
     del now  # Kept in the signature for compatibility with callers and tests.
-    cleaned: list[dict[str, Any]] = []
-    for raw in ((existing or {}).get("events") or []) + (current_recommendations or []):
-        if not isinstance(raw, dict):
-            continue
-        event = _clean_event(raw)
-        if event is not None:
-            cleaned.append(event)
-    cleaned.sort(key=lambda item: (item["proposed_at"], item["symbol"]))
+    legacy_events: list[dict[str, Any]] = []
+    current_events: list[dict[str, Any]] = []
+    for raw in ((existing or {}).get("events") or []):
+        if isinstance(raw, dict):
+            event = _clean_event(raw)
+            if event is not None:
+                legacy_events.append(event)
+    for raw in current_recommendations or []:
+        if isinstance(raw, dict):
+            event = _clean_event(raw)
+            if event is not None:
+                current_events.append(event)
+    legacy_events.sort(key=lambda item: (item["proposed_at"], item["symbol"]))
     events: list[dict[str, Any]] = []
     last_by_symbol: dict[str, dict[str, Any]] = {}
     seen: set[tuple[Any, ...]] = set()
-    for event in cleaned:
+    # One-time migration: collapse old per-cycle duplicates into their first entry
+    # within each 30-minute freshness window.
+    for event in legacy_events:
         identity = (event["symbol"], event["direction"], event["proposal_price"], event["proposed_at"])
         if identity in seen:
             continue
@@ -99,11 +106,19 @@ def merge_archive(existing: dict[str, Any] | None, current_recommendations: list
         previous = last_by_symbol.get(event["symbol"])
         if previous and previous["direction"] == event["direction"]:
             gap = (_dt(event["proposed_at"]) - _dt(previous["proposed_at"])).total_seconds() / 60.0
-            # Repeated reports within the 30-minute freshness window are one active entry.
             if 0 <= gap <= 30:
                 continue
         events.append(event)
         last_by_symbol[event["symbol"]] = event
+    # Current events are already filtered by the persisted active-list state.
+    # Preserve genuine exits/re-entries even when they occur within 30 minutes.
+    for event in current_events:
+        identity = (event["symbol"], event["direction"], event["proposal_price"], event["proposed_at"])
+        if identity in seen:
+            continue
+        seen.add(identity)
+        events.append(event)
+    events.sort(key=lambda item: (item["proposed_at"], item["symbol"]))
     return {"events": events}
 
 
