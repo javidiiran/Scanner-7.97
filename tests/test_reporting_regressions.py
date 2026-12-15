@@ -1,6 +1,6 @@
 import unittest
 
-from main import build_market_state_change_report, build_telegram_report
+from main import build_market_context_header, build_market_state_change_report, build_telegram_report, format_market_asset_summary
 
 
 class ReportingRegressionTests(unittest.TestCase):
@@ -21,6 +21,35 @@ class ReportingRegressionTests(unittest.TestCase):
         self.assertEqual(report.count("هشدار امتیاز بسیار بالا"), 1)
         self.assertIn("PF_TESTUSD (84.5)", report)
         self.assertNotIn("گزارش تکراری جداگانه ارسال نمی‌شود", report)
+
+    def test_btc_and_xaut_share_direction_first_full_technical_market_rows(self):
+        ratings = {tf: value for tf, value in zip(
+            ("5m", "15m", "30m", "1h", "4h", "1d"),
+            ("BULLISH", "BEARISH", "NEUTRAL", "BULLISH", "BULLISH", "BEARISH"),
+        )}
+        btc = {
+            "symbol": "PF_XBTUSD", "last_price": 90000,
+            "daily_trend": {"direction": "bullish", "trend_stage": "persistent", "return_24h_pct": 2.5},
+            "timeframes": {"1h": {"trend_score": 75, "momentum_pct": {"1bar": 0.8}}},
+            "technical_rating": {"ratings": ratings},
+        }
+        xaut = {
+            "symbol": "PF_XAUTUSD", "last_price": 2600,
+            "daily_trend": {"direction": "bearish", "trend_stage": "developing", "return_24h_pct": -1.2},
+            "timeframes": {"1h": {"trend_score": -55, "momentum_pct": {"1bar": -0.3}}},
+            "technical_rating": {"ratings": {tf: "BEARISH" for tf in ratings}},
+        }
+        btc_line = format_market_asset_summary("PF_XBTUSD", btc)
+        xaut_line = format_market_asset_summary("PF_XAUTUSD", xaut)
+        self.assertIn("🟢 PF_XBTUSD | جهت روزانه: صعودی", btc_line)
+        self.assertIn("🔴 PF_XAUTUSD | جهت روزانه: نزولی", xaut_line)
+        self.assertIn("مرحله: میانه روند سالم", btc_line)
+        self.assertIn("Technical Rating ALL: 5m=صعودی | 15m=نزولی | 30m=خنثی", btc_line)
+        self.assertIn("رشد ۱ساعته: +0.80% | رشد ۲۴ساعته: +2.50%", btc_line)
+        header = build_market_context_header({"btc": btc, "assets": {"PF_XAUTUSD": xaut}, "market": {}}, None)
+        joined = "\n".join(header)
+        self.assertIn("🟢 PF_XBTUSD", joined)
+        self.assertIn("🔴 PF_XAUTUSD", joined)
 
     def test_market_transition_includes_numeric_breadth_and_btc_daily_context(self):
         context = {
