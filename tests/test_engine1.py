@@ -1,6 +1,7 @@
 import unittest
 from nexus.engine1 import (_closed_candles,_correlation,_rsi,_macd,_dmi_adx,
-                           _bollinger,_snapshot,_structure,_efficiency_ratio,_daily_trend_profile)
+                           _bollinger,_snapshot,_structure,_efficiency_ratio,_daily_trend_profile,
+                           _classify_market_state)
 
 
 def candles_from_closes(closes):
@@ -9,6 +10,19 @@ def candles_from_closes(closes):
 
 
 class EngineOneTests(unittest.TestCase):
+
+    def test_three_market_states_require_btc_confirmation(self):
+        bull = {"status":"ok","direction":"bullish","trend_score":75,
+                "dmi_adx14":{"adx":30}}
+        bear = {"status":"ok","direction":"bearish","trend_score":-75,
+                "dmi_adx14":{"adx":30}}
+        bull4 = {"status":"ok","direction":"bullish"}
+        bear4 = {"status":"ok","direction":"bearish"}
+        self.assertEqual(_classify_market_state(65, 20, bull, bull4), "strong_bullish")
+        self.assertEqual(_classify_market_state(20, 65, bear, bear4), "strong_bearish")
+        self.assertEqual(_classify_market_state(65, 20, bear, bear4), "range")
+        self.assertEqual(_classify_market_state(45, 35, bull, bull4), "range")
+
     def test_closed_candles_excludes_live_bar(self):
         now=1_800_000_000_000
         raw=[{"time":now-7_200_000,"open":"10","high":"12","low":"9","close":"11","volume":"5"},
