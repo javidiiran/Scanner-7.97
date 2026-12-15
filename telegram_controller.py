@@ -426,8 +426,49 @@ def send_manual_recommendation_report() -> None:
 
 
 def send_top10_candidates() -> None:
-    """Show the immutable latest completed full-scan top-ten report, never a stale candidate cache."""
-    send_latest_engine_report("engine2")
+    """Render the latest Engine 2 handoff directly so the button never shows an older full-scan snapshot."""
+    payload = github_get(f"/repos/{REPO}/contents/data/engine2_candidates.json?ref=main")
+    raw = base64.b64decode(payload.get("content", "")).decode("utf-8")
+    document = json.loads(raw)
+    gate = document.get("btc_gate") or {}
+    permitted_direction = gate.get("direction") if gate.get("active") else None
+    candidates = [item for item in (document.get("active_candidates") or [])
+                  if permitted_direction in ("bullish", "bearish")
+                  and item.get("direction") == permitted_direction]
+    candidates.sort(key=lambda item: (
+        float(item.get("score") or 0.0),
+        float(item.get("quote_volume_24h") or 0.0),
+    ), reverse=True)
+    candidates = candidates[:10]
+    direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(permitted_direction, "نامشخص")
+    lines = [
+        "📊 NEXUS FUTURES | ۱۰ ارز برتر آخرین انتخاب موتور دوم",
+        f"جهت مجاز BTC روزانه: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
+        f"زمان آخرین انتخاب: {document.get('generated_at', document.get('updated_at', 'نامشخص'))}",
+        f"تعداد نامزدهای هم‌جهت فعال: {len(candidates)}",
+        "ترتیب هر ردیف: دایره جهت، نام ارز، رتبه، امتیاز، شش دایره Technical Rating ALL، رشد ۱ساعته و ۲۴ساعته.",
+        "فقط نامزدهای هم‌جهت با مجوز فعال BTC نمایش داده می‌شوند؛ نامزد مخالف جهت وارد این فهرست نمی‌شود.",
+        "",
+    ]
+    if not candidates:
+        reasons = gate.get("rejection_reasons") or []
+        lines.append("در آخرین بسته موتور دوم نامزد هم‌جهتی وجود ندارد یا مجوز BTC بسته است.")
+        if reasons:
+            lines.append("علت: " + "، ".join(reasons))
+    for index, item in enumerate(candidates, 1):
+        direction_circle = "🟢" if item.get("direction") == "bullish" else "🔴"
+        score = item.get("score")
+        score_text = f"{float(score):.1f}/100" if isinstance(score, (int, float)) else "ناموجود"
+        hourly = item.get("hourly") or {}
+        hour_change = hourly.get("return_1h_pct")
+        day_change = item.get("daily_return_24h_pct")
+        pct = lambda value: f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
+        lines.append(
+            f"{direction_circle} {item.get('symbol', 'نامشخص')} | رتبه {index} | امتیاز {score_text} | "
+            f"Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {format_technical_rating_all(item.get('technical_rating'))} | "
+            f"رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)}"
+        )
+    send_report("\\n".join(lines))
 
 
 def send_signal_archive_report() -> None:
