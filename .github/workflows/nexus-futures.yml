@@ -19,7 +19,7 @@ on:
         type: boolean
         default: true
       continuous:
-        description: "Deprecated: full market scans only; technical-completion cycles are disabled"
+        description: "Run repeated full market scans; every cycle rebuilds the market and selected assets"
         required: false
         type: boolean
         default: false
