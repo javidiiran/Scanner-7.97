@@ -1,31 +1,102 @@
 # NEXUS FUTURES
 
-Kraken Futures market-intelligence and trend-ranking system.
+**سامانهٔ هوشمندی بازار و رتبه‌بندی روند قراردادهای دائمی Kraken Futures**
 
-## Engine 1 — Market Intelligence
+این پروژه سه موتور تحلیلی مستقل و پیوسته دارد. داده‌ها از API عمومی Kraken Futures دریافت می‌شوند؛ هیچ سفارش معاملاتی ثبت یا اجرا نمی‌شود.
 
-- Full active Kraken Futures perpetual universe; one record per symbol, including explicit missing-data states.
-- Closed 1h, 4h and 1d candles for BTC and every discovered perpetual.
-- Daily ADX/DMI(14), Efficiency Ratio(7/14), directional persistence over seven days, 3/5/7-day returns, daily ATR%, EMA20 extension and a range/late-stage assessment.
-- 1h/4h EMA, RSI, MACD, ADX, ATR, Bollinger, volume, OBV, structure and momentum.
-- 24h quote-volume liquidity, funding/OI context, BTC-relative performance and correlation when available.
-- Engine 1 supplies measurements and evidence; it does not select trades or issue orders.
+## معماری سه‌موتوره
 
-## Engine 2 — Trend Intelligence Brain
+### موتور اول — هوشمندی بازار
+- اسکن کامل قراردادهای دائمی فعال Kraken Futures در هر چرخه.
+- تحلیل کندل‌های بسته‌شدهٔ 1H، 4H و 1D برای BTC و همهٔ قراردادهای کشف‌شده.
+- محاسبهٔ ADX/DMI(14)، نسبت کارایی ER(7/14)، پایداری جهت در هفت روز، بازده 3/5/7 روزه، ATR روزانه، فاصله از EMA20 و وضعیت رنج یا فرسودگی.
+- تحلیل چندشاخصی 1H/4H شامل EMA، RSI، MACD، ADX، ATR، باند بولینگر، حجم، OBV، ساختار و مومنتوم.
+- بررسی نقدشوندگی، Funding، Open Interest و قدرت نسبی در برابر BTC در صورت دسترس بودن داده.
+- موتور اول فقط وضعیت بازار و شواهد تحلیلی را تولید می‌کند و سیگنال ورود یا سفارش صادر نمی‌کند.
 
-- Evaluates every asset in the Engine 1 universe.
-- Prioritizes persistent daily trends supported by ADX, ER and multi-day directional consistency.
-- Looks for early 1h trend development or healthy mid-trend continuation in the daily direction.
-- Excludes range/choppy, late/overextended, weak-persistence and insufficient-data cases.
-- Ranks eligible assets using trend quality, timing, smoothness, liquidity and BTC-relative strength; returns up to ten.
-- Liquidity influences ranking but cannot make a poor trend qualify by itself.
-- Full per-asset decisions and rejection reasons remain in the output, not just the selected ten.
+### موتور دوم — مغز هوشمندی روند
+- ارزیابی دارایی‌های اسکن‌شده توسط موتور اول.
+- اولویت با روند روزانهٔ پایدار و پشتیبانی‌شده توسط ADX، ER و ثبات جهت چندروزه.
+- تشخیص ابتدای روند تازه در 1H با تأیید هم‌جهت 4H.
+- در بازار صعودی قدرتمند فقط دارایی‌های هم‌جهت صعودی و در بازار نزولی قدرتمند فقط دارایی‌های هم‌جهت نزولی وارد ارزیابی می‌شوند؛ در وضعیت رنج، هر دو جهت بررسی می‌شوند.
+- روندهای رنج/پرتلاطم، دیرهنگام، بیش‌ازحد کشیده، کم‌پایداری یا فاقد تاریخچهٔ کافی حذف می‌شوند.
+- حداکثر ۱۰ نامزد واجد شرایط بر اساس کیفیت روند، زمان‌بندی، نرمی حرکت، نقدشوندگی و قدرت نسبی در برابر BTC رتبه‌بندی می‌شوند.
+- امتیاز بالا (۸۰ از ۱۰۰ یا بیشتر) در همان گزارش موتور دوم برجسته می‌شود و گزارش کامل تکراری جداگانه ارسال نمی‌کند.
 
-## Engine 3 — Entry & Trade Planner
+### موتور سوم — برنامه‌ریز ورود و معامله
+- فقط نامزدهای منتخب موتور دوم را بررسی می‌کند.
+- جهت 1H را دوباره اعتبارسنجی می‌کند و روی کندل‌های بسته‌شدهٔ 5M شکست، پولبک و بازپس‌گیری یا ادامهٔ پولبک سالم را همراه با تأیید حجم می‌سنجد.
+- در صورت معتبر بودن ساختار، محدودهٔ ورود Limit، حد ضرر ساختاری، اهداف قیمتی و برآورد اهرم را محاسبه می‌کند.
+- در نبود ستاپ یا دادهٔ معتبر، وضعیت را صریح اعلام می‌کند و قیمت یا معاملهٔ فرضی نمی‌سازد.
+- قیمت‌های برنامه بر پایهٔ کندل بسته‌شده‌اند و قیمت اجرای زنده محسوب نمی‌شوند.
 
-Engine 3 evaluates only the candidates selected by Engine 2. It revalidates the 1H direction, then checks closed 5M candles for a breakout, pullback-reclaim or healthy pullback continuation with volume confirmation. A ready plan contains a calculated structural limit-entry zone, stop-loss, TP1/TP2/TP3 at 1R/2R/3R, and a leverage estimate based on stop distance. If the setup is absent, invalidated, or lacks data, it reports that state instead of inventing a trade. Prices are based on closed candles and are not live execution quotes.
+## تعریف سه وضعیت بازار
 
-## Run locally
+وضعیت بازار با ترکیب پهنای بازار و تأیید بیت‌کوین تعیین می‌شود:
+
+- **صعودی قدرتمند:** سهم ارزهای صعودی حداقل ۶۰٪ باشد و BTC در 1H و 4H صعودی تأیید شود؛ امتیاز روند 1H حداقل ۶۵ و ADX یک‌ساعته حداقل ۲۵ باشد.
+- **نزولی قدرتمند:** سهم ارزهای نزولی حداقل ۶۰٪ باشد و BTC در 1H و 4H نزولی تأیید شود؛ امتیاز روند 1H حداکثر منفی ۶۵ و ADX یک‌ساعته حداقل ۲۵ باشد.
+- **رنج / بدون جهت غالب:** هر وضعیتی که تمام شروط صعودی یا نزولی قدرتمند را هم‌زمان نداشته باشد؛ از جمله وضعیت انتقالی یا اختلاف تایم‌فریم‌ها.
+
+در دو وضعیت قدرتمند، موتور دوم دارایی‌های خلاف جهت غالب را پیش از امتیازدهی کنار می‌گذارد. در رنج هر دو جهت امکان ارزیابی دارند. وضعیت بازار به‌تنهایی جایگزین شروط اختصاصی روند هر دارایی نیست.
+
+## چرخهٔ اسکن و اجرای پیوسته
+
+- هر چرخه، اسکن کامل و تازهٔ بازار را از موتور اول آغاز می‌کند؛ چرخهٔ تکمیلی جداگانه یا الگوی یک‌درمیان وجود ندارد.
+- در حالت پیوسته، چرخهٔ بعدی پس از فاصلهٔ زمان‌بندی‌شده دوباره بازار را کامل اسکن می‌کند و فهرست تازه‌ای در موتور دوم می‌سازد.
+- اجرای طولانی در نشست‌های محدود GitHub Actions ادامه می‌یابد؛ پیش از پایان مهلت نشست، اجرای بعدی به صف افزوده می‌شود.
+- درخواست‌های صف‌شده حفظ می‌شوند؛ Guardian نباید درخواست قبلی را لغو کند یا اجرای فعال سالم را متوقف سازد.
+- اجرای زمان‌بندی‌شدهٔ GitHub ممکن است با تأخیر آغاز شود. بنابراین این معماری، اجرای پیوسته در چارچوب محدودیت GitHub Actions است و تضمین پردازش بلادرنگ یا میزبانی دائمی مستقل نمی‌دهد.
+
+## وضعیت اجرا، Guardian و تلگرام
+
+دو workflow اصلی وجود دارد:
+
+- `.github/workflows/nexus-futures.yml`: نگهبان داخلی، شنوندهٔ تلگرام، تست‌ها و اجرای اسکن بازار.
+- `.github/workflows/nexus-guardian.yml`: Guardian مستقل زمان‌بندی‌شده برای بررسی صف و اجرای موتور بازار و بازیابی شنوندهٔ ناموفق.
+
+Guardian فقط وضعیت job مربوط به `market-snapshot` را مبنای تشخیص اجرای فعال قرار می‌دهد؛ فعالیت شنوندهٔ تلگرام به‌تنهایی به‌معنای فعال بودن اسکن بازار نیست. اجرای فعال سالم قطع نمی‌شود و همهٔ درخواست‌های اسکن صف‌شده حفظ می‌شوند.
+
+### دکمه‌های تلگرام
+- **📊 نمایش ۱۰ ارز برتر:** گزارش موتور دوم از بستهٔ کامل آخرین چرخهٔ موفق.
+- **🔄 اسکن کامل بازار:** ثبت درخواست اجرای یک اسکن کامل تازه.
+- **🎯 گزارش نقاط ورود:** گزارش موتور سوم از همان بستهٔ آخرین چرخه.
+- **📚 گزارش دستی همه پیشنهادها:** فهرست زمانی تمام پیشنهادهای آرشیوشده، قیمت لحظهٔ پیشنهاد، قیمت فعلی و میزان تغییر.
+
+شنوندهٔ تلگرام فرمان‌های `/start` و `/menu` و callback دکمه‌ها را دریافت می‌کند. کلیک‌ها در بازهٔ polling شنونده پردازش می‌شوند؛ زمان‌بندی GitHub ممکن است باعث تأخیر در دریافت کلیک شود. اجرای موفق job شنونده به‌تنهایی اثبات نمی‌کند پیام یا تصویر در تلگرام به مقصد رسیده است؛ نتیجهٔ ارسال باید در لاگ همان اجرا بررسی شود.
+
+### اسرار موردنیاز مخزن
+- `TELEGRAM_BOT_TOKEN`
+- `TELEGRAM_CHAT_ID`
+
+## بستهٔ پایدار هر چرخه
+
+پس از تکمیل هر سه موتور و ساخت گزارش‌ها، برنامه یک بستهٔ تغییرناپذیر برای همان چرخه در مسیر `data/latest_cycles/<cycle_id>/` ذخیره می‌کند:
+- `snapshot.json`: زمینهٔ بازار، نتایج هر سه موتور، گزارش‌ها، تکنیکال ریت شش‌تایم‌فریمی و فهرست نمودارها.
+- `charts/*.png`: تصاویر نمودار همان چرخه.
+- `data/latest_scan_results.json`: اشاره‌گر به آخرین بستهٔ کامل که فقط پس از ذخیرهٔ بسته و فایل‌های نمودار به‌روزرسانی می‌شود.
+
+دکمه‌های گزارش موتور دوم و سوم از همین اشاره‌گر و بستهٔ تغییرناپذیر استفاده می‌کنند؛ به فایل‌های موقت یک اجرای در حال انجام وابسته نیستند. وجود کد ذخیره‌سازی به‌تنهایی اثبات ذخیرهٔ موفق یک چرخه نیست؛ باید فایل اشاره‌گر، snapshot و نمودارهای متناظر در مخزن موجود باشند.
+
+## آرشیو دائمی پیشنهادها
+
+فایل `data/signal_archive.json` آرشیو دائمی پیشنهادهای موتور دوم است و پاک‌سازی هفت‌روزه ندارد. هر رکورد دقیقاً چهار فیلد دارد:
+1. نماد قرارداد
+2. جهت پیشنهاد
+3. قیمت زمان پیشنهاد
+4. زمان پیشنهاد
+
+پیشنهاد تکراری برای ارزی که بدون خروج در فهرست منتخب باقی مانده، دوباره ثبت نمی‌شود؛ خروج و ورود مجدد یا تغییر جهت، رویداد جدید محسوب می‌شود. این آرشیو از بسته‌های چرخه و داده‌های داخلی موتور اول جداست.
+
+## تکنیکال ریت شش‌تایم‌فریمی
+
+برای BTC، XAUT، نامزدهای موتور دوم و رهبران منتخب قدرت نسبی، تکنیکال ریت در تایم‌فریم‌های 5m، 15m، 30m، 1h، 4h و 1d محاسبه می‌شود. هر تایم‌فریم شامل ۱۵ مؤلفهٔ میانگین متحرک و ۱۱ نوسان‌نما است. وضعیت موفق، تاریخچهٔ ناکافی و خطای دریافت داده از یکدیگر تفکیک می‌شوند؛ دادهٔ ناقص نباید به‌عنوان ریت معتبر گزارش شود.
+
+## نمودارها
+
+نمودارهای هر دارایی منتخب شامل قیمت 1H، MACD در 1H/30M/15M، RSI در 1H و نواحی Order Block الگوریتمی مبتنی بر جابه‌جایی 15M است. این نواحی تحلیل الگوریتمی‌اند و Order Block تأییدشدهٔ صرافی نیستند. در صورت کمبود داده، بخش ناموجود باید مشخص باشد.
+
+## اجرای محلی و تست
 
 ```bash
 pip install -r requirements.txt
@@ -33,44 +104,9 @@ python -m unittest discover -s tests -v
 python main.py --output-dir output
 ```
 
-Kraken public market data only; no order execution.
+## محدودیت‌ها و ایمنی
 
-## Telegram reports and controls
-
-The market-snapshot workflow runs Engines 1, 2 and 3 and sends the Engine 1 market report, Engine 2 ranked candidates, Engine 3 entry plans, then a completion message. It stores report files as the `nexus-daily-market-and-top10` artifact (7-day retention). Engine 2 recommendation entries, their first-seen timestamps, direction and live last-fill proposal prices are also kept chronologically in `data/signal_archive.json`; the archive rolls over after seven days and repeated five-minute snapshots do not create duplicate events.
-
-Four Telegram buttons are provided:
-- **📊 نمایش ۱۰ ارز برتر** reads the latest successful Engine 2 report.
-- **🔄 اسکن کامل بازار** dispatches a fresh market-snapshot run.
-- **🎯 گزارش نقاط ورود** reads the latest successful Engine 3 entry report.
-- **📚 گزارش دستی همه پیشنهادها** lists every archived recommendation in chronological order with proposal-time price, live current last-fill price, percentage change, and a green square for movement in the recommendation direction or red for movement against it.
-
-### Telegram buttons through GitHub Actions
-
-Telegram buttons use the same GitHub Actions workflow as the market scanner; no Render service or separate hosting is required.
-
-- The main five-minute schedule runs the three engines and starts a Telegram long-poll listener for about 230 seconds.
-- An independent five-minute Guardian checks queued and in-progress main workflow runs. It keeps only the newest queued run, never interrupts a healthy in-progress run, and dispatches a fresh main run if none is queued or active.
-- Market snapshots are serialized so two engine scans do not run concurrently.
-- The listener receives `/start`, `/menu`, and all four button callbacks.
-- The listener uses the workflow's `GITHUB_TOKEN` to read the latest report artifact and dispatch a fresh full scan.
-- Pending Telegram updates are preserved between listener runs; the listener removes any stale webhook registration before polling.
-- The listener job has Actions write permission; the market-snapshot job remains responsible for running Engines 1, 2 and 3.
-
-Required repository secrets:
-- `TELEGRAM_BOT_TOKEN`: Telegram bot token.
-- `TELEGRAM_CHAT_ID`: allowed destination chat ID.
-
-GitHub's scheduled jobs can start late. Therefore button callbacks are handled during the listener's polling window and any pending click is picked up by the next scheduled listener. This is the simple GitHub-only approach; it is not a continuously running 24/7 process.
-
-## Multi-timeframe chart images in Engine 2 and Engine 3 reports
-
-Every Engine 2 selected asset (up to ten) and every Engine 3 candidate receives its own PNG chart in Telegram. The same images are included in the downloadable workflow artifact and are sent again by the corresponding report button.
-
-Each per-asset image contains:
-- 1H price candlesticks: latest 50 closed candles.
-- MACD 1H, 30M and 15M: latest 50 candles per timeframe, with both MACD and signal lines.
-- RSI 1H (14): latest 50 candles, with 70/30 reference levels.
-- 15M SMC-style bullish/bearish order-block zones projected onto the 1H price chart.
-
-Indicator warm-up uses the full candle history fetched for each timeframe, while only the latest 50 closed candles are displayed. The SMC zones are algorithmically identified from 15M displacement and the preceding opposing candle; they are analytical zones, not exchange-verified order blocks. If a symbol's data is incomplete, its chart is still generated with the unavailable panel clearly marked.
+- فقط دادهٔ عمومی بازار Kraken Futures استفاده می‌شود.
+- هیچ سفارش خرید یا فروشی اجرا نمی‌شود.
+- GitHub Actions ممکن است شروع زمان‌بندی‌شده را با تأخیر انجام دهد و محدودیت زمان اجرای هر نشست دارد.
+- گزارش تحلیلی یا برنامهٔ ورود، توصیهٔ تضمین‌شده یا دستور معامله نیست.
