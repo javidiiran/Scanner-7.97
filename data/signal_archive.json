@@ -1001,6 +1001,18 @@
       "direction": "bearish",
       "proposal_price": 0.08702,
       "proposed_at": "2026-12-15T17:03:13.875776+00:00"
+    },
+    {
+      "symbol": "PF_DEXEUSD",
+      "direction": "bearish",
+      "proposal_price": 0.791,
+      "proposed_at": "2026-12-15T18:03:13.608256+00:00"
+    },
+    {
+      "symbol": "PF_MOODENGUSD",
+      "direction": "bearish",
+      "proposal_price": 0.02273,
+      "proposed_at": "2026-12-15T18:03:13.608256+00:00"
     }
   ]
 }
