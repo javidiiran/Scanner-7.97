@@ -77,17 +77,20 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
     btc = context.get("btc") or {}
     regime = btc.get("regime_analysis") or {}
     frames = regime.get("timeframes") or {}
-    h1, h4 = frames.get("1h") or {}, frames.get("4h") or {}
+    daily = btc.get("daily_trend") or {}
     smc = btc.get("smc_15m_latest_box") or {}
     gate = TrendIntelligenceEngine._btc_gate(context)
-    direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(h1.get("direction"), "نامشخص")
-    h4_direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(h4.get("direction"), "نامشخص")
+    direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(daily.get("direction"), "نامشخص")
     reason_labels = {
         "btc_regime_data_unavailable": "داده معتبر روند بیت‌کوین در دسترس نیست",
         "btc_has_no_directional_regime": "جهت مشخص صعودی یا نزولی ندارد",
         "btc_is_late_or_range": "بیت‌کوین در رنج یا انتهای روند است",
         "btc_regime_stage_unavailable": "مرحله روند بیت‌کوین نامشخص است",
-        "btc_4h_does_not_confirm_1h_direction": "روند ۴ساعته، جهت ۱ساعته را تأیید نمی‌کند",
+        "btc_daily_data_unavailable": "داده معتبر روند روزانه بیت‌کوین در دسترس نیست",
+        "btc_daily_has_no_directional_trend": "روند روزانه بیت‌کوین جهت صعودی یا نزولی مشخصی ندارد",
+        "btc_daily_is_neutral_or_range": "روند روزانه بیت‌کوین خنثی یا رنج است",
+        "btc_daily_trend_is_late": "بیت‌کوین در انتهای روند روزانه است",
+        "btc_daily_trend_stage_unavailable": "مرحله روند روزانه بیت‌کوین نامشخص است",
     }
     rejection_reasons = gate.get("rejection_reasons") or []
     evidence_fields = (
@@ -103,16 +106,12 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
     return {
         "h1_evidence": h1_evidence,
         "h4_evidence": h4_evidence,
-        "direction": h1.get("direction", "unknown"),
+        "direction": daily.get("direction", "unknown"),
         "direction_fa": direction_fa,
-        "stage": h1.get("stage", "unknown"),
-        "stage_fa": h1.get("stage_fa", "نامشخص"),
-        "confidence": h1.get("confidence"),
-        "strength": h1.get("trend_strength_fa", "نامشخص"),
-        "h4_direction": h4.get("direction", "unknown"),
-        "h4_direction_fa": h4_direction_fa,
-        "h4_stage": h4.get("stage", "unknown"),
-        "h4_stage_fa": h4.get("stage_fa", "نامشخص"),
+        "stage": gate.get("stage", "unknown"),
+        "stage_fa": gate.get("stage_fa", "نامشخص"),
+        "daily_stage": daily.get("trend_stage", "unknown"),
+        "timeframe": "1d",
         "scan_allowed": bool(gate.get("active")),
         "scan_reasons_fa": [reason_labels.get(reason, reason) for reason in rejection_reasons],
         "smc_15m_color": smc.get("color_fa", "نامشخص"),
@@ -123,15 +122,12 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
 
 
 def _btc_three_state(context: dict[str, Any]) -> str:
-    regime = ((context.get("btc") or {}).get("regime_analysis") or {}).get("timeframes") or {}
-    h1 = (regime.get("1h") or {}).get("direction")
-    h4 = (regime.get("4h") or {}).get("direction")
-    if h1 in (None, "unknown", "unavailable") or h4 in (None, "unknown", "unavailable"):
+    daily = ((context.get("btc") or {}).get("daily_trend") or {})
+    direction = daily.get("direction")
+    if daily.get("status") != "ok" or direction in (None, "unknown", "unavailable"):
         return "unknown"
-    if h1 == h4 == "bullish":
-        return "bullish"
-    if h1 == h4 == "bearish":
-        return "bearish"
+    if direction in ("bullish", "bearish") and not daily.get("range_like") and not daily.get("late_or_extended"):
+        return direction
     return "range"
 
 
@@ -628,54 +624,47 @@ def _deliver_pending_signal_events(
 
 
 def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[str, Any]:
-    """Recheck fresh closed BTC 1H/4H candles immediately before a final signal."""
+    """Recheck the BTC daily directional gate immediately before a final signal."""
     checked_at = utc_now().isoformat()
     try:
         now_ms = int(utc_now().timestamp() * 1000)
-        raw_1h = client.get_candles(BTC_SYMBOL, "1h", lookback_hours=240)
-        raw_4h = client.get_candles(BTC_SYMBOL, "4h", lookback_hours=1440)
-        closed_1h = _closed_candles(raw_1h, 3600, now_ms)
-        closed_4h = _closed_candles(raw_4h, 14400, now_ms)
-        if not closed_1h or not closed_4h:
-            return {"allowed": False, "reason": "btc_closed_candles_unavailable", "checked_at": checked_at}
-        if now_ms - closed_1h[-1]["time"] > 2 * 3600 * 1000:
-            return {"allowed": False, "reason": "btc_1h_data_stale", "checked_at": checked_at}
-        if now_ms - closed_4h[-1]["time"] > 8 * 3600 * 1000:
-            return {"allowed": False, "reason": "btc_4h_data_stale", "checked_at": checked_at}
-        regime = analyze_btc_market_regime(closed_1h, closed_4h)
-        frames = regime.get("timeframes") or {}
-        h1 = frames.get("1h") or {}
-        h4 = frames.get("4h") or {}
-        btc_1h = h1.get("direction", "unknown")
-        btc_4h = h4.get("direction", "unknown")
-        btc_stage = h1.get("stage")
-        btc_confidence = h1.get("confidence")
-        stage_allowed = btc_stage in ("early", "middle")
+        raw_1d = client.get_candles(BTC_SYMBOL, "1d", lookback_hours=24 * 90)
+        closed_1d = _closed_candles(raw_1d, 24 * 3600, now_ms)
+        if len(closed_1d) < 22:
+            return {"allowed": False, "reason": "btc_daily_candles_unavailable",
+                    "btc_daily_direction": "unknown", "btc_daily_stage": "unknown",
+                    "checked_at": checked_at}
+        if now_ms - closed_1d[-1]["time"] > 48 * 3600 * 1000:
+            return {"allowed": False, "reason": "btc_daily_data_stale",
+                    "btc_daily_direction": "unknown", "btc_daily_stage": "unknown",
+                    "checked_at": checked_at}
+        from .engine1 import _daily_trend_profile
+        daily = _daily_trend_profile(closed_1d)
+        raw_stage = daily.get("trend_stage")
+        stage_map = {"developing": "early", "persistent": "middle",
+                     "late_or_extended": "late", "range_or_choppy": "range",
+                     "neutral": "range"}
+        stage = stage_map.get(raw_stage, "unknown")
+        btc_direction = daily.get("direction", "unknown")
+        stage_allowed = stage in ("early", "middle")
         allowed = (
-            regime.get("status") == "ok"
-            and h1.get("status") == "ok"
-            and h4.get("status") == "ok"
-            and btc_1h == direction
-            and btc_4h == direction
+            daily.get("status") == "ok"
+            and btc_direction == direction
             and stage_allowed
+            and not daily.get("range_like")
+            and not daily.get("late_or_extended")
         )
-        if allowed:
-            reason = "btc_direction_and_phase_confirmed"
-        elif btc_stage in ("late", "range"):
-            reason = "btc_late_range_or_unconfirmed_phase"
-        elif btc_stage == "transition":
-            reason = "btc_regime_transition_not_confirmed"
-        elif not stage_allowed:
-            reason = "btc_regime_stage_unavailable"
-        else:
-            reason = "btc_direction_changed_or_unconfirmed"
+        reason = ("btc_daily_direction_and_phase_confirmed" if allowed else
+                  "btc_daily_late_or_range" if stage in ("late", "range") else
+                  "btc_daily_stage_unavailable" if not stage_allowed else
+                  "btc_daily_direction_changed_or_unconfirmed")
         return {
-            "allowed": allowed,
-            "reason": reason,
-            "btc_1h_direction": btc_1h,
-            "btc_4h_direction": btc_4h,
-            "btc_1h_stage": btc_stage,
-            "btc_1h_confidence": btc_confidence,
+            "allowed": allowed, "reason": reason,
+            "btc_daily_direction": btc_direction,
+            "btc_daily_stage": stage, "btc_daily_raw_stage": raw_stage,
+            "btc_daily_return_7d_pct": daily.get("return_7d_pct"),
+            "btc_daily_adx14": daily.get("adx14"),
+            "btc_daily_efficiency_ratio_14d": daily.get("efficiency_ratio_14d"),
             "checked_at": checked_at,
         }
     except Exception as exc:
