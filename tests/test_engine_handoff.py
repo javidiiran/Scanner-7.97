@@ -55,7 +55,7 @@ class EngineHandoffTests(unittest.TestCase):
         }
         document = self._run_engine2(
             previous, {"resolved_candidates": {}},
-            {"btc_gate": closed_gate(), "selected_top_10": [], "universe_count": 1},
+            {"btc_gate": closed_gate(), "selected_top_20": [], "universe_count": 1},
         )
         self.assertEqual(document["active_candidates"], [])
         self.assertFalse(document["btc_gate"]["active"])
@@ -73,7 +73,7 @@ class EngineHandoffTests(unittest.TestCase):
         }}
         document = self._run_engine2(
             {"active_candidates": [old], "resolved_blocks": {}}, state,
-            {"btc_gate": closed_gate(), "selected_top_10": [], "universe_count": 1},
+            {"btc_gate": closed_gate(), "selected_top_20": [], "universe_count": 1},
         )
         self.assertEqual(document["active_candidates"], [])
 
@@ -93,7 +93,7 @@ class EngineHandoffTests(unittest.TestCase):
                     "stage_fa": "ابتدای روند", "confidence": 58,
                     "rejection_reasons": [],
                 },
-                "selected_top_10": [{
+                "selected_top_20": [{
                     "symbol": "PF_NEWUSD", "direction": "bullish",
                     "score": 55.0, "phase": "early_trend",
                 }],
@@ -127,7 +127,7 @@ class EngineHandoffTests(unittest.TestCase):
                     "stage_fa": "ابتدای روند", "confidence": 90,
                     "rejection_reasons": [],
                 },
-                "selected_top_10": [{"symbol": "PF_TESTUSD", "direction": "bullish",
+                "selected_top_20": [{"symbol": "PF_TESTUSD", "direction": "bullish",
                                      "score": 50.0, "phase": "early_trend"}],
                 "universe_count": 1, "eligible_count": 1,
             },
@@ -149,7 +149,7 @@ class EngineHandoffTests(unittest.TestCase):
         }
         document = self._run_engine2(
             previous, {"resolved_candidates": {}},
-            {"btc_gate": closed_gate(), "selected_top_10": [], "universe_count": 1},
+            {"btc_gate": closed_gate(), "selected_top_20": [], "universe_count": 1},
         )
         self.assertEqual(document["active_candidates"], [])
         self.assertFalse(document["btc_gate"]["active"])
@@ -174,19 +174,19 @@ class EngineHandoffTests(unittest.TestCase):
             {
                 "btc_gate": {"active": True, "direction": "bullish", "stage": "early",
                              "stage_fa": "ابتدای روند", "rejection_reasons": []},
-                "selected_top_10": pool[:1], "all_asset_evaluations": pool,
+                "selected_top_20": pool[:1], "all_asset_evaluations": pool,
                 "universe_count": 11, "eligible_count": 11,
             },
         )
         self.assertEqual(len(document["selected_top_20"]), 20)
-        self.assertEqual(len(document["selected_top_10"]), 20)
+        self.assertEqual(len(document["selected_top_20"]), 20)
         self.assertEqual(len(document["active_candidates"]), 20)
         self.assertEqual(
             [x["symbol"] for x in document["selected_top_20"]],
             [x["symbol"] for x in document["active_candidates"]],
         )
         self.assertNotIn("PF_TESTUSD", [x["symbol"] for x in document["active_candidates"]])
-        self.assertEqual(document["selected_top_10"][0]["symbol"], "PF_NEXT0USD")
+        self.assertEqual(document["selected_top_20"][0]["symbol"], "PF_NEXT0USD")
 
     def test_engine3_invalidated_candidate_is_replaced_until_a_new_engine1_snapshot_arrives(self):
         old = candidate("invalidated-1")
@@ -208,11 +208,11 @@ class EngineHandoffTests(unittest.TestCase):
             {
                 "btc_gate": {"active": True, "direction": "bullish", "stage": "early",
                              "stage_fa": "ابتدای روند", "rejection_reasons": []},
-                "selected_top_10": pool[:1], "all_asset_evaluations": pool,
+                "selected_top_20": pool[:1], "all_asset_evaluations": pool,
                 "universe_count": 11, "eligible_count": 11,
             },
         )
-        self.assertEqual(len(document["selected_top_10"]), 10)
+        self.assertEqual(len(document["selected_top_20"]), 10)
         self.assertEqual(len(document["active_candidates"]), 10)
         self.assertNotIn("PF_TESTUSD", [x["symbol"] for x in document["active_candidates"]])
 
@@ -233,7 +233,7 @@ class EngineHandoffTests(unittest.TestCase):
                     "active": True, "direction": "bullish", "stage": "early",
                     "stage_fa": "ابتدای روند", "confidence": 90, "rejection_reasons": [],
                 },
-                "selected_top_10": [],
+                "selected_top_20": [],
                 "universe_count": 1, "eligible_count": 1,
             },
         )
@@ -259,7 +259,7 @@ class EngineHandoffTests(unittest.TestCase):
                     "active": True, "direction": "bullish", "stage": "early",
                     "stage_fa": "ابتدای روند", "confidence": 90, "rejection_reasons": [],
                 },
-                "selected_top_10": [{"symbol": "PF_TESTUSD", "direction": "bullish",
+                "selected_top_20": [{"symbol": "PF_TESTUSD", "direction": "bullish",
                                      "score": 58.0, "phase": "early_trend"}],
                 "universe_count": 1, "eligible_count": 1,
             },
@@ -288,7 +288,7 @@ class EngineHandoffTests(unittest.TestCase):
             {
                 "btc_gate": {"active": True, "direction": "bullish", "stage": "early",
                              "stage_fa": "ابتدای روند", "confidence": 90, "rejection_reasons": []},
-                "selected_top_10": [{"symbol": "PF_TESTUSD", "direction": "bullish",
+                "selected_top_20": [{"symbol": "PF_TESTUSD", "direction": "bullish",
                                      "score": 84.0, "phase": "early_trend"}],
                 "universe_count": 1, "eligible_count": 1,
             },
@@ -312,7 +312,7 @@ class EngineHandoffTests(unittest.TestCase):
         }
         document = self._run_engine2(
             previous, {"resolved_candidates": {}},
-            {"btc_gate": closed_gate(), "selected_top_10": [], "universe_count": 1},
+            {"btc_gate": closed_gate(), "selected_top_20": [], "universe_count": 1},
         )
         self.assertEqual(document["active_candidates"], [])
 
@@ -326,7 +326,7 @@ class EngineHandoffTests(unittest.TestCase):
                     "stage_fa": "ابتدای روند", "confidence": 90,
                     "rejection_reasons": [],
                 },
-                "selected_top_10": [{"symbol": "PF_NEWUSD", "direction": "bullish",
+                "selected_top_20": [{"symbol": "PF_NEWUSD", "direction": "bullish",
                                      "score": 51.0, "phase": "early_trend"}],
                 "universe_count": 1, "eligible_count": 1,
             },
