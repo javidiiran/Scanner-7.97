@@ -149,11 +149,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
                     ({"resolved_candidates": {}}, "state-sha"),
                 ],
             ):
-                run_engine3_cycle("token", "owner/repo")
+                with patch("nexus.independent_runner.save_json", side_effect=lambda *args, **kwargs: None) as save_mock:
+                    run_engine3_cycle("token", "owner/repo")
         confirmed.assert_called_once()
         send.assert_called_once()
         archived_calls = [
-            call for call in save.call_args_list
+            call for call in save_mock.call_args_list
             if call.args[0] == "data/engine3_signal_archive.json"
         ]
         self.assertEqual(len(archived_calls), 2)
