@@ -110,6 +110,46 @@ def ensure_engine_workflow(
             f" ({current_sha[:8]}){suffix}"
         )
 
+    # Engine 2 must never race ahead of the Engine 1 snapshot it consumes.
+    # The guardian visits Engine 1 before Engine 2, so a newly dispatched
+    # Engine 1 run is visible here and Engine 2 waits for its completion.
+    if workflow == "nexus-engine2.yml":
+        engine1_response = requests.get(
+            f"{API}/repos/{repository}/actions/workflows/nexus-engine1.yml/runs",
+            headers=_headers(token),
+            params={"branch": "main", "per_page": 50},
+            timeout=25,
+        )
+        engine1_response.raise_for_status()
+        engine1_runs = engine1_response.json().get("workflow_runs", [])
+        current_engine1_runs = [
+            run for run in engine1_runs
+            if run.get("head_branch") == "main"
+            and run.get("status") in ACTIVE_STATUSES
+            and same_version(run)
+        ]
+        if current_engine1_runs:
+            newest = max(current_engine1_runs, key=lambda x: x.get("created_at") or "")
+            return (
+                "nexus-engine2.yml: waiting for current Engine 1 cycle "
+                f"#{newest.get('run_number')} to publish its snapshot"
+            )
+        completed_engine1 = [
+            run for run in engine1_runs
+            if run.get("head_branch") == "main"
+            and run.get("status") == "completed"
+            and run.get("completed_at")
+            and same_version(run)
+        ]
+        if not completed_engine1:
+            return "nexus-engine2.yml: waiting for the first successful Engine 1 snapshot"
+        latest_engine1 = max(completed_engine1, key=lambda x: x.get("completed_at") or "")
+        if latest_engine1.get("conclusion") != "success":
+            return (
+                "nexus-engine2.yml: waiting because the latest Engine 1 cycle "
+                f"#{latest_engine1.get('run_number')} did not succeed"
+            )
+
     # Engine 1 publishes every 15 minutes; Engine 2 is dispatched after each
     # successful Engine 1 cycle. The guardian only repairs a missed dispatch.
     if workflow in {"nexus-engine1.yml", "nexus-engine2.yml"}:
