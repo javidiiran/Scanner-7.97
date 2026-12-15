@@ -65,7 +65,7 @@ class EngineTwoTests(unittest.TestCase):
         result = TrendIntelligenceEngine().run(context(assets, "bullish"))
         self.assertTrue(result["btc_gate"]["active"])
         self.assertEqual(result["btc_gate"]["direction"], "bullish")
-        self.assertEqual([x["symbol"] for x in result["selected_top_10"]], ["PF_BULLUSD"])
+        self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_BULLUSD"])
         by_symbol = {x["symbol"]: x for x in result["all_asset_evaluations"]}
         self.assertEqual(by_symbol["PF_BEARUSD"]["evaluation_status"], "not_scored")
         self.assertIn("asset_direction_does_not_match_btc", by_symbol["PF_BEARUSD"]["rejection_reasons"])
@@ -78,7 +78,7 @@ class EngineTwoTests(unittest.TestCase):
         result = TrendIntelligenceEngine().run(context(assets, "bearish"))
         self.assertTrue(result["btc_gate"]["active"])
         self.assertEqual(result["btc_gate"]["direction"], "bearish")
-        self.assertEqual([x["symbol"] for x in result["selected_top_10"]], ["PF_BEARUSD"])
+        self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_BEARUSD"])
 
     def test_btc_middle_phase_opens_scan_in_its_direction(self):
         assets = {
@@ -88,14 +88,14 @@ class EngineTwoTests(unittest.TestCase):
         result = TrendIntelligenceEngine().run(context(assets, "bullish", "middle", 82))
         self.assertTrue(result["btc_gate"]["active"])
         self.assertEqual(result["btc_gate"]["direction"], "bullish")
-        self.assertEqual([x["symbol"] for x in result["selected_top_10"]], ["PF_BULLUSD"])
+        self.assertEqual([x["symbol"] for x in result["selected_top_20"]], ["PF_BULLUSD"])
 
     def test_btc_range_and_late_close_initial_scan(self):
         assets = {"PF_BULLUSD": candidate("PF_BULLUSD", "bullish", 45)}
         for stage in ("late", "range"):
             result = TrendIntelligenceEngine().run(context(assets, "bullish", stage))
             self.assertFalse(result["btc_gate"]["active"], stage)
-            self.assertEqual(result["selected_top_10"], [], stage)
+            self.assertEqual(result["selected_top_20"], [], stage)
             self.assertTrue(any(x in result["btc_gate"]["rejection_reasons"] for x in ("btc_daily_trend_is_late", "btc_daily_is_neutral_or_range")))
 
     def test_daily_neutral_closes_gate_even_if_intraday_frames_are_directional(self):
@@ -104,7 +104,7 @@ class EngineTwoTests(unittest.TestCase):
         ctx["btc"]["daily_trend"]["trend_stage"] = "neutral"
         result = TrendIntelligenceEngine().run(ctx)
         self.assertFalse(result["btc_gate"]["active"])
-        self.assertEqual(result["selected_top_10"], [])
+        self.assertEqual(result["selected_top_20"], [])
 
     def test_intraday_late_or_range_does_not_override_valid_daily_btc_gate(self):
         ctx = context({"PF_BULLUSD": candidate()}, "bullish", "early")
@@ -113,7 +113,7 @@ class EngineTwoTests(unittest.TestCase):
         result = TrendIntelligenceEngine().run(ctx)
         self.assertTrue(result["btc_gate"]["active"])
         self.assertEqual(result["btc_gate"]["direction"], "bullish")
-        self.assertEqual(result["selected_top_10"][0]["direction"], "bullish")
+        self.assertEqual(result["selected_top_20"][0]["direction"], "bullish")
 
     def test_btc_transition_phase_closes_directional_scan_gate(self):
         result = TrendIntelligenceEngine().run(
@@ -121,7 +121,7 @@ class EngineTwoTests(unittest.TestCase):
         )
         self.assertFalse(result["btc_gate"]["active"])
         self.assertIn("btc_daily_trend_stage_unavailable", result["btc_gate"]["rejection_reasons"])
-        self.assertEqual(result["selected_top_10"], [])
+        self.assertEqual(result["selected_top_20"], [])
 
     def test_unknown_btc_phase_is_treated_as_unavailable(self):
         result = TrendIntelligenceEngine().run(
@@ -136,7 +136,7 @@ class EngineTwoTests(unittest.TestCase):
         )
         self.assertTrue(result["btc_gate"]["active"])
         self.assertEqual(result["btc_gate"]["direction"], "bullish")
-        self.assertEqual(result["selected_top_10"][0]["direction"], "bullish")
+        self.assertEqual(result["selected_top_20"][0]["direction"], "bullish")
 
     def test_stale_btc_regime_data_closes_gate(self):
         ctx = context({"PF_BULLUSD": candidate()}, "bullish", "early")
