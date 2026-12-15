@@ -182,9 +182,7 @@ def send_top20_candidates() -> None:
             lines.append("علت: " + "، ".join(reasons))
     from main import format_asset_summary
     for index, item in enumerate(candidates, 1):
-        item_for_display = dict(item)
-        item_for_display["rank"] = index
-        lines.append(format_asset_summary(item_for_display))
+        lines.append(format_asset_summary(item))
     lines.extend(["", f"جهت مجاز نهایی برای کل فهرست: {direction_fa} | مجوز روزانه BTC: {'فعال' if gate.get('active') else 'بسته'}"])
     send_report("\n".join(lines))
 
@@ -350,8 +348,6 @@ def send_signal_archive_report() -> None:
         display_item = {
             "symbol": event.get("symbol"),
             "direction": event.get("direction"),
-            "rank": index,
-            "score": event.get("candidate_score"),
             "technical_rating": event.get("technical_rating"),
             "hourly": event.get("hourly") or {},
             "daily_return_24h_pct": event.get("daily_return_24h_pct"),
