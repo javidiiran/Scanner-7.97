@@ -503,7 +503,7 @@ def build_technical_completion_report(
 
 
 def main():
-    parser = argparse.ArgumentParser(description="NEXUS FUTURES — alternating scan and technical completion")
+    parser = argparse.ArgumentParser(description="NEXUS FUTURES — repeated full-market scans and fresh top-ten selection")
     parser.add_argument("--output-dir", default="output")
     parser.add_argument("--cycle-mode", choices=("auto", "scan", "complete"), default="auto")
     args = parser.parse_args()
