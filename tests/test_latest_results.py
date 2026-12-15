@@ -28,7 +28,7 @@ class LatestResultsTests(unittest.TestCase):
             "completed_at": "2026-12-15T10:00:00Z",
             "engine2_report": "آخرین ده ارز",
             "engine3_report": "آخرین نقاط ورود",
-            "engine2": {"selected_top_10": [{"symbol": "PF_XBTUSD"}]},
+            "engine2": {"selected_top_20": [{"symbol": "PF_XBTUSD"}]},
             "engine3": {"plans": []},
             "chart_images": {"PF_XBTUSD": base64.b64encode(b"png-bytes").decode("ascii")},
         }
