@@ -22,6 +22,50 @@ def candidate(symbol="PF_TESTUSD", direction="bullish", score=50, volume=1_000_0
 
 
 class EngineTwoTests(unittest.TestCase):
+
+    def test_strong_btc_led_bull_market_rejects_opposite_direction(self):
+        assets = {"PF_BULLUSD": candidate("PF_BULLUSD", "bullish"),
+                  "PF_BEARUSD": candidate("PF_BEARUSD", "bearish")}
+        context = {"schema_version":"test","generated_at":"now","assets":assets,
+                   "market":{"regime":"broad_risk_on","bullish_pct":70},
+                   "btc":{"timeframes":{
+                       "1h":{"status":"ok","direction":"bullish","trend_score":75,
+                             "dmi_adx14":{"adx":30}},
+                       "4h":{"status":"ok","direction":"bullish","trend_score":70}}}}
+        result = TrendIntelligenceEngine().run(context)
+        self.assertTrue(result["market_direction_gate"]["active"])
+        by_symbol = {x["symbol"]: x for x in result["all_asset_evaluations"]}
+        self.assertTrue(by_symbol["PF_BULLUSD"]["eligible"])
+        self.assertFalse(by_symbol["PF_BEARUSD"]["eligible"])
+        self.assertIn("opposes_strong_btc_led_market_direction",
+                      by_symbol["PF_BEARUSD"]["rejection_reasons"])
+
+    def test_range_market_keeps_both_directions(self):
+        assets = {"PF_BULLUSD": candidate("PF_BULLUSD", "bullish"),
+                  "PF_BEARUSD": candidate("PF_BEARUSD", "bearish")}
+        context = {"schema_version":"test","generated_at":"now","assets":assets,
+                   "market":{"regime":"mixed_or_range"},
+                   "btc":{"timeframes":{
+                       "1h":{"status":"ok","direction":"bullish","trend_score":80,
+                             "dmi_adx14":{"adx":35}},
+                       "4h":{"status":"ok","direction":"bullish","trend_score":75}}}}
+        result = TrendIntelligenceEngine().run(context)
+        self.assertFalse(result["market_direction_gate"]["active"])
+        self.assertTrue(all(x["eligible"] for x in result["all_asset_evaluations"]))
+
+    def test_btc_strength_confirmation_required_for_directional_gate(self):
+        assets = {"PF_BULLUSD": candidate("PF_BULLUSD", "bullish"),
+                  "PF_BEARUSD": candidate("PF_BEARUSD", "bearish")}
+        context = {"schema_version":"test","generated_at":"now","assets":assets,
+                   "market":{"regime":"broad_risk_on"},
+                   "btc":{"timeframes":{
+                       "1h":{"status":"ok","direction":"bullish","trend_score":55,
+                             "dmi_adx14":{"adx":30}},
+                       "4h":{"status":"ok","direction":"bullish","trend_score":70}}}}
+        result = TrendIntelligenceEngine().run(context)
+        self.assertFalse(result["market_direction_gate"]["active"])
+        self.assertTrue(all(x["eligible"] for x in result["all_asset_evaluations"]))
+
     def test_selects_at_most_ten_and_ranks_all_assets(self):
         context={"schema_version":"test","generated_at":"now",
                  "assets":{f"PF_{i}USD":candidate(f"PF_{i}USD") for i in range(14)}}
