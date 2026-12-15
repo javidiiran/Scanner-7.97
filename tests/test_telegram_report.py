@@ -14,7 +14,7 @@ class TelegramReportTests(unittest.TestCase):
     def test_report_contains_selected_candidate_and_selection_evidence(self):
         ranked = {
             "universe_count": 120, "eligible_count": 14,
-            "selected_top_10": [{
+            "selected_top_20": [{
                 "rank": 1, "symbol": "PF_TESTUSD", "direction": "bullish",
                 "phase": "leader_wave2_early", "score": 91.2,
                 "daily_leader": True,
@@ -35,7 +35,8 @@ class TelegramReportTests(unittest.TestCase):
         self.assertLess(report.index("جهت غالب بازار:"), report.index("PF_TESTUSD"))
         self.assertIn("شروع موج دوم", report)
         self.assertIn("⚪⚪⚪⚪⚪⚪", report)
-        self.assertIn("Technical Rating ALL", report)
+        self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🟢🟢🟢🟢🟢", report)
+        self.assertNotIn("5m=صعودی", report)
         self.assertNotIn("ER7", report)
         self.assertNotIn("ADX", report)
         self.assertNotIn("RSI", report)
@@ -79,8 +80,6 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("جهت غالب بازار: صعودی قدرتمند", report)
         self.assertIn("پهنای بازار: صعودی 70", report)
         self.assertIn("بیت‌کوین (BTC)", report)
-        self.assertIn("روند 1H BTC: صعودی", report)
-        self.assertIn("تأیید 4H BTC: صعودی", report)
         self.assertIn("طلا (XAUT)", report)
         self.assertIn("🟢 PF_BUYUSD | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", report)
         self.assertNotIn("PF_SELLUSD", report)
@@ -99,7 +98,9 @@ class TelegramReportTests(unittest.TestCase):
             "waiting_confirmation_count": 0, "plans": []}, market_context=context)
         self.assertIn("نزولی", report)
         self.assertIn("روند روزانه BTC: نزولی | مرحله: میانه روند", report)
-        self.assertIn("SMC Box 15M آخرین رنگ: قرمز (نزولی)", report)
+        self.assertNotIn("SMC", report)
+        self.assertNotIn("RSI", report)
+        self.assertNotIn("MACD", report)
 
     def test_all_btc_reports_show_1h_direction_and_4h_confirmation(self):
         btc = {
@@ -131,11 +132,13 @@ class TelegramReportTests(unittest.TestCase):
             build_market_state_change_report("range", context, {}),
         ]
         for report in reports:
-            self.assertIn("روند 1H BTC: نزولی", report)
-            self.assertIn("تأیید 4H BTC: صعودی", report)
-            self.assertIn("میانه روند", report)
-            self.assertIn("اطمینان: 91.4/100", report)
-        self.assertIn("SMC Box 15M آخرین رنگ: سبز (صعودی)", reports[0])
+            self.assertIn("روند روزانه BTC: نزولی | مرحله: میانه روند سالم", report)
+            self.assertNotIn("روند 1H BTC", report)
+            self.assertNotIn("تأیید 4H BTC", report)
+            self.assertNotIn("اطمینان:", report)
+            self.assertNotIn("SMC", report)
+            self.assertNotIn("RSI", report)
+            self.assertNotIn("MACD", report)
 
     def test_scanner_76_rating_displays_only_source_categories(self):
         analysis = {
@@ -265,12 +268,12 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("12.5", entry)
         self.assertIn("13.2", entry)
         self.assertIn("TP1 11", entry)
-        self.assertIn("pullback_reclaim", entry)
+        self.assertNotIn("pullback_reclaim", entry)
         self.assertIn("not enough closed candles", entry)
         self.assertIn("ورود Limit بهینه", entry)
         self.assertIn("🟢 PF_WAIT1USD | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", entry)
-        self.assertIn("| رتبه 2 | امتیاز 77.0/100", entry)
-        self.assertIn("5m=صعودی | 15m=نزولی | 30m=خنثی | 1h=صعودی | 4h=صعودی | 1d=نزولی", entry)
+        self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🔴🟡🟢🟢🔴", entry)
+        self.assertNotIn("5m=صعودی", entry)
         self.assertIn("قیمت زنده فعلی: 12.6", entry)
         self.assertIn("فاصله قیمت زنده تا ورود: 0.800%", entry)
         self.assertIn("داخل محدوده ورود: بله", entry)
@@ -310,7 +313,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("وضعیت جدید: رنج / بدون جهت غالب", report)
         self.assertIn("بیت‌کوین (BTC)", report)
         self.assertIn("طلا (XAUT)", report)
-        self.assertIn("2500", report)
+        self.assertNotIn("2500", report)
         self.assertGreaterEqual(len(report.splitlines()), 10)
 
     def test_engine1_report_shows_market_assets_six_source_ratings(self):
