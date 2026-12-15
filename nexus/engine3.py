@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from math import isfinite
 from typing import Any
 
 from .engine1 import _closed_candles, _ema, _atr, _macd, _rsi, _bollinger, _dmi_adx, _structure
@@ -9,6 +10,16 @@ from .market_data import KrakenPublicClient
 
 SCHEMA_VERSION = "nexus.engine3.entry-plan.v1"
 LEVERAGE = 10.0
+
+
+def _valid_entry_zone(zone: dict[str, Any] | None) -> bool:
+    zone = zone or {}
+    low, high = zone.get("low"), zone.get("high")
+    return (
+        isinstance(low, (int, float)) and isinstance(high, (int, float))
+        and isfinite(float(low)) and isfinite(float(high))
+        and float(low) > 0 and float(high) >= float(low)
+    )
 
 
 def _ema_series(values: list[float], period: int) -> list[float]:
@@ -396,6 +407,10 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
                 entry = smc_entry
                 entry_basis = "smc_order_block_retest"
         entry_zone = {"low": entry - 0.10 * atr, "high": min(swing, entry + 0.15 * atr)}
+    if not _valid_entry_zone(entry_zone):
+        result["status"] = "invalidated"
+        result["reason"] = "Calculated structural limit-entry zone is inverted or non-positive; no valid entry area exists."
+        return result
     if (side == "long" and entry >= last_close) or (side == "short" and entry <= last_close):
         result["status"] = "invalidated"
         result["reason"] = "Could not calculate a structurally valid limit entry below/above market."
