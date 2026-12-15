@@ -340,9 +340,8 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         if item.get("daily_leader"):
             reasons.append("در گروه رهبران مثبت/منفی ۲۴ساعته بررسی ویژه شده است")
         lines.extend([
-            f"{item.get('rank', '-')}. {'🟢' if item.get('direction') == 'bullish' else '🔴' if item.get('direction') == 'bearish' else '⚪'} {item.get('symbol', 'نامشخص')} | جهت: {direction} | امتیاز {item.get('score', 0):.1f}/100",
+            f"{item.get('rank', '-')}. {'🟢' if item.get('direction') == 'bullish' else '🔴' if item.get('direction') == 'bearish' else '⚪'} {item.get('symbol', 'نامشخص')} | جهت: {direction} | امتیاز {item.get('score', 0):.1f}/100 | Technical Rating ALL: " + format_six_tf_line((six_tf or {}).get(item.get("symbol", ""), {})),
             f"مرحله: {phase}",
-            "تکنیکال ریت: " + format_six_tf_line((six_tf or {}).get(item.get("symbol", ""), {})),
             "",
         ])
     lines.extend([
