@@ -18,8 +18,9 @@ class ReportingRegressionTests(unittest.TestCase):
         report = build_telegram_report(ranked, {}, {
             "market": {}, "btc": {"daily_trend": {"direction": "bullish"}}, "assets": {}
         })
-        self.assertEqual(report.count("هشدار امتیاز بسیار بالا"), 1)
-        self.assertIn("PF_TESTUSD (84.5)", report)
+        self.assertNotIn("هشدار امتیاز بسیار بالا", report)
+        self.assertIn("PF_TESTUSD", report)
+        self.assertNotIn("84.5", report)
         self.assertNotIn("گزارش تکراری جداگانه ارسال نمی‌شود", report)
 
     def test_btc_and_xaut_share_direction_first_full_technical_market_rows(self):
@@ -46,7 +47,7 @@ class ReportingRegressionTests(unittest.TestCase):
         self.assertIn("مرحله: میانه روند سالم", btc_line)
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🔴🟡🟢🟢🔴", btc_line)
         self.assertNotIn("5m=صعودی", btc_line)
-        self.assertIn("جهت روزانه: صعودی | مرحله: میانه روند سالم", btc_line)
+        self.assertIn("روند روزانه: صعودی | مرحله: میانه روند سالم", btc_line)
         header = build_market_context_header({"btc": btc, "assets": {"PF_XAUTUSD": xaut}, "market": {}}, None)
         joined = "\n".join(header)
         self.assertIn("🟢 PF_XBTUSD", joined)
