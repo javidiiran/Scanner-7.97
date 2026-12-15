@@ -363,6 +363,16 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     document = document if isinstance(document, dict) else {}
     candidates = list(document.get("active_candidates") or [])
     if not candidates:
+        empty_status = {
+            "schema_version": "nexus.engine3.status.v1",
+            "checked_at": utc_now().isoformat(),
+            "candidate_count": 0,
+            "signal_count": 0,
+            "plans": [],
+            "reason": "no_active_engine2_candidates",
+        }
+        save_json(ENGINE3_STATUS_PATH, empty_status, token, repository,
+                  "Publish empty NEXUS Engine 3 monitoring status")
         print("engine3: no active Engine 2 candidates to monitor.", flush=True)
         return
 
