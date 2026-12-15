@@ -194,7 +194,7 @@ def _load_latest_artifact_snapshot() -> dict[str, Any]:
                         charts[symbol] = base64.b64encode(archive.read(name)).decode("ascii")
                 engine2 = read_json("engine2_top10.json")
                 engine3 = read_json("engine3_entry_plans.json")
-                engine2_symbols = [item.get("symbol") for item in engine2.get("selected_top_10", [])
+                engine2_symbols = [item.get("symbol") for item in (engine2.get("selected_top_20") or engine2.get("selected_top_10") or [])
                                    if item.get("symbol")]
                 engine3_symbols = [item.get("symbol") for item in engine3.get("plans", [])
                                    if item.get("status") == "setup_ready" and item.get("symbol")]
@@ -280,7 +280,7 @@ def send_latest_engine_report(engine: str) -> None:
         raise RuntimeError("گزارش ذخیره‌شده برای این موتور موجود نیست.")
     symbols_key = "engine2_chart_symbols" if engine == "engine2" else "engine3_chart_symbols"
     symbols = snapshot.get(symbols_key) or []
-    label = "۱۰ ارز منتخب آخرین چرخه" if engine == "engine2" else "نقاط ورود آخرین چرخه"
+    label = "۲۰ ارز منتخب آخرین چرخه" if engine == "engine2" else "نقاط ورود آخرین چرخه"
     send_report(report)
     for symbol in symbols:
         try:
@@ -488,10 +488,10 @@ def send_top10_candidates() -> None:
     gate = document.get("btc_gate") or {}
     engine1_context = _load_matching_engine1_context(document)
     if engine1_context is None:
-        send_report("📊 NEXUS FUTURES | ۱۰ ارز برتر\nدادهٔ موتور اول تازه و منطبق با آخرین خروجی موتور دوم در دسترس نیست؛ برای جلوگیری از نمایش فهرست قدیمی، گزارش جهت‌دار متوقف شد.")
+        send_report("📊 NEXUS FUTURES | ۲۰ ارز برتر\nدادهٔ موتور اول تازه و منطبق با آخرین خروجی موتور دوم در دسترس نیست؛ برای جلوگیری از نمایش فهرست قدیمی، گزارش جهت‌دار متوقف شد.")
         return
     permitted_direction = gate.get("direction") if gate.get("active") else None
-    source_candidates = document.get("selected_top_10") or []
+    source_candidates = document.get("selected_top_20") or document.get("selected_top_10") or []
     candidates = [item for item in source_candidates
                   if permitted_direction in ("bullish", "bearish")
                   and item.get("direction") == permitted_direction]
@@ -499,7 +499,7 @@ def send_top10_candidates() -> None:
         float(item.get("score") or 0.0),
         float(item.get("quote_volume_24h") or 0.0),
     ), reverse=True)
-    candidates = candidates[:10]
+    candidates = candidates[:20]
     direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(permitted_direction, "نامشخص")
     from main import format_market_asset_summary
     btc_context = engine1_context.get("btc") or {}
@@ -538,7 +538,7 @@ def send_top10_candidates() -> None:
 
 
 def send_entry_points_report() -> None:
-    """Calculate fresh manual entry plans for the latest ten BTC-aligned candidates."""
+    """Calculate fresh manual entry plans for the latest twenty BTC-aligned candidates."""
     payload = github_get(f"/repos/{REPO}/contents/data/engine2_candidates.json?ref=main")
     document = json.loads(base64.b64decode(payload.get("content", "")).decode("utf-8"))
     gate = document.get("btc_gate") or {}
@@ -696,13 +696,13 @@ def handle_update(update: dict[str, Any]) -> bool:
     action = callback.get("data")
     try:
         telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ درخواست دریافت شد؛ در حال پردازش است.", "reply_markup": keyboard()})
-        if action == "show_top10":
+        if action in ("show_top20", "show_top10"):
             send_top10_candidates()
         elif action == "full_scan":
             trigger_full_scan()
             telegram("sendMessage", {
                 "chat_id": CHAT_ID,
-                "text": "🔄 درخواست اسکن کامل به موتور اول ارسال شد. تنها مجوز موتور دوم، روند روزانه BTC است: فقط جهت صعودی یا نزولی در ابتدای یا میانه روند اجازه انتخاب می‌دهد. روند روزانه خنثی، رنج، انتهای روند، داده قدیمی یا نامعتبر یعنی توقف کامل انتخاب ارز. در هر چرخه فقط همان یک جهت BTC انتخاب می‌شود و هر ۱۰ ارز باید هم‌جهت با آن باشند. موتور سوم نامزدها را با داده تازه 1H/5M و قیمت زنده پالایش می‌کند و فقط پس از تأیید ستاپ و ورود قیمت به محدوده معتبر، سیگنال نهایی را خودکار می‌فرستد.",
+                "text": "🔄 درخواست اسکن کامل به موتور اول ارسال شد. تنها مجوز موتور دوم، روند روزانه BTC است: فقط جهت صعودی یا نزولی در ابتدای یا میانه روند اجازه انتخاب می‌دهد. روند روزانه خنثی، رنج، انتهای روند، داده قدیمی یا نامعتبر یعنی توقف کامل انتخاب ارز. در هر چرخه فقط همان یک جهت BTC انتخاب می‌شود و هر ۲۰ ارز باید هم‌جهت با آن باشند. موتور سوم نامزدها را با داده تازه 1H/5M و قیمت زنده پالایش می‌کند و فقط پس از تأیید ستاپ و ورود قیمت به محدوده معتبر، سیگنال نهایی را خودکار می‌فرستد.",
                 "reply_markup": keyboard(),
             })
         elif action == "entry_points":
@@ -727,8 +727,8 @@ def handle_update(update: dict[str, Any]) -> bool:
 
 def keyboard() -> dict[str, Any]:
     return {"inline_keyboard": [
-        [{"text": "📊 نمایش ۱۰ ارز برتر", "callback_data": "show_top10"}],
-        [{"text": "🎯 نقطه ورود و تحلیل کامل ۱۰ ارز", "callback_data": "entry_points"}],
+        [{"text": "📊 نمایش ۲۰ ارز برتر", "callback_data": "show_top20"}],
+        [{"text": "🎯 نقطه ورود و تحلیل کامل ۲۰ ارز", "callback_data": "entry_points"}],
         [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
         [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
     ]}
