@@ -33,7 +33,7 @@ class TelegramReportTests(unittest.TestCase):
         report = build_telegram_report(ranked, market_context={"btc": {"daily_trend": {"direction": "bullish"}}})
         self.assertIn("🟢 PF_TESTUSD", report)
         self.assertLess(report.index("جهت غالب بازار:"), report.index("PF_TESTUSD"))
-        self.assertIn("شروع موج دوم", report)
+        self.assertNotIn("شروع موج دوم", report)
         self.assertIn("⚪⚪⚪⚪⚪⚪", report)
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🟢🟢🟢🟢🟢", report)
         self.assertNotIn("5m=صعودی", report)
@@ -54,7 +54,7 @@ class TelegramReportTests(unittest.TestCase):
         ranked = {
             "generated_at": "2026-12-15T12:00:00Z",
             "universe_count": 120, "eligible_count": 2,
-            "selected_top_10": [
+            "selected_top_20": [
                 {"rank": 1, "symbol": "PF_BUYUSD", "direction": "bullish",
                  "phase": "early_trend", "score": 88.0, "daily": {}, "hourly": {},
                  "evidence": []},
@@ -122,7 +122,7 @@ class TelegramReportTests(unittest.TestCase):
                            "4h": {"direction": "bullish", "trend_score": 60}},
         }
         context = {"market": {}, "btc": btc, "assets": {}, "leaders": []}
-        ranked = {"universe_count": 0, "eligible_count": 0, "selected_top_10": []}
+        ranked = {"universe_count": 0, "eligible_count": 0, "selected_top_20": []}
         reports = [
             build_engine1_report(context),
             build_telegram_report(ranked, market_context=context),
@@ -221,13 +221,14 @@ class TelegramReportTests(unittest.TestCase):
                  "macd_line": 1.2, "signal_line": 1.0, "rsi14": 61}
             for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
         }}
-        ranked = {"universe_count": 1, "eligible_count": 1, "selected_top_10": [{
+        ranked = {"universe_count": 1, "eligible_count": 1, "selected_top_20": [{
             "rank": 1, "symbol": "PF_TESTUSD", "direction": "bullish",
             "phase": "early_trend", "score": 80, "daily": {}, "hourly": {}, "evidence": []
         }]}
         engine2 = build_telegram_report(ranked, six_tf, {"btc": {"daily_trend": {"direction": "bullish"}}})
         self.assertIn("⚪⚪⚪⚪⚪⚪", engine2)
         self.assertIn("Technical Rating ALL", engine2)
+        self.assertIn("PF_TESTUSD", engine2)
         self.assertLess(engine2.index("جهت غالب بازار:"), engine2.index("PF_TESTUSD"))
         self.assertNotIn("MACD", engine2)
         self.assertNotIn("RSI", engine2)
@@ -283,7 +284,7 @@ class TelegramReportTests(unittest.TestCase):
         old_list = (now - timedelta(minutes=45)).isoformat()
         report = build_telegram_report(
             {"generated_at": now.isoformat(), "universe_count": 100,
-             "eligible_count": 0, "selected_top_10": []},
+             "eligible_count": 0, "selected_top_20": []},
             previous_scan_at=old_list,
         )
         self.assertIn("فهرست قبلی 45 دقیقه عمر داشت", report)
@@ -336,7 +337,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn("5m=صعودی", report)
         self.assertNotIn("RSI", report)
         self.assertNotIn("MACD", report)
-        self.assertIn("جهت روزانه: صعودی | مرحله: ابتدای روند", report)
+        self.assertIn("روند روزانه: صعودی | مرحله: ابتدای روند", report)
         self.assertIn("روند روزانه BTC: صعودی", report)
 
     def test_automatic_report_keyboard_includes_final_signal_archive_action(self):
@@ -362,7 +363,7 @@ class TelegramReportTests(unittest.TestCase):
 
     def test_empty_selection_is_reported_without_filling_with_bad_assets(self):
         report = build_telegram_report({"universe_count": 80, "eligible_count": 0,
-                                        "selected_top_10": []})
+                                        "selected_top_20": []})
         self.assertIn("ارزی واجد شرایط انتخاب نشد", report)
 
 
