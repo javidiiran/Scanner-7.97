@@ -5,7 +5,7 @@ import logging
 import requests
 
 TV_SCAN_URL = "https://scanner.tradingview.com/global/scan"
-TV_INTERVAL_COLUMNS = {"5m": "5", "15m": "15", "1h": "60", "4h": "240", "1d": ""}
+TV_INTERVAL_COLUMNS = {"5m": "5", "15m": "15", "30m": "30", "1h": "60", "4h": "240", "1d": ""}
 TV_COLUMNS = ["Recommend.All" if not suffix else f"Recommend.All|{suffix}" for suffix in TV_INTERVAL_COLUMNS.values()]
 LOG = logging.getLogger("nexus.technical_ratings")
 SESSION = requests.Session()
