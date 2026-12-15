@@ -31,18 +31,24 @@ class ReportingRegressionTests(unittest.TestCase):
                 "neutral_count": 15,
             },
             "btc": {"daily_trend": {
-                "status": "ok", "direction": "bullish", "trend_stage": "persistent",
-            }, "timeframes": {
-                "1h": {"direction": "bullish", "trend_score": 72},
-                "4h": {"direction": "bullish", "trend_score": 68},
-            }},
+                "status": "ok", "direction": "bearish", "trend_stage": "late_or_extended",
+            }, "regime_analysis": {"status": "ok", "timeframes": {
+                "1h": {"status": "ok", "direction": "bullish", "stage": "middle",
+                       "stage_fa": "میانه روند", "trend_score": 72,
+                       "trend_strength_fa": "زیاد", "confidence": 72},
+                "4h": {"status": "ok", "direction": "bullish", "stage": "middle",
+                       "stage_fa": "میانه روند", "trend_score": 68,
+                       "trend_strength_fa": "زیاد"},
+            }}},
             "assets": {},
         }
         report = build_market_state_change_report("range", context, {})
         self.assertIn("شاخص خالص پهنای بازار", report)
         self.assertIn("+45.0", report)
         self.assertIn("65.0%", report)
-        self.assertIn("روند روزانه BTC: صعودی | مرحله: میانه روند", report)
+        self.assertIn("روند 1H BTC: صعودی | مرحله: میانه روند", report)
+        self.assertIn("تأیید 4H BTC: صعودی", report)
+        self.assertIn("قدرت: زیاد (72)", report)
 
 
 if __name__ == "__main__":
