@@ -24,6 +24,16 @@ class AssetHistoryTests(unittest.TestCase):
         self.assertEqual([x["symbol"] for x in old_hour["selected_assets"]], ["PF_A", "PF_B"])
         self.assertEqual(old_hour["selected_assets"][0]["price"], 10)
 
+    def test_repeated_observation_without_new_assets_does_not_change_hourly_archive(self):
+        snapshot = {
+            "hour_utc": "2026-12-15T08:00:00+00:00",
+            "captured_at": "2026-12-15T08:05:00+00:00",
+            "selected_assets": [{"symbol": "PF_A", "price": 10}],
+        }
+        first = merge_hourly_history(None, snapshot)
+        repeated = merge_hourly_history(first, dict(snapshot, captured_at="2026-12-15T08:10:00+00:00"))
+        self.assertEqual(repeated, first)
+
     def test_age_warning_threshold_can_be_computed(self):
         now = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
         self.assertEqual(selected_list_age_minutes("2026-12-15T09:20:00+00:00", now), 40.0)
