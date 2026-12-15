@@ -1,0 +1,38 @@
+name: NEXUS Engine 3 - Automatic Entry Signals
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "data/**"
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: write
+
+concurrency:
+  group: nexus-engine3-independent
+  cancel-in-progress: false
+
+jobs:
+  engine3:
+    name: engine3-continuous-entry-monitor
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Monitor candidates and emit automatic final signals
+        run: python -m nexus.independent_runner --engine engine3
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
