@@ -78,7 +78,7 @@ def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]
     return output
 
 def format_six_tf_line(analysis: dict[str, Any]) -> str:
-    """Compact Technical Rating ALL display: timeframe plus direction dot only."""
+    """Return exactly six direction dots in fixed order: 5m, 15m, 30m, 1h, 4h, 1d."""
     labels = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
     return "".join(
         labels.get((analysis.get(tf) or {}).get("all_rating"), "⚪")
@@ -685,7 +685,7 @@ def main():
         if not path or not os.path.isfile(path):
             raise RuntimeError(f"Market context chart missing for {symbol}")
         dots = format_six_tf_line(six_tf_analysis.get(symbol, {}))
-        send_telegram_photo(path, f"🌍 نمای کلی بازار | {label} | Technical Rating ALL: {dots} | پیش از فهرست ده ارز منتخب", token, chat_id)
+        send_telegram_photo(path, f"🌍 نمای کلی بازار | {label} | {dots} | پیش از فهرست ده ارز منتخب", token, chat_id)
     send_engine2_charts(chart_manifest, ranked, six_tf_analysis, token, chat_id)
     send_telegram_report(entry_report, token, chat_id)
     send_engine3_charts(chart_manifest, entry_result, six_tf_analysis, token, chat_id)
