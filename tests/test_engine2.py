@@ -96,30 +96,31 @@ class EngineTwoTests(unittest.TestCase):
             result = TrendIntelligenceEngine().run(context(assets, "bullish", stage))
             self.assertFalse(result["btc_gate"]["active"], stage)
             self.assertEqual(result["selected_top_10"], [], stage)
-            self.assertIn("btc_is_late_or_range", result["btc_gate"]["rejection_reasons"])
+            self.assertTrue(any(x in result["btc_gate"]["rejection_reasons"] for x in ("btc_daily_trend_is_late", "btc_daily_is_neutral_or_range")))
 
-    def test_daily_neutral_does_not_override_valid_1h_4h_btc_gate(self):
+    def test_daily_neutral_closes_gate_even_if_intraday_frames_are_directional(self):
         ctx = context({"PF_BULLUSD": candidate()}, "bullish", "early")
         ctx["btc"]["daily_trend"]["direction"] = "neutral"
         ctx["btc"]["daily_trend"]["trend_stage"] = "neutral"
         result = TrendIntelligenceEngine().run(ctx)
-        self.assertTrue(result["btc_gate"]["active"])
-        self.assertEqual(result["selected_top_10"][0]["direction"], "bullish")
+        self.assertFalse(result["btc_gate"]["active"])
+        self.assertEqual(result["selected_top_10"], [])
 
-    def test_btc_1h_late_and_range_stages_close_gate(self):
-        for stage in ("late", "range"):
-            result = TrendIntelligenceEngine().run(
-                context({"PF_BULLUSD": candidate()}, "bullish", stage)
-            )
-            self.assertFalse(result["btc_gate"]["active"], stage)
-            self.assertEqual(result["selected_top_10"], [], stage)
+    def test_intraday_late_or_range_does_not_override_valid_daily_btc_gate(self):
+        ctx = context({"PF_BULLUSD": candidate()}, "bullish", "early")
+        ctx["btc"]["regime_analysis"]["timeframes"]["1h"]["stage"] = "late"
+        ctx["btc"]["regime_analysis"]["timeframes"]["4h"]["direction"] = "bearish"
+        result = TrendIntelligenceEngine().run(ctx)
+        self.assertTrue(result["btc_gate"]["active"])
+        self.assertEqual(result["btc_gate"]["direction"], "bullish")
+        self.assertEqual(result["selected_top_10"][0]["direction"], "bullish")
 
     def test_btc_transition_phase_closes_directional_scan_gate(self):
         result = TrendIntelligenceEngine().run(
             context({"PF_BULLUSD": candidate()}, "bullish", "transition", 42.0)
         )
         self.assertFalse(result["btc_gate"]["active"])
-        self.assertIn("btc_regime_transition_not_confirmed", result["btc_gate"]["rejection_reasons"])
+        self.assertIn("btc_daily_trend_stage_unavailable", result["btc_gate"]["rejection_reasons"])
         self.assertEqual(result["selected_top_10"], [])
 
     def test_unknown_btc_phase_is_treated_as_unavailable(self):
@@ -127,7 +128,7 @@ class EngineTwoTests(unittest.TestCase):
             context({"PF_BULLUSD": candidate()}, "bullish", "unknown", 80.0)
         )
         self.assertFalse(result["btc_gate"]["active"])
-        self.assertIn("btc_regime_stage_unavailable", result["btc_gate"]["rejection_reasons"])
+        self.assertIn("btc_daily_trend_stage_unavailable", result["btc_gate"]["rejection_reasons"])
 
     def test_btc_4h_must_confirm_the_1h_direction(self):
         result = TrendIntelligenceEngine().run(
@@ -140,10 +141,10 @@ class EngineTwoTests(unittest.TestCase):
     def test_stale_btc_regime_data_closes_gate(self):
         ctx = context({"PF_BULLUSD": candidate()}, "bullish", "early")
         old = int((datetime.now(timezone.utc) - timedelta(hours=72)).timestamp() * 1000)
-        ctx["btc"]["regime_analysis"]["timeframes"]["1h"]["last_closed_candle_time"] = old
+        ctx["btc"]["daily_trend"]["last_closed_candle_time"] = old
         result = TrendIntelligenceEngine().run(ctx)
         self.assertFalse(result["btc_gate"]["active"])
-        self.assertIn("btc_regime_data_stale", result["btc_gate"]["rejection_reasons"])
+        self.assertIn("btc_daily_data_stale", result["btc_gate"]["rejection_reasons"])
 
     def test_btc_low_confidence_does_not_close_a_valid_directional_gate(self):
         result = TrendIntelligenceEngine().run(
