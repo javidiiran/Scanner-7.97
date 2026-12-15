@@ -3,8 +3,7 @@ from datetime import datetime, timezone, timedelta
 from unittest.mock import patch
 
 from main import (build_engine1_report, build_entry_report, build_telegram_report,
-                  build_market_state_change_report, format_six_tf_line,
-                  format_six_alignment_line)
+                  build_market_state_change_report, format_six_alignment_line)
 
 
 class TelegramReportTests(unittest.TestCase):
@@ -143,27 +142,6 @@ class TelegramReportTests(unittest.TestCase):
             self.assertNotIn("RSI", report)
             self.assertNotIn("MACD", report)
 
-    def test_scanner_76_rating_displays_only_source_categories(self):
-        analysis = {
-            "5m": {"status": "ok", "all_rating": "BULLISH"},
-            "15m": {"status": "ok", "all_rating": "BEARISH"},
-            "30m": {"status": "ok", "all_rating": "NEUTRAL"},
-            "1h": {"status": "ok", "all_rating": "NEUTRAL"},
-            "4h": {"status": "ok", "all_rating": "BEARISH"},
-            "1d": {"status": "unavailable", "all_rating": "UNAVAILABLE"},
-        }
-        line = format_six_tf_line(analysis)
-        self.assertEqual(line, "🟢🔴🟡🟡🔴⚪")
-        self.assertEqual(len(line), 6)
-        self.assertNotIn("5m", line)
-        self.assertNotIn("1d", line)
-        self.assertNotIn("صعودی", line)
-        self.assertNotIn("نزولی", line)
-        self.assertNotIn("خنثی", line)
-        self.assertNotIn("MA:", line)
-        self.assertNotIn("OSC:", line)
-
-
     def test_asset_technical_rating_dots_always_show_buy_green_and_sell_red(self):
         item = {"symbol": "PF_TESTUSD", "direction": "bearish", "technical_rating": {
             "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
@@ -175,19 +153,13 @@ class TelegramReportTests(unittest.TestCase):
         self.assertEqual(format_six_alignment_line(item), expected)
 
     def test_neutral_is_yellow_and_missing_data_is_white(self):
-        analysis = {
-            "5m": {"status": "ok", "all_rating": "NEUTRAL"},
-            "15m": {"status": "ok", "all_rating": "NEUTRAL"},
-            "30m": {"status": "ok", "all_rating": "BULLISH"},
-            "1h": {"status": "unavailable", "all_rating": "UNAVAILABLE"},
-            "4h": {"status": "ok", "all_rating": "BEARISH"},
-            "1d": {"status": "ok", "all_rating": "BULLISH"},
-        }
-        line = format_six_tf_line(analysis)
+        item = {"direction": "bullish", "technical_rating": {
+            "5m": "NEUTRAL", "15m": "NEUTRAL", "30m": "BULLISH",
+            "1h": "UNAVAILABLE", "4h": "BEARISH", "1d": "BULLISH",
+        }}
+        line = format_six_alignment_line(item)
         self.assertEqual(line, "🟡🟡🟢⚪🔴🟢")
         self.assertEqual(len(line), 6)
-        self.assertNotIn("5m", line)
-        self.assertNotIn("1d", line)
 
 
     def test_engine2_and_engine3_reports_show_dots_not_indicator_breakdown(self):
