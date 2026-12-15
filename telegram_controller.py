@@ -116,15 +116,55 @@ def latest_report(filename: str, fallback: str) -> str:
     return latest_report_bundle(filename, fallback)[0]
 
 def load_latest_results() -> dict[str, Any]:
-    """Read the last fully completed engine snapshot, independent of active scans."""
+    """Resolve the latest pointer to the immutable, complete per-cycle package."""
     payload = github_get(f"/repos/{REPO}/contents/data/latest_scan_results.json?ref=main")
     raw = base64.b64decode(payload.get("content", "")).decode("utf-8")
-    snapshot = json.loads(raw)
+    latest = json.loads(raw)
+    if not isinstance(latest, dict):
+        raise RuntimeError("آخرین بسته نتایج اسکن معتبر نیست.")
+    if latest.get("schema_version") == "nexus.latest-pointer.v1":
+        package_path = latest.get("snapshot_path")
+        if not package_path:
+            raise RuntimeError("مسیر بسته کامل آخرین چرخه ثبت نشده است.")
+        package_payload = github_get(f"/repos/{REPO}/contents/{package_path}?ref=main")
+        package_content = package_payload.get("content") or ""
+        if package_content.strip():
+            package_raw = base64.b64decode(package_content).decode("utf-8")
+        else:
+            download_url = package_payload.get("download_url") or latest.get("snapshot_download_url")
+            if not download_url:
+                raise RuntimeError("نشانی دریافت بسته کامل آخرین چرخه موجود نیست.")
+            response = requests.get(download_url, timeout=60)
+            response.raise_for_status()
+            package_raw = response.content.decode("utf-8")
+        snapshot = json.loads(package_raw)
+    else:
+        snapshot = latest
     if not isinstance(snapshot, dict) or snapshot.get("schema_version") not in (
         "nexus.latest-results.v1", "nexus.latest-results.v2"
     ):
         raise RuntimeError("آخرین بسته نتایج اسکن معتبر نیست.")
     return snapshot
+
+
+def load_latest_chart(symbol: str, snapshot: dict[str, Any]) -> bytes:
+    """Read the chart file belonging to this exact immutable cycle package."""
+    chart_path = (snapshot.get("chart_files") or {}).get(symbol)
+    if chart_path:
+        payload = github_get(f"/repos/{REPO}/contents/{chart_path}?ref=main")
+        content = payload.get("content") or ""
+        if content.strip():
+            return base64.b64decode(content)
+        download_url = payload.get("download_url")
+        if not download_url:
+            raise RuntimeError(f"نشانی نمودار {symbol} در مخزن موجود نیست.")
+        response = requests.get(download_url, timeout=60)
+        response.raise_for_status()
+        return response.content
+    encoded = (snapshot.get("chart_images") or {}).get(symbol)
+    if encoded:
+        return base64.b64decode(encoded, validate=True)
+    raise RuntimeError(f"نمودار {symbol} در بسته آخرین چرخه وجود ندارد.")
 
 
 def send_latest_engine_report(engine: str) -> None:
@@ -135,28 +175,9 @@ def send_latest_engine_report(engine: str) -> None:
     if not isinstance(report, str) or not report.strip():
         raise RuntimeError("گزارش ذخیره‌شده برای این موتور موجود نیست.")
     completed = snapshot.get("completed_at") or "زمان نامشخص"
-
-    images: list[tuple[str, bytes]] = []
-    if snapshot.get("schema_version") == "nexus.latest-results.v2":
-        symbols_key = "engine2_chart_symbols" if engine == "engine2" else "engine3_chart_symbols"
-        chart_images = snapshot.get("chart_images") or {}
-        for symbol in (snapshot.get(symbols_key) or []):
-            encoded = chart_images.get(symbol)
-            if not isinstance(encoded, str) or not encoded:
-                raise RuntimeError(f"نمودار {symbol} در بسته کامل آخرین چرخه وجود ندارد.")
-            try:
-                images.append((symbol, base64.b64decode(encoded, validate=True)))
-            except Exception as exc:
-                raise RuntimeError(f"داده نمودار {symbol} در بسته آخرین چرخه معتبر نیست.") from exc
-    else:
-        # Legacy v1 compatibility until the next complete cycle upgrades the package.
-        filename = "engine2_telegram_report.txt" if engine == "engine2" else "engine3_entry_report.txt"
-        fallback = "آخرین بسته ذخیره‌شده در مخزن در دسترس نیست؛ اسکن کامل بعدی را اجرا کنید."
-        old_report, old_images = latest_report_bundle(filename, fallback)
-        if not old_report.strip() or old_report == fallback:
-            raise RuntimeError(fallback)
-        images = [(name.rsplit("/", 1)[-1].rsplit(".", 1)[0], data) for name, data in old_images]
-
+    symbols_key = "engine2_chart_symbols" if engine == "engine2" else "engine3_chart_symbols"
+    symbols = snapshot.get(symbols_key) or []
+    images = [(symbol, load_latest_chart(symbol, snapshot)) for symbol in symbols]
     send_report(f"🗃 {label}\nآخرین چرخه کامل‌شده: {completed}\n\n{report}")
     for symbol, image_bytes in images:
         response = requests.post(
