@@ -365,7 +365,7 @@ def build_market_state_change_report(
 
 def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None, market_context: dict[str, Any] | None = None, previous_scan_at: str | None = None) -> str:
     """Create a concise Persian Telegram report with evidence for every selected asset."""
-    selected = ranked.get("selected_top_10") or []
+    selected = ranked.get("selected_top_20") or ranked.get("selected_top_10") or []
     market = (market_context or {}).get("market") or {}
     btc = (market_context or {}).get("btc") or {}
     btc_tf = btc.get("timeframes") or {}
@@ -379,7 +379,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     xaut_tf = xaut.get("timeframes") or {}
     lines = [
         "🧠 NEXUS FUTURES | گزارش مغز روند",
-        "🌍 نمای کلی بازار پیش از فهرست ده ارز",
+        "🌍 نمای کلی بازار پیش از فهرست بیست ارز",
         f"جهت غالب بازار: {('صعودی قدرتمند' if market.get('market_state', market.get('regime')) == 'strong_bullish' else 'نزولی قدرتمند' if market.get('market_state', market.get('regime')) == 'strong_bearish' else 'بدون جهت غالب / رنج')}",
         f"مرحله روند بازار: {('روند صعودی قدرتمند' if market.get('market_phase') == 'strong_bullish_trend' else 'روند نزولی قدرتمند' if market.get('market_phase') == 'strong_bearish_trend' else 'رنج یا گذار')}",
         f"پهنای بازار: صعودی {market.get('bullish_count', 0)} ({market.get('bullish_pct', 0)}%) | نزولی {market.get('bearish_count', 0)} ({market.get('bearish_pct', 0)}%) | خنثی {market.get('neutral_count', 0)}",
@@ -397,11 +397,11 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
             else "این نخستین فهرست ثبت‌شده است یا زمان فهرست قبلی موجود نیست."
         ),
         "",
-        f"ارزیابی کل بازار: {ranked.get('universe_count', 0)} ارز | واجد شرایط: {ranked.get('eligible_count', 0)} | انتخاب نهایی: {len(selected)} از ۱۰",
-        "مجوز اصلی انتخاب ده ارز فقط روند روزانه BTC است: جهت صعودی/نزولی معتبر در ابتدای یا میانه روند. رنج، خنثی، انتهای روند یا داده قدیمی/نامعتبر، انتخاب را متوقف می‌کند. BTC در 1H/4H مجوز مستقل صادر نمی‌کند. همه ارزهای منتخب باید دقیقاً هم‌جهت با جهت مجاز روزانه BTC باشند.",
+        f"ارزیابی کل بازار: {ranked.get('universe_count', 0)} ارز | واجد شرایط: {ranked.get('eligible_count', 0)} | انتخاب نهایی: {len(selected)} از ۲۰",
+        "مجوز اصلی انتخاب بیست ارز فقط روند روزانه BTC است: جهت صعودی/نزولی معتبر در ابتدای یا میانه روند. رنج، خنثی، انتهای روند یا داده قدیمی/نامعتبر، انتخاب را متوقف می‌کند. BTC در 1H/4H مجوز مستقل صادر نمی‌کند. همه ارزهای منتخب باید دقیقاً هم‌جهت با جهت مجاز روزانه BTC باشند.",
         "توجه: این فهرست نامزد بررسی ورود است، نه دستور معامله.",
         "",
-        "📋 فهرست ده ارز منتخب | تحلیل تکنیکال و دلایل انتخاب:",
+        "📋 فهرست بیست ارز منتخب | تحلیل تکنیکال و دلایل انتخاب:",
     ]
     high_score_items = [
         item for item in selected
@@ -454,7 +454,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         ])
     lines.extend([
         "ترتیب شش دایره Technical Rating ALL: 5m، 15m، 30m، 1h، 4h، 1d.",
-        "موتور دوم فقط رتبه‌بندی و انتخاب نامزد انجام می‌دهد؛ برنامه ورود هر ۱۰ نامزد در دکمه مستقل «نقطه ورود» ارائه می‌شود.",
+        "موتور دوم فقط رتبه‌بندی و انتخاب نامزد انجام می‌دهد؛ برنامه ورود هر ۲۰ نامزد در دکمه مستقل «نقطه ورود» ارائه می‌شود.",
     ])
     return "\n".join(lines)
 
@@ -546,8 +546,8 @@ def build_entry_report(
 
 def telegram_keyboard() -> dict[str, Any]:
     return {"inline_keyboard": [
-        [{"text": "📊 نمایش ۱۰ ارز برتر", "callback_data": "show_top10"}],
-        [{"text": "🎯 نقطه ورود و تحلیل کامل ۱۰ ارز", "callback_data": "entry_points"}],
+        [{"text": "📊 نمایش ۲۰ ارز برتر", "callback_data": "show_top20"}],
+        [{"text": "🎯 نقطه ورود و تحلیل کامل ۲۰ ارز", "callback_data": "entry_points"}],
         [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
         [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
     ]}
@@ -682,12 +682,15 @@ def main():
     btc_daily_direction = ((context.get("btc") or {}).get("daily_trend") or {}).get("direction")
     btc_daily_direction = {"صعودی": "bullish", "نزولی": "bearish"}.get(btc_daily_direction, btc_daily_direction)
     if btc_daily_direction in ("bullish", "bearish"):
-        ranked["selected_top_10"] = [
-            item for item in (ranked.get("selected_top_10") or [])
+        ranked["selected_top_20"] = [
+            item for item in (ranked.get("selected_top_20") or ranked.get("selected_top_10") or [])
             if item.get("direction") == btc_daily_direction
-        ][:10]
+        ][:20]
     else:
-        ranked["selected_top_10"] = []
+        ranked["selected_top_20"] = []
+    # Keep the legacy key as an alias so older consumers never fall back to a
+    # stale/opposite-direction list; both keys carry the same 20-item maximum.
+    ranked["selected_top_10"] = ranked["selected_top_20"]
     ranked["generated_at"] = __import__("datetime").datetime.now(
         __import__("datetime").timezone.utc
     ).isoformat()
@@ -702,7 +705,7 @@ def main():
     with open(trend_path, "w", encoding="utf-8") as f:
         json.dump(ranked, f, ensure_ascii=False, indent=2)
     entry_result = EntryTradePlanner().run(ranked)
-    candidate_by_symbol = {str(item.get("symbol")): item for item in (ranked.get("selected_top_10") or [])}
+    candidate_by_symbol = {str(item.get("symbol")): item for item in (ranked.get("selected_top_20") or ranked.get("selected_top_10") or [])}
     for plan in entry_result.get("plans") or []:
         candidate = candidate_by_symbol.get(str(plan.get("symbol") or ""), {})
         for field in ("score", "rank", "technical_rating", "hourly", "daily", "daily_return_24h_pct", "phase"):
