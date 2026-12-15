@@ -301,6 +301,8 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     permitted_direction = {"صعودی": "bullish", "نزولی": "bearish"}.get(btc_daily.get("direction"), btc_daily.get("direction"))
     if permitted_direction in ("bullish", "bearish"):
         selected = [x for x in selected if x.get("direction") == permitted_direction]
+    else:
+        selected = []
     xaut = ((market_context or {}).get("assets") or {}).get("PF_XAUTUSD") or {}
     xaut_tf = xaut.get("timeframes") or {}
     lines = [
@@ -410,6 +412,8 @@ def build_entry_report(
     daily_gate_direction = {"صعودی": "bullish", "نزولی": "bearish"}.get(daily_gate_direction, daily_gate_direction)
     if daily_gate_direction in ("bullish", "bearish"):
         all_plans = [p for p in all_plans if p.get("direction") == daily_gate_direction]
+    else:
+        all_plans = []
     # Reorder presentation only: retain every same-direction Engine 3 plan and all its fields.
     plans = sorted(all_plans, key=lambda plan: plan.get("status") != "setup_ready")
     if not all_plans:
@@ -598,6 +602,15 @@ def main():
     entry_report_path = os.path.join(args.output_dir, "engine3_entry_report.txt")
     write_report(context, context_path)
     ranked = TrendIntelligenceEngine().run(context)
+    btc_daily_direction = ((context.get("btc") or {}).get("daily_trend") or {}).get("direction")
+    btc_daily_direction = {"صعودی": "bullish", "نزولی": "bearish"}.get(btc_daily_direction, btc_daily_direction)
+    if btc_daily_direction in ("bullish", "bearish"):
+        ranked["selected_top_10"] = [
+            item for item in (ranked.get("selected_top_10") or [])
+            if item.get("direction") == btc_daily_direction
+        ][:10]
+    else:
+        ranked["selected_top_10"] = []
     ranked["generated_at"] = __import__("datetime").datetime.now(
         __import__("datetime").timezone.utc
     ).isoformat()
@@ -612,6 +625,12 @@ def main():
     with open(trend_path, "w", encoding="utf-8") as f:
         json.dump(ranked, f, ensure_ascii=False, indent=2)
     entry_result = EntryTradePlanner().run(ranked)
+    candidate_by_symbol = {str(item.get("symbol")): item for item in (ranked.get("selected_top_10") or [])}
+    for plan in entry_result.get("plans") or []:
+        candidate = candidate_by_symbol.get(str(plan.get("symbol") or ""), {})
+        for field in ("score", "rank", "technical_rating", "hourly", "daily", "daily_return_24h_pct", "phase"):
+            if candidate.get(field) is not None:
+                plan[field] = candidate[field]
     with open(entry_path, "w", encoding="utf-8") as f:
         json.dump(entry_result, f, ensure_ascii=False, indent=2)
     chart_dir = os.path.join(args.output_dir, "charts")
