@@ -160,6 +160,8 @@ def build_market_context_header(
         f"({market.get('bearish_pct', 0)}%)، خنثی {market.get('neutral_count', 0)}",
         "━━ وضعیت بیت‌کوین (BTC) ━━",
         *format_btc_regime_report_lines(btc),
+        f"BTC: {format_six_tf_line((six_tf or {}).get('PF_XBTUSD', {}))}",
+        f"طلا XAUT: {format_six_tf_line((six_tf or {}).get('PF_XAUTUSD', {}))}",
         "",
     ]
 
@@ -253,12 +255,6 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     btc_daily = btc.get("daily_trend") or {}
     xaut = ((market_context or {}).get("assets") or {}).get("PF_XAUTUSD") or {}
     xaut_tf = xaut.get("timeframes") or {}
-    complete_ratings = 0
-    for selected_item in selected:
-        selected_tf = (six_tf or {}).get(selected_item.get("symbol", "")) or {}
-        if all((selected_tf.get(tf) or {}).get("status") == "ok"
-               for tf in TECHNICAL_TIMEFRAMES):
-            complete_ratings += 1
     lines = [
         "🧠 NEXUS FUTURES | گزارش مغز روند",
         "🌍 نمای کلی بازار پیش از فهرست ده ارز",
@@ -267,6 +263,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         f"پهنای بازار: صعودی {market.get('bullish_count', 0)} ({market.get('bullish_pct', 0)}%) | نزولی {market.get('bearish_count', 0)} ({market.get('bearish_pct', 0)}%) | خنثی {market.get('neutral_count', 0)}",
         "━━ بیت‌کوین (BTC) ━━",
         *format_btc_regime_report_lines(btc),
+        "BTC: " + format_six_tf_line((six_tf or {}).get("PF_XBTUSD", {})),
         "━━ طلا (XAUT) ━━",
         f"قیمت: {xaut.get('last_price', 'ناموجود')} | روند 1H: {(xaut_tf.get('1h') or {}).get('direction', 'نامشخص')} | روند 4H: {(xaut_tf.get('4h') or {}).get('direction', 'نامشخص')}",
         "طلا: " + format_six_tf_line((six_tf or {}).get("PF_XAUTUSD", {})),
@@ -280,7 +277,6 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         ),
         "",
         f"ارزیابی کل بازار: {ranked.get('universe_count', 0)} ارز | واجد شرایط: {ranked.get('eligible_count', 0)} | انتخاب نهایی: {len(selected)} از ۱۰",
-        f"پوشش تکنیکال ریت فهرست منتخب: {complete_ratings}/{len(selected)} ارز با هر شش تایم‌فریم کامل؛ کمبود تاریخچه از خطای دریافت جداگانه نمایش داده می‌شود.",
         "مجوز اصلی انتخاب ده ارز فقط رژیم 1H بیت‌کوین است: جهت صعودی/نزولی معتبر در ابتدای یا میانه روند و تأیید دقیق همان جهت در 4H. گذار نامطمئن، رنج، انتهای روند، داده قدیمی/نامعتبر یا اختلاف جهت 4H موتور دوم را متوقف می‌کند. اطمینان عددی BTC به‌تنهایی فیلتر نیست؛ روند روزانه و پهنای بازار فقط زمینه کمکی‌اند. تمام ارزهای منتخب فقط در همان یک جهت BTC انتخاب می‌شوند.",
         "توجه: این فهرست نامزد بررسی ورود است، نه دستور معامله.",
         "",
