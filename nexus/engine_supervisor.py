@@ -33,6 +33,27 @@ def _main_sha(repository: str, token: str) -> str:
     return sha
 
 
+
+def _same_code_version(repository: str, run_sha: str, current_sha: str, token: str) -> bool:
+    """Treat data-only commits as the same runner version; code changes are stale."""
+    if run_sha == current_sha:
+        return True
+    response = requests.get(
+        f"{API}/repos/{repository}/compare/{run_sha}...{current_sha}",
+        headers=_headers(token), params={"per_page": 100}, timeout=25,
+    )
+    if response.status_code != 200:
+        return False
+    payload = response.json()
+    if payload.get("status") == "identical":
+        return True
+    files = payload.get("files") or []
+    return bool(files) and all(
+        str(item.get("filename") or "").startswith("data/")
+        for item in files
+    )
+
+
 def ensure_engine_workflow(
     repository: str, token: str, workflow: str, current_sha: str | None = None
 ) -> str:
@@ -49,8 +70,14 @@ def ensure_engine_workflow(
         if run.get("head_branch") == "main"
         and run.get("status") in ACTIVE_STATUSES
     ]
-    current_runs = [run for run in active if run.get("head_sha") == current_sha]
-    stale_runs = [run for run in active if run.get("head_sha") != current_sha]
+    version_cache: dict[str, bool] = {}
+    def same_version(run: dict) -> bool:
+        sha = str(run.get("head_sha") or "")
+        if sha not in version_cache:
+            version_cache[sha] = _same_code_version(repository, sha, current_sha, token)
+        return version_cache[sha]
+    current_runs = [run for run in active if same_version(run)]
+    stale_runs = [run for run in active if not same_version(run)]
 
     cancelled = []
     for run in stale_runs:
@@ -82,7 +109,7 @@ def ensure_engine_workflow(
         completed = [
             run for run in runs
             if run.get("head_branch") == "main"
-            and run.get("head_sha") == current_sha
+            and same_version(run)
             and run.get("status") == "completed"
             and run.get("completed_at")
         ]
