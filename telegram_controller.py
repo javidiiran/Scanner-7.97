@@ -59,6 +59,25 @@ def github_get(path: str) -> dict[str, Any]:
     return response.json()
 
 
+TECHNICAL_RATING_TIMEFRAMES = ("5m", "15m", "30m", "1h", "4h", "1d")
+
+
+def format_technical_rating_all(value: dict[str, Any] | None) -> str:
+    ratings = value or {}
+    if isinstance(ratings.get("ratings"), dict):
+        ratings = ratings["ratings"]
+    labels = {
+        "BULLISH": ("🟢", "صعودی"),
+        "BEARISH": ("🔴", "نزولی"),
+        "NEUTRAL": ("🟡", "خنثی"),
+    }
+    return " | ".join(
+        f"{tf} {labels.get(str(ratings.get(tf) or '').upper(), ('⚪', 'ناموجود'))[0]}"
+        f"{labels.get(str(ratings.get(tf) or '').upper(), ('⚪', 'ناموجود'))[1]}"
+        for tf in TECHNICAL_RATING_TIMEFRAMES
+    )
+
+
 def send_report(text: str) -> None:
     """Send a complete report in Telegram-safe chunks, keeping the menu on the final part."""
     chunks = []
@@ -455,6 +474,7 @@ def send_top10_candidates() -> None:
             f"امتیاز {item.get('score', 0):.1f}/100 | {item.get('phase', 'نامشخص')}"
             + (" | در حال پایش از چرخه قبل" if item.get("retained") else "")
         )
+        lines.append("Technical Rating ALL: " + format_technical_rating_all(item.get("technical_rating")))
     send_report("\n".join(lines))
 
 
@@ -489,6 +509,7 @@ def send_signal_archive_report() -> None:
             f"{index}. {event.get('symbol')} {'🌟' if float(event.get('candidate_score') or 0) > 80 else ''} | {direction} | امتیاز {event.get('candidate_score', 'ناموجود')} | {event.get('signal_at', 'زمان نامشخص')}",
             f"   قیمت زنده: {event.get('live_price', 'ناموجود')} | ورود: {event.get('entry_price', 'ناموجود')} | SL: {event.get('stop_loss', 'ناموجود')}",
             f"   {target_text} | وضعیت ارسال: {event.get('delivery_status', 'نامشخص')}",
+            "   Technical Rating ALL: " + format_technical_rating_all(event.get("technical_rating")),
         ])
     send_report("\n".join(lines))
 
@@ -551,7 +572,7 @@ def handle_update(update: dict[str, Any]) -> bool:
             trigger_full_scan()
             telegram("sendMessage", {
                 "chat_id": CHAT_ID,
-                "text": "🔄 درخواست اسکن کامل به موتور اول ارسال شد. انتخاب نامزدها فقط وقتی مجاز است که BTC جهت صعودی/نزولی معتبر و مرحلهٔ ابتدای روند، میانه یا گذار داشته باشد (نه رنج یا انتهای روند) و تایم‌فریم ۴ساعته همان جهت را تأیید کند؛ ارزهای منتخب نیز باید در ابتدای روند خودشان باشند. موتور سوم تا زمانی که نامزد در فهرست فعال موتور دوم باقی بماند، پیوسته نقطهٔ ورود را بررسی می‌کند؛ هر خروجی تازهٔ موتور دوم که نامزد را در فهرست نگه دارد، مهلت ۳۰ دقیقه‌ای بعدی را تمدید می‌کند.",
+                "text": "🔄 درخواست اسکن کامل به موتور اول ارسال شد. انتخاب نامزدها فقط وقتی مجاز است که BTC جهت صعودی/نزولی معتبر و مرحلهٔ ابتدای یا میانهٔ روند داشته باشد؛ گذار نامطمئن، رنج و انتهای روند مجاز نیستند و تایم‌فریم ۴ساعته باید همان جهت را تأیید کند؛ ارزهای منتخب نیز باید در ابتدای روند خودشان باشند. موتور سوم تا زمانی که نامزد در فهرست فعال موتور دوم باقی بماند، پیوسته نقطهٔ ورود را بررسی می‌کند؛ هر خروجی تازهٔ موتور دوم که نامزد را در فهرست نگه دارد، مهلت ۳۰ دقیقه‌ای بعدی را تمدید می‌کند.",
                 "reply_markup": keyboard(),
             })
         elif action == "signal_archive":
