@@ -7,10 +7,10 @@ from telegram_controller import build_manual_recommendation_report
 
 
 class TelegramControllerTests(unittest.TestCase):
-    def test_keyboard_has_four_real_callback_actions(self):
+    def test_keyboard_exposes_watchlist_scan_and_final_signal_archive_only(self):
         rows = keyboard()["inline_keyboard"]
         self.assertEqual([row[0]["callback_data"] for row in rows],
-                         ["show_top10", "full_scan", "entry_report", "manual_report"])
+                         ["show_top10", "full_scan", "signal_archive"])
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.trigger_full_scan")
@@ -22,7 +22,7 @@ class TelegramControllerTests(unittest.TestCase):
         dispatch.assert_called_once_with()
         sent = [call.args[1].get("text", "") for call in tg.call_args_list
                 if call.args[0] == "sendMessage"]
-        self.assertTrue(any("اسکن کامل شروع شد" in value for value in sent))
+        self.assertTrue(any("درخواست اسکن کامل" in value for value in sent))
 
     @patch("telegram_controller.telegram")
     def test_start_command_sends_menu(self, tg):
@@ -34,20 +34,20 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual(tg.call_args.args[1]["reply_markup"], keyboard())
 
     @patch("telegram_controller.telegram")
-    @patch("telegram_controller.send_latest_engine_report")
-    def test_top10_button_reads_durable_latest_engine2_snapshot(self, latest, tg):
+    @patch("telegram_controller.send_top10_candidates")
+    def test_top10_button_reads_current_engine2_candidate_handoff(self, latest, tg):
         update = {"callback_query": {"id": "q-top", "data": "show_top10",
                   "message": {"chat": {"id": 123}}}}
         with patch("telegram_controller.CHAT_ID", "123"):
             self.assertTrue(handle_update(update))
-        latest.assert_called_once_with("engine2")
+        latest.assert_called_once_with()
 
 
 
     @patch("telegram_controller.telegram")
-    @patch("telegram_controller.send_manual_recommendation_report")
-    def test_manual_report_callback_sends_archived_recommendation_report(self, manual, tg):
-        update = {"callback_query": {"id": "q-manual", "data": "manual_report",
+    @patch("telegram_controller.send_signal_archive_report")
+    def test_signal_archive_callback_sends_engine3_signal_history(self, manual, tg):
+        update = {"callback_query": {"id": "q-manual", "data": "signal_archive",
                   "message": {"chat": {"id": 123}}}}
         with patch("telegram_controller.CHAT_ID", "123"):
             self.assertTrue(handle_update(update))
@@ -162,12 +162,15 @@ class TelegramControllerTests(unittest.TestCase):
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.send_latest_engine_report")
-    def test_entry_report_button_reads_durable_latest_engine3_snapshot(self, latest, tg):
+    def test_manual_entry_report_callback_is_no_longer_exposed(self, latest, tg):
         update = {"callback_query": {"id": "q2", "data": "entry_report",
                   "message": {"chat": {"id": 123}}}}
         with patch("telegram_controller.CHAT_ID", "123"):
             self.assertTrue(handle_update(update))
-        latest.assert_called_once_with("engine3")
+        latest.assert_not_called()
+        sent = [call.args[1].get("text", "") for call in tg.call_args_list
+                if call.args[0] == "sendMessage"]
+        self.assertTrue(any("فرمان ناشناخته" in value for value in sent))
 
     @patch("telegram_controller.telegram", side_effect=[
         True,
