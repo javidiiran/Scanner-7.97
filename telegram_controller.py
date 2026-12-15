@@ -426,48 +426,8 @@ def send_manual_recommendation_report() -> None:
 
 
 def send_top10_candidates() -> None:
-    try:
-        payload = github_get(f"/repos/{REPO}/contents/data/engine2_candidates.json?ref=main")
-        raw = base64.b64decode(payload.get("content", "")).decode("utf-8")
-        document = json.loads(raw)
-    except requests.HTTPError as exc:
-        if exc.response is None or exc.response.status_code != 404:
-            raise
-        document = {}
-    gate = document.get("btc_gate") or {}
-    active_candidates = list(document.get("active_candidates") or [])
-    candidates = sorted(
-        active_candidates,
-        key=lambda item: (
-            float(item.get("score") or 0),
-            float(item.get("quote_volume_24h") or 0),
-        ),
-        reverse=True,
-    )[:10]
-    direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(gate.get("direction"), "نامشخص")
-    lines = [
-        "🧠 NEXUS FUTURES | ده نامزد برتر موتور دوم",
-        f"مجوز اسکن BTC: {'فعال' if gate.get('active') else 'غیرفعال'}",
-        f"مجوز BTC بر پایه روند روزانه: {direction} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
-        f"نامزدهای فعال در کل فهرست پایش: {len(active_candidates)}/60",
-        "در ادامه ۱۰ نامزد با بالاترین امتیاز از فهرست فعال نمایش داده می‌شوند.",
-        "این فهرست سیگنال نیست؛ فقط نامزدهایی است که موتور سوم تا تعیین تکلیف پایش می‌کند.",
-        "🌟 نشان طلایی = امتیاز ارز بالاتر از ۸۰ از ۱۰۰.",
-        "",
-    ]
-    if not candidates:
-        lines.append("در حال حاضر نامزد فعالی وجود ندارد.")
-        if gate.get("rejection_reasons"):
-            lines.append("علت بسته بودن مجوز یا نبود انتخاب: " + "، ".join(gate["rejection_reasons"]))
-    for item in candidates:
-        arrow = "🟢 BUY" if item.get("direction") == "bullish" else "🔴 SELL"
-        lines.append(
-            f"{item.get('rank', '-')}. {item.get('symbol', 'نامشخص')} {'🌟' if float(item.get('score') or 0) > 80 else ''} | {arrow} | "
-            f"امتیاز {item.get('score', 0):.1f}/100 | {item.get('phase', 'نامشخص')}"
-            + (" | در حال پایش از چرخه قبل" if item.get("retained") else "")
-            + " | " + format_technical_rating_all(item.get("technical_rating"))
-        )
-    send_report("\n".join(lines))
+    """Show the immutable latest completed full-scan top-ten report, never a stale candidate cache."""
+    send_latest_engine_report("engine2")
 
 
 def send_signal_archive_report() -> None:
@@ -567,6 +527,8 @@ def handle_update(update: dict[str, Any]) -> bool:
                 "text": "🔄 درخواست اسکن کامل به موتور اول ارسال شد. تنها مجوز موتور دوم، روند روزانه BTC است: فقط جهت صعودی یا نزولی در ابتدای یا میانه روند اجازه انتخاب می‌دهد. روند روزانه خنثی، رنج، انتهای روند، داده قدیمی یا نامعتبر یعنی توقف کامل انتخاب ارز. در هر چرخه فقط همان یک جهت BTC انتخاب می‌شود و هر ۱۰ ارز باید هم‌جهت با آن باشند. موتور سوم نامزدها را با داده تازه 1H/5M و قیمت زنده پالایش می‌کند و فقط پس از تأیید ستاپ و ورود قیمت به محدوده معتبر، سیگنال نهایی را خودکار می‌فرستد.",
                 "reply_markup": keyboard(),
             })
+        elif action == "entry_points":
+            send_latest_engine_report("engine3")
         elif action == "signal_archive":
             send_signal_archive_report()
         else:
@@ -588,6 +550,7 @@ def handle_update(update: dict[str, Any]) -> bool:
 def keyboard() -> dict[str, Any]:
     return {"inline_keyboard": [
         [{"text": "📊 نمایش ۱۰ ارز برتر", "callback_data": "show_top10"}],
+        [{"text": "🎯 نقطه ورود و تحلیل کامل ۱۰ ارز", "callback_data": "entry_points"}],
         [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
         [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
     ]}
