@@ -42,7 +42,7 @@ class ReportingRegressionTests(unittest.TestCase):
         btc_line = format_market_asset_summary("PF_XBTUSD", btc)
         xaut_line = format_market_asset_summary("PF_XAUTUSD", xaut)
         self.assertIn("🟢 PF_XBTUSD | رشد روزانه: +2.50% | رشد ساعتی: +0.80%", btc_line)
-        self.assertIn("🔴 PF_XAUTUSD | جهت روزانه: نزولی", xaut_line)
+        self.assertIn("🔴 PF_XAUTUSD | رشد روزانه: -1.20% | رشد ساعتی: -0.30%", xaut_line)
         self.assertIn("مرحله: میانه روند سالم", btc_line)
         self.assertIn("Technical Rating ALL: 5m=صعودی | 15m=نزولی | 30m=خنثی", btc_line)
         self.assertIn("جهت روزانه: صعودی | مرحله: میانه روند سالم", btc_line)
