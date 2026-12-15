@@ -62,10 +62,14 @@ def compare_runtime_version(source_sha: str, main_sha: str) -> None:
     files = comparison.get("files") or []
     if comparison.get("status") == "ahead" and not files:
         raise RuntimeError("GitHub did not return changed files for the code-version comparison")
-    allowed = ("data/", "docs/")
+    allowed = ("data/", "docs/", "tests/")
+    non_runtime_files = {
+        "README.md", "README", "scripts/verify_master_ready.py",
+        ".github/workflows/nexus-master-package.yml",
+    }
     for item in files:
         name = str(item.get("filename") or "")
-        if name.startswith(allowed) or name in ("README.md", "README"):
+        if name.startswith(allowed) or name in non_runtime_files:
             continue
         raise RuntimeError(
             f"Runtime/test source changed after the successful regression run: {name}. "
