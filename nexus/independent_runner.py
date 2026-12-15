@@ -134,6 +134,13 @@ def _btc_three_state(context: dict[str, Any]) -> str:
     return "range"
 
 
+def _btc_regime_transition_changed(previous: Any, current: str) -> bool:
+    """Only direction-regime changes (bullish/bearish/range) trigger a BTC notice."""
+    if isinstance(previous, (list, tuple)):
+        previous = previous[0] if previous else None
+    return previous != current
+
+
 def _snapshot_tf(snapshot: dict[str, Any], timeframe: str) -> dict[str, Any]:
     return (snapshot.get("timeframes") or {}).get(timeframe) or {}
 
@@ -212,12 +219,14 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
     three_state = _btc_three_state(context)
-    key = (three_state, summary["direction"], summary["h4_direction"], summary["stage"], summary["h4_stage"], summary["scan_allowed"])
     previous = state.get("last_btc_regime_key")
-    delivered = previous == list(key)
-    if previous != list(key):
+    previous_state = previous[0] if isinstance(previous, (list, tuple)) and previous else (
+        previous if isinstance(previous, str) else state.get("last_btc_three_state")
+    )
+    delivered = not _btc_regime_transition_changed(previous_state, three_state)
+    if not delivered:
         state_labels = {"bullish": "صعودی", "bearish": "نزولی", "range": "رنج", "unknown": "نامشخص"}
-        old_state = state.get("last_btc_three_state", "unknown")
+        old_state = previous_state or "unknown"
         scan_status = "مجاز" if summary["scan_allowed"] else "غیرمجاز"
         scan_reason = "؛ ".join(summary["scan_reasons_fa"]) if summary["scan_reasons_fa"] else "جهت و مرحله روند معتبر است"
         confidence = summary["confidence"]
@@ -243,7 +252,7 @@ def run_engine1_cycle(token: str, repository: str) -> None:
         except Exception as exc:
             print(f"engine1: BTC status notification failed: {type(exc).__name__}: {exc}", flush=True)
     state.update({
-        "last_btc_regime_key": list(key) if delivered else previous,
+        "last_btc_regime_key": three_state if delivered else previous,
         "last_btc_three_state": three_state,
         "last_btc_summary": summary,
         "last_notification_delivered": bool(delivered),
