@@ -214,7 +214,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         })
         self.assertIn("🟢 PF_XBTUSD | رشد روزانه: +2.00% | رشد ساعتی: +0.50%", report)
         self.assertIn("🔴 PF_XAUTUSD | رشد روزانه: -1.00% | رشد ساعتی: -0.30%", report)
-        self.assertIn("Technical Rating ALL:", report)
+        self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🟢🟢🟢🟢🟢", report)
+        self.assertNotIn("5m=صعودی", report)
         self.assertIn("روند روزانه BTC: صعودی | مرحله: ابتدای روند", report)
 
     def test_signal_message_contains_btc_gold_and_asset_market_blocks(self):
@@ -238,14 +239,17 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         message = _signal_message(event)
         self.assertIn("🟢 PF_TESTUSD | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", message)
-        self.assertIn("امتیاز 81.5/100", message)
+        self.assertNotIn("81.5/100", message)
         self.assertIn("🟢🟡🔴", message)
         self.assertIn("بیت‌کوین", message)
         self.assertIn("طلا / XAUT", message)
         self.assertIn("ارز سیگنال", message)
         self.assertIn("فیلتر نهایی BTC روزانه", message)
         self.assertIn("مرحله: middle", message)
-        self.assertIn("SQZMOM", message)
+        self.assertNotIn("SQZMOM", message)
+        self.assertNotIn("MACD", message)
+        self.assertNotIn("RSI", message)
+        self.assertNotIn("SMC", message)
 
     def _run_btc_final_gate(self, profile=None, direction="bullish", stale_hours=24):
         from unittest.mock import Mock
