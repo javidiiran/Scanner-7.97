@@ -35,7 +35,7 @@ ENGINE3_STATUS_PATH = "data/engine3_status.json"
 SESSION_SECONDS = {"engine1": 1, "engine2": 1, "engine3": 340 * 60}
 INTERVALS = {"engine1": 30 * 60, "engine2": 30 * 60, "engine3": 60}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
-MAX_ACTIVE_CANDIDATES = 60
+MAX_ACTIVE_CANDIDATES = 10
 CANDIDATE_TTL_SECONDS = 30 * 60
 BTC_SYMBOL = "PF_XBTUSD"
 API = "https://api.telegram.org"
@@ -410,6 +410,10 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             }
             continue
         fresh_item = raw_by_key.get(key) if fresh and current_gate.get("active") else None
+        # Engine 3 receives exactly the latest Engine 2 top-ten handoff.
+        # Do not keep a dropped symbol alive merely because its old TTL remains.
+        if fresh and current_gate.get("active") and fresh_item is None:
+            continue
         window = candidate_windows.get(cid) if cid else None
         first_seen = parse_time((window or {}).get("first_seen_at") or old.get("first_seen_at") or old.get("added_at"))
         stored_deadline = (window or {}).get("expires_at") or old.get("expires_at")
@@ -499,7 +503,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
         "raw_eligible_count": raw_result.get("eligible_count", 0),
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "Only BTC daily_trend bullish/bearish direction in developing (early) or persistent (middle) stage opens Engine 2. Daily neutral/range, late, stale or unknown data closes the gate. BTC 1H/4H are context only and do not grant or revoke scan permission. Every selected asset matches the single BTC daily direction. A closed daily gate clears active candidates and pauses Engine 3 entry monitoring.",
+        "policy": "Only BTC daily_trend bullish/bearish direction in developing (early) or persistent (middle) stage opens Engine 2. Daily neutral/range, late, stale or unknown data closes the gate. BTC 1H/4H are context only. Engine 2 sends at most ten aligned assets in early or exceptionally healthy persistent mid-trend phases; Engine 3 monitors only this latest top-ten handoff. A closed daily gate clears active candidates and pauses Engine 3.",
     }
     old_hash = previous.get("candidate_set_hash")
     changed = document["candidate_set_hash"] != old_hash
