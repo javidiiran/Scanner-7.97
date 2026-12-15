@@ -219,6 +219,31 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(result["allowed"])
         self.assertEqual(result["reason"], "btc_direction_and_phase_confirmed")
 
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    def test_engine3_pauses_existing_candidates_when_btc_gate_is_closed(self, send, save, planner_class):
+        candidate = {"candidate_id": "paused-1", "symbol": "PF_TESTUSD", "direction": "bearish"}
+        with patch(
+            "nexus.independent_runner.load_json",
+            side_effect=[
+                ({"active_candidates": [candidate],
+                  "btc_gate": {"active": False, "direction": None, "stage": "range"}},
+                 "engine2-sha"),
+                ({"events": []}, "archive-sha"),
+            ],
+        ):
+            run_engine3_cycle("token", "owner/repo")
+        planner_class.assert_not_called()
+        saved_status = [
+            call.args[1] for call in save.call_args_list
+            if call.args[0] == "data/engine3_status.json"
+        ]
+        self.assertEqual(len(saved_status), 1)
+        self.assertEqual(saved_status[0]["reason"], "btc_gate_closed_monitoring_paused")
+        self.assertEqual(saved_status[0]["paused_candidate_count"], 1)
+        self.assertEqual(saved_status[0]["plans"], [])
+
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     def test_pending_signal_is_delivered_even_when_engine2_has_no_candidates(self, send, save):
