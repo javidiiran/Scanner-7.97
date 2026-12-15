@@ -131,10 +131,14 @@ def calculate_technical_rating(candles: list[dict[str, Any]]) -> dict[str, Any]:
         tr.append(max(high[i]-low[i],abs(high[i]-close[i-1]),abs(low[i]-close[i-1])))
     atr=_rma(tr,14)[-1]; pdi=100*(_rma(plus,14)[-1]/atr) if atr else 0
     mdi=100*(_rma(minus,14)[-1]/atr) if atr else 0
-    dx=[100*abs(p-m)/(p+m) if p+m else 0 for p,m in zip(
-        [100*x/y if y else 0 for x,y in zip(_rma(plus,14),_rma(tr,14))],
-        [100*x/y if y else 0 for x,y in zip(_rma(minus,14),_rma(tr,14))])]
-    adx_values=_rma(dx,14); adx=adx_values[-1] if adx_values else 0
+    sm_tr, sm_plus, sm_minus = _rma(tr,14), _rma(plus,14), _rma(minus,14)
+    dx=[]
+    for t,p,m in zip(sm_tr,sm_plus,sm_minus):
+        if t is None or p is None or m is None:
+            continue
+        pdi_i, mdi_i = (100*p/t if t else 0), (100*m/t if t else 0)
+        dx.append(100*abs(pdi_i-mdi_i)/(pdi_i+mdi_i) if pdi_i+mdi_i else 0)
+    adx_values=_rma(dx,14); adx=adx_values[-1] if adx_values and adx_values[-1] is not None else 0
     osc.append(1 if adx >= 20 and pdi > mdi else -1 if adx >= 20 and mdi > pdi else 0)
     # Awesome Oscillator(5,34).
     median=[(h+l)/2 for h,l in zip(high,low)]
