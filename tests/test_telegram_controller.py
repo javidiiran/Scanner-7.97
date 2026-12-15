@@ -53,6 +53,27 @@ class TelegramControllerTests(unittest.TestCase):
             self.assertTrue(handle_update(update))
         manual.assert_called_once_with()
 
+    @patch("telegram_controller.send_report")
+    @patch("telegram_controller.github_get")
+    def test_manual_final_signal_archive_reports_every_saved_event(self, github_get, send):
+        import base64
+        import json
+        events = [
+            {"symbol": f"PF_SIGNAL{i}USD", "direction": "bullish",
+             "signal_at": f"2026-12-15T{i % 24:02d}:00:00+00:00",
+             "live_price": 100 + i, "entry_price": 99 + i, "stop_loss": 95 + i,
+             "targets": {"tp1": 105 + i}, "delivery_status": "delivered"}
+            for i in range(45)
+        ]
+        github_get.return_value = {"content": base64.b64encode(
+            json.dumps({"events": events}).encode()
+        ).decode()}
+        send_signal_archive_report()
+        report = send.call_args.args[0]
+        self.assertIn("تعداد سیگنال‌های ثبت‌شده: 45", report)
+        for i in range(45):
+            self.assertIn(f"PF_SIGNAL{i}USD", report)
+
     def test_manual_report_marks_directional_move_and_shows_both_prices(self):
         archive = {"events": [
             {"symbol": "PF_BUY", "direction": "bullish",
