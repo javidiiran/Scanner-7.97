@@ -348,8 +348,8 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
             + (" | نامزد قبلیِ متوقف تا بازشدن مجوز BTC"
                if item.get("retained") and not gate.get("active") else
                " | نامزد قبلیِ در حال پایش" if item.get("retained") else "")
+            + " | Technical Rating ALL: " + _format_technical_rating_all(item.get("technical_rating"))
         )
-        lines.append("Technical Rating ALL: " + _format_technical_rating_all(item.get("technical_rating")))
     return "\n".join(lines)
 
 
