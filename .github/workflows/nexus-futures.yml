@@ -32,7 +32,7 @@ jobs:
     needs: tests
     if: always() && (github.event_name == 'push' || github.event.schedule == '*/5 * * * *' || github.event_name == 'workflow_dispatch') && (needs.tests.result == 'success' || needs.tests.result == 'skipped')
     runs-on: ubuntu-latest
-    timeout-minutes: 7
+    timeout-minutes: 5
     permissions:
       actions: write
       contents: read
