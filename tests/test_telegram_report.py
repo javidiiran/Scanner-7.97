@@ -247,7 +247,10 @@ class TelegramReportTests(unittest.TestCase):
         entry = build_entry_report({"candidate_count": 3, "setup_ready_count": 1,
             "waiting_confirmation_count": 2, "plans": [
                 {"symbol": "PF_WAIT1USD", "side": "long", "direction": "bullish", "status": "waiting_confirmation",
-                 "reason": "waiting", "entry": 12.5, "stop_loss": 13.2,
+                 "reason": "waiting", "entry": 12.5, "stop_loss": 13.2, "score": 77.0, "rank": 2,
+                 "phase": "early_trend", "technical_rating": {"5m": "BULLISH", "15m": "BEARISH",
+                     "30m": "NEUTRAL", "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"},
+                 "live_price": 12.6, "distance_live_to_entry_pct": 0.8, "live_price_inside_entry_zone": True,
                  "targets": {"tp1": 11.0}, "current_reference_price": 12.7,
                  "entry_zone": {"low": 12.4, "high": 12.6}, "risk_pct_price": 5.6,
                  "five_minute_trend_confirmed": False, "five_minute_volume_confirmed": True,
@@ -265,6 +268,11 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("pullback_reclaim", entry)
         self.assertIn("not enough closed candles", entry)
         self.assertIn("ورود Limit بهینه", entry)
+        self.assertIn("🟢 PF_WAIT1USD | رتبه 2 | امتیاز 77.0/100", entry)
+        self.assertIn("5m=صعودی | 15m=نزولی | 30m=خنثی | 1h=صعودی | 4h=صعودی | 1d=نزولی", entry)
+        self.assertIn("قیمت زنده فعلی: 12.6", entry)
+        self.assertIn("فاصله قیمت زنده تا ورود: 0.800%", entry)
+        self.assertIn("داخل محدوده ورود: بله", entry)
 
     def test_main_report_warns_if_previous_top_ten_was_older_than_30_minutes(self):
         now = datetime.now(timezone.utc)
