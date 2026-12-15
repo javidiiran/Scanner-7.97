@@ -166,19 +166,18 @@ class TrendIntelligenceEngine:
         # before scoring; they are not ranked or passed through _asset_score.
         scoring_assets = {
             sym: asset for sym, asset in assets.items()
-            if dominant_direction is None or preliminary_direction(asset) in (dominant_direction, "unknown")
+            if dominant_direction is None or preliminary_direction(asset) == dominant_direction
         }
         skipped = [{
             "symbol": sym, "direction": preliminary_direction(asset),
             "phase": "skipped_by_market_direction_gate", "score": None, "eligible": False,
             "evaluation_status": "not_scored",
-            "rejection_reasons": ["opposes_strong_btc_led_market_direction"],
+            "rejection_reasons": ["does_not_confirm_strong_market_direction"],
             "evidence": [], "daily": {}, "hourly": {},
             "quote_volume_24h": (asset.get("derivatives") or {}).get("quote_volume_24h"),
             "daily_leader": False, "wave2_review": False,
         } for sym, asset in assets.items()
           if dominant_direction is not None
-          and preliminary_direction(asset) in ("bullish", "bearish")
           and preliminary_direction(asset) != dominant_direction]
         volumes = [(a.get("derivatives") or {}).get("quote_volume_24h")
                    for a in scoring_assets.values()]
