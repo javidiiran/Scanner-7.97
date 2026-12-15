@@ -85,6 +85,25 @@ def format_six_tf_line(analysis: dict[str, Any]) -> str:
         for tf in TECHNICAL_TIMEFRAMES
     )
 
+def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None) -> str:
+    """One canonical asset identity line shared by every NEXUS list/report."""
+    direction = item.get("direction")
+    circle = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "⚪"
+    symbol = item.get("symbol", "نامشخص")
+    score = item.get("score", item.get("candidate_score"))
+    score_text = f"{float(score):.1f}/100" if isinstance(score, (int, float)) else "ناموجود"
+    hourly = item.get("hourly") or {}
+    daily = item.get("daily") or {}
+    hour_change = hourly.get("return_1h_pct")
+    day_change = item.get("daily_return_24h_pct", daily.get("return_24h_pct"))
+    def pct(value: Any) -> str:
+        return f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
+    dots = format_six_tf_line((six_tf or {}).get(symbol, {}))
+    return (f"{circle} {symbol} | امتیاز {score_text} | "
+            f"Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {dots} | "
+            f"رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)}")
+
+
 def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool = True) -> list[str]:
     """Show daily BTC scan permission first, followed by intraday BTC context."""
     btc = btc or {}
@@ -277,7 +296,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         ),
         "",
         f"ارزیابی کل بازار: {ranked.get('universe_count', 0)} ارز | واجد شرایط: {ranked.get('eligible_count', 0)} | انتخاب نهایی: {len(selected)} از ۱۰",
-        "مجوز اصلی انتخاب ده ارز فقط رژیم 1H بیت‌کوین است: جهت صعودی/نزولی معتبر در ابتدای یا میانه روند و تأیید دقیق همان جهت در 4H. گذار نامطمئن، رنج، انتهای روند، داده قدیمی/نامعتبر یا اختلاف جهت 4H موتور دوم را متوقف می‌کند. اطمینان عددی BTC به‌تنهایی فیلتر نیست؛ روند روزانه و پهنای بازار فقط زمینه کمکی‌اند. تمام ارزهای منتخب فقط در همان یک جهت BTC انتخاب می‌شوند.",
+        "مجوز اصلی انتخاب ده ارز فقط روند روزانه BTC است: جهت صعودی/نزولی معتبر در ابتدای یا میانه روند. رنج، خنثی، انتهای روند یا داده قدیمی/نامعتبر، انتخاب را متوقف می‌کند. BTC در 1H/4H مجوز مستقل صادر نمی‌کند. همه ارزهای منتخب باید دقیقاً هم‌جهت با جهت مجاز روزانه BTC باشند.",
         "توجه: این فهرست نامزد بررسی ورود است، نه دستور معامله.",
         "",
         "📋 فهرست ده ارز منتخب | تحلیل تکنیکال و دلایل انتخاب:",
@@ -327,13 +346,13 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         if item.get("daily_leader"):
             reasons.append("در گروه رهبران مثبت/منفی ۲۴ساعته بررسی ویژه شده است")
         lines.extend([
-            f"{item.get('rank', '-')}. {'🟢' if item.get('direction') == 'bullish' else '🔴' if item.get('direction') == 'bearish' else '⚪'} {item.get('symbol', 'نامشخص')} | جهت: {direction} | امتیاز {item.get('score', 0):.1f}/100 | " + format_six_tf_line((six_tf or {}).get(item.get("symbol", ""), {})),
+            f"{item.get('rank', '-')}. " + format_asset_summary(item, six_tf) + f" | جهت: {direction}",
             f"مرحله: {phase}",
             "",
         ])
     lines.extend([
-        "موتور دوم فقط رتبه‌بندی و انتخاب نامزد انجام می‌دهد.",
-        "نقطه ورود، حد ضرر و حد سود در گزارش جداگانه موتور سوم ارائه می‌شود.",
+        "ترتیب شش دایره Technical Rating ALL: 5m، 15m، 30m، 1h، 4h، 1d.",
+        "موتور دوم فقط رتبه‌بندی و انتخاب نامزد انجام می‌دهد؛ برنامه ورود هر ۱۰ نامزد در دکمه مستقل «نقطه ورود» ارائه می‌شود.",
     ])
     return "\n".join(lines)
 
@@ -350,6 +369,7 @@ def build_entry_report(
     lines = build_market_context_header(market_context, six_tf) + [
         "🎯 NEXUS FUTURES | موتور سوم: برنامه ورود و معامله",
         f"نامزدهای بررسی‌شده از موتور دوم: {result.get('candidate_count', 0)} | ستاپ‌های آماده ورود: {result.get('setup_ready_count', 0)} | موارد منتظر تأیید 5M: {result.get('waiting_confirmation_count', 0)}",
+        "این گزارش دستی برای تمام ۱۰ نامزد محاسبه می‌شود؛ وضعیت آماده/منتظر/نامعتبر جداگانه درج شده و به رسیدن قیمت به محدوده ورود وابسته نیست.",
         "ترتیب گزارش: ابتدا تمام ارزهای SETUP_READY و سپس سایر ارزهای منتخب موتور دوم؛ همهٔ جزئیات محاسبه‌شدهٔ قبلی برای هر دو گروه حفظ می‌شود.",
         "قیمت‌ها بر پایه آخرین کندل بسته‌شده‌اند؛ پیش از اجرا باید قیمت زنده و اعتبار ساختار دوباره بررسی شود.",
         "اهرم پایه برنامه 10x است؛ اگر فاصله حد ضرر ریسک مارجین را از سقف 30٪ عبور دهد، ستاپ در 10x رد می‌شود.",
@@ -372,7 +392,7 @@ def build_entry_report(
         direction = "خرید 🟢" if plan.get("side") == "long" else "فروش 🔴" if plan.get("side") == "short" else "بدون جهت"
         symbol = plan.get("symbol", "نامشخص")
         dots = format_six_tf_line((six_tf or {}).get(symbol, {}))
-        lines.append(f"{index}. {symbol} | {dots} | {direction} | وضعیت: {plan.get('status', 'نامشخص')}")
+        lines.append(f"{index}. " + format_asset_summary(plan, six_tf) + f" | {direction} | وضعیت: {plan.get('status', 'نامشخص')}")
         if plan.get("entry") is not None and plan.get("stop_loss") is not None:
             targets = plan.get("targets") or {}
             margin = plan.get("estimated_margin_gain_pct_at_10x") or {}
@@ -683,8 +703,8 @@ def main():
         dots = format_six_tf_line(six_tf_analysis.get(symbol, {}))
         send_telegram_photo(path, f"🌍 نمای کلی بازار | {label} | {dots} | پیش از فهرست ده ارز منتخب", token, chat_id)
     send_engine2_charts(chart_manifest, ranked, six_tf_analysis, token, chat_id)
-    send_telegram_report(entry_report, token, chat_id)
-    send_engine3_charts(chart_manifest, entry_result, six_tf_analysis, token, chat_id)
+    # Engine 3 plans are delivered manually through the dedicated entry-points button.
+    # Automatic final signals are emitted only by independent_runner after live zone touch.
     send_telegram_report(
         "✅ چرخه کامل NEXUS به پایان رسید. بازار و فهرست نامزدهای ابتدای روند دوباره از نو ارزیابی شدند؛ چرخه بعد نیز اسکن و انتخاب تازه انجام می‌دهد.",
         token, chat_id,
