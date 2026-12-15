@@ -397,8 +397,42 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     }
 
     blocked = previous.get("resolved_blocks") or {}
-    raw_selected = list(raw_result.get("selected_top_10") or [])
     current_gate = raw_result.get("btc_gate") or {}
+    source_snapshot_at = parse_time(context.get("generated_at"))
+    reconsiderable_reasons = {
+        "thirty_minute_engine3_entry_window_expired", "thirty_minute_entry_window_expired",
+        "btc_direction_changed", "engine3_invalidated", "btc_final_direction_mismatch",
+    }
+
+    def block_can_reconsider(block: dict[str, Any]) -> bool:
+        resolved_block = resolved.get(str(block.get("candidate_id") or "")) or {}
+        reason = block.get("reason") or resolved_block.get("reason")
+        block_at = parse_time(
+            block.get("blocked_at") or block.get("expired_at") or resolved_block.get("resolved_at")
+        )
+        return bool(
+            reason in reconsiderable_reasons and source_snapshot_at is not None
+            and block_at is not None and source_snapshot_at > block_at
+        )
+
+    # Exclude resolved/blocked symbols before taking the ten slots, so a failed
+    # or already-signalled candidate is replaced by the next best eligible asset.
+    blocked_keys = set(signalled_keys)
+    for key, block in blocked.items():
+        if not block_can_reconsider(block):
+            blocked_keys.add(key)
+    for item in resolved.values():
+        if not isinstance(item, dict) or not item.get("symbol") or not item.get("direction"):
+            continue
+        key = f"{item.get('symbol')}|{item.get('direction')}"
+        if item.get("reason") in ("signal_issued", "signal_already_archived"):
+            blocked_keys.add(key)
+        elif not block_can_reconsider({
+            "reason": item.get("reason"), "blocked_at": item.get("resolved_at"),
+        }):
+            blocked_keys.add(key)
+
+    raw_selected = list(raw_result.get("selected_top_10") or [])
     if fresh and current_gate.get("active"):
         eligible_pool = raw_result.get("all_asset_evaluations")
         if isinstance(eligible_pool, list):
@@ -413,15 +447,13 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             )
             raw_selected = eligible_pool
         raw_selected = [item for item in raw_selected
-                        if _candidate_key(item) not in signalled_keys][:MAX_ACTIVE_CANDIDATES]
+                        if _candidate_key(item) not in blocked_keys][:MAX_ACTIVE_CANDIDATES]
         for index, item in enumerate(raw_selected, 1):
             item["rank"] = index
             item["btc_direction"] = current_gate.get("direction")
     current_keys = {_candidate_key(x) for x in raw_selected}
-    # Do not clear resolved-symbol blocks while the BTC gate is closed or the
-    # Engine 1 snapshot is stale; clear only after a fresh eligible scan omits it.
-    if fresh and (raw_result.get("btc_gate") or {}).get("active"):
-        blocked = {k: v for k, v in blocked.items() if k in current_keys}
+    if fresh and current_gate.get("active"):
+        blocked = {k: v for k, v in blocked.items() if k in current_keys or k in blocked_keys}
 
     gate_open = bool((raw_result.get("btc_gate") or {}).get("active"))
     # A closed daily BTC gate clears directional candidates so Engine 3 cannot
@@ -512,17 +544,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             continue
         block = blocked.get(key)
         if block:
-            resolved_block = resolved.get(str(block.get("candidate_id") or "")) or {}
-            block_reason = block.get("reason") or resolved_block.get("reason")
-            block_at = parse_time(
-                block.get("blocked_at") or block.get("expired_at") or resolved_block.get("resolved_at")
-            )
-            can_reconsider = (
-                block_reason in ("thirty_minute_engine3_entry_window_expired", "thirty_minute_entry_window_expired", "btc_direction_changed", "engine3_invalidated", "btc_final_direction_mismatch")
-                and source_snapshot_at is not None and block_at is not None
-                and source_snapshot_at > block_at
-            )
-            if not can_reconsider:
+            if not block_can_reconsider(block):
                 continue
             blocked.pop(key, None)
         candidate = dict(item)
