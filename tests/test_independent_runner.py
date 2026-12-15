@@ -19,10 +19,63 @@ from nexus.independent_runner import (
     engine1_snapshot_is_fresh,
     live_entry_confirmed,
     run_engine3_cycle,
+    supplement_missing_engine1_futures_data,
 )
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
+    def test_engine2_fetches_missing_engine1_fields_from_kraken_futures(self):
+        complete = {
+            "data_status": "ok", "last_price": 100.0,
+            "timeframes": {"1h": {"status": "ok"}, "4h": {"status": "ok"}},
+            "daily_trend": {"status": "ok", "direction": "bullish"},
+            "derivatives": {"quote_volume_24h": 1000000.0},
+        }
+        context = {
+            "btc": copy.deepcopy(complete),
+            "assets": {"PF_TESTUSD": {"data_status": "candle_fetch_failed_or_empty"}},
+        }
+        supplemental = {
+            "data_status": "ok", "last_price": 12.5, "last_price_source": "last",
+            "last_closed_price": 12.4, "last_closed_candle_ms": 123,
+            "closed_1h_candles": 100, "closed_4h_candles": 60,
+            "timeframes": {"1h": {"status": "ok", "direction": "bullish"},
+                           "4h": {"status": "ok", "direction": "bullish"}},
+            "daily_trend": {"status": "ok", "direction": "bullish", "adx14": 30.0},
+            "derivatives": {"quote_volume_24h": 5000000.0},
+        }
+        with patch("nexus.independent_runner.KrakenPublicClient") as client_class, \\
+             patch("nexus.independent_runner._closed_candles", return_value=[]), \\
+             patch("nexus.independent_runner._snapshot", return_value=supplemental):
+            client = client_class.return_value
+            client.get_perpetual_tickers.return_value = [
+                {"symbol": "PF_XBTUSD"}, {"symbol": "PF_TESTUSD"}
+            ]
+            client.get_many_1h.return_value = ({}, [])
+            client.get_many_4h.return_value = ({}, [])
+            client.get_many_1d.return_value = ({}, [])
+            metadata = supplement_missing_engine1_futures_data(context)
+        self.assertEqual(metadata["attempted"], 1)
+        self.assertEqual(metadata["updated"], 1)
+        self.assertEqual(context["assets"]["PF_TESTUSD"]["timeframes"]["1h"]["direction"], "bullish")
+        self.assertEqual(context["assets"]["PF_TESTUSD"]["daily_trend"]["adx14"], 30.0)
+        self.assertEqual(context["assets"]["PF_TESTUSD"]["derivatives"]["quote_volume_24h"], 5000000.0)
+        self.assertEqual(context["futures_fallback"]["source"], "Kraken Futures")
+
+    def test_engine2_does_not_make_futures_fallback_requests_when_engine1_is_complete(self):
+        complete = {
+            "data_status": "ok", "last_price": 100.0,
+            "timeframes": {"1h": {"status": "ok"}, "4h": {"status": "ok"}},
+            "daily_trend": {"status": "ok", "direction": "bearish"},
+            "derivatives": {"quote_volume_24h": 1000000.0},
+        }
+        context = {"btc": copy.deepcopy(complete), "assets": {"PF_TESTUSD": copy.deepcopy(complete)}}
+        with patch("nexus.independent_runner.KrakenPublicClient") as client_class:
+            metadata = supplement_missing_engine1_futures_data(context)
+        client_class.assert_not_called()
+        self.assertEqual(metadata["attempted"], 0)
+        self.assertEqual(metadata["updated"], 0)
+
     @patch("nexus.independent_runner.requests.post")
     def test_engine3_can_dispatch_engine2_to_refill_invalidated_candidates(self, post):
         response = post.return_value
