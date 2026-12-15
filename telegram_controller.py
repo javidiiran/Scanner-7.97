@@ -539,71 +539,74 @@ def send_top20_candidates() -> None:
 
 
 def send_entry_points_report() -> None:
-    """Calculate fresh manual entry plans for the latest twenty BTC-aligned candidates."""
-    payload = github_get(f"/repos/{REPO}/contents/data/engine2_candidates.json?ref=main")
-    document = json.loads(base64.b64decode(payload.get("content", "")).decode("utf-8"))
-    gate = document.get("btc_gate") or {}
-    permitted_direction = gate.get("direction") if gate.get("active") else None
-    source_candidates = document.get("selected_top_20") or document.get("selected_top_10") or []
-    candidates = [item for item in source_candidates
-                  if permitted_direction in ("bullish", "bearish")
-                  and item.get("direction") == permitted_direction]
-    candidates.sort(key=lambda item: (
-        float(item.get("score") or 0.0),
-        float(item.get("quote_volume_24h") or 0.0),
-    ), reverse=True)
-    candidates = candidates[:20]
-    if not candidates:
-        send_report("🎯 NEXUS FUTURES | گزارش دستی نقطه ورود\nمجوز روزانه BTC بسته است یا نامزد هم‌جهتی برای محاسبه وجود ندارد. هیچ ارز مخالف جهتی جایگزین نمی‌شود.")
-        return
-    engine1_context = _load_matching_engine1_context(document)
-    if engine1_context is None:
-        send_report("🎯 NEXUS FUTURES | گزارش دستی نقطه ورود\nدادهٔ موتور اول تازه و منطبق با آخرین انتخاب موتور دوم در دسترس نیست؛ محاسبهٔ ستاپ با دادهٔ قدیمی انجام نشد.")
-        return
-    from main import build_entry_report
-    from nexus.engine3 import EntryTradePlanner
-    planner = EntryTradePlanner()
-    result = planner.run({"selected_top_20": candidates, "selected_top_10": candidates})
-    wanted_symbols = {str(item.get("symbol") or "").upper() for item in candidates}
-    live_prices: dict[str, float] = {}
+    """Show the exact latest complete Engine 3 plan snapshot for Engine 2's twenty candidates."""
     try:
-        for ticker in planner.client.get_perpetual_tickers():
-            symbol = str(ticker.get("symbol") or "").upper()
-            try:
-                price = float(ticker.get("last"))
-            except (TypeError, ValueError):
-                continue
-            if symbol in wanted_symbols and price > 0:
-                live_prices[symbol] = price
-    except Exception:
-        live_prices = {}
-    candidate_by_symbol = {str(item.get("symbol")): item for item in candidates}
-    for plan in result.get("plans") or []:
-        candidate = candidate_by_symbol.get(str(plan.get("symbol") or ""), {})
-        live_price = live_prices.get(str(plan.get("symbol") or "").upper())
-        plan["live_price"] = live_price
-        zone = plan.get("entry_zone") or {}
-        if live_price is not None and isinstance(plan.get("entry"), (int, float)) and plan.get("entry") > 0:
-            plan["distance_live_to_entry_pct"] = abs(live_price / plan["entry"] - 1.0) * 100.0
-        plan["live_price_inside_entry_zone"] = (
-            live_price is not None
-            and isinstance(zone.get("low"), (int, float))
-            and isinstance(zone.get("high"), (int, float))
-            and zone["low"] <= live_price <= zone["high"]
+        payload = github_get(f"/repos/{REPO}/contents/data/engine3_status.json?ref=main")
+        status = json.loads(base64.b64decode(payload.get("content", "")).decode("utf-8"))
+    except Exception as exc:
+        send_report(
+            "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\n"
+            f"خروجی ذخیره‌شده موتور سوم در دسترس نیست؛ گزارش قدیمی یا محاسبه جداگانه نمایش داده نشد. علت: {type(exc).__name__}"
         )
-        for field in ("score", "rank", "technical_rating", "hourly", "daily", "daily_return_24h_pct", "phase"):
-            if candidate.get(field) is not None:
-                plan[field] = candidate[field]
-    market_context = engine1_context
-    actual_btc_direction = ((market_context.get("btc") or {}).get("daily_trend") or {}).get("direction")
-    if actual_btc_direction != permitted_direction:
-        send_report("🎯 NEXUS FUTURES | گزارش دستی نقطه ورود\nجهت BTC در دادهٔ تازهٔ موتور اول با مجوز ذخیره‌شدهٔ موتور دوم یکسان نیست؛ گزارش برای جلوگیری از نمایش ارز مخالف متوقف شد.")
         return
-    report = build_entry_report(result, six_tf=None, market_context=market_context)
-    report = (f"آخرین انتخاب موتور دوم: {document.get('generated_at', 'نامشخص')}\n"
-              f"جهت مجاز: {permitted_direction} | تعداد نامزدهای محاسبه‌شده: {len(candidates)}\n\n" + report)
-    send_report(report)
 
+    checked_at = status.get("checked_at")
+    try:
+        stamp = datetime.fromisoformat(str(checked_at).replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        age_seconds = (datetime.now(timezone.utc) - stamp).total_seconds()
+    except (TypeError, ValueError):
+        age_seconds = float("inf")
+    if age_seconds < 0 or age_seconds > 15 * 60:
+        send_report(
+            "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\n"
+            f"آخرین snapshot موتور سوم تازه نیست یا زمان آن معتبر نیست: {checked_at or 'نامشخص'}\n"
+            "برای جلوگیری از نمایش نقطه ورود قدیمی، گزارش متوقف شد."
+        )
+        return
+
+    plans = status.get("plans") or []
+    expected_count = status.get("candidate_count")
+    if not isinstance(expected_count, int) or expected_count != len(plans):
+        send_report(
+            "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\n"
+            f"snapshot موتور سوم کامل نیست: تعداد نامزد اعلام‌شده {expected_count or 'نامشخص'}، تعداد برنامه ذخیره‌شده {len(plans)}.\n"
+            "تا تکمیل snapshot، گزارش ناقص نمایش داده نمی‌شود."
+        )
+        return
+    market_context = status.get("market_context") or {}
+    btc_daily = ((market_context.get("btc") or {}).get("daily_trend") or {})
+    gate = status.get("btc_gate") or {}
+    permitted_direction = gate.get("direction") if gate.get("active") else None
+    if permitted_direction not in ("bullish", "bearish") or btc_daily.get("direction") != permitted_direction:
+        send_report(
+            "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\n"
+            "مجوز جهت روزانه BTC در snapshot موتور سوم معتبر یا هم‌جهت نیست؛ هیچ گزارش جهت‌داری صادر نشد."
+        )
+        return
+    if any(plan.get("direction") != permitted_direction for plan in plans):
+        send_report(
+            "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\n"
+            "در snapshot موتور سوم ارز با جهت مخالف مجوز روزانه BTC وجود دارد؛ گزارش برای جلوگیری از خروجی متناقض متوقف شد."
+        )
+        return
+
+    from main import build_entry_report
+    result = {
+        "candidate_count": expected_count,
+        "setup_ready_count": status.get("setup_ready_count", sum(1 for p in plans if p.get("status") == "setup_ready")),
+        "waiting_confirmation_count": status.get("waiting_confirmation_count", sum(1 for p in plans if p.get("status") == "waiting_confirmation")),
+        "plans": plans,
+    }
+    report = build_entry_report(result, six_tf=None, market_context=market_context)
+    report = (
+        f"آخرین چرخه موتور سوم: {checked_at}\n"
+        f"منبع نامزدها: همان خروجی ۲۰تایی موتور دوم | زمان انتخاب: {status.get('source_engine2_generated_at', 'نامشخص')}\n"
+        f"تعداد ستاپ‌های ذخیره‌شده: {len(plans)} از {expected_count}\n\n"
+        + report
+    )
+    send_report(report)
 
 def send_signal_archive_report() -> None:
     try:
