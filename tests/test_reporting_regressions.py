@@ -20,7 +20,7 @@ class ReportingRegressionTests(unittest.TestCase):
         })
         self.assertNotIn("هشدار امتیاز بسیار بالا", report)
         self.assertIn("PF_TESTUSD", report)
-        self.assertNotIn("84.5", report)
+        self.assertIn("امتیاز: 84.5", report)
         self.assertNotIn("گزارش تکراری جداگانه ارسال نمی‌شود", report)
 
     def test_btc_and_xaut_share_direction_first_full_technical_market_rows(self):
