@@ -152,7 +152,7 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(document["active_candidates"], [])
         self.assertFalse(document["btc_gate"]["active"])
 
-    def test_candidate_expires_thirty_minutes_after_it_leaves_engine2_list(self):
+    def test_candidate_is_removed_from_engine3_when_not_in_latest_top_ten(self):
         now = datetime.now(timezone.utc)
         old = candidate()
         old["first_seen_at"] = (now - timedelta(minutes=31)).isoformat()
@@ -174,8 +174,7 @@ class EngineHandoffTests(unittest.TestCase):
             },
         )
         self.assertEqual(document["active_candidates"], [])
-        self.assertEqual(document["resolved_blocks"]["PF_TESTUSD|bullish"]["reason"],
-                         "thirty_minute_engine3_entry_window_expired")
+        self.assertNotIn("PF_TESTUSD|bullish", document["resolved_blocks"])
 
     def test_reselection_renews_thirty_minute_window_without_changing_candidate_id(self):
         now = datetime.now(timezone.utc)
