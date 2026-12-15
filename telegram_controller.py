@@ -550,12 +550,15 @@ def send_signal_archive_report() -> None:
             for i, key in enumerate(("tp1", "tp2", "tp3", "tp4"), 1)
             if isinstance(targets.get(key), (int, float))
         ) or "هدف ساختاری ثبت نشده"
+        direction_circle = "🟢" if event.get("direction") == "bullish" else "🔴"
+        hourly = event.get("hourly") or {}
+        pct = lambda value: f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
         lines.extend([
-            f"{'🟢' if event.get('direction') == 'bullish' else '🔴'} {event.get('symbol')} | رتبه آرشیو {index} | {direction} | امتیاز {event.get('candidate_score', 'ناموجود')} | {event.get('signal_at', 'زمان نامشخص')}",
-            f"   Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {format_technical_rating_all(event.get('technical_rating'))}",
+            f"{direction_circle} {event.get('symbol')} | رتبه آرشیو {index} | امتیاز {event.get('candidate_score', 'ناموجود')} | زمان: {event.get('signal_at', 'زمان نامشخص')}",
+            f"   شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {format_technical_rating_all(event.get('technical_rating'))}",
+            f"   Technical Rating ALL: {format_technical_rating_detail(event.get('technical_rating'))} | رشد ۱ساعته: {pct(hourly.get('return_1h_pct'))} | رشد ۲۴ساعته: {pct(event.get('daily_return_24h_pct'))}",
             f"   قیمت زنده: {event.get('live_price', 'ناموجود')} | ورود: {event.get('entry_price', 'ناموجود')} | SL: {event.get('stop_loss', 'ناموجود')}",
-            f"   {target_text} | وضعیت ارسال: {event.get('delivery_status', 'نامشخص')} |",
-            format_technical_rating_all(event.get("technical_rating")),
+            f"   {target_text} | وضعیت ارسال: {event.get('delivery_status', 'نامشخص')}",
         ])
     send_report("\n".join(lines))
 
