@@ -50,6 +50,7 @@ def build_asset_snapshot(
             "rank": item.get("rank"),
             "symbol": symbol,
             "direction": item.get("direction"),
+            "first_seen_in_hour": captured_at,
             "phase": item.get("phase"),
             "score": item.get("score"),
             "price": source.get("last_price"),
