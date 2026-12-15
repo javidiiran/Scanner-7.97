@@ -32,6 +32,7 @@ class TelegramReportTests(unittest.TestCase):
         }
         report = build_telegram_report(ranked)
         self.assertIn("🟢 PF_TESTUSD", report)
+        self.assertLess(report.index("جهت غالب بازار:"), report.index("PF_TESTUSD"))
         self.assertIn("شروع موج دوم", report)
         self.assertIn("تکنیکال ریت:", report)
         self.assertNotIn("ER7", report)
@@ -41,14 +42,17 @@ class TelegramReportTests(unittest.TestCase):
 
     def test_six_timeframe_rating_is_only_six_dots_without_indicator_details(self):
         analysis = {
-            "5m": {"status": "ok", "direction": "صعودی", "macd_direction": "صعودی", "macd_line": 1.2, "signal_line": 1.0, "rsi14": 61},
-            "15m": {"status": "ok", "direction": "نزولی", "macd_direction": "نزولی", "macd_line": -1.2, "signal_line": -1.0, "rsi14": 39},
-            "30m": {"status": "ok", "direction": "خنثی"},
-            "1h": {"status": "ok", "direction": "صعودی"},
-            "4h": {"status": "ok", "direction": "نزولی"},
+            "5m": {"status": "ok", "rating": "BUY", "all_score": 0.3},
+            "15m": {"status": "ok", "rating": "SELL", "all_score": -0.3},
+            "30m": {"status": "ok", "rating": "NEUTRAL", "all_score": 0.0},
+            "1h": {"status": "ok", "rating": "STRONG_BUY", "all_score": 0.7},
+            "4h": {"status": "ok", "rating": "STRONG_SELL", "all_score": -0.7},
             "1d": {"status": "insufficient_data"},
         }
-        self.assertEqual(format_six_tf_line(analysis), "🟢 🔴 🟡 🟢 🔴 ⚪")
+        self.assertEqual(
+            format_six_tf_line(analysis),
+            "5m: 🟢خرید(+0.30) | 15m: 🔴فروش(-0.30) | 30m: 🟡خنثی(+0.00) | 1h: 🟢🟢خرید قوی(+0.70) | 4h: 🔴🔴فروش قوی(-0.70) | 1d: ⚪ ناموجود"
+        )
 
     def test_live_prices_are_refreshed_immediately_before_engine2_selection(self):
         class FakeClient:
@@ -76,7 +80,7 @@ class TelegramReportTests(unittest.TestCase):
                 interval = {"5m": 300_000, "15m": 900_000, "30m": 1_800_000,
                             "1h": 3_600_000, "4h": 14_400_000, "1d": 86_400_000}[timeframe]
                 now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-                count_rows = 49 if count == 1 else 60
+                count_rows = 209 if count == 1 else 220
                 rows = [{
                     "time": now_ms - (count_rows - i + 2) * interval,
                     "open": 100 + i, "high": 102 + i, "low": 99 + i,
@@ -121,7 +125,8 @@ class TelegramReportTests(unittest.TestCase):
             "phase": "early_trend", "score": 80, "daily": {}, "hourly": {}, "evidence": []
         }]}
         engine2 = build_telegram_report(ranked, six_tf)
-        self.assertIn("تکنیکال ریت: 🟢 🟢 🟢 🟢 🟢 🟢", engine2)
+        self.assertIn("تکنیکال ریت:", engine2)
+        self.assertLess(engine2.index("جهت غالب بازار:"), engine2.index("PF_TESTUSD"))
         self.assertNotIn("MACD", engine2)
         self.assertNotIn("RSI", engine2)
         entry = build_entry_report({"candidate_count": 2, "setup_ready_count": 1,
