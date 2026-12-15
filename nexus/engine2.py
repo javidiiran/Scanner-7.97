@@ -140,8 +140,6 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
 class TrendIntelligenceEngine:
     """Select early asset trends aligned with BTC's validated early/middle 1H regime."""
 
-    BTC_MIN_CONFIDENCE = 65.0
-
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
         btc = context.get("btc") or {}
@@ -156,12 +154,10 @@ class TrendIntelligenceEngine:
             reasons.append("btc_regime_data_unavailable")
         if direction not in ("bullish", "bearish"):
             reasons.append("btc_has_no_directional_regime")
-        if stage not in ("early", "middle"):
-            reasons.append("btc_is_late_range_or_not_in_a_valid_trend_phase")
+        if stage in ("late", "range"):
+            reasons.append("btc_is_late_or_range")
         if h4.get("status") != "ok" or h4.get("direction") != direction:
             reasons.append("btc_4h_does_not_confirm_1h_direction")
-        if not isinstance(confidence, (int, float)) or confidence < TrendIntelligenceEngine.BTC_MIN_CONFIDENCE:
-            reasons.append("btc_regime_confidence_below_threshold")
         return {
             "active": not reasons,
             "direction": direction if direction in ("bullish", "bearish") else None,
@@ -170,7 +166,6 @@ class TrendIntelligenceEngine:
             "stage_fa": h1.get("stage_fa", "نامشخص"),
             "h4_direction": h4.get("direction", "unknown"),
             "rejection_reasons": reasons,
-            "minimum_confidence": TrendIntelligenceEngine.BTC_MIN_CONFIDENCE,
         }
 
     def run(self, engine1_context: dict[str, Any]) -> dict[str, Any]:
@@ -253,7 +248,7 @@ class TrendIntelligenceEngine:
                                 "btc_bearish_early_or_middle" if btc_direction == "bearish" and gate_active else "btc_gate_closed",
                 "dominant_direction": btc_direction if gate_active else None,
                 "excluded_before_scoring_count": len(skipped),
-                "policy": "Engine 2 starts a directional market scan only when BTC 1H is classified EARLY or MIDDLE with confidence >=65 and BTC 4H confirms the same direction. Only assets at the beginning of their own trend and aligned with BTC are scored.",
+                "policy": "Engine 2 starts a directional market scan whenever BTC 1H has a valid bullish/bearish direction and is not in RANGE or LATE stage, provided BTC 4H confirms the same direction. BTC confidence score is informational only and never gates the scan. Only assets at the beginning of their own trend and aligned with BTC are scored.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
