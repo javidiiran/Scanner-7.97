@@ -198,14 +198,15 @@ class TelegramReportTests(unittest.TestCase):
         self.assertEqual(result["PF_TESTUSD"]["4h"]["all_rating"], "BULLISH")
 
 
-    def test_asset_technical_rating_dots_show_alignment_relative_to_signal_direction(self):
+    def test_asset_technical_rating_dots_always_show_buy_green_and_sell_red(self):
         item = {"symbol": "PF_TESTUSD", "direction": "bearish", "technical_rating": {
             "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
             "1h": "BEARISH", "4h": "BULLISH", "1d": "BEARISH",
         }}
-        self.assertEqual(format_six_alignment_line(item), "🔴🟢🟡🟢🔴🟢")
+        expected = "🟢🔴🟡🔴🟢🔴"
+        self.assertEqual(format_six_alignment_line(item), expected)
         item["direction"] = "bullish"
-        self.assertEqual(format_six_alignment_line(item), "🟢🔴🟡🔴🟢🔴")
+        self.assertEqual(format_six_alignment_line(item), expected)
 
     def test_neutral_is_yellow_and_missing_data_is_white(self):
         analysis = {
