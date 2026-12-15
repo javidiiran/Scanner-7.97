@@ -98,7 +98,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             with patch("nexus.independent_runner.analyze_btc_market_regime", return_value={
                 "status": "ok",
                 "timeframes": {
-                    "1h": {"status": "ok", "direction": "bullish", "stage": "middle"},
+                    "1h": {"status": "ok", "direction": "bullish", "stage": "middle", "confidence": 90},
                     "4h": {"status": "ok", "direction": "bearish"},
                 },
             }):
