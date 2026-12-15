@@ -307,7 +307,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
     for item in candidates:
         arrow = "🟢" if item.get("direction") == "bullish" else "🔴"
         lines.append(
-            f"{item.get('rank', '-')}. {arrow} {item.get('symbol')} | "
+            f"{item.get('rank', '-')}. {arrow} {item.get('symbol')} {'🟨' if float(item.get('score') or 0) > 80 else ''} | "
             f"{'خرید' if item.get('direction') == 'bullish' else 'فروش'} | "
             f"امتیاز {item.get('score', 0):.1f}/100 | {item.get('phase', 'نامشخص')}"
             + (" | نامزد قبلیِ در حال پایش" if item.get("retained") else "")
@@ -355,6 +355,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     active: list[dict[str, Any]] = []
     active_keys: set[str] = set()
     now = utc_now()
+    raw_by_key = {_candidate_key(x): x for x in raw_selected}
+    candidate_windows = engine3_state.get("candidate_windows") or {}
     for old in previous_active:
         cid = str(old.get("candidate_id") or "")
         key = _candidate_key(old)
@@ -363,27 +365,41 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             continue
         if key in active_keys or not old.get("symbol") or old.get("direction") not in ("bullish", "bearish"):
             continue
-        window = (engine3_state.get("candidate_windows") or {}).get(cid) if cid else None
-        first_seen = parse_time((window or {}).get("first_seen_at") or old.get("first_seen_at") or old.get("added_at"))
-        expires_at = (window or {}).get("expires_at") or old.get("expires_at")
-        if first_seen is not None:
-            fixed_deadline = first_seen.timestamp() + CANDIDATE_TTL_SECONDS
-            expires_at = min(float(expires_at), fixed_deadline) if expires_at is not None else fixed_deadline
-        if first_seen is not None and (now - first_seen).total_seconds() >= CANDIDATE_TTL_SECONDS:
-            blocked[key] = {"candidate_id": cid, "expired_at": now.isoformat(), "reason": "thirty_minute_entry_window_expired"}
-            continue
         kept = dict(old)
+        fresh_item = raw_by_key.get(key) if fresh and (raw_result.get("btc_gate") or {}).get("active") else None
+        window = candidate_windows.get(cid) if cid else None
+        first_seen = parse_time((window or {}).get("first_seen_at") or old.get("first_seen_at") or old.get("added_at"))
+        last_selected = parse_time(old.get("last_selected_at") or old.get("selected_at") or old.get("first_seen_at") or old.get("added_at"))
+        if fresh_item:
+            # A fresh Engine 2 result confirms continued eligibility and renews
+            # the next 30-minute entry-search window without changing candidate identity.
+            for field in ("score", "phase", "daily", "hourly", "evidence", "components"):
+                if field in fresh_item:
+                    kept[field] = fresh_item[field]
+            last_selected = now
+            kept["last_selected_at"] = now.isoformat()
+            kept["expires_at"] = now.timestamp() + CANDIDATE_TTL_SECONDS
+        else:
+            if last_selected is not None:
+                legacy_deadline = last_selected.timestamp() + CANDIDATE_TTL_SECONDS
+                stored_deadline = (window or {}).get("expires_at") or old.get("expires_at")
+                kept["expires_at"] = min(float(stored_deadline), legacy_deadline) if stored_deadline is not None else legacy_deadline
+            expires_at = kept.get("expires_at")
+            if expires_at is not None and float(expires_at) <= now.timestamp():
+                blocked[key] = {
+                    "candidate_id": cid, "expired_at": now.isoformat(),
+                    "reason": "thirty_minute_since_last_engine2_selection_expired",
+                }
+                continue
         if first_seen is not None:
             kept["first_seen_at"] = first_seen.isoformat()
-            kept["expires_at"] = float(expires_at) if expires_at is not None else first_seen.timestamp() + CANDIDATE_TTL_SECONDS
         kept["retained"] = True
         kept["rank"] = len(active) + 1
         active.append(kept)
         active_keys.add(key)
 
     # A resolved candidate cannot be immediately re-created from the same
-    # still-current Engine 1 snapshot. It becomes eligible again only after it
-    # disappears from the raw top-ten selection and later re-enters.
+    # still-current Engine 1 snapshot.
     for item in raw_selected:
         key = _candidate_key(item)
         if key in active_keys or key in blocked or len(active) >= MAX_ACTIVE_CANDIDATES:
@@ -392,21 +408,15 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         candidate["candidate_id"] = str(uuid.uuid4())
         candidate["retained"] = False
         candidate["selected_at"] = now.isoformat()
+        candidate["last_selected_at"] = now.isoformat()
+        candidate["expires_at"] = now.timestamp() + CANDIDATE_TTL_SECONDS
         candidate["rank"] = len(active) + 1
         candidate["source_engine1_generated_at"] = context.get("generated_at")
         candidate["btc_direction"] = (raw_result.get("btc_gate") or {}).get("direction")
         active.append(candidate)
         active_keys.add(key)
 
-    # If an active candidate is still present in the new raw selection, preserve
-    # its stable candidate ID and refresh only its ranking evidence.
-    raw_by_key = {_candidate_key(x): x for x in raw_selected}
     for index, item in enumerate(active, 1):
-        fresh_item = raw_by_key.get(_candidate_key(item))
-        if fresh_item and item.get("retained"):
-            for field in ("score", "phase", "daily", "hourly", "evidence", "components"):
-                if field in fresh_item:
-                    item[field] = fresh_item[field]
         item["rank"] = index
 
     gate = dict(raw_result.get("btc_gate") or {})
@@ -424,7 +434,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
         "raw_eligible_count": raw_result.get("eligible_count", 0),
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "BTC 1H bullish/bearish early or middle phase, confidence >=65, and same-direction BTC 4H confirmation open the scan gate. Engine 2 chooses only assets at the beginning of their own aligned trend and hands them to Engine 3. Each candidate receives a fixed 30-minute Engine 3 entry window from first observation; reselection never extends it.",
+        "policy": "BTC 1H bullish/bearish early or middle phase, confidence >=65, and same-direction BTC 4H confirmation open the scan gate. Engine 2 chooses only assets at the beginning of their own aligned trend and hands them to Engine 3. Engine 3 continuously searches for entry while a candidate remains on Engine 2's active list. Each fresh Engine 2 output that still selects the candidate renews its 30-minute entry-search window; after removal from Engine 2, the last confirmed window may run out.",
     }
     old_hash = previous.get("candidate_set_hash")
     changed = document["candidate_set_hash"] != old_hash
@@ -480,7 +490,7 @@ def _signal_message(event: dict[str, Any]) -> str:
     )
     lines = [
         "🚨 NEXUS FUTURES | سیگنال خودکار نهایی موتور سوم",
-        f"ارز: {event.get('symbol')} | جهت: {side}",
+        f"ارز: {event.get('symbol')} {'🟨' if float(event.get('candidate_score') or 0) > 80 else ''} | امتیاز نامزد: {event.get('candidate_score', 'ناموجود')} | جهت: {side}",
         f"زمان تحقق شرایط: {event.get('signal_at')}",
         f"قیمت زنده هنگام تأیید: {event.get('live_price', 0):.8g}",
         f"قیمت ورود محاسبه‌شده: {event.get('entry_price', 0):.8g}",
@@ -755,6 +765,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "candidate_id": candidate_id,
             "symbol": symbol,
             "direction": candidate.get("direction"),
+            "candidate_score": candidate.get("score"),
             "signal_at": utc_now().isoformat(),
             "live_price": live_price,
             "entry_price": plan.get("entry"),
