@@ -41,11 +41,11 @@ class ReportingRegressionTests(unittest.TestCase):
         }
         btc_line = format_market_asset_summary("PF_XBTUSD", btc)
         xaut_line = format_market_asset_summary("PF_XAUTUSD", xaut)
-        self.assertIn("🟢 PF_XBTUSD | جهت روزانه: صعودی", btc_line)
+        self.assertIn("🟢 PF_XBTUSD | رشد روزانه: +2.50% | رشد ساعتی: +0.80%", btc_line)
         self.assertIn("🔴 PF_XAUTUSD | جهت روزانه: نزولی", xaut_line)
         self.assertIn("مرحله: میانه روند سالم", btc_line)
         self.assertIn("Technical Rating ALL: 5m=صعودی | 15m=نزولی | 30m=خنثی", btc_line)
-        self.assertIn("رشد ۱ساعته: +0.80% | رشد ۲۴ساعته: +2.50%", btc_line)
+        self.assertIn("جهت روزانه: صعودی | مرحله: میانه روند سالم", btc_line)
         header = build_market_context_header({"btc": btc, "assets": {"PF_XAUTUSD": xaut}, "market": {}}, None)
         joined = "\n".join(header)
         self.assertIn("🟢 PF_XBTUSD", joined)
