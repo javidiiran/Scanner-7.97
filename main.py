@@ -116,7 +116,13 @@ def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool
 
     confidence = h1.get("confidence")
     confidence_text = f"{confidence}/100" if confidence is not None else "ناموجود"
+    daily = btc.get("daily_trend") or {}
+    daily_direction = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی"}.get(daily.get("direction"), "نامشخص")
+    daily_stage = {"developing": "ابتدای روند", "persistent": "میانه روند",
+                   "late_or_extended": "انتهای روند", "range_or_choppy": "رنج",
+                   "neutral": "خنثی"}.get(daily.get("trend_stage"), "نامشخص")
     lines = [
+        f"روند روزانه BTC: {daily_direction} | مرحله: {daily_stage}",
         f"روند 1H BTC: {direction_text(h1)} | مرحله: {phase_text(h1)} | قدرت: {strength_text(h1)} | اطمینان: {confidence_text}",
         f"تأیید 4H BTC: {direction_text(h4)} | مرحله: {phase_text(h4)} | قدرت: {strength_text(h4)}",
     ]
