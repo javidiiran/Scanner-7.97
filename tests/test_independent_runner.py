@@ -77,18 +77,23 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertFalse(live_entry_confirmed(self.plan(targets={"tp1": 99.0}), 100.0))
 
 
-    def test_btc_market_state_uses_daily_direction_not_hourly_alignment(self):
-        def context(direction, status="ok", range_like=False, late=False):
-            return {"btc": {"daily_trend": {
-                "status": status, "direction": direction,
-                "range_like": range_like, "late_or_extended": late,
-            }}}
+    def test_btc_market_state_uses_1h_direction_and_4h_confirmation(self):
+        def context(direction, stage="middle", h4_direction=None, status="ok"):
+            h4_direction = h4_direction or direction
+            return {"btc": {
+                "daily_trend": {"status": "ok", "direction": "bearish"},
+                "regime_analysis": {"timeframes": {
+                    "1h": {"status": status, "direction": direction, "stage": stage},
+                    "4h": {"status": status, "direction": h4_direction, "stage": "middle"},
+                }},
+            }}
         self.assertEqual(_btc_three_state(context("bullish")), "bullish")
         self.assertEqual(_btc_three_state(context("bearish")), "bearish")
-        self.assertEqual(_btc_three_state(context("neutral")), "range")
-        self.assertEqual(_btc_three_state(context("bullish", range_like=True)), "range")
-        self.assertEqual(_btc_three_state(context("bearish", late=True)), "range")
-        self.assertEqual(_btc_three_state(context(None)), "unknown")
+        self.assertEqual(_btc_three_state(context("bullish", stage="range")), "range")
+        self.assertEqual(_btc_three_state(context("bearish", stage="late")), "range")
+        self.assertEqual(_btc_three_state(context("bullish", stage="transition")), "range")
+        self.assertEqual(_btc_three_state(context("bullish", h4_direction="bearish")), "range")
+        self.assertEqual(_btc_three_state(context("unknown")), "unknown")
         self.assertEqual(_btc_three_state(context("bullish", status="unavailable")), "unknown")
 
     def test_btc_transition_notice_only_triggers_on_regime_nature_change(self):
@@ -123,64 +128,63 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         message = _signal_message(event)
         self.assertIn("PF_TESTUSD 🌟", message)
-        self.assertIn("Technical Rating ALL: 5m🟢 | 15m🟡 | 30m🔴", message)
+        self.assertIn("Technical Rating ALL: 5m 🟢صعودی | 15m 🟡خنثی | 30m 🔴نزولی", message)
         self.assertIn("بیت‌کوین", message)
         self.assertIn("طلا / XAUT", message)
         self.assertIn("ارز سیگنال", message)
         self.assertIn("فیلتر نهایی BTC", message)
         self.assertIn("SQZMOM", message)
 
-    def _run_btc_final_gate(self, profile=None, direction="bullish", stale_hours=1.0):
+    def _run_btc_final_gate(self, h1=None, h4=None, direction="bullish", stale_hours=(0.5, 2.0)):
         from unittest.mock import Mock
         client = Mock()
-        client.get_candles.return_value = [{}]
+        client.get_candles.side_effect = [[], []]
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-        closed = [{"time": now_ms - int(stale_hours * 3600 * 1000), "close": 100.0}
-                  for _ in range(25)]
-        profile = profile or {
-            "status": "ok", "direction": "bullish", "trend_stage": "persistent",
-            "range_like": False, "late_or_extended": False,
-        }
-        with patch("nexus.independent_runner._closed_candles", return_value=closed):
-            with patch("nexus.engine1._daily_trend_profile", return_value=profile):
+        closed_1h = [{"time": now_ms - int(stale_hours[0] * 3600 * 1000), "close": 100.0} for _ in range(90)]
+        closed_4h = [{"time": now_ms - int(stale_hours[1] * 3600 * 1000), "close": 100.0} for _ in range(90)]
+        h1 = h1 or {"status": "ok", "direction": "bullish", "stage": "middle", "confidence": 58.0}
+        h4 = h4 or {"status": "ok", "direction": "bullish", "stage": "middle"}
+        regime = {"status": "ok", "timeframes": {"1h": h1, "4h": h4}}
+        with patch("nexus.independent_runner._closed_candles", side_effect=[closed_1h, closed_4h]):
+            with patch("nexus.independent_runner.analyze_btc_market_regime", return_value=regime):
                 return _btc_final_signal_gate(client, direction)
 
-    def test_btc_final_gate_uses_daily_direction_and_stage_only(self):
-        result = self._run_btc_final_gate()
+    def test_btc_final_gate_uses_1h_direction_4h_confirmation_and_no_confidence_cutoff(self):
+        result = self._run_btc_final_gate(direction="bullish")
         self.assertTrue(result["allowed"])
-        self.assertEqual(result["btc_daily_direction"], "bullish")
-        self.assertEqual(result["btc_daily_stage"], "middle")
+        self.assertEqual(result["btc_1h_direction"], "bullish")
+        self.assertEqual(result["btc_1h_stage"], "middle")
+        self.assertEqual(result["btc_1h_confidence"], 58.0)
+        self.assertEqual(result["btc_4h_direction"], "bullish")
 
-    def test_btc_final_gate_rejects_daily_direction_change(self):
-        result = self._run_btc_final_gate({
-            "status": "ok", "direction": "bearish", "trend_stage": "persistent",
-            "range_like": False, "late_or_extended": False,
-        }, direction="bullish")
+    def test_btc_final_gate_rejects_1h_direction_change(self):
+        result = self._run_btc_final_gate(
+            h1={"status": "ok", "direction": "bearish", "stage": "middle", "confidence": 58},
+            h4={"status": "ok", "direction": "bearish", "stage": "middle"}, direction="bullish")
         self.assertFalse(result["allowed"])
-        self.assertEqual(result["reason"], "btc_daily_direction_changed_or_unconfirmed")
+        self.assertIn("btc_direction_changed_or_unconfirmed", result["rejection_reasons"])
 
-    def test_btc_final_gate_rejects_daily_late_or_range(self):
-        for raw_stage in ("late_or_extended", "range_or_choppy"):
-            result = self._run_btc_final_gate({
-                "status": "ok", "direction": "bullish", "trend_stage": raw_stage,
-                "range_like": raw_stage == "range_or_choppy",
-                "late_or_extended": raw_stage == "late_or_extended",
-            })
-            self.assertFalse(result["allowed"], raw_stage)
-            self.assertEqual(result["reason"], "btc_daily_late_or_range")
-
-    def test_btc_final_gate_rejects_unknown_daily_phase(self):
-        result = self._run_btc_final_gate({
-            "status": "ok", "direction": "bullish", "trend_stage": "unknown",
-            "range_like": False, "late_or_extended": False,
-        })
+    def test_btc_final_gate_rejects_4h_mismatch(self):
+        result = self._run_btc_final_gate(
+            h1={"status": "ok", "direction": "bullish", "stage": "middle", "confidence": 80},
+            h4={"status": "ok", "direction": "bearish", "stage": "middle"})
         self.assertFalse(result["allowed"])
-        self.assertEqual(result["reason"], "btc_daily_stage_unavailable")
+        self.assertIn("btc_4h_does_not_confirm_1h_direction", result["rejection_reasons"])
 
-    def test_btc_final_gate_rejects_stale_daily_data(self):
-        result = self._run_btc_final_gate(stale_hours=72)
+    def test_btc_final_gate_rejects_late_range_transition_and_unknown(self):
+        for stage, reason in (("late", "btc_is_late_or_range"),
+                              ("range", "btc_is_late_or_range"),
+                              ("transition", "btc_regime_transition_not_confirmed"),
+                              ("unknown", "btc_regime_stage_unavailable")):
+            result = self._run_btc_final_gate(
+                h1={"status": "ok", "direction": "bullish", "stage": stage, "confidence": 80})
+            self.assertFalse(result["allowed"], stage)
+            self.assertIn(reason, result["rejection_reasons"])
+
+    def test_btc_final_gate_rejects_stale_1h_or_4h_data(self):
+        result = self._run_btc_final_gate(stale_hours=(3.0, 9.0))
         self.assertFalse(result["allowed"])
-        self.assertEqual(result["reason"], "btc_daily_data_stale")
+        self.assertEqual(result["reason"], "btc_regime_data_stale")
 
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
