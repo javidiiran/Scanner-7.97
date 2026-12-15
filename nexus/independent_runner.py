@@ -523,7 +523,7 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"محرک ورود: {event.get('trigger', 'نامشخص')} | نسبت حجم 5M: {event.get('volume_ratio_5m') if event.get('volume_ratio_5m') is not None else 'ناموجود'}",
         f"همگرایی 3 از 8: {event.get('entry_confluence_score', 'N/A')}/8 | MACD: {event.get('macd_confirmation', 'N/A')} | SQZMOM: {event.get('sqzmom_confirmation', 'N/A')} | RSI5m: {event.get('rsi14_5m', 'N/A')} | SMC: {event.get('smc_zone_status', 'N/A')}",
         f"تأییدهای ورود: {event.get('entry_confluence_checks', {})} | BB%B: {(event.get('bollinger_5m') or {}).get('percent_b', 'N/A')} | ADX5m: {(event.get('dmi_adx_5m') or {}).get('adx', 'N/A')} | ساختار5m: {(event.get('structure_5m') or {}).get('state', 'N/A')}",
-        f"فیلتر نهایی BTC 1H/4H: {event.get('btc_final_check', {}).get('reason', 'N/A')} | جهت 1H: {event.get('btc_final_check', {}).get('btc_1h_direction', 'N/A')} | مرحله: {event.get('btc_final_check', {}).get('btc_1h_stage', 'N/A')} | تأیید 4H: {event.get('btc_final_check', {}).get('btc_4h_direction', 'N/A')} | زمان بررسی: {event.get('btc_final_check', {}).get('checked_at', 'N/A')}",
+        f"فیلتر نهایی BTC روزانه: {event.get('btc_final_check', {}).get('reason', 'N/A')} | جهت: {event.get('btc_final_check', {}).get('btc_daily_direction', 'N/A')} | مرحله: {event.get('btc_final_check', {}).get('btc_daily_stage', 'N/A')} | زمان بررسی: {event.get('btc_final_check', {}).get('checked_at', 'N/A')}",
     ]
     lines.extend(_format_market_snapshot("بیت‌کوین", event.get("btc_market") or {}))
     lines.extend(_format_market_snapshot("طلا / XAUT", event.get("gold_market") or {}))
