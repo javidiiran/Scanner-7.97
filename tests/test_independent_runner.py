@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from unittest.mock import patch
 
 from nexus.independent_runner import (
+    CANDIDATE_TTL_SECONDS,
     MAX_ENGINE1_AGE_SECONDS,
     _rank_active_candidates,
     _btc_final_signal_gate,
@@ -240,7 +241,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "candidate_id": "candidate-1",
             "symbol": "PF_TESTUSD",
             "direction": "bullish",
-            "expires_at": datetime.now(timezone.utc).timestamp() + 20 * 60,
             "last_selected_at": datetime.now(timezone.utc).isoformat(),
         }
         planner = planner_class.return_value
@@ -285,7 +285,13 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertGreaterEqual(len(initial_states), 1)
         self.assertIn("candidate-1", initial_states[0]["candidate_windows"])
         self.assertIn("first_seen_at", initial_states[0]["candidate_windows"]["candidate-1"])
-        self.assertAlmostEqual(initial_states[0]["candidate_windows"]["candidate-1"]["expires_at"], candidate["expires_at"], delta=1)
+        first_seen = datetime.fromisoformat(initial_states[0]["candidate_windows"]["candidate-1"]["first_seen_at"])
+        self.assertAlmostEqual(
+            initial_states[0]["candidate_windows"]["candidate-1"]["expires_at"],
+            first_seen.timestamp() + CANDIDATE_TTL_SECONDS,
+            delta=1,
+        )
+        self.assertNotIn("expires_at", candidate)
         archived_calls = [doc for path, doc in snapshots if path == "data/engine3_signal_archive.json"]
         self.assertEqual(len(archived_calls), 2)
         self.assertEqual(archived_calls[0]["events"][0]["delivery_status"], "pending")
