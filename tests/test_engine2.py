@@ -153,7 +153,7 @@ class EngineTwoTests(unittest.TestCase):
         self.assertTrue(result["btc_gate"]["active"])
         self.assertEqual(result["btc_gate"]["direction"], "bullish")
 
-    def test_selects_at_most_ten_and_ranks_only_aligned_early_assets(self):
+    def test_selects_at_most_ten_and_ranks_only_aligned_eligible_assets(self):
         assets = {f"PF_{i}USD": candidate(f"PF_{i}USD", "bullish", 40 + (i % 20))
                   for i in range(14)}
         result = TrendIntelligenceEngine().run(context(assets, "bullish"))
@@ -176,16 +176,27 @@ class EngineTwoTests(unittest.TestCase):
         exhausted["daily_trend"]["late_or_extended"] = True
         self.assertFalse(_asset_score(exhausted, 1_000_000)["eligible"])
 
-    def test_asset_must_be_at_beginning_of_its_own_trend(self):
+    def test_asset_allows_early_or_exceptionally_healthy_persistent_mid_trend(self):
         early = _asset_score(candidate(score=45), 1_000_000)
-        mature = _asset_score(candidate(score=75), 1_000_000)
+        healthy_mid = _asset_score(candidate(score=75), 1_000_000)
         weak = _asset_score(candidate(score=15), 1_000_000)
         self.assertTrue(early["eligible"])
         self.assertEqual(early["phase"], "early_trend")
-        self.assertFalse(mature["eligible"])
-        self.assertIn("trend_is_already_established_not_at_beginning", mature["rejection_reasons"])
+        self.assertTrue(healthy_mid["eligible"])
+        self.assertEqual(healthy_mid["phase"], "healthy_mid_trend")
+        self.assertIn("exceptionally_healthy_persistent_mid_trend_with_1h_4h_alignment", healthy_mid["evidence"])
         self.assertFalse(weak["eligible"])
         self.assertIn("1h_trend_has_not_reached_directional_start_threshold", weak["rejection_reasons"])
+
+    def test_mid_trend_fails_when_persistence_or_extension_quality_is_weak(self):
+        weak_persistence = candidate(score=75)
+        weak_persistence["daily_trend"]["directional_consistency_7d"] = 0.50
+        self.assertFalse(_asset_score(weak_persistence, 1_000_000)["eligible"])
+        extended = candidate(score=88)
+        extended["daily_trend"]["extension_from_ema20_atr"] = 2.5
+        result = _asset_score(extended, 1_000_000)
+        self.assertFalse(result["eligible"])
+        self.assertIn("trend_is_too_extended_for_safe_continuation_entry", result["rejection_reasons"])
 
     def test_tradingview_ratings_add_weighted_confluence_without_becoming_a_gate(self):
         aligned = candidate()
