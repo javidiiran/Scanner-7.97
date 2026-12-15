@@ -14,7 +14,7 @@ import requests
 
 API = "https://api.telegram.org"
 GITHUB_API = "https://api.github.com"
-REPO = os.environ.get("GITHUB_REPOSITORY", "javidiiran/Scanner-7.97")
+REPO = os.environ.get("GITHUB_REPOSITORY", "javidiiran/nexus-futures")
 WORKFLOW = "nexus-futures.yml"
 BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 CHAT_ID = str(os.environ.get("TELEGRAM_CHAT_ID", ""))
