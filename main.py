@@ -143,12 +143,17 @@ def build_market_context_header(
         "range": "رنج بازار؛ مجوز جهت‌دار فقط با روند معتبر BTC",
     }.get(state, "رنج بازار؛ مجوز جهت‌دار فقط با روند معتبر BTC")
     h1, h4 = btc_tf.get("1h") or {}, btc_tf.get("4h") or {}
+    daily_direction = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی"}.get(daily.get("direction"), "نامشخص")
+    daily_stage = {"developing": "ابتدای روند", "persistent": "میانه روند",
+                   "late_or_extended": "انتهای روند", "range_or_choppy": "رنج",
+                   "neutral": "خنثی"}.get(daily.get("trend_stage"), "نامشخص")
     return [
         "🌍 وضعیت بازار و روند غالب",
         f"بازار: {state_label} | پهنا: صعودی {market.get('bullish_count', 0)} "
         f"({market.get('bullish_pct', 0)}%)، نزولی {market.get('bearish_count', 0)} "
         f"({market.get('bearish_pct', 0)}%)، خنثی {market.get('neutral_count', 0)}",
         "━━ وضعیت بیت‌کوین (BTC) ━━",
+        f"روند روزانه BTC: {daily_direction} | مرحله: {daily_stage} | مجوز موتور دوم: {'فعال' if daily.get('direction') in ('bullish', 'bearish') and daily.get('trend_stage') in ('developing', 'persistent') and daily.get('status') == 'ok' else 'غیرفعال'}",
         *format_btc_regime_report_lines(btc),
         "",
     ]
