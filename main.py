@@ -147,10 +147,12 @@ def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]]
     rating_detail = item.get("technical_rating") or {}
     if not rating_detail and rating_source is not None:
         rating_detail = {tf: (rating_source.get(tf) or {}).get("all_rating") for tf in TECHNICAL_TIMEFRAMES}
-    return (f"{circle} {symbol}{rank_text} | امتیاز {score_text} | "
+    # Canonical row order in every report: direction dot, symbol, daily change,
+    # hourly change, six aligned timeframe dots, then the detailed Technical Rating.
+    return (f"{circle} {symbol} | رشد روزانه: {pct(day_change)} | رشد ساعتی: {pct(hour_change)} | "
             f"شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {dots} | "
-            f"Technical Rating ALL: {format_technical_rating_detail(rating_detail)} | "
-            f"رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)}")
+            f"Technical Rating ALL: {format_technical_rating_detail(rating_detail)}"
+            f"{rank_text} | امتیاز {score_text}")
 
 
 def format_market_asset_summary(
