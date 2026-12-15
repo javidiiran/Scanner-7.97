@@ -16,7 +16,8 @@ def resolve_cycle_mode(requested: str, state: dict[str, Any] | None) -> str:
         return requested
     if requested != "auto":
         raise ValueError(f"Unsupported cycle mode: {requested}")
-    return "complete" if (state or {}).get("last_cycle_type") == "scan" else "scan"
+    # Automatic operation always performs a fresh market scan and rebuilds Engine 2's list.
+    return "scan"
 
 
 def merge_technical_results(
