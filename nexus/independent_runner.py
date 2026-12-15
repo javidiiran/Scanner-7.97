@@ -420,7 +420,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             "btc_gate": {"active": False, "direction": None, "stage": "unknown",
                          "stage_fa": "نامشخص", "confidence": None,
                          "rejection_reasons": ["engine1_snapshot_stale"]},
-            "selected_top_20": [], "selected_top_10": [],
+            "selected_top_20": [],
         }
     else:
         fresh = True
@@ -483,7 +483,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         }):
             blocked_keys.add(key)
 
-    raw_selected = list(raw_result.get("selected_top_20") or raw_result.get("selected_top_10") or [])
+    raw_selected = list(raw_result.get("selected_top_20") or [])
     if fresh and current_gate.get("active"):
         eligible_pool = raw_result.get("all_asset_evaluations")
         if isinstance(eligible_pool, list):
@@ -640,7 +640,6 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "active_candidates": active[:MAX_ACTIVE_CANDIDATES],
         # The button and Engine 3 must consume the exact same final twenty-asset handoff.
         "selected_top_20": active[:MAX_ACTIVE_CANDIDATES],
-        "selected_top_10": active[:MAX_ACTIVE_CANDIDATES],  # Legacy readers resolve to the same canonical handoff.
         "newly_selected_count": sum(1 for x in active if not x.get("retained")),
         "resolved_blocks": blocked,
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
@@ -976,7 +975,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     engine1_context, _ = load_json(ENGINE1_PATH, token, repository, default={})
     engine1_context = engine1_context if isinstance(engine1_context, dict) else {}
     planner = EntryTradePlanner()
-    ranked = {"selected_top_20": candidates, "selected_top_10": candidates, "generated_at": document.get("generated_at")}
+    ranked = {"selected_top_20": candidates, "generated_at": document.get("generated_at")}
     result = planner.run(ranked)
     symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
     prices = _load_ticker_prices(planner.client, symbols + [BTC_SYMBOL, "PF_XAUTUSD"])
