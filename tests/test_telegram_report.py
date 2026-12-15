@@ -195,7 +195,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn("MACD", entry)
         self.assertNotIn("RSI", entry)
 
-    def test_entry_report_keeps_all_candidates_and_orders_ready_first(self):
+    def test_entry_report_keeps_all_candidates_in_exact_engine2_order(self):
         entry = build_entry_report({"candidate_count": 3, "setup_ready_count": 1,
             "waiting_confirmation_count": 2, "plans": [
                 {"symbol": "PF_WAIT1USD", "side": "long", "direction": "bullish", "status": "waiting_confirmation",
@@ -212,8 +212,8 @@ class TelegramReportTests(unittest.TestCase):
                 {"symbol": "PF_WAIT2USD", "side": "long", "direction": "bullish", "status": "insufficient_data",
                  "reason": "not enough closed candles"},
             ]}, market_context={"btc": {"daily_trend": {"direction": "bullish"}}})
-        self.assertLess(entry.index("PF_READYUSD"), entry.index("PF_WAIT1USD"))
-        self.assertLess(entry.index("PF_WAIT1USD"), entry.index("PF_WAIT2USD"))
+        self.assertLess(entry.index("PF_WAIT1USD"), entry.index("PF_READYUSD"))
+        self.assertLess(entry.index("PF_READYUSD"), entry.index("PF_WAIT2USD"))
         self.assertIn("12.5", entry)
         self.assertIn("13.2", entry)
         self.assertIn("TP1 11", entry)
