@@ -1,57 +1,33 @@
-name: NEXUS FUTURES
+name: NEXUS FUTURES - Telegram and Tests
 
 on:
   push:
     branches: [main]
     paths-ignore:
-      - "data/technical_cycle_state.json"
-      - "data/signal_archive.json"
-      - "data/selected_assets_hourly.json"
-      - "data/latest_scan_results.json"
-      - "data/latest_cycles/**"
-      - "data/guardian_state.json"
+      - "data/**"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
-    inputs:
-      run_market_snapshot:
-        description: "Fetch a fresh Kraken Futures market snapshot and send the top-ten report"
-        required: false
-        type: boolean
-        default: true
-      continuous:
-        description: "Run repeated full market scans; every cycle rebuilds the market and selected assets"
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 jobs:
-  action-watchdog:
-    if: github.event.schedule == '*/5 * * * *' || github.event_name == 'workflow_dispatch'
+  tests:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    permissions:
-      actions: write
-      contents: read
-    concurrency:
-      group: nexus-action-watchdog
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -r requirements.txt
-      - name: Preserve queued NEXUS requests and prevent duplicate scans
-        run: python -m nexus.action_watchdog
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Run complete regression suite
+        run: python -m unittest discover -s tests -v
 
   telegram-listener:
-    if: github.event.schedule == '*/5 * * * *' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[telegram-listener-test]'))
+    if: github.event.schedule == '*/5 * * * *' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 7
     permissions:
@@ -65,61 +41,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -r requirements.txt
-      - name: Listen for Telegram button clicks
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Listen for Telegram commands and button clicks
         run: python telegram_controller.py
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-
-  tests:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - run: pip install -r requirements.txt
-      - run: python -m unittest discover -s tests -v
-
-  market-snapshot:
-    timeout-minutes: 350
-    concurrency:
-      group: nexus-market-snapshot
-      queue: max
-      cancel-in-progress: false
-    permissions:
-      actions: write
-      contents: write
-    if: (github.event_name == 'workflow_dispatch' && inputs.run_market_snapshot) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[nexus-engine3-run]'))
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - run: pip install -r requirements.txt
-      - name: Run repeated full market scans (no alternating completion cycle)
-        if: github.event_name == 'workflow_dispatch' && inputs.continuous
-        run: python -m nexus.continuous_runner --output-dir output
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-      - name: Run one requested market scan
-        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.continuous) }}
-        run: python main.py --output-dir output
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: nexus-daily-market-and-top10
-          path: output/**
-          retention-days: 7
