@@ -578,6 +578,12 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "source_engine1_generated_at": context.get("generated_at"),
         "source_engine1_fresh": fresh,
         "btc_gate": gate,
+        "market_context": {
+            "btc": context.get("btc") or {},
+            "assets": {
+                "PF_XAUTUSD": (context.get("assets") or {}).get("PF_XAUTUSD") or {},
+            },
+        },
         "active_candidates": active[:MAX_ACTIVE_CANDIDATES],
         "selected_top_10": raw_selected,
         "newly_selected_count": sum(1 for x in active if not x.get("retained")),
