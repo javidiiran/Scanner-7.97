@@ -508,15 +508,19 @@ def send_top20_candidates() -> None:
     from main import format_market_asset_summary
     btc_context = engine1_context.get("btc") or {}
     xaut_context = (engine1_context.get("assets") or {}).get("PF_XAUTUSD") or {}
+    from main import format_btc_regime_report_lines
     lines = [
-        f"📊 NEXUS FUTURES | لیست ۲۰ ارز | آخرین انتخاب موتور دوم",
+        "📊 NEXUS FUTURES | لیست ۲۰ ارز | آخرین انتخاب موتور دوم",
+        *format_btc_regime_report_lines(btc_context, include_smc=False),
+        "وضعیت بیت‌کوین:",
         format_market_asset_summary("PF_XBTUSD", btc_context),
+        "روند طلا / XAUT:",
         format_market_asset_summary("PF_XAUTUSD", xaut_context),
-        f"جهت مجاز BTC روزانه: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
+        f"جهت مجاز نهایی BTC: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
         f"زمان آخرین انتخاب: {document.get('generated_at', document.get('updated_at', 'نامشخص'))}",
-        f"تعداد نامزدهای نمایش‌داده‌شده از رتبه‌های ۱ تا {report_size}: {len(candidates)}",
-        "ترتیب هر ردیف: دایره جهت، نام ارز، رتبه، امتیاز، شش دایره Technical Rating ALL، رشد ۱ساعته و ۲۴ساعته.",
-        "فقط نامزدهای هم‌جهت با مجوز فعال BTC نمایش داده می‌شوند؛ نامزد مخالف جهت وارد این فهرست نمی‌شود.",
+        f"تعداد نامزدهای نمایش‌داده‌شده: {len(candidates)} از حداکثر ۲۰",
+        "ترتیب ثابت ردیف ارزها: دایره جهت، نام ارز، رشد روزانه، رشد ساعتی، شش دایره Technical Rating هم‌سو با جهت، سپس جزئیات رتبه و امتیاز.",
+        "فقط نامزدهای هم‌جهت با مجوز فعال روند روزانه BTC نمایش داده می‌شوند.",
         "",
     ]
     if not candidates:
@@ -524,29 +528,11 @@ def send_top20_candidates() -> None:
         lines.append("در آخرین بسته موتور دوم نامزد هم‌جهتی وجود ندارد یا مجوز BTC بسته است.")
         if reasons:
             lines.append("علت: " + "، ".join(reasons))
+    from main import format_asset_summary
     for index, item in enumerate(candidates, 1):
-        direction_circle = "🟢" if item.get("direction") == "bullish" else "🔴"
-        score = item.get("score")
-        score_text = f"{float(score):.1f}/100" if isinstance(score, (int, float)) else "ناموجود"
-        hourly = item.get("hourly") or {}
-        daily = item.get("daily") or {}
-        hour_change = hourly.get("return_1h_pct")
-        day_change = item.get("daily_return_24h_pct")
-        pct = lambda value: f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
-        stage_fa = {"early_trend": "ابتدای روند", "emerging_trend": "شروع زودهنگام",
-                    "leader_wave2_early": "موج دوم تازه", "healthy_mid_trend": "میانه روند سالم"}.get(item.get("phase"), item.get("phase", "نامشخص"))
-        adx = daily.get("adx14")
-        er7 = daily.get("efficiency_ratio_7d")
-        er14 = daily.get("efficiency_ratio_14d")
-        metric = lambda value: f"{float(value):.2f}" if isinstance(value, (int, float)) else "ناموجود"
-        h1_direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(hourly.get("direction"), "نامشخص")
-        lines.append(
-            f"{direction_circle} {item.get('symbol', 'نامشخص')} | رتبه {index} | امتیاز {score_text} | "
-            f"شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {format_technical_rating_all(item.get('technical_rating'), item.get('direction'))} | "
-            f"Technical Rating ALL: {format_technical_rating_detail(item.get('technical_rating'))} | "
-            f"روند روزانه: {stage_fa} | ADX روزانه: {metric(adx)} | ER7/ER14: {metric(er7)}/{metric(er14)} | "
-            f"جهت ۱ساعته: {h1_direction} | رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)}"
-        )
+        item_for_display = dict(item)
+        item_for_display["rank"] = index
+        lines.append(format_asset_summary(item_for_display))
     lines.extend(["", f"جهت مجاز نهایی برای کل فهرست: {direction_fa} | مجوز روزانه BTC: {'فعال' if gate.get('active') else 'بسته'}"])
     send_report("\n".join(lines))
 
