@@ -533,14 +533,11 @@ def main():
     btc_daily_direction = {"صعودی": "bullish", "نزولی": "bearish"}.get(btc_daily_direction, btc_daily_direction)
     if btc_daily_direction in ("bullish", "bearish"):
         ranked["selected_top_20"] = [
-            item for item in (ranked.get("selected_top_20") or ranked.get("selected_top_10") or [])
+            item for item in (ranked.get("selected_top_20") or [])
             if item.get("direction") == btc_daily_direction
         ][:20]
     else:
         ranked["selected_top_20"] = []
-    # Keep the legacy key as an alias so older consumers never fall back to a
-    # stale/opposite-direction list; both keys carry the same 20-item maximum.
-    ranked["selected_top_10"] = ranked["selected_top_20"]
     ranked["generated_at"] = __import__("datetime").datetime.now(
         __import__("datetime").timezone.utc
     ).isoformat()
@@ -555,7 +552,7 @@ def main():
     with open(trend_path, "w", encoding="utf-8") as f:
         json.dump(ranked, f, ensure_ascii=False, indent=2)
     entry_result = EntryTradePlanner().run(ranked)
-    candidate_by_symbol = {str(item.get("symbol")): item for item in (ranked.get("selected_top_20") or ranked.get("selected_top_10") or [])}
+    candidate_by_symbol = {str(item.get("symbol")): item for item in (ranked.get("selected_top_20") or ranked.get("selected_top_20") or [])}
     for plan in entry_result.get("plans") or []:
         candidate = candidate_by_symbol.get(str(plan.get("symbol") or ""), {})
         for field in ("score", "rank", "technical_rating", "hourly", "daily", "daily_return_24h_pct", "phase"):
@@ -564,7 +561,7 @@ def main():
     with open(entry_path, "w", encoding="utf-8") as f:
         json.dump(entry_result, f, ensure_ascii=False, indent=2)
     chart_dir = os.path.join(args.output_dir, "charts")
-    chart_symbols = [x.get("symbol") for x in ranked.get("selected_top_20") or ranked.get("selected_top_10", []) if x.get("symbol")]
+    chart_symbols = [x.get("symbol") for x in ranked.get("selected_top_20", []) if x.get("symbol")]
     context_chart_symbols = ["PF_XBTUSD", "PF_XAUTUSD"]
     chart_manifest = build_market_charts(list(dict.fromkeys(context_chart_symbols + chart_symbols)), chart_dir)
     leader_symbols = [
@@ -701,7 +698,7 @@ def main():
         "engine3_schema": entry_result["schema_version"],
         "universe": ranked["universe_count"], "eligible": ranked["eligible_count"],
         "selected": ranked["selected_count"], "entry_ready": entry_result["setup_ready_count"],
-        "top_symbols": [x["symbol"] for x in ranked["selected_top_10"]],
+        "top_symbols": [x["symbol"] for x in ranked["selected_top_20"]],
         "engine1_output": context_path, "engine2_output": trend_path,
         "engine3_output": entry_path, "entry_report": entry_report_path,
         "chart_manifest": chart_manifest_path, "chart_count": len(chart_manifest),
