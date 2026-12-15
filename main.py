@@ -686,7 +686,8 @@ def main():
         "selected_assets_hourly_archive": asset_history_path,
         "new_recommendation_entries": len(recommendation_events),
         "market_state_changed": market_state_changed,
-        "telegram_report": telegram_path, "state_sha": state_sha,\n        "latest_results_sha": latest_snapshot_sha,
+        "telegram_report": telegram_path, "state_sha": state_sha,
+        "latest_results_sha": latest_snapshot_sha,
     }, ensure_ascii=False))
 
 
