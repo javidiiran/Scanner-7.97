@@ -246,9 +246,17 @@ def _classify_timeframe(candles: list[dict], higher_direction: str | None = None
         ("rsi_momentum", rsi_dir, 5),
         ("obv_participation", volume_dir, 5),
     ]
-    available_weight = sum(weight for name, direction, weight in votes
-                           if direction != 0 or name in ("structure", "ema_stack_slope", "dmi_adx", "supertrend_10_3", "macd_momentum", "rsi_momentum"))
-    raw_score = sum(direction * weight for _, direction, weight in votes)
+    available = {
+        "structure": len(swing_highs) >= 2 and len(swing_lows) >= 2 or bool(breakout_dir),
+        "ema_stack_slope": ema20 is not None and ema50 is not None and ema_slope_atr is not None,
+        "dmi_adx": adx_now is not None and pdi is not None and mdi is not None,
+        "supertrend_10_3": st_direction is not None,
+        "macd_momentum": macd_now is not None,
+        "rsi_momentum": rsi_now is not None,
+        "obv_participation": obv_slope is not None,
+    }
+    available_weight = sum(weight for name, _, weight in votes if available.get(name, False))
+    raw_score = sum(direction * weight for name, direction, weight in votes if available.get(name, False))
     score = round(raw_score / max(available_weight, 1) * 100.0, 1)
     direction = "bullish" if score >= 25 else ("bearish" if score <= -25 else "neutral")
     structure_aligned = structure_dir == (1 if direction == "bullish" else -1) if direction != "neutral" else False
