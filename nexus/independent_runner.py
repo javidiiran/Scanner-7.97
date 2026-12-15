@@ -307,7 +307,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         day_change = item.get("daily_return_24h_pct")
         pct = lambda value: f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
         lines.append(
-            f"{item.get('rank', '-')}. {arrow} {item.get('symbol')} | امتیاز {item.get('score', 0):.1f}/100 | "
+            f"{arrow} {item.get('symbol')} | رتبه {item.get('rank', '-')} | امتیاز {item.get('score', 0):.1f}/100 | "
             f"Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {_format_technical_rating_all(item.get('technical_rating'))} | "
             f"رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)} | {item.get('phase', 'نامشخص')}"
         )
