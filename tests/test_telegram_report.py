@@ -189,9 +189,10 @@ class TelegramReportTests(unittest.TestCase):
             ]}, six_tf, {"btc": {"daily_trend": {"direction": "bullish"}}})
         self.assertIn("PF_READYUSD", entry)
         self.assertIn("PF_WAITUSD", entry)
-        self.assertIn("آمادهٔ بررسی ورود", entry)
+        self.assertIn("📋 برنامهٔ ورود همهٔ نامزدها", entry)
         self.assertLess(entry.index("PF_READYUSD"), entry.index("PF_WAITUSD"))
-        self.assertIn("سایر ارزهای منتخب موتور دوم", entry)
+        self.assertIn("وضعیت ستاپ: آماده ورود", entry)
+        self.assertIn("وضعیت ستاپ: در انتظار تأیید", entry)
         self.assertNotIn("MACD", entry)
         self.assertNotIn("RSI", entry)
 
