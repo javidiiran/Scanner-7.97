@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 
 import requests
-from main import (build_engine1_report, build_entry_report, build_telegram_report,
+from main import (build_engine1_report, build_entry_report, build_telegram_report, build_high_score_alert_report,
                   format_six_tf_line, send_telegram_photo, telegram_keyboard,
                   build_six_timeframe_analysis)
 
@@ -173,6 +173,30 @@ class TelegramReportTests(unittest.TestCase):
             send_telegram_photo(image.name, "caption", "token", "123")
         self.assertEqual(post.call_count, 2)
         sleep.assert_called_once_with(1)
+
+    def test_high_score_alert_triggers_at_80_and_includes_full_top_ten(self):
+        selected = [
+            {"rank": 1, "symbol": "PF_HIGHUSD", "direction": "bullish",
+             "phase": "early_trend", "score": 80.0, "daily": {}, "hourly": {}, "evidence": []},
+            {"rank": 2, "symbol": "PF_OTHERUSD", "direction": "bearish",
+             "phase": "early_trend", "score": 72.5, "daily": {}, "hourly": {}, "evidence": []},
+        ]
+        report = build_high_score_alert_report({
+            "universe_count": 50, "eligible_count": 2, "selected_top_10": selected,
+        })
+        self.assertIsNotNone(report)
+        self.assertIn("هشدار امتیاز بسیار بالا", report)
+        self.assertIn("PF_HIGHUSD (80.0)", report)
+        self.assertIn("PF_OTHERUSD", report)
+        self.assertIn("فهرست ده ارز منتخب", report)
+
+    def test_high_score_alert_does_not_trigger_below_80_or_without_selected_assets(self):
+        self.assertIsNone(build_high_score_alert_report({
+            "selected_top_10": [
+                {"symbol": "PF_LOWUSD", "score": 79.99},
+            ],
+        }))
+        self.assertIsNone(build_high_score_alert_report({"selected_top_10": []}))
 
     def test_empty_selection_is_reported_without_filling_with_bad_assets(self):
         report = build_telegram_report({"universe_count": 80, "eligible_count": 0,
