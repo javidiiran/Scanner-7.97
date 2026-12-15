@@ -1012,6 +1012,23 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     resolved = dict(resolved)
     candidate_windows = dict(state.get("candidate_windows") or {})
     now = utc_now()
+    now_ts = now.timestamp()
+    current_candidate_ids = {
+        str(candidate.get("candidate_id") or "") for candidate in candidates
+        if candidate.get("candidate_id")
+    }
+    # Keep duplicate-signal protection for a week, but do not let old
+    # invalidated/expired candidate windows grow the persistent state forever.
+    resolved_cutoff = now_ts - 7 * 24 * 60 * 60
+    for cid, record in list(resolved.items()):
+        resolved_at = parse_time((record or {}).get("resolved_at")) if isinstance(record, dict) else None
+        if resolved_at and resolved_at.timestamp() < resolved_cutoff:
+            resolved.pop(cid, None)
+    window_cutoff = now_ts - 24 * 60 * 60
+    for cid, window in list(candidate_windows.items()):
+        expires_at = (window or {}).get("expires_at") if isinstance(window, dict) else None
+        if cid not in current_candidate_ids and isinstance(expires_at, (int, float)) and expires_at < window_cutoff:
+            candidate_windows.pop(cid, None)
     active_for_entry: list[dict[str, Any]] = []
     for candidate in candidates:
         cid = str(candidate.get("candidate_id") or "")
