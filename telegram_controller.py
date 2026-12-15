@@ -340,7 +340,6 @@ def build_manual_recommendation_report(
     market_context = market_context or {}
     market = market_context.get("market") or {}
     btc = market_context.get("btc") or {}
-    btc_tf = btc.get("timeframes") or {}
     btc_daily = btc.get("daily_trend") or {}
     state = market.get("market_state", market.get("regime", "نامشخص"))
     state_label = {
@@ -355,7 +354,7 @@ def build_manual_recommendation_report(
         f"({market.get('bullish_pct', 0)}%)، نزولی {market.get('bearish_count', 0)} "
         f"({market.get('bearish_pct', 0)}%)، خنثی {market.get('neutral_count', 0)}",
         "━━ وضعیت بیت‌کوین (BTC) ━━",
-        f"روند روزانه BTC: {btc_daily.get('direction', 'نامشخص')} | مرحله {btc_daily.get('trend_stage', 'نامشخص')}",
+        f"روند روزانه BTC: {btc_daily.get('direction', 'نامشخص')} | مرحله {({'developing': 'ابتدای روند', 'persistent': 'میانه روند', 'late_or_extended': 'انتهای روند', 'range_or_choppy': 'رنج', 'neutral': 'خنثی'}.get(btc_daily.get('trend_stage'), 'نامشخص'))}",
         "",
         "📚 گزارش دستی NEXUS FUTURES | تمام پیشنهادهای ثبت‌شده",
         "آرشیو دائمی | ترتیب: زمان پیشنهاد",
