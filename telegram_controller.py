@@ -176,7 +176,7 @@ def _load_latest_artifact_snapshot() -> dict[str, Any]:
                     "engine3_chart_symbols": engine3_symbols,
                     "chart_images": charts,
                 }
-        raise RuntimeError("هنوز بستهٔ کامل و ذخیره‌شده‌ای از اسکن بازار برای دکمه‌ها در دسترس نیست؛ پس از پایان یک اسکن کامل دوباره تلاش کنید.")
+    raise RuntimeError("هنوز بستهٔ کامل و ذخیره‌شده‌ای از اسکن بازار برای دکمه‌ها در دسترس نیست؛ پس از پایان یک اسکن کامل دوباره تلاش کنید.")
 
 
 def load_latest_results() -> dict[str, Any]:
