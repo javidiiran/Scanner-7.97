@@ -291,7 +291,7 @@ def build_entry_report(
         lines.append("همهٔ نامزدها به همان ترتیب فهرست موتور دوم نمایش داده می‌شوند؛ وضعیت هر ستاپ کنار نام ارز درج شده است.")
     else:
         lines.append("📋 برنامهٔ ورود همهٔ نامزدها | دقیقاً به ترتیب فهرست موتور دوم")
-    for index, plan in enumerate(plans, 1):
+    for plan in plans:
         symbol = plan.get("symbol", "نامشخص")
         status = str(plan.get("status") or "unknown")
         status_fa = {
