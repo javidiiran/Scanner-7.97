@@ -177,7 +177,7 @@ def build_market_state_change_report(
     ])
 
 
-def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None, market_context: dict[str, Any] | None = None) -> str:
+def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None, market_context: dict[str, Any] | None = None, previous_scan_at: str | None = None) -> str:
     """Create a concise Persian Telegram report with evidence for every selected asset."""
     selected = ranked.get("selected_top_10") or []
     market = (market_context or {}).get("market") or {}
@@ -191,6 +191,14 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         f"مرحله روند بازار: {('روند صعودی قدرتمند' if market.get('market_phase') == 'strong_bullish_trend' else 'روند نزولی قدرتمند' if market.get('market_phase') == 'strong_bearish_trend' else 'رنج یا گذار')}",
         f"پهنای بازار: صعودی {market.get('bullish_count', 0)} ({market.get('bullish_pct', 0)}%) | نزولی {market.get('bearish_count', 0)} ({market.get('bearish_pct', 0)}%) | خنثی {market.get('neutral_count', 0)}",
         f"BTC | روند 1H: {(btc_tf.get('1h') or {}).get('direction', 'نامشخص')} | قدرت: {(btc_tf.get('1h') or {}).get('trend_score', 'ناموجود')} | مرحله: {(btc_tf.get('1h') or {}).get('trend_stage', 'نامشخص')} | روند 4H: {(btc_tf.get('4h') or {}).get('direction', 'نامشخص')} | روزانه: {btc_daily.get('direction', 'نامشخص')} ({btc_daily.get('trend_stage', 'نامشخص')})",
+        f"زمان تشکیل فهرست جدید: {ranked.get('generated_at', 'نامشخص')}",
+        (
+            f"⚠️ فهرست قبلی {selected_list_age_minutes(previous_scan_at):.0f} دقیقه عمر داشت و از حد ۳۰ دقیقه عبور کرده بود؛ در این چرخه از نو اسکن و جایگزین شد."
+            if selected_list_age_minutes(previous_scan_at) is not None and selected_list_age_minutes(previous_scan_at) > 30
+            else f"فهرست قبلی در این چرخه به‌روزرسانی شد؛ عمر پیش از بازسازی: {selected_list_age_minutes(previous_scan_at):.0f} دقیقه."
+            if selected_list_age_minutes(previous_scan_at) is not None
+            else "این نخستین فهرست ثبت‌شده است یا زمان فهرست قبلی موجود نیست."
+        ),
         "",
         "وضعیت تکنیکال BTC و طلا XAUT | شش تایم‌فریم:",
     ] + [
@@ -253,6 +261,7 @@ def build_high_score_alert_report(
     ranked: dict[str, Any],
     six_tf: dict[str, dict[str, Any]] | None = None,
     market_context: dict[str, Any] | None = None,
+    previous_scan_at: str | None = None,
 ) -> str | None:
     """Build a separate full top-ten alert when any selected asset scores at least 80."""
     selected = ranked.get("selected_top_10") or []
@@ -267,7 +276,7 @@ def build_high_score_alert_report(
         f"{item.get('symbol', 'نامشخص')} ({item['score']:.1f})"
         for item in qualifying
     )
-    full_list_report = build_telegram_report(ranked, six_tf, market_context)
+    full_list_report = build_telegram_report(ranked, six_tf, market_context, previous_scan_at)
     return "\n".join([
         "🔥 NEXUS FUTURES | هشدار امتیاز بسیار بالا",
         f"حداقل یک ارز از فهرست منتخب موتور دوم به امتیاز {HIGH_SCORE_ALERT_THRESHOLD:.0f}/100 یا بالاتر رسیده است.",
@@ -625,7 +634,7 @@ def main():
     }
 
     engine1_report = build_engine1_report(context, six_tf_analysis)
-    report = build_telegram_report(ranked, six_tf_analysis, context)
+    report = build_telegram_report(ranked, six_tf_analysis, context, cycle_state.get("last_scan_at"))
     entry_report = build_entry_report(entry_result, six_tf_analysis)
     engine1_report_path = os.path.join(args.output_dir, "engine1_telegram_report.txt")
     with open(engine1_report_path, "w", encoding="utf-8") as f:
@@ -649,7 +658,7 @@ def main():
         dots = format_six_tf_line(six_tf_analysis.get(symbol, {}))
         send_telegram_photo(path, f"🌍 نمای کلی بازار | {label} | تکنیکال ریت: {dots} | پیش از فهرست ده ارز منتخب", token, chat_id)
     send_telegram_report(report, token, chat_id)
-    high_score_report = build_high_score_alert_report(ranked, six_tf_analysis, context)
+    high_score_report = build_high_score_alert_report(ranked, six_tf_analysis, context, cycle_state.get("last_scan_at"))
     if high_score_report:
         send_telegram_report(high_score_report, token, chat_id)
     send_engine2_charts(chart_manifest, ranked, six_tf_analysis, token, chat_id)
