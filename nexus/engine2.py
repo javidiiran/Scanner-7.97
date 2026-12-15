@@ -67,37 +67,29 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     aligned_4h = h4dir == direction
     h1_score = h1.get("trend_score") or 0
     directional_h1 = h1_score if direction == "bullish" else -h1_score
-    if aligned_1h:
-        if 25 <= directional_h1 < 65:
-            timing = 20.0 if not emerging else 17.0
-            phase = "emerging_trend" if emerging else "early_trend"
-            reasons.append("1h_trend_is_developing_in_daily_direction")
-        elif directional_h1 >= 65:
-            timing = 14.0
-            phase = "healthy_mid_trend"
-            reasons.append("1h_trend_is_established_and_aligned")
-        else:
-            timing = 8.0
-            phase = "early_confirmation"
-            reasons.append("1h_direction_aligned_but_strength_is_still_early")
-    elif h1dir == "neutral" and aligned_4h:
-        timing = 10.0
-        phase = "pullback_watch"
-        reasons.append("4h_daily_alignment_with_1h_pause_watch")
+    # "Beginning of trend" is a hard eligibility condition, not a ranking bonus:
+    # 1h must be directional but not yet mature, and 4h must confirm the same side.
+    beginning_of_trend = aligned_1h and aligned_4h and 25 <= directional_h1 < 65
+    if beginning_of_trend:
+        timing = 20.0 if not emerging else 17.0
+        phase = "emerging_trend" if emerging else "early_trend"
+        reasons.append("fresh_1h_trend_at_beginning_with_4h_confirmation")
     else:
         timing = 0.0
         phase = "not_qualified"
+        if not aligned_1h or not aligned_4h:
+            rejects.append("1h_and_4h_must_confirm_same_direction")
+        elif directional_h1 >= 65:
+            rejects.append("trend_is_already_established_not_at_beginning")
+        else:
+            rejects.append("1h_trend_has_not_reached_directional_start_threshold")
     if daily_leader:
-        if aligned_4h and aligned_1h and 25 <= directional_h1 < 65 and not daily.get("late_or_extended"):
+        if beginning_of_trend and not daily.get("late_or_extended"):
             phase = "leader_wave2_early"
             timing = max(timing, 22.0)
-            reasons.append("daily_leader_recovered_from_exhaustion_and_new_wave_is_early")
-        elif h1dir == "neutral" and aligned_4h:
-            phase = "leader_waiting_for_next_wave"
-            timing = 0.0
-            rejects.append("daily_leader_has_not_started_its_next_directional_wave")
+            reasons.append("daily_leader_recovered_and_a_fresh_early_wave_has_started")
         else:
-            rejects.append("daily_leader_next_wave_not_aligned_or_not_early")
+            rejects.append("daily_leader_next_wave_not_at_early_stage")
 
     smoothness = 12 * _clamp((0.60 * er7 + 0.40 * consistency) / 0.75)
     atr_pct = daily.get("atr_pct")
@@ -146,7 +138,12 @@ class TrendIntelligenceEngine:
     def run(self, engine1_context: dict[str, Any]) -> dict[str, Any]:
         assets = engine1_context.get("assets") or {}
         market = engine1_context.get("market") or {}
-        market_state = market.get("market_state", market.get("regime", "range"))
+        raw_market_state = market.get("market_state")
+        if raw_market_state not in ("strong_bullish", "strong_bearish", "range"):
+            raw_market_state = market.get("regime")
+        market_state = raw_market_state if raw_market_state in (
+            "strong_bullish", "strong_bearish", "range"
+        ) else "range"
         dominant_direction = ("bullish" if market_state == "strong_bullish" else
                                "bearish" if market_state == "strong_bearish" else None)
 
@@ -209,22 +206,22 @@ class TrendIntelligenceEngine:
                 "market_state": market_state,
                 "dominant_direction": dominant_direction,
                 "excluded_before_scoring_count": len(skipped),
-                "policy": "strong_bullish: bullish breadth >=60% plus BTC 1h/4h bullish, 1h score >=65 and ADX >=25; strong_bearish: mirrored bearish criteria. In either strong state, opposite-direction assets are not scored. range: both directions proceed through existing filters."
+                "policy": "Only exact strong_bullish/strong_bearish/range states are accepted; legacy labels normalize to range. Strong states exclude opposite-direction assets before scoring. Every selected asset in every state must have aligned 1h+4h direction and a fresh 1h trend score in [25,65)."
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
                 "ranking_priority": [
                     "persistent_daily_direction_and_ADX_ER",
-                    "early_or_healthy_mid_1h_trend_in_daily_direction",
+                    "fresh_beginning_of_1h_trend_confirmed_by_4h",
                     "multi_day_smoothness_and_directional_consistency",
                     "24h_quote_volume_liquidity",
                     "relative_strength_vs_BTC",
                 ],
                 "excluded_conditions": [
                     "range_or_choppy_daily_market", "late_or_overextended_daily_trend",
-                    "weak_daily_persistence", "insufficient_data",
+                    "weak_daily_persistence", "not_at_beginning_of_trend", "insufficient_data",
                 ],
-                "note": "Only directionally eligible assets are scored in strong one-sided markets; in range, both directions are scored. Liquidity influences ranking but does not replace trend quality.",
+                "note": "All selected assets must be at the beginning of a fresh 1h trend confirmed by 4h. Strong markets additionally require alignment with the dominant market direction; range allows both directions. The list may contain fewer than ten if fewer qualify.",
             },
             "universe_count": len(assets),
             "eligible_count": len(eligible),
