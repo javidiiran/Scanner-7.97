@@ -426,7 +426,10 @@ def send_top10_candidates() -> None:
     active_candidates = list(document.get("active_candidates") or [])
     candidates = sorted(
         active_candidates,
-        key=lambda item: float(item.get("score") or 0),
+        key=lambda item: (
+            float(item.get("score") or 0),
+            float(item.get("quote_volume_24h") or 0),
+        ),
         reverse=True,
     )[:10]
     direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(gate.get("direction"), "نامشخص")
