@@ -8,7 +8,7 @@ from nexus.engine3 import EntryTradePlanner
 from nexus.chart_reports import build_market_charts, closed_candles, macd_lines, rsi_series
 from nexus.signal_archive import build_recommendation_events, load_merge_and_persist
 from nexus.asset_history import build_asset_snapshot, load_merge_and_persist as persist_asset_snapshot, selected_list_age_minutes
-from nexus.cycle_state import (load_cycle_state, save_cycle_state, resolve_cycle_mode, merge_technical_results, previous_active_assets)
+from nexus.cycle_state import load_cycle_state, save_cycle_state, previous_active_assets
 
 PHASE_FA = {
     "leader_wave2_early": "شروع موج دوم پس از بازیابی از فرسودگی",
@@ -533,7 +533,7 @@ def build_technical_completion_report(
 def main():
     parser = argparse.ArgumentParser(description="NEXUS FUTURES — repeated full-market scans and fresh top-ten selection")
     parser.add_argument("--output-dir", default="output")
-    parser.add_argument("--cycle-mode", choices=("auto", "scan", "complete"), default="auto")
+    parser.add_argument("--cycle-mode", choices=("auto", "scan"), default="auto")
     args = parser.parse_args()
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
@@ -542,51 +542,7 @@ def main():
     os.makedirs(args.output_dir, exist_ok=True)
 
     cycle_state, state_sha = load_cycle_state(github_token, repository)
-    cycle_mode = resolve_cycle_mode(args.cycle_mode, cycle_state)
-    if cycle_mode == "complete":
-        symbols = list(dict.fromkeys(cycle_state.get("previous_scan_symbols") or []))
-        if not symbols:
-            if args.cycle_mode == "complete":
-                raise RuntimeError("No previous scan symbol list exists; run a full scan to initialize the completion cycle.")
-            cycle_mode = "scan"
-        else:
-            refreshed = build_six_timeframe_analysis(symbols)
-            six_tf_analysis = merge_technical_results(
-                cycle_state.get("technical_analysis") or {},
-                refreshed,
-                symbols,
-                TECHNICAL_TIMEFRAMES,
-            )
-            six_tf_path = os.path.join(args.output_dir, "six_timeframe_technical.json")
-            with open(six_tf_path, "w", encoding="utf-8") as f:
-                json.dump(six_tf_analysis, f, ensure_ascii=False, indent=2)
-            report = build_technical_completion_report(six_tf_analysis, symbols, cycle_state.get("last_scan_at"))
-            report_path = os.path.join(args.output_dir, "technical_completion_report.txt")
-            with open(report_path, "w", encoding="utf-8") as f:
-                f.write(report)
-            next_state = {
-                **cycle_state,
-                "schema_version": "nexus.technical-cycle.v1",
-                "last_cycle_type": "complete",
-                "last_cycle_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
-                "previous_scan_symbols": symbols,
-                "technical_analysis": six_tf_analysis,
-            }
-            state_sha = save_cycle_state(next_state, state_sha, github_token, repository)
-            send_telegram_report(report, token, chat_id)
-            print(json.dumps({
-                "status": "ok", "cycle": "technical_completion",
-                "market_scan_executed": False, "engines_executed": [],
-                "symbols_refreshed": len(symbols),
-                "complete_symbols": sum(
-                    all((six_tf_analysis.get(s) or {}).get(tf, {}).get("status") == "ok"
-                        for tf in TECHNICAL_TIMEFRAMES) for s in symbols
-                ),
-                "technical_completion_report": report_path,
-                "six_tf_analysis": six_tf_path,
-                "state_sha": state_sha,
-            }, ensure_ascii=False))
-            return
+    # Every execution performs one complete fresh market scan.
 
     context = MarketIntelligenceEngine().run()
     # The market scan can take several minutes; refresh live prices immediately
