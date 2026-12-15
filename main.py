@@ -201,6 +201,39 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     return "\n".join(lines)
 
 
+
+HIGH_SCORE_ALERT_THRESHOLD = 80.0
+
+
+def build_high_score_alert_report(
+    ranked: dict[str, Any],
+    six_tf: dict[str, dict[str, Any]] | None = None,
+    market_context: dict[str, Any] | None = None,
+) -> str | None:
+    """Build a separate full top-ten alert when any selected asset scores at least 80."""
+    selected = ranked.get("selected_top_10") or []
+    qualifying = [
+        item for item in selected
+        if isinstance(item.get("score"), (int, float))
+        and item["score"] >= HIGH_SCORE_ALERT_THRESHOLD
+    ]
+    if not qualifying:
+        return None
+    symbols = ", ".join(
+        f"{item.get('symbol', 'نامشخص')} ({item['score']:.1f})"
+        for item in qualifying
+    )
+    full_list_report = build_telegram_report(ranked, six_tf, market_context)
+    return "\\n".join([
+        "🔥 NEXUS FUTURES | هشدار امتیاز بسیار بالا",
+        f"حداقل یک ارز از فهرست منتخب موتور دوم به امتیاز {HIGH_SCORE_ALERT_THRESHOLD:.0f}/100 یا بالاتر رسیده است.",
+        f"ارزهای فعال‌کننده هشدار: {symbols}",
+        "گزارش کامل همان فهرست ده‌ارزی در ادامه آمده است:",
+        "",
+        full_list_report,
+    ])
+
+
 def build_entry_report(result: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None) -> str:
     lines = [
         "🎯 NEXUS FUTURES | موتور سوم: برنامه ورود و معامله",
@@ -525,6 +558,9 @@ def main():
         dots = format_six_tf_line(six_tf_analysis.get(symbol, {}))
         send_telegram_photo(path, f"🌍 نمای کلی بازار | {label} | تکنیکال ریت: {dots} | پیش از فهرست ده ارز منتخب", token, chat_id)
     send_telegram_report(report, token, chat_id)
+    high_score_report = build_high_score_alert_report(ranked, six_tf_analysis, context)
+    if high_score_report:
+        send_telegram_report(high_score_report, token, chat_id)
     send_engine2_charts(chart_manifest, ranked, six_tf_analysis, token, chat_id)
     send_telegram_report(entry_report, token, chat_id)
     send_engine3_charts(chart_manifest, entry_result, six_tf_analysis, token, chat_id)
