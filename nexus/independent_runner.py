@@ -34,7 +34,7 @@ ENGINE3_STATUS_PATH = "data/engine3_status.json"
 
 SESSION_SECONDS = {"engine1": 1, "engine2": 1, "engine3": 340 * 60}
 INTERVALS = {"engine1": 30 * 60, "engine2": 30 * 60, "engine3": 60}
-MAX_ENGINE1_AGE_SECONDS = 40 * 60
+MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ACTIVE_CANDIDATES = 60
 CANDIDATE_TTL_SECONDS = 30 * 60
 BTC_SYMBOL = "PF_XBTUSD"
