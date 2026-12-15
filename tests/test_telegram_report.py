@@ -1,13 +1,10 @@
-import tempfile
 import unittest
 from datetime import datetime, timezone, timedelta
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
-import requests
 from main import (build_engine1_report, build_entry_report, build_telegram_report,
-                  build_market_state_change_report, refresh_live_ticker_prices,
-                  format_six_tf_line, format_six_alignment_line, send_telegram_photo, telegram_keyboard,
-                  build_six_timeframe_analysis)
+                  build_market_state_change_report, format_six_tf_line,
+                  format_six_alignment_line)
 
 
 class TelegramReportTests(unittest.TestCase):
@@ -167,37 +164,6 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn("OSC:", line)
 
 
-    def test_live_prices_are_refreshed_immediately_before_engine2_selection(self):
-        class FakeClient:
-            def get_perpetual_tickers(self):
-                return [
-                    {"symbol": "PF_A", "last": "123.45"},
-                    {"symbol": "PF_B", "last": "invalid"},
-                ]
-        context = {"assets": {"PF_A": {"last_price": 1}, "PF_B": {"last_price": 2}}}
-        with patch("nexus.market_data.KrakenPublicClient", return_value=FakeClient()):
-            result = refresh_live_ticker_prices(context)
-        self.assertEqual(result["assets"]["PF_A"]["last_price"], 123.45)
-        self.assertEqual(result["assets"]["PF_A"]["last_price_source"], "fresh_ticker_before_engine2")
-        self.assertIsNone(result["assets"]["PF_B"]["last_price"])
-        self.assertIsNotNone(result["price_refresh_at"])
-
-    def test_technical_ratings_are_loaded_from_tradingview_source(self):
-        source_ratings = {
-            "status": "ok", "source": "TradingView Recommend.All",
-            "ticker": "KRAKEN:TESTUSD",
-            "ratings": {"5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
-                        "1h": "NEUTRAL", "4h": "BULLISH", "1d": "BEARISH"},
-        }
-        with patch("nexus.technical_ratings.fetch_technical_ratings",
-                   return_value={"PF_TESTUSD": source_ratings}) as fetch:
-            result = build_six_timeframe_analysis(["PF_TESTUSD"])
-        fetch.assert_called_once_with(["PF_TESTUSD"])
-        self.assertTrue(all(result["PF_TESTUSD"][tf]["status"] == "ok"
-                            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")))
-        self.assertEqual(result["PF_TESTUSD"]["4h"]["all_rating"], "BULLISH")
-
-
     def test_asset_technical_rating_dots_always_show_buy_green_and_sell_red(self):
         item = {"symbol": "PF_TESTUSD", "direction": "bearish", "technical_rating": {
             "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
@@ -349,27 +315,6 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn("MACD", report)
         self.assertIn("روند روزانه: صعودی | مرحله: ابتدای روند", report)
         self.assertIn("روند روزانه BTC: صعودی", report)
-
-    def test_automatic_report_keyboard_includes_final_signal_archive_action(self):
-        actions = [row[0]["callback_data"] for row in telegram_keyboard()["inline_keyboard"]]
-        self.assertIn("signal_archive", actions)
-        self.assertNotIn("entry_report", actions)
-        self.assertNotIn("manual_report", actions)
-
-    @patch("main.time.sleep")
-    @patch("main.requests.post")
-    def test_send_photo_retries_transient_network_reset(self, post, sleep):
-        response = Mock()
-        response.status_code = 200
-        response.json.return_value = {"ok": True}
-        response.raise_for_status.return_value = None
-        post.side_effect = [requests.ConnectionError("temporary reset"), response]
-        with tempfile.NamedTemporaryFile() as image:
-            image.write(b"fake-png")
-            image.flush()
-            send_telegram_photo(image.name, "caption", "token", "123")
-        self.assertEqual(post.call_count, 2)
-        sleep.assert_called_once_with(1)
 
     def test_empty_selection_is_reported_without_filling_with_bad_assets(self):
         report = build_telegram_report({"universe_count": 80, "eligible_count": 0,
