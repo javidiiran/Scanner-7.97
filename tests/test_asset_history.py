@@ -8,14 +8,21 @@ from main import build_technical_completion_report
 
 
 class AssetHistoryTests(unittest.TestCase):
-    def test_one_snapshot_per_utc_hour_latest_replaces_previous(self):
-        old = {"hour_utc": "2026-12-15T08:00:00+00:00", "captured_at": "2026-12-15T08:05:00+00:00"}
-        new = {"hour_utc": "2026-12-15T08:00:00+00:00", "captured_at": "2026-12-15T08:55:00+00:00"}
-        later = {"hour_utc": "2026-12-15T09:00:00+00:00", "captured_at": "2026-12-15T09:02:00+00:00"}
-        result = merge_hourly_history({"snapshots": [old]}, new)
+    def test_hourly_bucket_collects_each_asset_only_on_first_entry(self):
+        hour = "2026-12-15T08:00:00+00:00"
+        first = {"hour_utc": hour, "captured_at": "2026-12-15T08:05:00+00:00",
+                 "selected_assets": [{"symbol": "PF_A", "price": 10}]}
+        repeated = {"hour_utc": hour, "captured_at": "2026-12-15T08:15:00+00:00",
+                    "selected_assets": [{"symbol": "PF_A", "price": 11}, {"symbol": "PF_B", "price": 20}]}
+        later = {"hour_utc": "2026-12-15T09:00:00+00:00", "captured_at": "2026-12-15T09:02:00+00:00",
+                 "selected_assets": [{"symbol": "PF_A", "price": 12}]}
+        result = merge_hourly_history({"snapshots": [first]}, repeated)
         result = merge_hourly_history(result, later)
         self.assertEqual(len(result["snapshots"]), 2)
-        self.assertEqual(result["snapshots"][0]["captured_at"], new["captured_at"])
+        old_hour = result["snapshots"][0]
+        self.assertEqual(old_hour["captured_at"], first["captured_at"])
+        self.assertEqual([x["symbol"] for x in old_hour["selected_assets"]], ["PF_A", "PF_B"])
+        self.assertEqual(old_hour["selected_assets"][0]["price"], 10)
 
     def test_age_warning_threshold_can_be_computed(self):
         now = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
