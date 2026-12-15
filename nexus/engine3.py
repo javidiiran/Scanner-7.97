@@ -513,7 +513,7 @@ class EntryTradePlanner:
         self.client = client or KrakenPublicClient()
 
     def run(self, ranked: dict[str, Any]) -> dict[str, Any]:
-        candidates = ranked.get("selected_top_10") or []
+        candidates = ranked.get("selected_top_20") or ranked.get("selected_top_10") or []
         symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
         raw_1h, fail_1h = self.client.get_many_1h(symbols, lookback_hours=240)
