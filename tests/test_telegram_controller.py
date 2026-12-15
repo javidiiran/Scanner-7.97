@@ -76,13 +76,13 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("\n", report)
 
     @patch("telegram_controller.telegram")
-    @patch("telegram_controller.send_latest_engine_report")
-    def test_entry_points_button_sends_full_manual_engine3_report(self, latest, tg):
+    @patch("telegram_controller.send_entry_points_report")
+    def test_entry_points_button_recalculates_latest_manual_plans(self, latest, tg):
         update = {"callback_query": {"id": "q-entry", "data": "entry_points",
                   "message": {"chat": {"id": 123}}}}
         with patch("telegram_controller.CHAT_ID", "123"):
             self.assertTrue(handle_update(update))
-        latest.assert_called_once_with("engine3")
+        latest.assert_called_once_with()
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.send_signal_archive_report")
