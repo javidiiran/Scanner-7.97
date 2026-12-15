@@ -301,7 +301,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             with patch(
                 "nexus.independent_runner.load_json",
                 side_effect=[
-                    ({"active_candidates": [candidate], "generated_at": "2026-12-15T12:00:00+00:00"}, "engine2-sha"),
+                    ({"active_candidates": [candidate], "generated_at": "2026-12-15T12:00:00+00:00",
+                      "btc_gate": {"active": True, "direction": "bullish", "stage": "middle"}}, "engine2-sha"),
                     ({"events": []}, "archive-sha"),
                     ({"resolved_candidates": {}}, "state-sha"),
                     ({"btc": {}, "assets": {}}, "engine1-sha"),
@@ -354,7 +355,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "allowed": False, "reason": "btc_direction_changed_or_unconfirmed",
         }):
             with patch("nexus.independent_runner.load_json", side_effect=[
-                ({"active_candidates": [candidate], "generated_at": "2026-12-15T12:00:00+00:00"}, "engine2"),
+                ({"active_candidates": [candidate], "generated_at": "2026-12-15T12:00:00+00:00",
+                  "btc_gate": {"active": True, "direction": "bullish", "stage": "middle"}}, "engine2"),
                 ({"events": []}, "archive"),
                 ({"resolved_candidates": {}}, "state"),
                 ({"btc": {}, "assets": {}}, "engine1"),
