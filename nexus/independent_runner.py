@@ -372,7 +372,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         if fresh_item:
             # A fresh Engine 2 result confirms continued eligibility and renews
             # the next 30-minute entry-search window without changing candidate identity.
-            for field in ("score", "phase", "daily", "hourly", "evidence", "components"):
+            for field in ("score", "phase", "daily", "hourly", "evidence", "components", "technical_rating"):
                 if field in fresh_item:
                     kept[field] = fresh_item[field]
             last_selected = now
