@@ -327,7 +327,6 @@ class TrendIntelligenceEngine:
             "eligible_count": len(eligible),
             "selected_count": len(selected),
             "selected_top_20": selected,
-            "selected_top_10": selected,  # Backward-compatible alias; this list now contains up to 20 BTC-aligned candidates.
             "daily_leader_review": {
                 "policy": "Daily leaders are only secondary ranking context; they cannot bypass the BTC daily direction gate or the asset's early-trend requirement.",
                 "gainers": [{"symbol": sym, "return_24h_pct": ret} for sym, ret in top_gainers],
