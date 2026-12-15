@@ -66,9 +66,14 @@ def format_technical_rating_all(value: dict[str, Any] | None) -> str:
     ratings = value or {}
     if isinstance(ratings.get("ratings"), dict):
         ratings = ratings["ratings"]
-    labels = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
+    labels = {
+        "BULLISH": ("🟢", "صعودی"),
+        "BEARISH": ("🔴", "نزولی"),
+        "NEUTRAL": ("🟡", "خنثی"),
+    }
     return " | ".join(
-        f"{tf}{labels.get(str(ratings.get(tf) or '').upper(), '⚪')}"
+        f"{tf} {labels.get(str(ratings.get(tf) or '').upper(), ('⚪', 'ناموجود'))[0]}"
+        f"{labels.get(str(ratings.get(tf) or '').upper(), ('⚪', 'ناموجود'))[1]}"
         for tf in TECHNICAL_RATING_TIMEFRAMES
     )
 
@@ -347,14 +352,15 @@ def build_manual_recommendation_report(
         "strong_bearish": "نزولی قدرتمند",
         "range": "رنج بازار؛ مجوز جهت‌دار فقط با روند معتبر BTC",
     }.get(state, "نامشخص")
-    from main import format_six_tf_line
+    from main import format_six_tf_line, format_btc_regime_report_lines
     lines = [
         "🌍 وضعیت بازار و روند غالب",
         f"بازار: {state_label} | پهنا: صعودی {market.get('bullish_count', 0)} "
         f"({market.get('bullish_pct', 0)}%)، نزولی {market.get('bearish_count', 0)} "
         f"({market.get('bearish_pct', 0)}%)، خنثی {market.get('neutral_count', 0)}",
         "━━ وضعیت بیت‌کوین (BTC) ━━",
-        f"روند روزانه BTC: {btc_daily.get('direction', 'نامشخص')} | مرحله {({'developing': 'ابتدای روند', 'persistent': 'میانه روند', 'late_or_extended': 'انتهای روند', 'range_or_choppy': 'رنج', 'neutral': 'خنثی'}.get(btc_daily.get('trend_stage'), 'نامشخص'))}",
+        *format_btc_regime_report_lines(btc),
+        f"زمینه کمکی روزانه BTC: {btc_daily.get('direction', 'نامشخص')} | مرحله {btc_daily.get('trend_stage', 'نامشخص')}",
         "",
         "📚 گزارش دستی NEXUS FUTURES | تمام پیشنهادهای ثبت‌شده",
         "آرشیو دائمی | ترتیب: زمان پیشنهاد",
@@ -446,7 +452,7 @@ def send_top10_candidates() -> None:
     lines = [
         "🧠 NEXUS FUTURES | ده نامزد برتر موتور دوم",
         f"مجوز اسکن BTC: {'فعال' if gate.get('active') else 'غیرفعال'}",
-        f"روند روزانه BTC: {direction} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
+        f"مجوز BTC بر پایه 1H: {direction} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))} | تأیید 4H: { {'bullish': 'صعودی', 'bearish': 'نزولی'}.get(gate.get('h4_direction'), 'نامشخص') }",
         f"نامزدهای فعال در کل فهرست پایش: {len(active_candidates)}/60",
         "در ادامه ۱۰ نامزد با بالاترین امتیاز از فهرست فعال نمایش داده می‌شوند.",
         "این فهرست سیگنال نیست؛ فقط نامزدهایی است که موتور سوم تا تعیین تکلیف پایش می‌کند.",
