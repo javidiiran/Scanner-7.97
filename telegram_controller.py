@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import io
+import gzip
 import json
 import os
 import time
@@ -466,7 +467,11 @@ def _load_matching_engine1_context(document: dict[str, Any]) -> dict[str, Any] |
     if not _fresh_engine2_handoff(document):
         return None
     payload = github_get(f"/repos/{REPO}/contents/data/engine1_latest.json?ref=main")
-    context = json.loads(base64.b64decode(payload.get("content", "")).decode("utf-8"))
+    stored = json.loads(base64.b64decode(payload.get("content", "")).decode("utf-8"))
+    if stored.get("_nexus_storage_encoding") == "gzip+base64":
+        context = json.loads(gzip.decompress(base64.b64decode(stored.get("data", ""))).decode("utf-8"))
+    else:
+        context = stored
     if context.get("generated_at") != document.get("source_engine1_generated_at"):
         return None
     return context
