@@ -592,15 +592,23 @@ def send_entry_points_report() -> None:
         )
         return
 
-    if status.get("reason") == "btc_gate_closed_monitoring_paused":
+    if status.get("reason") in ("btc_gate_closed_monitoring_paused", "engine2_handoff_stale"):
         gate = status.get("btc_gate") or {}
         direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(gate.get("direction"), "نامشخص")
         stage = gate.get("stage_fa", gate.get("stage", "نامشخص"))
-        send_report(
-            "🎯 NEXUS FUTURES | موتور سوم متوقف به‌علت بسته‌شدن مجوز BTC روزانه\\n"
-            f"جهت BTC: {direction} | مرحله: {stage}\\n"
-            "هیچ ستاپ قدیمی برای ورود یا سیگنال جدید استفاده نمی‌شود. پس از بازشدن مجدد مجوز روزانه، موتور سوم از آخرین فهرست موتور دوم به‌روزرسانی خواهد شد."
-        )
+        if status.get("reason") == "engine2_handoff_stale":
+            message = (
+                "🎯 NEXUS FUTURES | موتور سوم در انتظار خروجی تازه موتور دوم\\n"
+                f"زمان آخرین خروجی موتور دوم: {status.get('source_engine2_generated_at', 'نامشخص')}\\n"
+                "به‌دلیل قدیمی‌بودن داده موتور اول/دوم، هیچ ستاپ یا سیگنال قدیمی استفاده نمی‌شود. پس از انتشار handoff تازه، برنامه ورود دوباره محاسبه خواهد شد."
+            )
+        else:
+            message = (
+                "🎯 NEXUS FUTURES | موتور سوم متوقف به‌علت بسته‌شدن مجوز BTC روزانه\\n"
+                f"جهت BTC: {direction} | مرحله: {stage}\\n"
+                "هیچ ستاپ قدیمی برای ورود یا سیگنال جدید استفاده نمی‌شود. پس از بازشدن مجدد مجوز روزانه، موتور سوم از آخرین فهرست موتور دوم به‌روزرسانی خواهد شد."
+            )
+        send_report(message)
         return
 
     plans = status.get("plans") or []
