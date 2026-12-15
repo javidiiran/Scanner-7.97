@@ -41,6 +41,53 @@ class EngineTwoTests(unittest.TestCase):
         self.assertIsNone(by_symbol["PF_BEARUSD"]["score"])
         self.assertEqual(by_symbol["PF_BULLUSD"]["evaluation_status"], "scored")
 
+    def test_strong_bull_market_excludes_emerging_bearish_and_unknown_candidates(self):
+        bearish_emerging = candidate("PF_EMERGING_BEARUSD", "neutral", score=-40)
+        bearish_emerging["daily_trend"]["direction"] = "neutral"
+        bearish_emerging["daily_trend"]["efficiency_ratio_7d"] = 0.40
+        bearish_emerging["timeframes"]["1h"]["direction"] = "bearish"
+        bearish_emerging["timeframes"]["4h"]["direction"] = "bearish"
+        unknown = candidate("PF_UNKNOWNUSD", "neutral", score=0)
+        unknown["daily_trend"]["direction"] = "neutral"
+        unknown["daily_trend"]["efficiency_ratio_7d"] = 0.10
+        unknown["timeframes"]["1h"]["direction"] = "neutral"
+        unknown["timeframes"]["4h"]["direction"] = "neutral"
+        bullish = candidate("PF_BULLUSD", "bullish", score=45)
+        context = {
+            "schema_version": "test", "generated_at": "now",
+            "assets": {
+                "PF_EMERGING_BEARUSD": bearish_emerging,
+                "PF_UNKNOWNUSD": unknown,
+                "PF_BULLUSD": bullish,
+            },
+            "market": {"market_state": "strong_bullish"},
+        }
+        result = TrendIntelligenceEngine().run(context)
+        by_symbol = {x["symbol"]: x for x in result["all_asset_evaluations"]}
+        for symbol in ("PF_EMERGING_BEARUSD", "PF_UNKNOWNUSD"):
+            self.assertEqual(by_symbol[symbol]["evaluation_status"], "not_scored")
+            self.assertFalse(by_symbol[symbol]["eligible"])
+            self.assertIn("does_not_confirm_strong_market_direction",
+                          by_symbol[symbol]["rejection_reasons"])
+        self.assertTrue(by_symbol["PF_BULLUSD"]["eligible"])
+
+    def test_strong_bear_market_selects_only_early_bearish_assets(self):
+        assets = {
+            "PF_BEARUSD": candidate("PF_BEARUSD", "bearish", score=-45),
+            "PF_BULLUSD": candidate("PF_BULLUSD", "bullish", score=45),
+            "PF_MATUREBEARUSD": candidate("PF_MATUREBEARUSD", "bearish", score=-80),
+        }
+        context = {
+            "schema_version": "test", "generated_at": "now", "assets": assets,
+            "market": {"market_state": "strong_bearish"},
+        }
+        result = TrendIntelligenceEngine().run(context)
+        selected = {x["symbol"] for x in result["selected_top_10"]}
+        self.assertEqual(selected, {"PF_BEARUSD"})
+        by_symbol = {x["symbol"]: x for x in result["all_asset_evaluations"]}
+        self.assertEqual(by_symbol["PF_BULLUSD"]["evaluation_status"], "not_scored")
+        self.assertFalse(by_symbol["PF_MATUREBEARUSD"]["eligible"])
+
     def test_strong_btc_led_bull_market_rejects_opposite_direction(self):
         assets = {"PF_BULLUSD": candidate("PF_BULLUSD", "bullish"),
                   "PF_BEARUSD": candidate("PF_BEARUSD", "bearish")}
@@ -55,7 +102,7 @@ class EngineTwoTests(unittest.TestCase):
         by_symbol = {x["symbol"]: x for x in result["all_asset_evaluations"]}
         self.assertTrue(by_symbol["PF_BULLUSD"]["eligible"])
         self.assertFalse(by_symbol["PF_BEARUSD"]["eligible"])
-        self.assertIn("opposes_strong_btc_led_market_direction",
+        self.assertIn("does_not_confirm_strong_market_direction",
                       by_symbol["PF_BEARUSD"]["rejection_reasons"])
 
     def test_range_market_keeps_both_directions(self):
