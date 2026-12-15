@@ -510,11 +510,16 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"TP{i}: {targets[key]:.8g}" for i, key in enumerate(("tp1", "tp2", "tp3", "tp4"), 1)
         if key in targets
     )
+    direction_circle = "🟢" if event.get("direction") == "bullish" else "🔴"
+    hourly = event.get("hourly") or {}
+    hour_change = hourly.get("return_1h_pct")
+    day_change = event.get("daily_return_24h_pct")
+    pct = lambda value: f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
     lines = [
         "🚨 NEXUS FUTURES | سیگنال خودکار نهایی موتور سوم",
         "🌟 نشان طلایی کنار نام ارز = امتیاز نامزد بالاتر از ۸۰.",
-        f"ارز: {event.get('symbol')} {'🌟' if float(event.get('candidate_score') or 0) > 80 else ''} | امتیاز نامزد: {event.get('candidate_score', 'ناموجود')} | جهت: {side}",
-        _format_technical_rating_all(event.get("technical_rating")),
+        f"{direction_circle} {event.get('symbol')} | امتیاز {event.get('candidate_score', 'ناموجود')} | جهت: {side}",
+        f"Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {_format_technical_rating_all(event.get('technical_rating'))} | رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)}",
         f"زمان تحقق شرایط: {event.get('signal_at')}",
         f"قیمت زنده هنگام تأیید: {event.get('live_price', 0):.8g}",
         f"قیمت ورود محاسبه‌شده: {event.get('entry_price', 0):.8g}",
@@ -800,6 +805,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "direction": candidate.get("direction"),
             "candidate_score": candidate.get("score"),
             "technical_rating": candidate.get("technical_rating") or {},
+            "hourly": candidate.get("hourly") or {},
+            "daily_return_24h_pct": candidate.get("daily_return_24h_pct"),
             "signal_at": utc_now().isoformat(),
             "live_price": live_price,
             "entry_price": plan.get("entry"),
