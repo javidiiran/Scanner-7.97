@@ -66,14 +66,9 @@ def format_technical_rating_all(value: dict[str, Any] | None) -> str:
     ratings = value or {}
     if isinstance(ratings.get("ratings"), dict):
         ratings = ratings["ratings"]
-    labels = {
-        "BULLISH": ("🟢", "صعودی"),
-        "BEARISH": ("🔴", "نزولی"),
-        "NEUTRAL": ("🟡", "خنثی"),
-    }
+    labels = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
     return " | ".join(
-        f"{tf} {labels.get(str(ratings.get(tf) or '').upper(), ('⚪', 'ناموجود'))[0]}"
-        f"{labels.get(str(ratings.get(tf) or '').upper(), ('⚪', 'ناموجود'))[1]}"
+        f"{tf}{labels.get(str(ratings.get(tf) or '').upper(), '⚪')}"
         for tf in TECHNICAL_RATING_TIMEFRAMES
     )
 
@@ -360,7 +355,7 @@ def build_manual_recommendation_report(
         f"({market.get('bearish_pct', 0)}%)، خنثی {market.get('neutral_count', 0)}",
         "━━ وضعیت بیت‌کوین (BTC) ━━",
         *format_btc_regime_report_lines(btc),
-        f"زمینه کمکی روزانه BTC: {btc_daily.get('direction', 'نامشخص')} | مرحله {btc_daily.get('trend_stage', 'نامشخص')}",
+        "",
         "",
         "📚 گزارش دستی NEXUS FUTURES | تمام پیشنهادهای ثبت‌شده",
         "آرشیو دائمی | ترتیب: زمان پیشنهاد",
@@ -452,7 +447,7 @@ def send_top10_candidates() -> None:
     lines = [
         "🧠 NEXUS FUTURES | ده نامزد برتر موتور دوم",
         f"مجوز اسکن BTC: {'فعال' if gate.get('active') else 'غیرفعال'}",
-        f"مجوز BTC بر پایه 1H: {direction} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))} | تأیید 4H: { {'bullish': 'صعودی', 'bearish': 'نزولی'}.get(gate.get('h4_direction'), 'نامشخص') }",
+        f"روند روزانه BTC: {direction} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
         f"نامزدهای فعال در کل فهرست پایش: {len(active_candidates)}/60",
         "در ادامه ۱۰ نامزد با بالاترین امتیاز از فهرست فعال نمایش داده می‌شوند.",
         "این فهرست سیگنال نیست؛ فقط نامزدهایی است که موتور سوم تا تعیین تکلیف پایش می‌کند.",
@@ -568,7 +563,7 @@ def handle_update(update: dict[str, Any]) -> bool:
             trigger_full_scan()
             telegram("sendMessage", {
                 "chat_id": CHAT_ID,
-                "text": "🔄 درخواست اسکن کامل به موتور اول ارسال شد. مجوز اصلی موتور دوم از رژیم 1H بیت‌کوین می‌آید: جهت صعودی/نزولی معتبر فقط در ابتدای یا میانه روند، با تأیید دقیق همان جهت در 4H. گذار نامطمئن، رنج، انتهای روند، داده قدیمی/نامعتبر یا عدم تأیید 4H یعنی توقف اسکن. اطمینان عددی BTC به‌تنهایی فیلتر نیست و روند روزانه فقط زمینه کمکی است. هر ده ارز منتخب باید فقط هم‌جهت با همان جهت 1H بیت‌کوین و در ابتدای روند خودشان باشند. موتور سوم نامزدها را با داده تازه 1H/5M و قیمت زنده پالایش می‌کند و فقط پس از تأیید ستاپ و ورود قیمت به محدوده معتبر، سیگنال نهایی را خودکار می‌فرستد.",
+                "text": "🔄 درخواست اسکن کامل به موتور اول ارسال شد. فیلتر اصلی موتور دوم فقط روند روزانه BTC است: جهت صعودی/نزولی در ابتدای یا میانه روند. روزانه خنثی، رنج، انتهای روند یا داده نامعتبر/قدیمی یعنی توقف موتور دوم و نبود فهرست فعال؛ جهت ۱H/۴H BTC مجوز جایگزین نیست. هر ده ارز منتخب باید فقط هم‌جهت با همان جهت روزانه BTC باشند و در ابتدای روند خودشان قرار داشته باشند. موتور سوم فقط نامزدهای فعال حاصل از همین مجوز را با داده تازه و قیمت زنده پالایش می‌کند و پس از تکمیل شروط ورود، سیگنال نهایی را خودکار می‌فرستد.",
                 "reply_markup": keyboard(),
             })
         elif action == "signal_archive":
