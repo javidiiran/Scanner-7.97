@@ -480,11 +480,9 @@ def _load_matching_engine1_context(document: dict[str, Any]) -> dict[str, Any] |
     return context
 
 
-def send_top10_candidates(limit: int = 20) -> None:
-    """Render an independent top-10 or top-20 view from the same validated Engine 2 ranking."""
-    if limit not in (10, 20):
-        raise ValueError("Candidate report limit must be 10 or 20.")
-    report_size = "۱۰" if limit == 10 else "۲۰"
+def send_top20_candidates() -> None:
+    """Render the single twenty-candidate Engine 2 ranking."""
+    report_size = "۲۰"
     payload = github_get(f"/repos/{REPO}/contents/data/engine2_candidates.json?ref=main")
     raw = base64.b64decode(payload.get("content", "")).decode("utf-8")
     document = json.loads(raw)
@@ -502,7 +500,7 @@ def send_top10_candidates(limit: int = 20) -> None:
         float(item.get("score") or 0.0),
         float(item.get("quote_volume_24h") or 0.0),
     ), reverse=True)
-    candidates = candidates[:limit]
+    candidates = candidates[:20]
     direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(permitted_direction, "نامشخص")
     from main import format_market_asset_summary
     btc_context = engine1_context.get("btc") or {}
@@ -699,10 +697,8 @@ def handle_update(update: dict[str, Any]) -> bool:
     action = callback.get("data")
     try:
         telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ درخواست دریافت شد؛ در حال پردازش است.", "reply_markup": keyboard()})
-        if action == "show_top10":
-            send_top10_candidates(limit=10)
-        elif action == "show_top20":
-            send_top10_candidates(limit=20)
+        if action == "show_top20":
+            send_top20_candidates()
         elif action == "full_scan":
             trigger_full_scan()
             telegram("sendMessage", {
@@ -732,7 +728,6 @@ def handle_update(update: dict[str, Any]) -> bool:
 
 def keyboard() -> dict[str, Any]:
     return {"inline_keyboard": [
-        [{"text": "📊 نمایش ۱۰ ارز برتر", "callback_data": "show_top10"}],
         [{"text": "📊 نمایش ۲۰ ارز برتر", "callback_data": "show_top20"}],
         [{"text": "🎯 نقطه ورود و تحلیل کامل ۲۰ ارز", "callback_data": "entry_points"}],
         [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
