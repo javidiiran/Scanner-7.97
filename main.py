@@ -600,7 +600,7 @@ def main():
     with open(chart_manifest_path, "w", encoding="utf-8") as f:
         json.dump(chart_manifest, f, ensure_ascii=False, indent=2)
 
-    # The next scheduled invocation is reserved exclusively for this exact list.
+    # Persist this cycle's refreshed selection and its first hourly asset observations.
     scan_at = ranked.get("generated_at") or context.get("generated_at") or __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
     asset_snapshot = build_asset_snapshot(ranked, context, six_tf_analysis)
     asset_history = persist_asset_snapshot(asset_snapshot, github_token, repository)
