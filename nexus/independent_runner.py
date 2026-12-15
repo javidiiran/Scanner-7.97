@@ -944,6 +944,11 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         "plans": [
             {
                 "symbol": x.get("symbol"), "direction": x.get("direction"),
+                "technical_rating": (candidate_by_symbol.get(str(x.get("symbol") or "")) or {}).get("technical_rating") or {},
+                "live_price": prices.get(str(x.get("symbol") or "").upper()),
+                "live_entry_confirmed": live_entry_confirmed(
+                    x, prices.get(str(x.get("symbol") or "").upper())
+                ),
                 "status": x.get("status"), "entry_status": x.get("entry_status"),
                 "entry": x.get("entry"), "entry_zone": x.get("entry_zone"),
                 "distance_to_entry_pct": x.get("distance_to_entry_pct"),
