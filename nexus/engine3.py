@@ -524,7 +524,13 @@ class EntryTradePlanner:
                     "reason": "Kraken candle data could not be fetched; no trade plan generated.",
                 })
                 continue
-            plans.append(_plan_one(candidate, raw_1h.get(symbol, []), raw_5m.get(symbol, []), now_ms))
+            plan = _plan_one(candidate, raw_1h.get(symbol, []), raw_5m.get(symbol, []), now_ms)
+            plan["candidate_score"] = candidate.get("score")
+            plan["candidate_phase"] = candidate.get("phase")
+            plan["technical_rating"] = candidate.get("technical_rating")
+            plan["hourly"] = candidate.get("hourly") or {}
+            plan["daily_return_24h_pct"] = candidate.get("daily_return_24h_pct")
+            plans.append(plan)
         ready = [x for x in plans if x.get("status") == "setup_ready"]
         planned = [x for x in plans if x.get("entry") is not None and x.get("stop_loss") is not None]
         return {
