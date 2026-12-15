@@ -97,15 +97,16 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     }
     save_json(
         ENGINE1_PATH, context, token, repository,
-        "Publish latest independent NEXUS Engine 1 market snapshot",
+        "Publish latest independent NEXUS Engine 1 market snapshot", compress=True,
     )
     summary = _btc_summary(context)
     state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
     key = (summary["direction"], summary["stage"], summary["h4_direction"])
     previous = state.get("last_btc_regime_key")
+    delivered = previous == list(key)
     if previous != list(key):
-        message = "\n".join([
+        message = "\\n".join([
             "₿ NEXUS FUTURES | وضعیت بیت‌کوین — موتور اول",
             f"جهت 1H: {summary['direction']}",
             f"مرحله 1H: {summary['stage_fa']}",
@@ -114,10 +115,14 @@ def run_engine1_cycle(token: str, repository: str) -> None:
             f"آخرین رنگ SMC Box در 15m: {summary['smc_15m_color']}",
             "این گزارش فقط وضعیت BTC است؛ مجوز اسکن جهت‌دار را موتور دوم اعمال می‌کند.",
         ])
-        send_telegram(message)
+        try:
+            delivered = send_telegram(message)
+        except Exception as exc:
+            print(f"engine1: BTC status notification failed: {type(exc).__name__}: {exc}", flush=True)
     state.update({
-        "last_btc_regime_key": list(key),
+        "last_btc_regime_key": list(key) if delivered else previous,
         "last_btc_summary": summary,
+        "last_notification_delivered": bool(delivered),
         "updated_at": utc_now().isoformat(),
     })
     save_json(ENGINE1_STATE_PATH, state, token, repository,
@@ -270,10 +275,20 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "policy": "BTC 1H early trend + 4H same-direction confirmation opens the scan gate. Engine 2 chooses only early aligned assets and hands them to Engine 3. Unresolved prior candidates remain active until Engine 3 signals or invalidates them.",
     }
     old_hash = previous.get("candidate_set_hash")
+    changed = document["candidate_set_hash"] != old_hash
+    document["telegram_delivery_status"] = (
+        "pending" if changed else previous.get("telegram_delivery_status", "delivered")
+    )
     save_json(ENGINE2_PATH, document, token, repository,
               "Publish NEXUS Engine 2 BTC-aligned candidate handoff")
-    if document["candidate_set_hash"] != old_hash:
-        send_telegram(_engine2_watchlist_report(document))
+    if document["telegram_delivery_status"] != "delivered":
+        try:
+            if send_telegram(_engine2_watchlist_report(document)):
+                document["telegram_delivery_status"] = "delivered"
+                save_json(ENGINE2_PATH, document, token, repository,
+                          "Mark NEXUS Engine 2 candidate watchlist as delivered")
+        except Exception as exc:
+            print(f"engine2: candidate watchlist remains pending: {type(exc).__name__}: {exc}", flush=True)
     print(json.dumps({
         "engine": "engine2", "status": "ok", "btc_gate": gate,
         "active_candidates": len(active), "new_candidates": document["newly_selected_count"],
