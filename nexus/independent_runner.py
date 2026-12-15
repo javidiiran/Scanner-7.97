@@ -336,7 +336,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
     if not gate.get("active"):
         reasons = gate.get("rejection_reasons") or ["BTC در وضعیت مجاز روند نیست یا داده/تأیید لازم فراهم نشده است."]
         lines.append("اسکن اولیهٔ جهت‌دار جدید آغاز نشده است: " + "، ".join(reasons))
-        lines.append("نامزدهای قبلی فقط تا پایان مهلت باقی‌مانده حفظ می‌شوند؛ هنگام بسته بودن مجوز BTC، پایش موتور سوم متوقف و مهلت تمدید نمی‌شود.")
+        lines.append("نامزدهای قبلی حفظ می‌شوند؛ پایش موتور سوم تا بازشدن مجوز BTC متوقف است، اما هر خروجی تازهٔ موتور دوم که نامزد را حفظ کند مهلت ۳۰ دقیقه‌ای آن را تمدید می‌کند.")
     if not candidates:
         lines.append("در حال حاضر نامزد فعالی برای پایش وجود ندارد.")
     for item in candidates:
@@ -451,10 +451,10 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             else:
                 kept.pop("expires_at", None)
         else:
-            # A retained candidate is renewed only while BTC still grants
-            # directional scanning permission. A closed gate pauses Engine 3
-            # and lets the existing entry window expire naturally.
-            if fresh and current_gate.get("active") and effective_deadline is not None:
+            # Every fresh Engine 2 output that retains a candidate renews its
+            # 30-minute window. A closed BTC gate pauses Engine 3, but does not
+            # discard or age out a still-retained candidate.
+            if fresh and effective_deadline is not None:
                 kept["last_selected_at"] = now.isoformat()
                 kept["expires_at"] = now.timestamp() + CANDIDATE_TTL_SECONDS
             elif effective_deadline is not None:
