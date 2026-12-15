@@ -871,27 +871,9 @@
       "proposed_at": "2026-12-15T15:03:14.282737+00:00"
     },
     {
-      "symbol": "PF_SPCXXUSD",
-      "direction": "bullish",
-      "proposal_price": 148.2,
-      "proposed_at": "2026-12-15T15:03:14.282737+00:00"
-    },
-    {
-      "symbol": "PF_TRXUSD",
-      "direction": "bullish",
-      "proposal_price": 0.27835,
-      "proposed_at": "2026-12-15T15:03:14.282737+00:00"
-    },
-    {
       "symbol": "PF_WIFUSD",
       "direction": "bearish",
       "proposal_price": 0.101,
-      "proposed_at": "2026-12-15T15:03:14.282737+00:00"
-    },
-    {
-      "symbol": "PF_YFIUSD",
-      "direction": "bearish",
-      "proposal_price": 1292.0,
       "proposed_at": "2026-12-15T15:03:14.282737+00:00"
     },
     {
@@ -899,6 +881,66 @@
       "direction": "bearish",
       "proposal_price": 616.13,
       "proposed_at": "2026-12-15T15:03:14.282737+00:00"
+    },
+    {
+      "symbol": "PF_ATOMUSD",
+      "direction": "bearish",
+      "proposal_price": 0.928,
+      "proposed_at": "2026-12-15T15:08:13.603906+00:00"
+    },
+    {
+      "symbol": "PF_EWYUSD",
+      "direction": "bearish",
+      "proposal_price": 119.69,
+      "proposed_at": "2026-12-15T15:08:13.603906+00:00"
+    },
+    {
+      "symbol": "PF_EWZUSD",
+      "direction": "bearish",
+      "proposal_price": 29.07,
+      "proposed_at": "2026-12-15T15:08:13.603906+00:00"
+    },
+    {
+      "symbol": "PF_KAITOUSD",
+      "direction": "bearish",
+      "proposal_price": 0.102,
+      "proposed_at": "2026-12-15T15:08:13.603906+00:00"
+    },
+    {
+      "symbol": "PF_NIGHTUSD",
+      "direction": "bearish",
+      "proposal_price": 0.035,
+      "proposed_at": "2026-12-15T15:08:13.603906+00:00"
+    },
+    {
+      "symbol": "PF_SPCXXUSD",
+      "direction": "bullish",
+      "proposal_price": 148.57,
+      "proposed_at": "2026-12-15T15:08:13.603906+00:00"
+    },
+    {
+      "symbol": "PF_TRXUSD",
+      "direction": "bullish",
+      "proposal_price": 0.2782,
+      "proposed_at": "2026-12-15T15:08:13.603906+00:00"
+    },
+    {
+      "symbol": "PF_WIFUSD",
+      "direction": "bearish",
+      "proposal_price": 0.1002,
+      "proposed_at": "2026-12-15T15:08:13.603906+00:00"
+    },
+    {
+      "symbol": "PF_YFIUSD",
+      "direction": "bearish",
+      "proposal_price": 1292.0,
+      "proposed_at": "2026-12-15T15:08:13.603906+00:00"
+    },
+    {
+      "symbol": "PF_ZECUSD",
+      "direction": "bearish",
+      "proposal_price": 607.71,
+      "proposed_at": "2026-12-15T15:08:13.603906+00:00"
     }
   ]
 }
