@@ -83,6 +83,29 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(document["active_candidates"], [])
         self.assertIn("PF_TESTUSD|bullish", document["resolved_blocks"])
 
+    def test_retained_candidate_window_renews_while_still_listed_even_when_btc_gate_is_closed(self):
+        now = datetime.now(timezone.utc)
+        old = candidate()
+        old["selected_at"] = (now - timedelta(minutes=25)).isoformat()
+        old["last_selected_at"] = old["selected_at"]
+        old["expires_at"] = now.timestamp() + 5 * 60
+        previous = {
+            "generated_at": now.isoformat(),
+            "candidate_set_hash": "old-hash",
+            "active_candidates": [old],
+            "resolved_blocks": {},
+        }
+        document = self._run_engine2(
+            previous, {"resolved_candidates": {}},
+            {"btc_gate": closed_gate(), "selected_top_10": [], "universe_count": 1},
+        )
+        self.assertEqual(len(document["active_candidates"]), 1)
+        kept = document["active_candidates"][0]
+        self.assertEqual(kept["candidate_id"], old["candidate_id"])
+        self.assertTrue(kept["retained"])
+        self.assertGreater(kept["expires_at"], now.timestamp() + 29 * 60)
+        self.assertFalse(document["btc_gate"]["active"])
+
     def test_candidate_expires_thirty_minutes_after_it_leaves_engine2_list(self):
         now = datetime.now(timezone.utc)
         old = candidate()
