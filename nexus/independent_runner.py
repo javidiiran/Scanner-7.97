@@ -72,6 +72,23 @@ def send_telegram(text: str) -> bool:
         raise RuntimeError(f"Telegram rejected NEXUS message: {payload}")
     return True
 
+def _dispatch_engine2_refill(token: str, repository: str) -> bool:
+    """Request a fresh Engine 2 ranking when Engine 3 invalidates handoff members."""
+    if not token or not repository:
+        return False
+    response = requests.post(
+        f"https://api.github.com/repos/{repository}/actions/workflows/nexus-engine2.yml/dispatches",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+        json={"ref": "main"},
+        timeout=30,
+    )
+    response.raise_for_status()
+    return response.status_code == 204
+
 
 def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
     btc = context.get("btc") or {}
@@ -831,6 +848,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                   "Publish empty NEXUS Engine 3 monitoring status")
         print("engine3: no active Engine 2 candidates to monitor.", flush=True)
         return
+    handoff_candidate_count = len(candidates)
     signalled_ids = {str(x.get("candidate_id")) for x in events if x.get("candidate_id")}
     state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
@@ -879,12 +897,31 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             continue
         active_for_entry.append(candidate)
     candidates = active_for_entry
+    removed_from_handoff = max(0, handoff_candidate_count - len(candidates))
+    last_refill_request = parse_time(state.get("last_engine2_refill_request_at"))
+    refill_allowed = (
+        removed_from_handoff > 0
+        and len(candidates) < MAX_ACTIVE_CANDIDATES
+        and (last_refill_request is None or (now - last_refill_request).total_seconds() >= 300)
+    )
+    if refill_allowed:
+        try:
+            if _dispatch_engine2_refill(token, repository):
+                state["last_engine2_refill_request_at"] = now.isoformat()
+                print(
+                    f"engine3: requested Engine 2 refill after {removed_from_handoff} candidates left the five-hour watchlist.",
+                    flush=True,
+                )
+        except Exception as exc:
+            print(f"engine3: Engine 2 refill request failed: {type(exc).__name__}: {exc}", flush=True)
+
     if not candidates:
         save_json(ENGINE3_STATE_PATH, {
             "schema_version": "nexus.engine3.state.v1",
             "updated_at": utc_now().isoformat(),
             "resolved_candidates": resolved,
             "candidate_windows": candidate_windows,
+            "last_engine2_refill_request_at": state.get("last_engine2_refill_request_at"),
         }, token, repository, "Persist NEXUS Engine 3 expired candidate windows")
         save_json(ENGINE3_STATUS_PATH, {
             "schema_version": "nexus.engine3.status.v1",
@@ -900,7 +937,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         "updated_at": utc_now().isoformat(),
         "resolved_candidates": resolved,
         "candidate_windows": candidate_windows,
-    }, token, repository, "Start and persist NEXUS Engine 3 thirty-minute candidate windows")
+        "last_engine2_refill_request_at": state.get("last_engine2_refill_request_at"),
+    }, token, repository, "Start and persist NEXUS Engine 3 five-hour candidate windows")
 
     engine1_context, _ = load_json(ENGINE1_PATH, token, repository, default={})
     engine1_context = engine1_context if isinstance(engine1_context, dict) else {}
@@ -1043,6 +1081,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         "updated_at": utc_now().isoformat(),
         "resolved_candidates": resolved,
         "candidate_windows": candidate_windows,
+        "last_engine2_refill_request_at": state.get("last_engine2_refill_request_at"),
     }
     save_json(ENGINE3_STATE_PATH, state, token, repository,
               "Persist NEXUS Engine 3 candidate resolution state")
