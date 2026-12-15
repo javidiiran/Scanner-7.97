@@ -592,6 +592,17 @@ def send_entry_points_report() -> None:
         )
         return
 
+    if status.get("reason") == "btc_gate_closed_monitoring_paused":
+        gate = status.get("btc_gate") or {}
+        direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(gate.get("direction"), "نامشخص")
+        stage = gate.get("stage_fa", gate.get("stage", "نامشخص"))
+        send_report(
+            "🎯 NEXUS FUTURES | موتور سوم متوقف به‌علت بسته‌شدن مجوز BTC روزانه\\n"
+            f"جهت BTC: {direction} | مرحله: {stage}\\n"
+            "هیچ ستاپ قدیمی برای ورود یا سیگنال جدید استفاده نمی‌شود. پس از بازشدن مجدد مجوز روزانه، موتور سوم از آخرین فهرست موتور دوم به‌روزرسانی خواهد شد."
+        )
+        return
+
     plans = status.get("plans") or []
     expected_count = status.get("candidate_count")
     if not isinstance(expected_count, int) or expected_count != len(plans):
