@@ -183,7 +183,7 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
     three_state = _btc_three_state(context)
-    key = (three_state, summary["direction"], summary["stage"], summary["h4_direction"], summary["smc_15m_color"])
+    key = (three_state,)
     previous = state.get("last_btc_regime_key")
     delivered = previous == list(key)
     if previous != list(key):
