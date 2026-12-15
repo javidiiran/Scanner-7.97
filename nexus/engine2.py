@@ -158,7 +158,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
 
 
 class TrendIntelligenceEngine:
-    """Select early asset trends aligned with BTC's validated early/middle 1H regime."""
+    """Select early asset trends aligned with BTC's valid non-range/non-late directional 1H regime."""
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
