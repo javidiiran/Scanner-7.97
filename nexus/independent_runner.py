@@ -75,62 +75,37 @@ def send_telegram(text: str) -> bool:
 
 def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
     btc = context.get("btc") or {}
-    regime = btc.get("regime_analysis") or {}
-    frames = regime.get("timeframes") or {}
-    h1, h4 = frames.get("1h") or {}, frames.get("4h") or {}
     daily = btc.get("daily_trend") or {}
     smc = btc.get("smc_15m_latest_box") or {}
     gate = TrendIntelligenceEngine._btc_gate(context)
-    direction_fa = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی"}.get(h1.get("direction"), "نامشخص")
+    direction_fa = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی"}.get(daily.get("direction"), "نامشخص")
     reason_labels = {
-        "btc_regime_data_unavailable": "داده معتبر روند 1H/4H بیت‌کوین در دسترس نیست",
-        "btc_regime_data_stale": "داده روند 1H یا 4H بیت‌کوین قدیمی است",
-        "btc_has_no_directional_regime": "بیت‌کوین جهت صعودی یا نزولی معتبر ندارد",
-        "btc_is_late_or_range": "بیت‌کوین در رنج یا انتهای روند است",
-        "btc_regime_transition_not_confirmed": "مرحله گذار نامطمئن است؛ فقط ابتدا یا میانه روند مجاز است",
-        "btc_regime_stage_unavailable": "مرحله روند 1H بیت‌کوین نامشخص است",
-        "btc_4h_does_not_confirm_1h_direction": "جهت 4H بیت‌کوین، جهت 1H را تأیید نمی‌کند",
+        "btc_daily_data_unavailable": "داده معتبر روند روزانه بیت‌کوین در دسترس نیست",
+        "btc_daily_data_stale": "داده روند روزانه بیت‌کوین قدیمی است",
+        "btc_daily_has_no_directional_trend": "روند روزانه بیت‌کوین جهت صعودی یا نزولی مشخصی ندارد",
+        "btc_daily_is_neutral_or_range": "روند روزانه بیت‌کوین خنثی یا رنج است",
+        "btc_daily_trend_is_late": "بیت‌کوین در انتهای روند روزانه است",
+        "btc_daily_trend_stage_unavailable": "مرحله روند روزانه بیت‌کوین نامشخص است",
     }
-    evidence_fields = (
-        "trend_score", "adx14", "plus_di14", "minus_di14", "ema20", "ema50", "ema200",
-        "ema20_slope_atr_6bars", "rsi14", "macd_histogram", "supertrend_direction",
-        "structure_direction", "structure_breakout", "bars_since_breakout",
-        "extension_from_ema20_atr", "efficiency_ratio_14", "obv_slope_20", "exhaustion_confirmed",
-    )
     return {
-        "h1_evidence": {key: h1.get(key) for key in evidence_fields},
-        "h4_evidence": {key: h4.get(key) for key in evidence_fields},
-        "direction": h1.get("direction", "unknown"),
-        "direction_fa": direction_fa,
-        "stage": gate.get("stage", "unknown"),
-        "stage_fa": gate.get("stage_fa", "نامشخص"),
-        "confidence": h1.get("confidence"),
-        "h4_direction": h4.get("direction", "unknown"),
-        "h4_stage": h4.get("stage", "unknown"),
-        "h4_stage_fa": h4.get("stage_fa", "نامشخص"),
-        "h4_confidence": h4.get("confidence"),
-        "daily_stage": daily.get("trend_stage", "unknown"),
-        "timeframe": "1h",
+        "direction": daily.get("direction", "unknown"), "direction_fa": direction_fa,
+        "stage": gate.get("stage", "unknown"), "stage_fa": gate.get("stage_fa", "نامشخص"),
+        "daily_stage": daily.get("trend_stage", "unknown"), "timeframe": "1d",
         "scan_allowed": bool(gate.get("active")),
         "scan_reasons_fa": [reason_labels.get(reason, reason) for reason in gate.get("rejection_reasons") or []],
         "smc_15m_color": smc.get("color_fa", "نامشخص"),
-        "smc_15m_status": smc.get("status", "unavailable"),
-        "as_of": context.get("generated_at"),
+        "smc_15m_status": smc.get("status", "unavailable"), "as_of": context.get("generated_at"),
     }
 
 
 def _btc_three_state(context: dict[str, Any]) -> str:
+    daily = ((context.get("btc") or {}).get("daily_trend") or {})
     gate = TrendIntelligenceEngine._btc_gate(context)
     if gate.get("active"):
         return str(gate.get("direction"))
-    reasons = set(gate.get("rejection_reasons") or [])
-    if reasons.intersection({
-        "btc_is_late_or_range",
-        "btc_regime_transition_not_confirmed",
-        "btc_4h_does_not_confirm_1h_direction",
-    }):
-        return "range"
-    return "unknown"
+    if daily.get("status") != "ok" or daily.get("direction") in (None, "unknown"):
+        return "unknown"
+    return "range"
 
 
 def _btc_regime_transition_changed(previous: Any, current: str) -> bool:
@@ -373,9 +348,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         blocked = {k: v for k, v in blocked.items() if k in current_keys}
 
     gate_open = bool((raw_result.get("btc_gate") or {}).get("active"))
-    # A closed BTC gate pauses scanning but preserves unresolved candidates;
-    # Engine 3 pauses too, and the same candidates can resume when the gate reopens.
-    previous_active = list(previous.get("active_candidates") or [])
+    # A closed daily BTC gate clears directional candidates so Engine 3 cannot
+    # continue monitoring assets under a permission that no longer exists.
+    previous_active = list(previous.get("active_candidates") or []) if gate_open else []
     active: list[dict[str, Any]] = []
     active_keys: set[str] = set()
     now = utc_now()
@@ -604,55 +579,34 @@ def _deliver_pending_signal_events(
 
 
 def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[str, Any]:
-    """Recheck BTC 1H lifecycle and exact 4H direction immediately before a final signal."""
+    """Recheck BTC daily direction and lifecycle immediately before a final signal."""
     checked_at = utc_now().isoformat()
-    now_ms = int(utc_now().timestamp() * 1000)
     try:
-        raw_1h = client.get_candles(BTC_SYMBOL, "1h", lookback_hours=24 * 30)
-        raw_4h = client.get_candles(BTC_SYMBOL, "4h", lookback_hours=24 * 90)
-        closed_1h = _closed_candles(raw_1h, 3600, now_ms)
-        closed_4h = _closed_candles(raw_4h, 4 * 3600, now_ms)
-        if not closed_1h or not closed_4h:
-            return {"allowed": False, "reason": "btc_regime_data_unavailable", "checked_at": checked_at}
-        h1_time, h4_time = closed_1h[-1].get("time"), closed_4h[-1].get("time")
-        if (h1_time is None or h4_time is None
-                or now_ms - int(h1_time) > 2 * 3600 * 1000
-                or now_ms - int(h4_time) > 8 * 3600 * 1000):
-            return {"allowed": False, "reason": "btc_regime_data_stale", "checked_at": checked_at}
-        regime = analyze_btc_market_regime(closed_1h, closed_4h)
-        frames = regime.get("timeframes") or {}
-        h1, h4 = frames.get("1h") or {}, frames.get("4h") or {}
-        btc_direction, stage = h1.get("direction", "unknown"), h1.get("stage", "unknown")
-        reasons = []
-        if regime.get("status") != "ok" or h1.get("status") != "ok" or h4.get("status") != "ok":
-            reasons.append("btc_regime_data_unavailable")
-        if btc_direction not in ("bullish", "bearish"):
-            reasons.append("btc_has_no_directional_regime")
-        if stage in ("late", "range"):
-            reasons.append("btc_is_late_or_range")
-        elif stage == "transition":
-            reasons.append("btc_regime_transition_not_confirmed")
-        elif stage not in ("early", "middle"):
-            reasons.append("btc_regime_stage_unavailable")
-        if h4.get("direction") != btc_direction:
-            reasons.append("btc_4h_does_not_confirm_1h_direction")
-        if btc_direction != direction:
-            reasons.append("btc_direction_changed_or_unconfirmed")
-        reasons = list(dict.fromkeys(reasons))
-        return {
-            "allowed": not reasons,
-            "reason": "btc_direction_confirmed" if not reasons else ",".join(reasons),
-            "rejection_reasons": reasons,
-            "btc_1h_direction": btc_direction,
-            "btc_1h_stage": stage,
-            "btc_1h_confidence": h1.get("confidence"),
-            "btc_4h_direction": h4.get("direction", "unknown"),
-            "btc_4h_stage": h4.get("stage", "unknown"),
-            "checked_at": checked_at,
-        }
+        now_ms = int(utc_now().timestamp() * 1000)
+        raw_1d = client.get_candles(BTC_SYMBOL, "1d", lookback_hours=24 * 90)
+        closed_1d = _closed_candles(raw_1d, 24 * 3600, now_ms)
+        if len(closed_1d) < 22:
+            return {"allowed": False, "reason": "btc_daily_candles_unavailable", "checked_at": checked_at}
+        if now_ms - int(closed_1d[-1].get("time") or 0) > 48 * 3600 * 1000:
+            return {"allowed": False, "reason": "btc_daily_data_stale", "checked_at": checked_at}
+        from .engine1 import _daily_trend_profile
+        daily = _daily_trend_profile(closed_1d)
+        raw_stage = daily.get("trend_stage")
+        stage_map = {"developing": "early", "persistent": "middle",
+                     "late_or_extended": "late", "range_or_choppy": "range", "neutral": "range"}
+        stage = stage_map.get(raw_stage, "unknown")
+        btc_direction = daily.get("direction", "unknown")
+        allowed = (daily.get("status") == "ok" and btc_direction == direction
+                   and stage in ("early", "middle") and not daily.get("range_like")
+                   and not daily.get("late_or_extended"))
+        reason = ("btc_daily_direction_and_phase_confirmed" if allowed else
+                  "btc_daily_trend_is_late_or_range" if stage in ("late", "range") else
+                  "btc_daily_stage_unavailable" if stage not in ("early", "middle") else
+                  "btc_daily_direction_changed_or_unconfirmed")
+        return {"allowed": allowed, "reason": reason, "btc_daily_direction": btc_direction,
+                "btc_daily_stage": stage, "btc_daily_raw_stage": raw_stage, "checked_at": checked_at}
     except Exception as exc:
-        return {"allowed": False, "reason": f"btc_final_check_failed:{type(exc).__name__}",
-                "checked_at": checked_at}
+        return {"allowed": False, "reason": f"btc_final_check_failed:{type(exc).__name__}", "checked_at": checked_at}
 
 
 def run_engine3_cycle(token: str, repository: str) -> None:
