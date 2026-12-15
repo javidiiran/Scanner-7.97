@@ -37,13 +37,48 @@ class ActionWatchdogTests(unittest.TestCase):
         "GITHUB_REPOSITORY": "owner/repo",
         "NEXUS_GUARDIAN": "1",
     })
+    @patch("nexus.action_watchdog.check_telegram_connection")
+    @patch("nexus.action_watchdog.repair_failed_telegram_listener")
     @patch("nexus.action_watchdog.request")
     @patch("nexus.action_watchdog._list_runs", side_effect=[[], [
         {"id": 21, "run_number": 21, "created_at": "2026-12-14T10:00:00Z"}
     ]])
-    def test_guardian_does_not_interrupt_or_duplicate_a_running_action(self, list_runs, request):
+    def test_guardian_does_not_duplicate_a_running_market_snapshot_job(self, list_runs, request, repair_listener, check_telegram):
+        request.return_value.json.return_value = {"jobs": [
+            {"id": 99, "name": "market-snapshot", "status": "in_progress"}
+        ]}
         self.assertEqual(main(), 0)
-        request.assert_not_called()
+        request.assert_called_once_with(
+            "GET", "https://api.github.com/repos/owner/repo/actions/runs/21/jobs",
+            "test-token", params={"per_page": 100},
+        )
+
+    @patch.dict(os.environ, {
+        "GITHUB_TOKEN": "test-token",
+        "GITHUB_REPOSITORY": "owner/repo",
+        "NEXUS_GUARDIAN": "1",
+    })
+    @patch("nexus.action_watchdog.check_telegram_connection")
+    @patch("nexus.action_watchdog.repair_failed_telegram_listener")
+    @patch("nexus.action_watchdog.request")
+    @patch("nexus.action_watchdog._list_runs", side_effect=[[], [
+        {"id": 22, "run_number": 22, "created_at": "2026-12-14T10:05:00Z"}
+    ]])
+    def test_guardian_restarts_when_workflow_is_active_but_scan_job_has_finished(self, list_runs, request, repair_listener, check_telegram):
+        from unittest.mock import Mock
+        jobs_response, dispatch_response = Mock(), Mock()
+        jobs_response.json.return_value = {"jobs": [
+            {"id": 100, "name": "market-snapshot", "status": "completed", "conclusion": "failure"}
+        ]}
+        dispatch_response.status_code = 204
+        request.side_effect = [jobs_response, dispatch_response]
+        self.assertEqual(main(), 0)
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(request.call_args_list[1].args[:3], (
+            "POST",
+            "https://api.github.com/repos/owner/repo/actions/workflows/nexus-futures.yml/dispatches",
+            "test-token",
+        ))
 
     def test_empty_queue(self):
         self.assertIsNone(newest_run([]))
