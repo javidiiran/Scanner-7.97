@@ -176,12 +176,9 @@ def send_top20_candidates() -> None:
         "",
     ]
     if not candidates:
-        reasons = gate.get("rejection_reasons") or []
-        lines.append("در آخرین بسته موتور دوم نامزد هم‌جهتی وجود ندارد یا مجوز BTC بسته است.")
-        if reasons:
-            lines.append("علت: " + "، ".join(reasons))
+        lines.append("در آخرین بسته موتور دوم نامزد هم‌جهتی وجود ندارد یا مجوز روزانهٔ BTC بسته است.")
     from main import format_asset_summary
-    for index, item in enumerate(candidates, 1):
+    for item in candidates:
         lines.append(format_asset_summary(item))
     lines.extend(["", f"جهت مجاز نهایی برای کل فهرست: {direction_fa} | مجوز روزانه BTC: {'فعال' if gate.get('active') else 'بسته'}"])
     send_report("\n".join(lines))
