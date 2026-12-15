@@ -190,10 +190,11 @@ def format_market_asset_summary(
     score = h1.get("trend_score")
     score_text = f"{float(score):+.0f}/100" if isinstance(score, (int, float)) else "ناموجود"
     price = snapshot.get("last_price", snapshot.get("last_closed_price"))
+    direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(direction, "نامشخص")
     def pct(value: Any) -> str:
         return f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
     return (
-        f"{circle} {symbol} | جهت روزانه: {{'bullish': 'صعودی', 'bearish': 'نزولی'}.get(direction, 'نامشخص')} "
+        f"{circle} {symbol} | جهت روزانه: {direction_fa} "
         f"| مرحله: {stage_fa} | امتیاز روند 1H: {score_text} | شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {dots} | "
         f"Technical Rating ALL: {rating_detail} | رشد ۱ساعته: {pct(hourly_change)} | "
         f"رشد ۲۴ساعته: {pct(daily_change)} | قیمت: {price if price is not None else 'ناموجود'}"
