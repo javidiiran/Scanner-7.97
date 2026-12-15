@@ -500,7 +500,7 @@ def send_top20_candidates() -> None:
         len(candidates) > 20
         or any(item.get("direction") != permitted_direction for item in candidates)
         or not document.get("generated_at")
-        or document.get("selected_count") != len(candidates)
+        or [str(x.get("symbol") or "").upper() for x in candidates] != [str(x.get("symbol") or "").upper() for x in (document.get("active_candidates") or [])]
     ):
         send_report("📊 NEXUS FUTURES | لیست ۲۰ ارز\nخروجی موتور دوم با قرارداد فهرست یگانهٔ ۲۰تایی یا مجوز جهت روزانه سازگار نیست؛ فهرست ناقص/بازسازی‌شده نمایش داده نشد.")
         return
@@ -509,7 +509,7 @@ def send_top20_candidates() -> None:
     btc_context = engine1_context.get("btc") or {}
     xaut_context = (engine1_context.get("assets") or {}).get("PF_XAUTUSD") or {}
     lines = [
-        f"📊 NEXUS FUTURES | {report_size} ارز برتر آخرین انتخاب موتور دوم",
+        f"📊 NEXUS FUTURES | لیست ۲۰ ارز | آخرین انتخاب موتور دوم",
         format_market_asset_summary("PF_XBTUSD", btc_context),
         format_market_asset_summary("PF_XAUTUSD", xaut_context),
         f"جهت مجاز BTC روزانه: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
