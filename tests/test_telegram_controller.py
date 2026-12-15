@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 from datetime import datetime, timezone
 
-from telegram_controller import handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top10_candidates, send_entry_points_report, _load_matching_engine1_context
+from telegram_controller import handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, _load_matching_engine1_context
 from main import build_engine1_report
 from telegram_controller import build_manual_recommendation_report
 
@@ -38,8 +38,8 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual(tg.call_args.args[1]["reply_markup"], keyboard())
 
     @patch("telegram_controller.telegram")
-    @patch("telegram_controller.send_top10_candidates")
-    def test_top10_button_reads_current_engine2_candidate_handoff(self, latest, tg):
+    @patch("telegram_controller.send_top20_candidates")
+    def test_top20_button_reads_current_engine2_candidate_handoff(self, latest, tg):
         update = {"callback_query": {"id": "q-top", "data": "show_top20",
                   "message": {"chat": {"id": 123}}}}
         with patch("telegram_controller.CHAT_ID", "123"):
@@ -73,7 +73,7 @@ class TelegramControllerTests(unittest.TestCase):
 
     @patch("telegram_controller.send_report")
     @patch("telegram_controller.github_get")
-    def test_top10_report_uses_latest_candidates_and_filters_opposite_direction(self, github_get, send):
+    def test_top20_report_uses_latest_candidates_and_filters_opposite_direction(self, github_get, send):
         import base64
         import json
         candidates = [
@@ -101,7 +101,7 @@ class TelegramControllerTests(unittest.TestCase):
             {"content": base64.b64encode(json.dumps(engine2).encode()).decode()},
             {"content": base64.b64encode(json.dumps(engine1).encode()).decode()},
         ]
-        send_top10_candidates()
+        send_top20_candidates()
         report = send.call_args.args[0]
         self.assertEqual(sum("PF_COIN" in line for line in report.splitlines()), 20)
         self.assertNotIn("PF_OPPOSITEUSD", report)
