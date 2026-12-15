@@ -203,7 +203,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     btc = (market_context or {}).get("btc") or {}
     btc_tf = btc.get("timeframes") or {}
     btc_daily = btc.get("daily_trend") or {}
-    xaut = (market_context or {}).get("assets", {}).get("PF_XAUTUSD") or {}
+    xaut = ((market_context or {}).get("assets") or {}).get("PF_XAUTUSD") or {}
     xaut_tf = xaut.get("timeframes") or {}
     lines = [
         "🧠 NEXUS FUTURES | گزارش مغز روند",
