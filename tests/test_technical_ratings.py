@@ -1,56 +1,36 @@
-import math
 import unittest
 
-from nexus.technical_ratings import calculate_technical_rating, _classify
+from nexus.technical_ratings import (
+    TV_INTERVAL_COLUMNS,
+    classify_recommendation,
+    tradingview_ticker_for_futures_symbol,
+    _parse_rows,
+)
 
 
-class TechnicalRatingsTests(unittest.TestCase):
-    def candles(self, count=260):
-        rows = []
-        price = 100.0
-        for i in range(count):
-            price *= 1.001
-            rows.append({
-                "time": i * 300000,
-                "open": price * 0.999,
-                "high": price * 1.002,
-                "low": price * 0.998,
-                "close": price,
-                "volume": 1000 + i,
-            })
-        return rows
+class Scanner76TechnicalRatingTests(unittest.TestCase):
+    def test_scanner_76_thresholds_are_preserved_exactly(self):
+        self.assertEqual(classify_recommendation(0.10001), "BULLISH")
+        self.assertEqual(classify_recommendation(-0.10001), "BEARISH")
+        self.assertEqual(classify_recommendation(0.1), "NEUTRAL")
+        self.assertEqual(classify_recommendation(-0.1), "NEUTRAL")
+        self.assertEqual(classify_recommendation(0.0), "NEUTRAL")
+        self.assertIsNone(classify_recommendation(None))
 
-    def test_complete_rating_uses_15_ma_and_11_oscillator_components(self):
-        result = calculate_technical_rating(self.candles())
-        self.assertEqual(result["status"], "ok")
-        self.assertEqual(result["ma_components"], 15)
-        self.assertEqual(result["osc_components"], 11)
-        self.assertAlmostEqual(result["ma_votes"] / 15, result["ma_score"], places=4)
-        self.assertAlmostEqual(result["osc_votes"] / 11, result["osc_score"], places=4)
-        self.assertAlmostEqual((result["ma_score"] + result["osc_score"]) / 2, result["all_score"], places=3)
-        self.assertIn(result["rating"], {"STRONG_BUY", "BUY", "NEUTRAL", "SELL", "STRONG_SELL"})
-        self.assertTrue(math.isfinite(result["all_score"]))
+    def test_source_timeframes_match_scanner_76(self):
+        self.assertEqual(tuple(TV_INTERVAL_COLUMNS), ("5m", "15m", "1h", "4h", "1d"))
+        self.assertEqual(tuple(TV_INTERVAL_COLUMNS.values()), ("5", "15", "60", "240", ""))
 
-    def test_rating_thresholds_are_consistent(self):
-        self.assertEqual(_classify(0.51), "STRONG_BUY")
-        self.assertEqual(_classify(0.10), "BUY")
-        self.assertEqual(_classify(0.0), "NEUTRAL")
-        self.assertEqual(_classify(-0.10), "NEUTRAL")
-        self.assertEqual(_classify(-0.11), "SELL")
-        self.assertEqual(_classify(-0.50), "SELL")
-        self.assertEqual(_classify(-0.51), "STRONG_SELL")
+    def test_kraken_futures_contract_maps_to_source_style_spot_ticker(self):
+        self.assertEqual(tradingview_ticker_for_futures_symbol("PF_XBTUSD"), "KRAKEN:XBTUSD")
+        self.assertEqual(tradingview_ticker_for_futures_symbol("PF_ETHUSD"), "KRAKEN:ETHUSD")
+        self.assertEqual(tradingview_ticker_for_futures_symbol("PI_SOLUSD"), "KRAKEN:SOLUSD")
+        self.assertIsNone(tradingview_ticker_for_futures_symbol("UNKNOWN"))
 
-    def test_insufficient_history_never_generates_a_direction(self):
-        for count in (200, 219):
-            result = calculate_technical_rating(self.candles(count))
-            self.assertEqual(result["status"], "insufficient_data")
-            self.assertEqual(result["direction"], "نامشخص")
-            self.assertIsNone(result["all_score"])
-
-    def test_scanner1_warmup_accepts_220_closed_candles(self):
-        result = calculate_technical_rating(self.candles(220))
-        self.assertEqual(result["status"], "ok")
-        self.assertEqual(result["closed_candles"], 220)
+    def test_tradingview_rows_are_mapped_back_to_futures_symbols(self):
+        rows = [{"s": "KRAKEN:ETHUSD", "d": [0.2, 0.1, -0.2, 0.0, 0.4]}]
+        parsed = _parse_rows(rows, {"PF_ETHUSD": "KRAKEN:ETHUSD"})
+        self.assertEqual(parsed["PF_ETHUSD"], [0.2, 0.1, -0.2, 0.0, 0.4])
 
 
 if __name__ == "__main__":
