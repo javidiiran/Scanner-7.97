@@ -363,7 +363,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
                     "reason": "engine3_invalidated", "resolved_at": datetime.now(timezone.utc).isoformat(),
                 }}, "candidate_windows": {"resolved-1": {"expires_at": datetime.now(timezone.utc).timestamp()+60}},
                  }, "state-sha"),
-                ({}, "engine1-sha"),
             ],
         ):
             run_engine3_cycle("token", "owner/repo")
@@ -452,7 +451,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
                       "btc_gate": {"active": True, "direction": "bullish", "stage": "middle"}}, "engine2-sha"),
                     ({"events": []}, "archive-sha"),
                     ({"resolved_candidates": {}}, "state-sha"),
-                    ({"btc": {}, "assets": {}}, "engine1-sha"),
                 ],
             ):
                 snapshots = []
@@ -511,7 +509,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "btc_gate": {"active": True, "direction": "bullish", "stage": "middle"}}, "engine2"),
                 ({"events": []}, "archive"),
                 ({"resolved_candidates": {}}, "state"),
-                ({"btc": {}, "assets": {}}, "engine1"),
             ]):
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                     run_engine3_cycle("token", "owner/repo")
