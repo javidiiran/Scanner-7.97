@@ -1,12 +1,8 @@
 name: NEXUS Engine 2 - BTC Regime and Candidate Selection
 
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - "data/**"
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "*/30 * * * *"
   workflow_dispatch:
 
 permissions:
