@@ -941,6 +941,48 @@
       "direction": "bearish",
       "proposal_price": 606.92,
       "proposed_at": "2026-12-15T15:38:14.171715+00:00"
+    },
+    {
+      "symbol": "PF_ANTXUSD",
+      "direction": "bullish",
+      "proposal_price": 128.04,
+      "proposed_at": "2026-12-15T16:03:14.147759+00:00"
+    },
+    {
+      "symbol": "PF_GOOGLXUSD",
+      "direction": "bearish",
+      "proposal_price": 265.59,
+      "proposed_at": "2026-12-15T16:03:14.147759+00:00"
+    },
+    {
+      "symbol": "PF_IMXUSD",
+      "direction": "bearish",
+      "proposal_price": 0.0669,
+      "proposed_at": "2026-12-15T16:03:14.147759+00:00"
+    },
+    {
+      "symbol": "PF_LDOUSD",
+      "direction": "bearish",
+      "proposal_price": 0.1826,
+      "proposed_at": "2026-12-15T16:03:14.147759+00:00"
+    },
+    {
+      "symbol": "PF_NEARUSD",
+      "direction": "bearish",
+      "proposal_price": 2.2713,
+      "proposed_at": "2026-12-15T16:03:14.147759+00:00"
+    },
+    {
+      "symbol": "PF_ONDOUSD",
+      "direction": "bearish",
+      "proposal_price": 0.2009,
+      "proposed_at": "2026-12-15T16:03:14.147759+00:00"
+    },
+    {
+      "symbol": "PF_TIAUSD",
+      "direction": "bearish",
+      "proposal_price": 0.2314,
+      "proposed_at": "2026-12-15T16:03:14.147759+00:00"
     }
   ]
 }
