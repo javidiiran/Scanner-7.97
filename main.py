@@ -672,7 +672,9 @@ def main():
         "engine3_output": entry_path, "entry_report": entry_report_path,
         "chart_manifest": chart_manifest_path, "chart_count": len(chart_manifest),
         "six_tf_analysis": six_tf_path, "signal_archive": archive_output_path,
-        "selected_assets_hourly_archive": asset_history_path,\n        "new_recommendation_entries": len(recommendation_events),\n        "market_state_changed": market_state_changed,
+        "selected_assets_hourly_archive": asset_history_path,
+        "new_recommendation_entries": len(recommendation_events),
+        "market_state_changed": market_state_changed,
         "telegram_report": telegram_path, "state_sha": state_sha,
     }, ensure_ascii=False))
 
