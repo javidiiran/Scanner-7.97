@@ -9,6 +9,7 @@ on:
       - "data/selected_assets_hourly.json"
       - "data/latest_scan_results.json"
       - "data/latest_cycles/**"
+      - "data/guardian_state.json"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
@@ -37,4 +38,5 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           NEXUS_GUARDIAN: "1"
