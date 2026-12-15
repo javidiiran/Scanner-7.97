@@ -205,19 +205,25 @@ def build_entry_report(result: dict[str, Any], six_tf: dict[str, dict[str, Any]]
     lines = [
         "🎯 NEXUS FUTURES | موتور سوم: برنامه ورود و معامله",
         f"نامزدهای بررسی‌شده از موتور دوم: {result.get('candidate_count', 0)} | ستاپ‌های آماده ورود: {result.get('setup_ready_count', 0)} | موارد منتظر تأیید 5M: {result.get('waiting_confirmation_count', 0)}",
-        "در این گزارش فقط ارزهای دارای وضعیت SETUP_READY نمایش داده می‌شوند؛ سایر وضعیت‌ها در خروجی داخلی موتور سوم حفظ می‌شوند و جزئیاتشان اینجا نمی‌آید.",
+        "ترتیب گزارش: ابتدا تمام ارزهای SETUP_READY و سپس سایر ارزهای منتخب موتور دوم؛ همهٔ جزئیات محاسبه‌شدهٔ قبلی برای هر دو گروه حفظ می‌شود.",
         "قیمت‌ها بر پایه آخرین کندل بسته‌شده‌اند؛ پیش از اجرا باید قیمت زنده و اعتبار ساختار دوباره بررسی شود.",
         "اهرم پایه برنامه 10x است؛ اگر فاصله حد ضرر ریسک مارجین را از سقف 30٪ عبور دهد، ستاپ در 10x رد می‌شود.",
         "خرید: حد ضرر زیر کف ساختاری 1H؛ فروش: حد ضرر بالای سقف ساختاری 1H. TPها از سقف‌ها/کف‌های پیش‌روی تأییدشده در 1H استخراج می‌شوند و ضریب ثابت ندارند.",
         "",
     ]
     all_plans = result.get("plans") or []
-    plans = [plan for plan in all_plans if plan.get("status") == "setup_ready"]
+    # Reorder presentation only: retain every Engine 3 plan and all its fields.
+    plans = sorted(all_plans, key=lambda plan: plan.get("status") != "setup_ready")
     if not all_plans:
         lines.append("موتور دوم نامزدی برای بررسی ورود انتخاب نکرده است.")
-    elif not plans:
-        lines.append("در میان نامزدهای موتور دوم، هنوز هیچ ستاپی به وضعیت SETUP_READY نرسیده است؛ با تکمیل شرایط ورود، فقط همان ارز در این گزارش نمایش داده می‌شود.")
+    elif not any(plan.get("status") == "setup_ready" for plan in all_plans):
+        lines.append("هنوز هیچ‌یک از نامزدهای موتور دوم به وضعیت SETUP_READY نرسیده است؛ جزئیات همهٔ نامزدها در ادامه آمده است.")
+    else:
+        lines.append("✅ ابتدا ستاپ‌های آماده ورود (SETUP_READY)")
     for index, plan in enumerate(plans, 1):
+        if index > 1 and plan.get("status") != "setup_ready" and plans[index - 2].get("status") == "setup_ready":
+            lines.extend(["", "📋 سایر ارزهای منتخب موتور دوم | وضعیت و جزئیات کامل"])
+
         direction = "خرید 🟢" if plan.get("side") == "long" else "فروش 🔴" if plan.get("side") == "short" else "بدون جهت"
         symbol = plan.get("symbol", "نامشخص")
         dots = format_six_tf_line((six_tf or {}).get(symbol, {}))
