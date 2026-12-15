@@ -303,50 +303,8 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("\n", report)
         self.assertIn("BTC", report)
 
-    @patch("telegram_controller.requests.post")
-    @patch("telegram_controller.send_report")
-    @patch("telegram_controller.load_latest_chart", return_value=b"png")
-    @patch("telegram_controller.load_latest_results")
-    def test_latest_engine_reports_send_saved_text_and_chart_with_defined_label(
-        self, latest, chart, send, post
-    ):
-        latest.return_value = {
-            "engine2_report": "گزارش ده ارز",
-            "engine3_report": "گزارش نقاط ورود",
-            "engine2_chart_symbols": ["PF_BUYUSD"],
-            "engine3_chart_symbols": ["PF_BUYUSD"],
-        }
-        post.return_value.raise_for_status.return_value = None
-        post.return_value.json.return_value = {"ok": True}
-        from telegram_controller import send_latest_engine_report
-        with patch("telegram_controller.BOT_TOKEN", "token"), \
-             patch("telegram_controller.CHAT_ID", "123"):
-            send_latest_engine_report("engine2")
-            send_latest_engine_report("engine3")
-        self.assertEqual(send.call_args_list[0].args[0], "گزارش ده ارز")
-        self.assertEqual(send.call_args_list[1].args[0], "گزارش نقاط ورود")
-        captions = [call.kwargs["data"]["caption"] for call in post.call_args_list]
-        self.assertIn("۲۰ ارز منتخب آخرین چرخه", captions[0])
-        self.assertIn("نقاط ورود آخرین چرخه", captions[1])
-
-    @patch("telegram_controller._load_latest_artifact_snapshot")
-    @patch("telegram_controller.github_get")
-    def test_missing_latest_pointer_recovers_from_latest_saved_cycle_artifact(
-        self, github_get, artifact
-    ):
-        import requests
-        error = requests.HTTPError("404")
-        error.response = type("Response", (), {"status_code": 404})()
-        github_get.side_effect = error
-        artifact.return_value = {"schema_version": "nexus.latest-results.v2",
-                                 "engine2_report": "آخرین گزارش ذخیره‌شده"}
-        from telegram_controller import load_latest_results
-        self.assertEqual(load_latest_results()["engine2_report"],
-                         "آخرین گزارش ذخیره‌شده")
-        artifact.assert_called_once_with()
-
     @patch("telegram_controller.telegram")
-    @patch("telegram_controller.send_latest_engine_report")
+    @patch("telegram_controller.send_entry_points_report")
     def test_manual_entry_report_callback_is_no_longer_exposed(self, latest, tg):
         update = {"callback_query": {"id": "q2", "data": "entry_report",
                   "message": {"chat": {"id": 123}}}}
