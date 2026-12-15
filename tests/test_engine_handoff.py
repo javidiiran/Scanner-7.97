@@ -83,7 +83,7 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(document["active_candidates"], [])
         self.assertIn("PF_TESTUSD|bullish", document["resolved_blocks"])
 
-    def test_candidate_expires_after_thirty_minutes_and_is_not_recreated_in_same_selection(self):
+    def test_candidate_expires_thirty_minutes_after_it_leaves_engine2_list(self):
         now = datetime.now(timezone.utc)
         old = candidate()
         old["first_seen_at"] = (now - timedelta(minutes=31)).isoformat()
@@ -100,8 +100,7 @@ class EngineHandoffTests(unittest.TestCase):
                     "active": True, "direction": "bullish", "stage": "early",
                     "stage_fa": "ابتدای روند", "confidence": 90, "rejection_reasons": [],
                 },
-                "selected_top_10": [{"symbol": "PF_TESTUSD", "direction": "bullish",
-                                     "score": 55.0, "phase": "early_trend"}],
+                "selected_top_10": [],
                 "universe_count": 1, "eligible_count": 1,
             },
         )
@@ -109,7 +108,7 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(document["resolved_blocks"]["PF_TESTUSD|bullish"]["reason"],
                          "thirty_minute_entry_window_expired")
 
-    def test_reselection_does_not_extend_original_thirty_minute_window(self):
+    def test_reselection_renews_thirty_minute_window_without_changing_candidate_id(self):
         now = datetime.now(timezone.utc)
         first_seen = now - timedelta(minutes=25)
         old = candidate()
@@ -136,7 +135,36 @@ class EngineHandoffTests(unittest.TestCase):
         kept = document["active_candidates"][0]
         self.assertEqual(kept["candidate_id"], old["candidate_id"])
         self.assertEqual(kept["first_seen_at"], first_seen.isoformat())
-        self.assertEqual(kept["expires_at"], old["expires_at"])
+        self.assertGreater(kept["expires_at"], old["expires_at"])
+        self.assertAlmostEqual(kept["expires_at"], datetime.now(timezone.utc).timestamp() + 30 * 60, delta=3)
+        self.assertIn("last_selected_at", kept)
+
+    def test_candidate_remains_active_after_old_deadline_when_still_in_engine2_selection(self):
+        now = datetime.now(timezone.utc)
+        old = candidate()
+        old["selected_at"] = (now - timedelta(minutes=31)).isoformat()
+        old["last_selected_at"] = old["selected_at"]
+        old["expires_at"] = now.timestamp() - 60
+        previous = {
+            "generated_at": now.isoformat(),
+            "candidate_set_hash": "old-hash",
+            "active_candidates": [old],
+            "resolved_blocks": {},
+        }
+        document = self._run_engine2(
+            previous, {"resolved_candidates": {}},
+            {
+                "btc_gate": {"active": True, "direction": "bullish", "stage": "early",
+                             "stage_fa": "ابتدای روند", "confidence": 90, "rejection_reasons": []},
+                "selected_top_10": [{"symbol": "PF_TESTUSD", "direction": "bullish",
+                                     "score": 84.0, "phase": "early_trend"}],
+                "universe_count": 1, "eligible_count": 1,
+            },
+        )
+        self.assertEqual(len(document["active_candidates"]), 1)
+        kept = document["active_candidates"][0]
+        self.assertEqual(kept["candidate_id"], old["candidate_id"])
+        self.assertGreater(kept["expires_at"], now.timestamp())
 
     def test_legacy_three_hour_expiry_is_clamped_to_thirty_minutes(self):
         now = datetime.now(timezone.utc)
