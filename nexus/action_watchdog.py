@@ -233,7 +233,7 @@ def main() -> int:
             bool(queued_run)
             and _runtime_is_outdated(base, token, queued_run.get("head_sha", ""))
         )
-        if runtime_is_outdated and guardian_mode and (not queued_run or queued_is_outdated):
+        if guardian_mode and (queued_is_outdated or (runtime_is_outdated and not queued_run)):
             request(
                 "POST", f"{base}/actions/workflows/{WORKFLOW}/dispatches", token,
                 json={"ref": "main", "inputs": {"run_market_snapshot": "true", "continuous": "true"}},
