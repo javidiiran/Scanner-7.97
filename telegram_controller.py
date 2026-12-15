@@ -458,7 +458,8 @@ def send_signal_archive_report() -> None:
             if isinstance(targets.get(key), (int, float))
         ) or "هدف ساختاری ثبت نشده"
         lines.extend([
-            f"{index}. {event.get('symbol')} {'🌟' if float(event.get('candidate_score') or 0) > 80 else ''} | {direction} | امتیاز {event.get('candidate_score', 'ناموجود')} | {event.get('signal_at', 'زمان نامشخص')}",
+            f"{'🟢' if event.get('direction') == 'bullish' else '🔴'} {event.get('symbol')} | رتبه آرشیو {index} | {direction} | امتیاز {event.get('candidate_score', 'ناموجود')} | {event.get('signal_at', 'زمان نامشخص')}",
+            f"   Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {format_technical_rating_all(event.get('technical_rating'))}",
             f"   قیمت زنده: {event.get('live_price', 'ناموجود')} | ورود: {event.get('entry_price', 'ناموجود')} | SL: {event.get('stop_loss', 'ناموجود')}",
             f"   {target_text} | وضعیت ارسال: {event.get('delivery_status', 'نامشخص')} |",
             format_technical_rating_all(event.get("technical_rating")),
