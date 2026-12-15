@@ -50,9 +50,9 @@ class TelegramReportTests(unittest.TestCase):
             "1d": {"status": "insufficient_data"},
         }
         line = format_six_tf_line(analysis)
-        self.assertIn("MA: MA 🟢خرید +0.30", line)
-        self.assertIn("OSC: OSC 🟡خنثی +0.00", line)
-        self.assertIn("ALL: ALL 🟢خرید +0.30", line)
+        self.assertIn("MA: 🟢خرید +0.30", line)
+        self.assertIn("OSC: 🟡خنثی +0.00", line)
+        self.assertIn("ALL: 🟢خرید +0.30", line)
         self.assertIn("1d: ⚪ داده ناموجود", line)
 
     def test_live_prices_are_refreshed_immediately_before_engine2_selection(self):
@@ -118,8 +118,8 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("OSC:", line)
         self.assertIn("ALL:", line)
         self.assertIn("30m: ⚪ داده ناموجود", line)
-        self.assertIn("4h: [MA: MA 🔴فروش -0.20", line)
-        self.assertIn("1d: [MA: MA 🟢خرید +0.20", line)
+        self.assertIn("4h: [MA: 🔴فروش -0.20", line)
+        self.assertIn("1d: [MA: 🟢خرید +0.20", line)
 
     def test_engine2_and_engine3_reports_show_dots_not_indicator_breakdown(self):
         six_tf = {"PF_TESTUSD": {
