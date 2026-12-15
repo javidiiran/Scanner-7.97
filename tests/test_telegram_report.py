@@ -86,6 +86,18 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("🔴 PF_SELLUSD | جهت: نزولی", report)
         self.assertIn("تکنیکال ریت:", report)
 
+    def test_btc_report_shows_lifecycle_stage_and_latest_15m_smc_box_color(self):
+        context = {"market": {}, "btc": {
+            "timeframes": {"1h": {"direction": "bearish", "trend_score": -72,
+                                  "trend_lifecycle_stage_fa": "وسط روند"},
+                           "4h": {"direction": "bearish", "trend_score": -60}},
+            "smc_15m_latest_box": {"status": "ok", "color_fa": "قرمز (نزولی)"}}}
+        report = build_entry_report({"candidate_count": 0, "setup_ready_count": 0,
+            "waiting_confirmation_count": 0, "plans": []}, market_context=context)
+        self.assertIn("نزولی", report)
+        self.assertIn("وسط روند", report)
+        self.assertIn("SMC Box 15M آخرین رنگ: قرمز (نزولی)", report)
+
     def test_six_timeframe_rating_is_only_six_dots_without_indicator_details(self):
         analysis = {
             "5m": {"status": "ok", "rating": "BUY", "all_rating": "BUY", "ma_rating": "BUY", "osc_rating": "NEUTRAL", "ma_score": 0.3, "osc_score": 0.0, "all_score": 0.3},
