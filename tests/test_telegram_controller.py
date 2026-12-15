@@ -55,9 +55,9 @@ class TelegramControllerTests(unittest.TestCase):
     @patch("telegram_controller.github_get")
     def test_manual_report_loader_prefers_exact_embedded_engine1_context(self, github_get):
         stamp = datetime.now(timezone.utc).isoformat()
-        context = {"btc": {"daily_trend": {"direction": "bearish"}},
+        context = {"generated_at": stamp, "btc": {"daily_trend": {"direction": "bearish"}},
                    "assets": {"PF_XAUTUSD": {"last_price": 2600}}}
-        document = {"source_engine1_fresh": True, "source_engine1_generated_at": stamp,
+        document = {"generated_at": stamp, "source_engine1_fresh": True, "source_engine1_generated_at": stamp,
                     "market_context": context}
         self.assertEqual(_load_matching_engine1_context(document), context)
         github_get.assert_not_called()
@@ -72,7 +72,7 @@ class TelegramControllerTests(unittest.TestCase):
         compressed = base64.b64encode(gzip.compress(json.dumps(context).encode())).decode()
         stored = {"_nexus_storage_encoding": "gzip+base64", "data": compressed}
         github_get.return_value = {"content": base64.b64encode(json.dumps(stored).encode()).decode()}
-        document = {"source_engine1_fresh": True, "source_engine1_generated_at": stamp}
+        document = {"generated_at": stamp, "source_engine1_fresh": True, "source_engine1_generated_at": stamp}
         self.assertEqual(_load_matching_engine1_context(document), context)
 
     @patch("telegram_controller.send_report")
@@ -162,6 +162,7 @@ class TelegramControllerTests(unittest.TestCase):
         status = {
             "schema_version": "nexus.engine3.status.v1",
             "checked_at": stamp, "source_engine2_generated_at": stamp,
+            "source_engine1_generated_at": stamp,
             "candidate_count": 20, "setup_ready_count": 0,
             "waiting_confirmation_count": 20, "btc_gate": {"active": True, "direction": "bullish"},
             "market_context": {
@@ -172,6 +173,8 @@ class TelegramControllerTests(unittest.TestCase):
         }
         engine2 = {
             "generated_at": stamp,
+            "source_engine1_generated_at": stamp,
+            "source_engine1_fresh": True,
             "selected_top_20": [{"candidate_id": plan["candidate_id"], "symbol": plan["symbol"], "direction": plan["direction"]} for plan in plans],
         }
         github_get.side_effect = [
