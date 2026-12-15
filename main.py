@@ -99,7 +99,9 @@ def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]]
     def pct(value: Any) -> str:
         return f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
     dots = format_six_tf_line((six_tf or {}).get(symbol, {}))
-    return (f"{circle} {symbol} | امتیاز {score_text} | "
+    rank = item.get("rank")
+    rank_text = f" | رتبه {rank}" if rank is not None else ""
+    return (f"{circle} {symbol}{rank_text} | امتیاز {score_text} | "
             f"Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {dots} | "
             f"رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)}")
 
@@ -349,7 +351,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         if item.get("daily_leader"):
             reasons.append("در گروه رهبران مثبت/منفی ۲۴ساعته بررسی ویژه شده است")
         lines.extend([
-            f"{item.get('rank', '-')}. " + format_asset_summary(item, six_tf) + f" | جهت: {direction}",
+            format_asset_summary(item, six_tf) + f" | جهت: {direction}",
             f"مرحله: {phase}",
             "",
         ])
@@ -399,7 +401,7 @@ def build_entry_report(
         direction = "خرید 🟢" if plan.get("side") == "long" else "فروش 🔴" if plan.get("side") == "short" else "بدون جهت"
         symbol = plan.get("symbol", "نامشخص")
         dots = format_six_tf_line((six_tf or {}).get(symbol, {}))
-        lines.append(f"{index}. " + format_asset_summary(plan, six_tf) + f" | {direction} | وضعیت: {plan.get('status', 'نامشخص')}")
+        lines.append(format_asset_summary(plan, six_tf) + f" | {direction} | وضعیت: {plan.get('status', 'نامشخص')}")
         if plan.get("entry") is not None and plan.get("stop_loss") is not None:
             targets = plan.get("targets") or {}
             margin = plan.get("estimated_margin_gain_pct_at_10x") or {}
@@ -436,6 +438,7 @@ def build_entry_report(
 def telegram_keyboard() -> dict[str, Any]:
     return {"inline_keyboard": [
         [{"text": "📊 نمایش ۱۰ ارز برتر", "callback_data": "show_top10"}],
+        [{"text": "🎯 نقطه ورود و تحلیل کامل ۱۰ ارز", "callback_data": "entry_points"}],
         [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
         [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
     ]}
