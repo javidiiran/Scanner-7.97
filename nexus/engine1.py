@@ -12,6 +12,7 @@ import json
 import os
 
 from .market_data import KrakenPublicClient
+from .technical_ratings import fetch_technical_ratings
 
 SCHEMA_VERSION = "nexus.engine1.context.v3"
 BTC_SYMBOL = "PF_XBTUSD"
@@ -502,6 +503,10 @@ class MarketIntelligenceEngine:
             and btc_score <= -65 and btc_adx >= 25
         )
         regime = _classify_market_state(bull_pct, bear_pct, btc_1h, btc_4h)
+        technical_ratings = fetch_technical_ratings(sorted(set(universe) | {BTC_SYMBOL}))
+        for symbol, asset in assets.items():
+            asset["technical_rating"] = technical_ratings.get(symbol, {})
+        btc_state["technical_rating"] = technical_ratings.get(BTC_SYMBOL, {})
         market_phase = (
             "strong_bullish_trend" if regime == "strong_bullish" else
             "strong_bearish_trend" if regime == "strong_bearish" else
@@ -555,6 +560,7 @@ class MarketIntelligenceEngine:
                 "btc_1h_closed_candles":len(btc1),"btc_4h_closed_candles":len(btc4),"btc_1d_closed_candles":len(btc1d),
                 "funding_available_count":sum(a["derivatives"]["funding_rate"] is not None for a in assets.values()),
                 "open_interest_available_count":sum(a["derivatives"]["open_interest"] is not None for a in assets.values()),
+                "technical_rating_available_count":sum(x.get("status") == "ok" for x in technical_ratings.values()),
             }
         }
 
