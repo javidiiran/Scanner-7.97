@@ -21,6 +21,18 @@ class EngineThreeTests(unittest.TestCase):
         result = _plan_one(self.candidate, h1, m5, self.now)
         self.assertEqual(result["status"], "invalidated")
 
+    def test_asset_4h_must_strictly_confirm_engine2_direction(self):
+        h1 = [candle(self.now - (100-i)*3600000, 100+i*0.08) for i in range(90)]
+        m5 = [candle(self.now - (100-i)*300000, 100+i*0.08) for i in range(90)]
+        for h4_direction in ("neutral", "unknown", None):
+            candidate = {
+                "symbol": "PF_TESTUSD", "direction": "bullish",
+                "hourly": {"four_hour_direction": h4_direction},
+            }
+            result = _plan_one(candidate, h1, m5, self.now)
+            self.assertEqual(result["status"], "invalidated", h4_direction)
+            self.assertIn("4H context", result["reason"])
+
     def test_no_setup_is_not_fabricated_when_trigger_missing(self):
         h1 = [candle(self.now - (100-i)*3600000, 100+i*0.01) for i in range(90)]
         m5 = [candle(self.now - (100-i)*300000, 100+i*0.01) for i in range(90)]
