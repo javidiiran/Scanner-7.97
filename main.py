@@ -95,21 +95,13 @@ def format_six_alignment_line(
             tf: ((six_tf or {}).get(symbol, {}).get(tf) or {}).get("all_rating")
             for tf in TECHNICAL_TIMEFRAMES
         }
-    direction = item.get("direction")
-    expected = "BULLISH" if direction == "bullish" else "BEARISH" if direction == "bearish" else None
-    opposite = "BEARISH" if expected == "BULLISH" else "BULLISH" if expected == "BEARISH" else None
-    dots = {"aligned": "🟢", "conflict": "🔴", "neutral": "🟡", "missing": "⚪"}
-    output = []
-    for tf in TECHNICAL_TIMEFRAMES:
-        value = str(ratings.get(tf) or "").upper()
-        if value == "NEUTRAL":
-            output.append(dots["neutral"])
-        elif expected and value == expected:
-            output.append(dots["aligned"])
-        elif opposite and value == opposite:
-            output.append(dots["conflict"])
-        else:
-            output.append(dots["missing"])
+    # Technical Rating ALL circles encode the rating itself, not alignment
+    # against the candidate direction: BUY/BULLISH=green, SELL/BEARISH=red.
+    labels = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
+    output = [
+        labels.get(str(ratings.get(tf) or "").upper(), "⚪")
+        for tf in TECHNICAL_TIMEFRAMES
+    ]
     return "".join(output)
 
 
