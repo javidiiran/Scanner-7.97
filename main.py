@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import os
 import time
+from datetime import datetime, timezone
 from typing import Any
 
 import requests
 
-from nexus.asset_history import selected_list_age_minutes
 
 PHASE_FA = {
     "leader_wave2_early": "شروع موج دوم پس از بازیابی از فرسودگی",
@@ -20,6 +20,21 @@ PHASE_FA = {
 
 
 TECHNICAL_TIMEFRAMES = ("5m", "15m", "30m", "1h", "4h", "1d")
+
+
+def selected_list_age_minutes(scan_at: str | None, now: datetime | None = None) -> float | None:
+    if not scan_at:
+        return None
+    try:
+        formed = datetime.fromisoformat(str(scan_at).replace("Z", "+00:00"))
+        if formed.tzinfo is None:
+            formed = formed.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    return max(0.0, (current - formed).total_seconds() / 60.0)
 
 
 def refresh_live_ticker_prices(context: dict[str, Any]) -> dict[str, Any]:
