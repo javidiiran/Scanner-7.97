@@ -238,6 +238,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("⚪⚪⚪⚪⚪⚪", engine2)
         self.assertIn("Technical Rating ALL", engine2)
         self.assertIn("PF_TESTUSD", engine2)
+        self.assertIn("PF_TESTUSD | امتیاز: 80.0", engine2)
         self.assertLess(engine2.index("جهت غالب بازار:"), engine2.index("PF_TESTUSD"))
         self.assertNotIn("MACD", engine2)
         self.assertNotIn("RSI", engine2)
