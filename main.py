@@ -153,6 +153,53 @@ def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]]
             f"رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)}")
 
 
+def format_market_asset_summary(
+    symbol: str, snapshot: dict[str, Any] | None,
+    six_tf: dict[str, dict[str, Any]] | None = None,
+) -> str:
+    """Use the same direction-first identity row for BTC, XAUT and ranked assets."""
+    snapshot = snapshot or {}
+    daily = snapshot.get("daily_trend") or {}
+    frames = snapshot.get("timeframes") or {}
+    h1 = frames.get("1h") or {}
+    direction = daily.get("direction")
+    if direction not in ("bullish", "bearish"):
+        direction = h1.get("direction")
+    circle = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "⚪"
+    stage = daily.get("trend_stage") or h1.get("trend_stage") or "unknown"
+    stage_fa = {
+        "developing": "ابتدای روند", "persistent": "میانه روند سالم",
+        "late_or_extended": "انتهای روند/کشیده", "range_or_choppy": "رنج",
+        "neutral": "خنثی", "strong_trend": "روند قوی", "developing_trend": "روند در حال شکل‌گیری",
+        "weak_or_range": "ضعیف/رنج", "mixed": "ترکیبی",
+    }.get(stage, stage)
+    hourly_change = ((h1.get("momentum_pct") or {}).get("1bar"))
+    daily_change = daily.get("return_24h_pct")
+    rating = snapshot.get("technical_rating") or {}
+    item = {
+        "symbol": symbol, "direction": direction, "technical_rating": rating,
+        "hourly": {"return_1h_pct": hourly_change},
+        "daily_return_24h_pct": daily_change,
+    }
+    dots = format_six_alignment_line(item, six_tf)
+    rating_detail = format_technical_rating_detail(rating)
+    if rating_detail.endswith("ناموجود") and six_tf and six_tf.get(symbol):
+        rating_detail = format_technical_rating_detail({
+            tf: (six_tf[symbol].get(tf) or {}).get("all_rating") for tf in TECHNICAL_TIMEFRAMES
+        })
+    score = h1.get("trend_score")
+    score_text = f"{float(score):+.0f}/100" if isinstance(score, (int, float)) else "ناموجود"
+    price = snapshot.get("last_price", snapshot.get("last_closed_price"))
+    def pct(value: Any) -> str:
+        return f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
+    return (
+        f"{circle} {symbol} | جهت روزانه: {{'bullish': 'صعودی', 'bearish': 'نزولی'}.get(direction, 'نامشخص')} "
+        f"| مرحله: {stage_fa} | امتیاز روند 1H: {score_text} | شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {dots} | "
+        f"Technical Rating ALL: {rating_detail} | رشد ۱ساعته: {pct(hourly_change)} | "
+        f"رشد ۲۴ساعته: {pct(daily_change)} | قیمت: {price if price is not None else 'ناموجود'}"
+    )
+
+
 def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool = True) -> list[str]:
     """Show daily BTC scan permission first, followed by intraday BTC context."""
     btc = btc or {}
@@ -227,9 +274,10 @@ def build_market_context_header(
         f"({market.get('bullish_pct', 0)}%)، نزولی {market.get('bearish_count', 0)} "
         f"({market.get('bearish_pct', 0)}%)، خنثی {market.get('neutral_count', 0)}",
         "━━ وضعیت بیت‌کوین (BTC) ━━",
+        format_market_asset_summary("PF_XBTUSD", btc, six_tf),
         *format_btc_regime_report_lines(btc),
-        f"BTC: {format_six_tf_line((six_tf or {}).get('PF_XBTUSD', {}))}",
-        f"طلا XAUT: {format_six_tf_line((six_tf or {}).get('PF_XAUTUSD', {}))}",
+        "━━ وضعیت طلا (XAUT) ━━",
+        format_market_asset_summary("PF_XAUTUSD", (context.get("assets") or {}).get("PF_XAUTUSD"), six_tf),
         "",
     ]
 
@@ -250,9 +298,10 @@ def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, An
         f"پهنای بازار: صعودی {market.get('bullish_count', 0)} ({market.get('bullish_pct', 0)}%) | نزولی {market.get('bearish_count', 0)} ({market.get('bearish_pct', 0)}%) | خنثی {market.get('neutral_count', 0)}",
         "",
         "BTC:",
+        format_market_asset_summary("PF_XBTUSD", btc, six_tf),
         *format_btc_regime_report_lines(btc),
-        f"BTC: {format_six_tf_line((six_tf or {}).get('PF_XBTUSD', {}))}",
-        f"طلا XAUT: {format_six_tf_line((six_tf or {}).get('PF_XAUTUSD', {}))}",
+        "طلا XAUT:",
+        format_market_asset_summary("PF_XAUTUSD", (context.get("assets") or {}).get("PF_XAUTUSD"), six_tf),
         "",
         "رهبران قدرت نسبی در برابر BTC:",
     ]
@@ -335,11 +384,10 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         f"مرحله روند بازار: {('روند صعودی قدرتمند' if market.get('market_phase') == 'strong_bullish_trend' else 'روند نزولی قدرتمند' if market.get('market_phase') == 'strong_bearish_trend' else 'رنج یا گذار')}",
         f"پهنای بازار: صعودی {market.get('bullish_count', 0)} ({market.get('bullish_pct', 0)}%) | نزولی {market.get('bearish_count', 0)} ({market.get('bearish_pct', 0)}%) | خنثی {market.get('neutral_count', 0)}",
         "━━ بیت‌کوین (BTC) ━━",
+        format_market_asset_summary("PF_XBTUSD", btc, six_tf),
         *format_btc_regime_report_lines(btc),
-        "BTC: " + format_six_tf_line((six_tf or {}).get("PF_XBTUSD", {})),
         "━━ طلا (XAUT) ━━",
-        f"قیمت: {xaut.get('last_price', 'ناموجود')} | روند 1H: {(xaut_tf.get('1h') or {}).get('direction', 'نامشخص')} | روند 4H: {(xaut_tf.get('4h') or {}).get('direction', 'نامشخص')}",
-        "طلا: " + format_six_tf_line((six_tf or {}).get("PF_XAUTUSD", {})),
+        format_market_asset_summary("PF_XAUTUSD", xaut, six_tf),
         f"زمان تشکیل فهرست جدید: {ranked.get('generated_at', 'نامشخص')}",
         (
             f"⚠️ فهرست قبلی {selected_list_age_minutes(previous_scan_at):.0f} دقیقه عمر داشت و از حد ۳۰ دقیقه عبور کرده بود؛ در این چرخه از نو اسکن و جایگزین شد."
