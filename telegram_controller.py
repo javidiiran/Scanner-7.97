@@ -120,7 +120,9 @@ def load_latest_results() -> dict[str, Any]:
     payload = github_get(f"/repos/{REPO}/contents/data/latest_scan_results.json?ref=main")
     raw = base64.b64decode(payload.get("content", "")).decode("utf-8")
     snapshot = json.loads(raw)
-    if not isinstance(snapshot, dict) or snapshot.get("schema_version") != "nexus.latest-results.v1":
+    if not isinstance(snapshot, dict) or snapshot.get("schema_version") not in (
+        "nexus.latest-results.v1", "nexus.latest-results.v2"
+    ):
         raise RuntimeError("آخرین بسته نتایج اسکن معتبر نیست.")
     return snapshot
 
@@ -128,50 +130,44 @@ def load_latest_results() -> dict[str, Any]:
 def send_latest_engine_report(engine: str) -> None:
     key = "engine2_report" if engine == "engine2" else "engine3_report"
     label = "موتور دوم | آخرین فهرست ۱۰ ارز" if engine == "engine2" else "موتور سوم | آخرین برنامه نقاط ورود"
-    try:
-        snapshot = load_latest_results()
-        report = snapshot.get(key)
-        if not isinstance(report, str) or not report.strip():
-            raise RuntimeError("گزارش ذخیره‌شده برای این موتور موجود نیست.")
-        completed = snapshot.get("completed_at") or "زمان نامشخص"
-        send_report(f"🗃 {label}\nآخرین چرخه کامل‌شده: {completed}\n\n{report}")
-    except Exception as snapshot_error:
-        # Backward compatibility: until the first durable snapshot is written,
-        # retain access to the last successful Actions artifact.
+    snapshot = load_latest_results()
+    report = snapshot.get(key)
+    if not isinstance(report, str) or not report.strip():
+        raise RuntimeError("گزارش ذخیره‌شده برای این موتور موجود نیست.")
+    completed = snapshot.get("completed_at") or "زمان نامشخص"
+
+    images: list[tuple[str, bytes]] = []
+    if snapshot.get("schema_version") == "nexus.latest-results.v2":
+        symbols_key = "engine2_chart_symbols" if engine == "engine2" else "engine3_chart_symbols"
+        chart_images = snapshot.get("chart_images") or {}
+        for symbol in (snapshot.get(symbols_key) or []):
+            encoded = chart_images.get(symbol)
+            if not isinstance(encoded, str) or not encoded:
+                raise RuntimeError(f"نمودار {symbol} در بسته کامل آخرین چرخه وجود ندارد.")
+            try:
+                images.append((symbol, base64.b64decode(encoded, validate=True)))
+            except Exception as exc:
+                raise RuntimeError(f"داده نمودار {symbol} در بسته آخرین چرخه معتبر نیست.") from exc
+    else:
+        # Legacy v1 compatibility until the next complete cycle upgrades the package.
         filename = "engine2_telegram_report.txt" if engine == "engine2" else "engine3_entry_report.txt"
         fallback = "آخرین بسته ذخیره‌شده در مخزن در دسترس نیست؛ اسکن کامل بعدی را اجرا کنید."
-        try:
-            old_report, _ = latest_report_bundle(filename, fallback)
-            if not old_report.strip() or old_report == fallback:
-                raise RuntimeError(fallback)
-            send_report(f"🗃 {label}\n(بسته خروجی قبلی)\n\n{old_report}")
-        except Exception as artifact_error:
-            raise RuntimeError(
-                f"آخرین گزارش پایدار و بسته خروجی قبلی در دسترس نیست: "
-                f"{type(snapshot_error).__name__}; {type(artifact_error).__name__}"
-            ) from artifact_error
+        old_report, old_images = latest_report_bundle(filename, fallback)
+        if not old_report.strip() or old_report == fallback:
+            raise RuntimeError(fallback)
+        images = [(name.rsplit("/", 1)[-1].rsplit(".", 1)[0], data) for name, data in old_images]
 
-    # Charts remain an optional supplement; their absence must never block the report.
-    try:
-        _, images = latest_report_bundle(
-            "engine2_telegram_report.txt" if engine == "engine2" else "engine3_entry_report.txt",
-            "",
+    send_report(f"🗃 {label}\nآخرین چرخه کامل‌شده: {completed}\n\n{report}")
+    for symbol, image_bytes in images:
+        response = requests.post(
+            f"{API}/bot{BOT_TOKEN}/sendPhoto",
+            data={"chat_id": CHAT_ID, "caption": f"📈 {label} | {symbol}"},
+            files={"photo": (symbol + ".png", io.BytesIO(image_bytes), "image/png")},
+            timeout=45,
         )
-        for name, image_bytes in images:
-            symbol = name.rsplit("/", 1)[-1].rsplit(".", 1)[0]
-            response = requests.post(
-                f"{API}/bot{BOT_TOKEN}/sendPhoto",
-                data={"chat_id": CHAT_ID, "caption": f"📈 {label} | {symbol}"},
-                files={"photo": (symbol + ".png", io.BytesIO(image_bytes), "image/png")},
-                timeout=45,
-            )
-            response.raise_for_status()
-            if not response.json().get("ok"):
-                raise RuntimeError(f"Telegram chart delivery failed for {symbol}")
-    except Exception as exc:
-        print(f"Optional chart delivery skipped; report was already sent: {type(exc).__name__}: {exc}", flush=True)
-
-
+        response.raise_for_status()
+        if not response.json().get("ok"):
+            raise RuntimeError(f"Telegram chart delivery failed for {symbol}")
 
 
 def send_report_bundle(filename: str, fallback: str, report_label: str) -> None:
