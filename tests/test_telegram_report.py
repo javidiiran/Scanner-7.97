@@ -105,14 +105,17 @@ class TelegramReportTests(unittest.TestCase):
 
     def test_neutral_is_yellow_and_missing_data_is_white(self):
         analysis = {
-            "5m": {"status": "ok", "direction": "ترکیبی"},
-            "15m": {"status": "ok", "direction": "خنثی"},
-            "30m": {"status": "insufficient_data", "direction": "نامشخص"},
-            "1h": {"status": "fetch_error", "direction": "نامشخص"},
-            "4h": {"status": "ok", "direction": "نزولی"},
-            "1d": {"status": "ok", "direction": "صعودی"},
+            "5m": {"status": "ok", "rating": "NEUTRAL", "all_score": 0.0},
+            "15m": {"status": "ok", "rating": "NEUTRAL", "all_score": 0.0},
+            "30m": {"status": "insufficient_data"},
+            "1h": {"status": "fetch_error"},
+            "4h": {"status": "ok", "rating": "SELL", "all_score": -0.2},
+            "1d": {"status": "ok", "rating": "BUY", "all_score": 0.2},
         }
-        self.assertEqual(format_six_tf_line(analysis), "🟡 🟡 ⚪ ⚪ 🔴 🟢")
+        self.assertEqual(
+            format_six_tf_line(analysis),
+            "5m: 🟡خنثی(+0.00) | 15m: 🟡خنثی(+0.00) | 30m: ⚪ ناموجود | 1h: ⚪ ناموجود | 4h: 🔴فروش(-0.20) | 1d: 🟢خرید(+0.20)"
+        )
 
     def test_engine2_and_engine3_reports_show_dots_not_indicator_breakdown(self):
         six_tf = {"PF_TESTUSD": {
