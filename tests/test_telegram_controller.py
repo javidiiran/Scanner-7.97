@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from telegram_controller import handle_update, keyboard, main as poller_main
+from telegram_controller import handle_update, keyboard, main as poller_main, send_signal_archive_report
 from main import build_engine1_report
 from telegram_controller import build_manual_recommendation_report
 
