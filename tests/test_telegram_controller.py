@@ -34,17 +34,13 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual(tg.call_args.args[1]["reply_markup"], keyboard())
 
     @patch("telegram_controller.telegram")
-    @patch("telegram_controller.send_report_bundle")
-    def test_top10_button_sends_engine2_report_and_charts(self, bundle, tg):
+    @patch("telegram_controller.send_latest_engine_report")
+    def test_top10_button_reads_durable_latest_engine2_snapshot(self, latest, tg):
         update = {"callback_query": {"id": "q-top", "data": "show_top10",
                   "message": {"chat": {"id": 123}}}}
         with patch("telegram_controller.CHAT_ID", "123"):
             self.assertTrue(handle_update(update))
-        bundle.assert_called_once_with(
-            "engine2_telegram_report.txt",
-            "هنوز گزارش موفقی از موتور دوم ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید.",
-            "موتور دوم",
-        )
+        latest.assert_called_once_with("engine2")
 
 
 
@@ -106,17 +102,13 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("BTC", report)
 
     @patch("telegram_controller.telegram")
-    @patch("telegram_controller.send_report_bundle")
-    def test_entry_report_button_sends_saved_engine3_report_and_charts(self, bundle, tg):
+    @patch("telegram_controller.send_latest_engine_report")
+    def test_entry_report_button_reads_durable_latest_engine3_snapshot(self, latest, tg):
         update = {"callback_query": {"id": "q2", "data": "entry_report",
                   "message": {"chat": {"id": 123}}}}
         with patch("telegram_controller.CHAT_ID", "123"):
             self.assertTrue(handle_update(update))
-        bundle.assert_called_once_with(
-            "engine3_entry_report.txt",
-            "هنوز گزارش موتور سوم در خروجی ذخیره نشده است. ابتدا «اسکن کامل بازار» را اجرا کنید.",
-            "موتور سوم",
-        )
+        latest.assert_called_once_with("engine3")
 
     @patch("telegram_controller.telegram", side_effect=[
         True,
