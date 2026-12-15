@@ -27,7 +27,8 @@ class TechnicalCycleTests(unittest.TestCase):
 
     def test_explicit_mode_overrides_persisted_state(self):
         self.assertEqual(resolve_cycle_mode("scan", {"last_cycle_type": "scan"}), "scan")
-        self.assertEqual(resolve_cycle_mode("complete", {"last_cycle_type": "complete"}), "complete")
+        with self.assertRaises(ValueError):
+            resolve_cycle_mode("complete", {"last_cycle_type": "complete"})
 
     def test_completion_prefers_fresh_valid_data_and_retains_old_valid_as_stale(self):
         previous = {
