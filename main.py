@@ -1,21 +1,9 @@
 from __future__ import annotations
 
-import os
-import time
 from datetime import datetime, timezone
 from typing import Any
 
-import requests
 
-
-PHASE_FA = {
-    "leader_wave2_early": "شروع موج دوم پس از بازیابی از فرسودگی",
-    "emerging_trend": "شروع روند تازه",
-    "early_trend": "ابتدای روند",
-    "healthy_mid_trend": "میانه سالم روند",
-    "early_confirmation": "تأیید اولیه روند",
-    "not_qualified": "واجد شرایط نیست",
-}
 
 
 
@@ -36,54 +24,6 @@ def selected_list_age_minutes(scan_at: str | None, now: datetime | None = None) 
         current = current.replace(tzinfo=timezone.utc)
     return max(0.0, (current - formed).total_seconds() / 60.0)
 
-
-def refresh_live_ticker_prices(context: dict[str, Any]) -> dict[str, Any]:
-    """Refresh ticker prices immediately before Engine 2 selection and recommendation capture."""
-    from nexus.market_data import KrakenPublicClient
-    tickers = KrakenPublicClient().get_perpetual_tickers()
-    latest = {
-        str(item.get("symbol") or "").upper(): item
-        for item in tickers if item.get("symbol")
-    }
-    if not latest or len(latest) < max(1, int(len(context.get("assets") or {}) * 0.5)):
-        raise RuntimeError("Fresh Kraken ticker snapshot is incomplete; refusing to rank or archive recommendations at stale prices.")
-    updated = 0
-    for symbol, asset in (context.get("assets") or {}).items():
-        ticker = latest.get(str(symbol).upper())
-        try:
-            price = float(ticker.get("last")) if ticker else None
-        except (TypeError, ValueError):
-            price = None
-        asset["last_price"] = price if price is not None and price > 0 else None
-        asset["last_price_source"] = "fresh_ticker_before_engine2" if asset["last_price"] else None
-        if asset["last_price"] is not None:
-            updated += 1
-    context["price_refresh_at"] = __import__("datetime").datetime.now(
-        __import__("datetime").timezone.utc
-    ).isoformat()
-    context["price_refresh_count"] = updated
-    return context
-
-
-def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]]:
-    """Fetch only TradingView Recommend.All classifications for all six agreed timeframes."""
-    from nexus.technical_ratings import fetch_technical_ratings
-    fetched = fetch_technical_ratings(symbols)
-    output: dict[str, dict[str, Any]] = {}
-    for symbol in symbols:
-        source = fetched.get(symbol, {})
-        output[symbol] = {}
-        ratings = source.get("ratings") or {}
-        for tf in TECHNICAL_TIMEFRAMES:
-            rating = ratings.get(tf)
-            output[symbol][tf] = {
-                "status": "ok" if rating in ("BULLISH", "BEARISH", "NEUTRAL") else "unavailable",
-                "all_rating": rating or "UNAVAILABLE",
-                "direction": "صعودی" if rating == "BULLISH" else "نزولی" if rating == "BEARISH" else "خنثی" if rating == "NEUTRAL" else "نامشخص",
-                "source": source.get("source", "TradingView Recommend.All"),
-                "ticker": source.get("ticker"),
-            }
-    return output
 
 def format_six_tf_line(analysis: dict[str, Any]) -> str:
     """Return exactly six direction dots in fixed order: 5m, 15m, 30m, 1h, 4h, 1d."""
@@ -401,114 +341,3 @@ def build_entry_report(
         lines.append("")
     lines.append("این گزارش پیشنهاد اجرایی خودکار یا ارسال سفارش نیست؛ فقط برنامه تحلیلی است.")
     return "\n".join(lines)
-
-
-def telegram_keyboard() -> dict[str, Any]:
-    return {"inline_keyboard": [
-        [{"text": "📊 لیست ۲۰ ارز", "callback_data": "show_top20"}],
-        [{"text": "🎯 نقطه ورود و تحلیل کامل ۲۰ ارز", "callback_data": "entry_points"}],
-        [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
-        [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
-    ]}
-
-
-def send_telegram_report(message: str, token: str, chat_id: str) -> None:
-    if not token or not chat_id:
-        raise RuntimeError("Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID repository secrets")
-    chunks = []
-    remaining = message
-    while len(remaining) > 3800:
-        split = remaining.rfind("\n\n", 0, 3800)
-        if split < 1000:
-            split = remaining.rfind("\n", 0, 3800)
-        if split < 1:
-            split = 3800
-        chunks.append(remaining[:split])
-        remaining = remaining[split:].lstrip()
-    if remaining:
-        chunks.append(remaining)
-    for index, chunk in enumerate(chunks):
-        payload = {"chat_id": chat_id, "text": chunk, "disable_web_page_preview": True}
-        if index == len(chunks) - 1:
-            payload["reply_markup"] = telegram_keyboard()
-        response = requests.post(
-            f"https://api.telegram.org/bot{token}/sendMessage",
-            json=payload,
-            timeout=20,
-        )
-        response.raise_for_status()
-        payload = response.json()
-        if not payload.get("ok"):
-            raise RuntimeError(f"Telegram API rejected report: {payload}")
-
-
-def send_telegram_photo(path: str, caption: str, token: str, chat_id: str) -> None:
-    if not token or not chat_id:
-        raise RuntimeError("Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID repository secrets")
-    last_error: Exception | None = None
-    for attempt in range(3):
-        try:
-            with open(path, "rb") as photo:
-                response = requests.post(
-                    f"https://api.telegram.org/bot{token}/sendPhoto",
-                    data={"chat_id": chat_id, "caption": caption[:1000]},
-                    files={"photo": photo},
-                    timeout=45,
-                )
-            if response.status_code == 429 and attempt < 2:
-                retry_after = response.json().get("parameters", {}).get("retry_after", 2)
-                time.sleep(min(10, max(1, int(retry_after))))
-                continue
-            response.raise_for_status()
-            payload = response.json()
-            if not payload.get("ok"):
-                raise RuntimeError(f"Telegram sendPhoto failed: {payload}")
-            return
-        except requests.RequestException as exc:
-            last_error = exc
-            if attempt < 2:
-                time.sleep(2 ** attempt)
-                continue
-            raise
-    if last_error:
-        raise last_error
-
-
-def send_engine2_charts(manifest: dict[str, Any], ranked: dict[str, Any], six_tf: dict[str, dict[str, Any]], token: str, chat_id: str) -> None:
-    for item in (ranked.get("selected_top_20") or []):
-        symbol = item.get("symbol", "")
-        chart = manifest.get(symbol) or {}
-        path = chart.get("path")
-        if not path or not os.path.isfile(path):
-            raise RuntimeError(f"Chart image missing for Engine 2 asset {symbol}")
-        phase = PHASE_FA.get(item.get("phase"), item.get("phase", "نامشخص"))
-        caption = f"🧠 موتور دوم | {format_asset_summary(item, six_tf)} | مرحله: {phase}"
-        send_telegram_photo(path, caption, token, chat_id)
-
-
-def send_engine3_charts(manifest: dict[str, Any], entry_result: dict[str, Any], six_tf: dict[str, dict[str, Any]], token: str, chat_id: str) -> None:
-    # Keep Engine 3's internal plans intact; publish charts only for confirmed setups.
-    for plan in (entry_result.get("plans") or []):
-        if plan.get("status") != "setup_ready":
-            continue
-        symbol = plan.get("symbol", "")
-        chart = manifest.get(symbol) or {}
-        path = chart.get("path")
-        if not path or not os.path.isfile(path):
-            raise RuntimeError(f"Chart image missing for Engine 3 asset {symbol}")
-        status = plan.get("status", "نامشخص")
-        caption = f"🎯 موتور سوم | {format_asset_summary(plan, six_tf)} | وضعیت: {status}"
-        if plan.get("entry") is not None and plan.get("stop_loss") is not None:
-            targets = plan.get("targets") or {}
-            caption += (
-                f" | Entry: {plan['entry']:.8g}"
-                f" | SL: {plan['stop_loss']:.8g}"
-                f" | TP1: {targets.get('tp1', 0):.8g}"
-                f" | TP2: {targets.get('tp2', 0):.8g}"
-                f" | TP3: {targets.get('tp3', 0):.8g}"
-                + (f" | TP4: {targets['tp4']:.8g}" if "tp4" in targets else "")
-                + f" | Status: {status}"
-            )
-        else:
-            caption += f" | {plan.get('reason', 'داده کافی برای محاسبه سطوح وجود ندارد.')}"
-        send_telegram_photo(path, caption, token, chat_id)
