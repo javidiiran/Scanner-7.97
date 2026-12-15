@@ -687,13 +687,19 @@ def main():
     latest_snapshot_sha = save_latest_results(
         latest_snapshot, github_token, repository
     )
-    send_telegram_report(engine1_report, token, chat_id)
     if market_state_changed:
         transition_report = build_market_state_change_report(
             previous_market_state, context, six_tf_analysis
         )
         send_telegram_report(transition_report, token, chat_id)
     state_sha = save_cycle_state(next_state, state_sha, github_token, repository)
+
+    # Deliver the consolidated full-cycle report before optional chart uploads.
+    # It already contains market breadth, BTC/XAUT context, each selected asset's
+    # BUY/SELL direction, and six-timeframe Technical Rating. A chart delivery
+    # failure must never leave the user with only a partial technical update.
+    send_telegram_report(report, token, chat_id)
+
     for symbol, label in (("PF_XBTUSD", "BTC"), ("PF_XAUTUSD", "طلا XAUT")):
         chart = chart_manifest.get(symbol) or {}
         path = chart.get("path")
@@ -701,7 +707,6 @@ def main():
             raise RuntimeError(f"Market context chart missing for {symbol}")
         dots = format_six_tf_line(six_tf_analysis.get(symbol, {}))
         send_telegram_photo(path, f"🌍 نمای کلی بازار | {label} | تکنیکال ریت: {dots} | پیش از فهرست ده ارز منتخب", token, chat_id)
-    send_telegram_report(report, token, chat_id)
     send_engine2_charts(chart_manifest, ranked, six_tf_analysis, token, chat_id)
     send_telegram_report(entry_report, token, chat_id)
     send_engine3_charts(chart_manifest, entry_result, six_tf_analysis, token, chat_id)
