@@ -459,7 +459,6 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         f"جهت مجاز BTC بر پایه روند روزانه: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
         f"نامزدهای هم‌جهت فعال در پایش موتور سوم: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}",
         "این فهرست فقط نامزدهای هم‌جهت با مجوز روزانه BTC را نشان می‌دهد؛ سیگنال نهایی فقط پس از تأیید 5M و لمس زنده محدوده ورود صادر می‌شود.",
-        "🌟 نشان طلایی = امتیاز ارز بالاتر از ۸۰ از ۱۰۰.",
         "",
     ]
     if not gate.get("active"):
