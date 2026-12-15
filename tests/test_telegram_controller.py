@@ -72,7 +72,8 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("🟢🔴🟡🟢🟢🔴", report)
         self.assertIn("رشد ۱ساعته: +1.25%", report)
         self.assertIn("رشد ۲۴ساعته: +4.50%", report)
-        self.assertTrue(report.index("🟢 PF_COIN11USD") < report.index("Technical Rating ALL"))
+        coin_line = next(line for line in report.splitlines() if "🟢 PF_COIN11USD" in line)
+        self.assertTrue(coin_line.index("🟢 PF_COIN11USD") < coin_line.index("Technical Rating ALL"))
         self.assertIn("\n", report)
 
     @patch("telegram_controller.telegram")
