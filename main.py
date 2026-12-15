@@ -59,7 +59,7 @@ def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]
     """Calculate full 26-vote Technical Ratings concurrently on six closed-candle timeframes."""
     from nexus.market_data import KrakenPublicClient
     from nexus.technical_ratings import calculate_technical_rating
-    client = KrakenPublicClient(workers=4)
+    client = KrakenPublicClient(workers=2)
     fetchers = {
         "5m": client.get_many_5m, "15m": client.get_many_15m,
         "30m": client.get_many_30m, "1h": client.get_many_1h,
@@ -72,11 +72,11 @@ def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]
     def fetch_timeframe(tf: str, fetch: Any) -> tuple[str, dict[str, list[dict]], set[str]]:
         raw, failures = fetch(symbols, lookback_hours=TF_LOOKBACK_HOURS[tf])
         failed = set(failures)
-        # 201 closed bars cover the 200-period MA and its prior value.
+        # 220 closed bars match the validated Scanner 1 warm-up for all 26 components.
         # Retry only deficient symbols once instead of repeating two full rounds.
         retry = sorted(
             symbol for symbol in symbols
-            if symbol in failed or len(closed_candles(raw.get(symbol, []), tf, now_ms)) < 201
+            if symbol in failed or len(closed_candles(raw.get(symbol, []), tf, now_ms)) < 220
         )
         if retry:
             retry_raw, retry_failures = fetch(retry, lookback_hours=TF_LOOKBACK_HOURS[tf])
@@ -88,7 +88,7 @@ def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]
 
     raw_by_tf: dict[str, dict[str, list[dict]]] = {}
     failed_by_tf: dict[str, set[str]] = {}
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [pool.submit(fetch_timeframe, tf, fetch) for tf, fetch in fetchers.items()]
         for future in futures:
             tf, raw, failed = future.result()
@@ -109,7 +109,7 @@ def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]
     return output
 
 def format_six_tf_line(analysis: dict[str, Any]) -> str:
-    """Show MA, OSC and combined ALL ratings for all six timeframes."""
+    """Show MA, OSC and combined ALL ratings, including an explicit reason for missing data."""
     labels = {
         "STRONG_BUY": ("خریدقوی", "🟢🟢"),
         "BUY": ("خرید", "🟢"),
@@ -121,20 +121,62 @@ def format_six_tf_line(analysis: dict[str, Any]) -> str:
     for tf in TECHNICAL_TIMEFRAMES:
         item = analysis.get(tf) or {}
         if item.get("status") != "ok":
-            parts.append(f"{tf}: ⚪ داده ناموجود")
+            if item.get("status") == "insufficient_data" and item.get("closed_candles") is not None:
+                parts.append(
+                    f"{tf}: ⚪ تاریخچه ناکافی {item.get('closed_candles', 0)}/"
+                    f"{item.get('required_candles', 220)}"
+                )
+            elif item.get("status") == "fetch_error":
+                parts.append(f"{tf}: ⚪ خطای دریافت داده")
+            else:
+                parts.append(f"{tf}: ⚪ داده ناموجود")
             continue
-        def rating_part(name: str, score_key: str, rating_key: str) -> str:
+        def rating_part(score_key: str, rating_key: str) -> str:
             rating = item.get(rating_key, "UNAVAILABLE")
             label, icon = labels.get(rating, ("نامشخص", "⚪"))
             score = item.get(score_key)
             value = f"{float(score):+.2f}" if score is not None else "—"
             return f"{icon}{label} {value}"
         parts.append(
-            f"{tf} [MA: {rating_part('MA', 'ma_score', 'ma_rating')} | "
-            f"OSC: {rating_part('OSC', 'osc_score', 'osc_rating')} | "
-            f"ALL: {rating_part('ALL', 'all_score', 'all_rating')} ]"
+            f"{tf} [MA: {rating_part('ma_score', 'ma_rating')} | "
+            f"OSC: {rating_part('osc_score', 'osc_rating')} | "
+            f"ALL: {rating_part('all_score', 'all_rating')} ]"
         )
     return " | ".join(parts)
+
+
+def build_market_context_header(
+    context: dict[str, Any] | None,
+    six_tf: dict[str, dict[str, Any]] | None = None,
+) -> list[str]:
+    """Shared market and BTC context placed before every engine report."""
+    context = context or {}
+    market = context.get("market") or {}
+    btc = context.get("btc") or {}
+    btc_tf = btc.get("timeframes") or {}
+    daily = btc.get("daily_trend") or {}
+    state = market.get("market_state", market.get("regime", "range"))
+    state_label = {
+        "strong_bullish": "صعودی قدرتمند",
+        "strong_bearish": "نزولی قدرتمند",
+        "range": "رنج؛ هر دو جهت مجاز",
+    }.get(state, "رنج؛ هر دو جهت مجاز")
+    h1, h4 = btc_tf.get("1h") or {}, btc_tf.get("4h") or {}
+    return [
+        "🌍 وضعیت بازار و روند غالب",
+        f"بازار: {state_label} | پهنا: صعودی {market.get('bullish_count', 0)} "
+        f"({market.get('bullish_pct', 0)}%)، نزولی {market.get('bearish_count', 0)} "
+        f"({market.get('bearish_pct', 0)}%)، خنثی {market.get('neutral_count', 0)}",
+        "━━ وضعیت بیت‌کوین (BTC) ━━",
+        f"1H: {h1.get('direction', 'نامشخص')} | قدرت {h1.get('trend_score', 'ناموجود')} | "
+        f"مرحله {h1.get('trend_stage', 'نامشخص')}",
+        f"4H: {h4.get('direction', 'نامشخص')} | قدرت {h4.get('trend_score', 'ناموجود')}",
+        f"روزانه: {daily.get('direction', 'نامشخص')} | مرحله {daily.get('trend_stage', 'نامشخص')}",
+        "تکنیکال ریت شش‌تایم‌فریمی BTC: "
+        + format_six_tf_line((six_tf or {}).get("PF_XBTUSD", {})),
+        "",
+    ]
+
 
 def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None) -> str:
     market = context.get("market") or {}
@@ -160,7 +202,7 @@ def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, An
         "",
         "رهبران قدرت نسبی در برابر BTC:",
     ]
-    for item in (context.get("leaders") or [])[:8]:
+    for item in (context.get("leaders") or [])[:15]:
         symbol = item.get("symbol", "?")
         dots = format_six_tf_line((six_tf or {}).get(symbol, {}))
         lines.append(f"• {symbol} | تکنیکال ریت: {dots}")
@@ -220,6 +262,11 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     btc_daily = btc.get("daily_trend") or {}
     xaut = ((market_context or {}).get("assets") or {}).get("PF_XAUTUSD") or {}
     xaut_tf = xaut.get("timeframes") or {}
+    complete_ratings = sum(
+        all((((six_tf or {}).get(item.get("symbol", "")) or {}).get(tf) or {}).get("status") == "ok")
+            for tf in TECHNICAL_TIMEFRAMES
+        ) for item in selected
+    )
     lines = [
         "🧠 NEXUS FUTURES | گزارش مغز روند",
         "🌍 نمای کلی بازار پیش از فهرست ده ارز",
@@ -243,6 +290,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         ),
         "",
         f"ارزیابی کل بازار: {ranked.get('universe_count', 0)} ارز | واجد شرایط: {ranked.get('eligible_count', 0)} | انتخاب نهایی: {len(selected)} از ۱۰",
+        f"پوشش تکنیکال ریت فهرست منتخب: {complete_ratings}/{len(selected)} ارز با هر شش تایم‌فریم کامل؛ کمبود تاریخچه از خطای دریافت جداگانه نمایش داده می‌شود.",
         "قاعده اصلی انتخاب: فقط ابتدای روند تازه در 1H با تأیید هم‌جهت 4H؛ در بازار قدرتمند فقط هم‌جهت با بازار، و در رنج هر دو جهت. روند میانی، دیرهنگام یا فرسوده حذف می‌شود. امتیاز و نقدشوندگی فقط پس از عبور از این شروط اثر دارند.",
         "توجه: این فهرست نامزد بررسی ورود است، نه دستور معامله.",
         "",
@@ -313,7 +361,7 @@ def build_high_score_alert_report(
         for item in qualifying
     )
     full_list_report = build_telegram_report(ranked, six_tf, market_context, previous_scan_at)
-    return "\n".join([
+    return "\n".join(build_market_context_header(market_context, six_tf) + [
         "🔥 NEXUS FUTURES | هشدار امتیاز بسیار بالا",
         f"حداقل یک ارز از فهرست منتخب موتور دوم به امتیاز {HIGH_SCORE_ALERT_THRESHOLD:.0f}/100 یا بالاتر رسیده است.",
         f"ارزهای فعال‌کننده هشدار: {symbols}",
@@ -323,8 +371,12 @@ def build_high_score_alert_report(
     ])
 
 
-def build_entry_report(result: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None) -> str:
-    lines = [
+def build_entry_report(
+    result: dict[str, Any],
+    six_tf: dict[str, dict[str, Any]] | None = None,
+    market_context: dict[str, Any] | None = None,
+) -> str:
+    lines = build_market_context_header(market_context, six_tf) + [
         "🎯 NEXUS FUTURES | موتور سوم: برنامه ورود و معامله",
         f"نامزدهای بررسی‌شده از موتور دوم: {result.get('candidate_count', 0)} | ستاپ‌های آماده ورود: {result.get('setup_ready_count', 0)} | موارد منتظر تأیید 5M: {result.get('waiting_confirmation_count', 0)}",
         "ترتیب گزارش: ابتدا تمام ارزهای SETUP_READY و سپس سایر ارزهای منتخب موتور دوم؛ همهٔ جزئیات محاسبه‌شدهٔ قبلی برای هر دو گروه حفظ می‌شود.",
@@ -497,51 +549,9 @@ def send_engine3_charts(manifest: dict[str, Any], entry_result: dict[str, Any], 
         send_telegram_photo(path, caption, token, chat_id)
 
 
-def build_technical_completion_report(
-    analysis: dict[str, dict[str, Any]], symbols: list[str], last_scan_at: str | None = None
-) -> str:
-    age_minutes = selected_list_age_minutes(last_scan_at)
-    if age_minutes is None:
-        freshness = "⚠️ زمان تشکیل فهرست منتخب ثبت نشده است؛ تازگی فهرست قابل تأیید نیست."
-    elif age_minutes > 30:
-        freshness = f"⚠️ هشدار تازگی فهرست: از تشکیل فهرست منتخب {age_minutes:.0f} دقیقه گذشته است؛ بیش از حد ۳۰ دقیقه. در چرخه اسکن کامل بعدی باید فهرست دوباره ارزیابی و به‌روز شود."
-    else:
-        freshness = f"✅ تازگی فهرست منتخب: {age_minutes:.0f} دقیقه از آخرین تشکیل آن گذشته است (حد مجاز گزارش: ۳۰ دقیقه)."
-    lines = [
-        "🔄 NEXUS FUTURES | چرخه تکمیل اطلاعات تکنیکال",
-        "این چرخه فقط اطلاعات فهرست اسکن قبلی را تکمیل می‌کند؛ اسکن بازار و انتخاب ارز جدید اجرا نشده است.",
-        f"زمان آخرین تشکیل فهرست: {last_scan_at or 'نامشخص'}",
-        freshness,
-        f"تعداد ارزهای در حال تکمیل: {len(symbols)}",
-        "ترتیب دایره‌ها: 5m، 15m، 30m، 1h، 4h، 1d | 🟢 صعودی | 🔴 نزولی | 🟡 ترکیبی/خنثی | ⚪ ناقص یا نیازمند به‌روزرسانی",
-        "",
-    ]
-    complete_symbols = 0
-    complete_cells = 0
-    total_cells = len(symbols) * len(TECHNICAL_TIMEFRAMES)
-    for symbol in symbols:
-        item = analysis.get(symbol) or {}
-        valid = sum((item.get(tf) or {}).get("status") == "ok" for tf in TECHNICAL_TIMEFRAMES)
-        complete_cells += valid
-        if valid == len(TECHNICAL_TIMEFRAMES):
-            complete_symbols += 1
-        missing = [tf for tf in TECHNICAL_TIMEFRAMES if (item.get(tf) or {}).get("status") != "ok"]
-        lines.append(
-            f"• {symbol} | {format_six_tf_line(item)} | تکمیل: {valid}/6"
-            + (f" | ناقص: {', '.join(missing)}" if missing else " | کامل")
-        )
-    lines.extend([
-        "",
-        f"جمع‌بندی: {complete_symbols}/{len(symbols)} ارز با هر شش تایم‌فریم کامل | داده معتبر: {complete_cells}/{total_cells}",
-        "⚪ یعنی داده معتبر در این چرخه دریافت نشده یا آخرین داده معتبر نیازمند تازه‌سازی است؛ به‌عنوان خنثی تفسیر نمی‌شود.",
-    ])
-    return "\n".join(lines)
-
-
 def main():
     parser = argparse.ArgumentParser(description="NEXUS FUTURES — repeated full-market scans and fresh top-ten selection")
     parser.add_argument("--output-dir", default="output")
-    parser.add_argument("--cycle-mode", choices=("auto", "scan"), default="auto")
     args = parser.parse_args()
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
@@ -583,7 +593,11 @@ def main():
     chart_symbols = [x.get("symbol") for x in ranked.get("selected_top_10", []) if x.get("symbol")]
     context_chart_symbols = ["PF_XBTUSD", "PF_XAUTUSD"]
     chart_manifest = build_market_charts(list(dict.fromkeys(context_chart_symbols + chart_symbols)), chart_dir)
-    technical_symbols = list(dict.fromkeys(context_chart_symbols + chart_symbols))
+    leader_symbols = [
+        item.get("symbol") for item in (context.get("leaders") or [])[:15]
+        if item.get("symbol")
+    ]
+    technical_symbols = list(dict.fromkeys(context_chart_symbols + chart_symbols + leader_symbols))
     six_tf_analysis = build_six_timeframe_analysis(technical_symbols)
     six_tf_path = os.path.join(args.output_dir, "six_timeframe_technical.json")
     with open(six_tf_path, "w", encoding="utf-8") as f:
@@ -612,8 +626,9 @@ def main():
         if item.get("symbol") and item.get("direction") in ("bullish", "bearish")
     }
     next_state = {
-        **cycle_state,
-        "schema_version": "nexus.technical-cycle.v2",
+        **{key: value for key, value in cycle_state.items()
+           if key not in ("technical_analysis", "previous_scan_symbols", "last_cycle_type")},
+        "schema_version": "nexus.full-scan-state.v3",
         "last_cycle_type": "scan",
         "last_cycle_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
         "last_scan_at": scan_at,
@@ -621,13 +636,11 @@ def main():
         "last_market_state_change_at": scan_at if market_state_changed else cycle_state.get("last_market_state_change_at"),
         "active_selected_assets": active_selected_assets,
         "previous_selected_symbols": list(active_selected_assets),
-        "previous_scan_symbols": technical_symbols,
-        "technical_analysis": six_tf_analysis,
     }
 
     engine1_report = build_engine1_report(context, six_tf_analysis)
     report = build_telegram_report(ranked, six_tf_analysis, context, cycle_state.get("last_scan_at"))
-    entry_report = build_entry_report(entry_result, six_tf_analysis)
+    entry_report = build_entry_report(entry_result, six_tf_analysis, context)
     engine1_report_path = os.path.join(args.output_dir, "engine1_telegram_report.txt")
     with open(engine1_report_path, "w", encoding="utf-8") as f:
         f.write(engine1_report)
