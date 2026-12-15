@@ -388,9 +388,35 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     if isinstance(resolved, list):
         resolved = {str(x): {"reason": "legacy_resolved"} for x in resolved}
     resolved_ids = set(resolved)
+    signalled_keys = {
+        f"{item.get('symbol')}|{item.get('direction')}"
+        for item in resolved.values()
+        if isinstance(item, dict)
+        and item.get("reason") in ("signal_issued", "signal_already_archived")
+        and item.get("symbol") and item.get("direction")
+    }
 
     blocked = previous.get("resolved_blocks") or {}
     raw_selected = list(raw_result.get("selected_top_10") or [])
+    current_gate = raw_result.get("btc_gate") or {}
+    if fresh and current_gate.get("active"):
+        eligible_pool = raw_result.get("all_asset_evaluations")
+        if isinstance(eligible_pool, list):
+            eligible_pool = [
+                item for item in eligible_pool
+                if item.get("eligible") and item.get("direction") == current_gate.get("direction")
+            ]
+            eligible_pool.sort(
+                key=lambda item: (float(item.get("score") or 0.0),
+                                  float(item.get("quote_volume_24h") or 0.0)),
+                reverse=True,
+            )
+            raw_selected = eligible_pool
+        raw_selected = [item for item in raw_selected
+                        if _candidate_key(item) not in signalled_keys][:MAX_ACTIVE_CANDIDATES]
+        for index, item in enumerate(raw_selected, 1):
+            item["rank"] = index
+            item["btc_direction"] = current_gate.get("direction")
     current_keys = {_candidate_key(x) for x in raw_selected}
     # Do not clear resolved-symbol blocks while the BTC gate is closed or the
     # Engine 1 snapshot is stale; clear only after a fresh eligible scan omits it.
@@ -492,7 +518,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 block.get("blocked_at") or block.get("expired_at") or resolved_block.get("resolved_at")
             )
             can_reconsider = (
-                block_reason in ("thirty_minute_engine3_entry_window_expired", "thirty_minute_entry_window_expired", "btc_direction_changed")
+                block_reason in ("thirty_minute_engine3_entry_window_expired", "thirty_minute_entry_window_expired", "btc_direction_changed", "engine3_invalidated", "btc_final_direction_mismatch")
                 and source_snapshot_at is not None and block_at is not None
                 and source_snapshot_at > block_at
             )
