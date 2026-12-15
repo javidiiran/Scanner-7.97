@@ -1,4 +1,4 @@
-"""Persistent state helpers for repeated full NEXUS market scans."""
+"""Persistent state helpers for repeated full NEXUS market scans only."""
 from __future__ import annotations
 
 import base64
@@ -27,42 +27,6 @@ def previous_active_assets(state: dict[str, Any] | None) -> dict[str, str]:
     # previous_scan_symbols is the entire technical scan universe, not the top-ten list.
     # Treating it as active suppresses every future first-entry recommendation.
     return {}
-
-
-def resolve_cycle_mode(requested: str, state: dict[str, Any] | None) -> str:
-    if requested not in ("auto", "scan"):
-        raise ValueError(f"Unsupported cycle mode: {requested}; technical-completion cycles are disabled")
-    # Every cycle is a complete fresh market scan and top-ten rebuild.
-    return "scan"
-
-
-def merge_technical_results(
-    previous: dict[str, dict[str, Any]],
-    refreshed: dict[str, dict[str, Any]],
-    symbols: list[str],
-    timeframes: tuple[str, ...],
-) -> dict[str, dict[str, Any]]:
-    """Prefer fresh valid values; retain prior valid values explicitly marked stale."""
-    merged: dict[str, dict[str, Any]] = {}
-    for symbol in symbols:
-        merged[symbol] = {}
-        for timeframe in timeframes:
-            fresh = ((refreshed.get(symbol) or {}).get(timeframe) or {})
-            old = ((previous.get(symbol) or {}).get(timeframe) or {})
-            if fresh.get("status") == "ok":
-                merged[symbol][timeframe] = fresh
-            elif old.get("status") in ("ok", "stale"):
-                merged[symbol][timeframe] = {
-                    **old,
-                    "status": "stale",
-                    "last_refresh_status": fresh.get("status", "not_refreshed"),
-                    "last_refresh_at": fresh.get("updated_at"),
-                }
-            else:
-                merged[symbol][timeframe] = fresh or old or {
-                    "status": "insufficient_data", "direction": "نامشخص"
-                }
-    return merged
 
 
 def load_cycle_state(token: str, repository: str) -> tuple[dict[str, Any], str | None]:
@@ -95,7 +59,7 @@ def save_cycle_state(state: dict[str, Any], sha: str | None, token: str, reposit
         "X-GitHub-Api-Version": "2022-11-28",
     }
     body: dict[str, Any] = {
-        "message": "Persist NEXUS alternating scan and technical completion cycle",
+        "message": "Persist NEXUS full market scan state",
         "content": base64.b64encode(
             json.dumps(state, ensure_ascii=False, indent=2).encode("utf-8")
         ).decode("ascii"),
