@@ -334,7 +334,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
     if not gate.get("active"):
         reasons = gate.get("rejection_reasons") or ["BTC در وضعیت مجاز روند نیست یا داده/تأیید لازم فراهم نشده است."]
         lines.append("اسکن اولیهٔ جهت‌دار جدید آغاز نشده است: " + "، ".join(reasons))
-        lines.append("نامزدهای قبلیِ حل‌نشده برای از دست نرفتن فرصت ورود در موتور سوم حفظ می‌شوند.")
+        lines.append("نامزدهای قبلی فقط تا پایان مهلت باقی‌مانده حفظ می‌شوند؛ هنگام بسته بودن مجوز BTC، پایش موتور سوم متوقف و مهلت تمدید نمی‌شود.")
     if not candidates:
         lines.append("در حال حاضر نامزد فعالی برای پایش وجود ندارد.")
     for item in candidates:
@@ -440,9 +440,10 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             else:
                 kept.pop("expires_at", None)
         else:
-            # Every fresh Engine 2 output that still retains a candidate renews
-            # its existing Engine 3 window, including while the BTC gate is closed.
-            if fresh and effective_deadline is not None:
+            # A retained candidate is renewed only while BTC still grants
+            # directional scanning permission. A closed gate pauses Engine 3
+            # and lets the existing entry window expire naturally.
+            if fresh and current_gate.get("active") and effective_deadline is not None:
                 kept["last_selected_at"] = now.isoformat()
                 kept["expires_at"] = now.timestamp() + CANDIDATE_TTL_SECONDS
             elif effective_deadline is not None:
@@ -489,7 +490,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
         "raw_eligible_count": raw_result.get("eligible_count", 0),
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "BTC 1H valid bullish/bearish direction in EARLY or MIDDLE phase, plus same-direction BTC 4H confirmation, opens the scan gate; RANGE, LATE, TRANSITION, unknown phase, stale data, and missing confirmation close it; confidence is informational only. Engine 2 chooses only assets at the beginning of their own aligned trend and hands them to Engine 3. Engine 3 continuously searches for entry while a candidate remains on Engine 2's active list. Each fresh Engine 2 output that continues to include the candidate renews its 30-minute entry-search window; after removal from Engine 2, the last confirmed window may run out.",
+        "policy": "BTC 1H valid bullish/bearish direction in EARLY or MIDDLE phase, plus same-direction BTC 4H confirmation, opens the scan gate; RANGE, LATE, TRANSITION, unknown phase, stale data, and missing confirmation close it; confidence is informational only. Engine 2 chooses only assets at the beginning of their own aligned trend and hands them to Engine 3. Engine 3 monitors entries only while the BTC gate is active. When the gate closes, existing candidates are paused and their current 30-minute window is not renewed; expired candidates are removed. A fresh eligible reselection can renew an unresolved candidate window.",
     }
     old_hash = previous.get("candidate_set_hash")
     changed = document["candidate_set_hash"] != old_hash
@@ -681,8 +682,32 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
     archive = archive if isinstance(archive, dict) else {"events": []}
     events = list(archive.get("events") or [])
-    # Delivery retries must run even when Engine 2 currently has no candidates.
+    # Delivery retries must run even when Engine 2 currently has no candidates
+    # or the BTC scan gate is closed.
     _deliver_pending_signal_events(events, token, repository)
+    btc_gate = document.get("btc_gate") or {}
+    if candidates and not btc_gate.get("active"):
+        paused_status = {
+            "schema_version": "nexus.engine3.status.v1",
+            "checked_at": utc_now().isoformat(),
+            "candidate_count": len(candidates),
+            "paused_candidate_count": len(candidates),
+            "signal_count": 0,
+            "pending_delivery_count": sum(
+                1 for event in events if event.get("delivery_status") == "pending"
+            ),
+            "plans": [],
+            "btc_gate": btc_gate,
+            "reason": "btc_gate_closed_monitoring_paused",
+        }
+        save_json(ENGINE3_STATUS_PATH, paused_status, token, repository,
+                  "Pause NEXUS Engine 3 while BTC scan gate is closed")
+        print(json.dumps({
+            "engine": "engine3", "status": "paused",
+            "reason": "btc_gate_closed_monitoring_paused",
+            "paused_candidates": len(candidates),
+        }, ensure_ascii=False), flush=True)
+        return
     if not candidates:
         empty_status = {
             "schema_version": "nexus.engine3.status.v1",
