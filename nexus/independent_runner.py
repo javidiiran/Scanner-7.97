@@ -834,22 +834,24 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"TP{i}: {targets[key]:.8g}" for i, key in enumerate(("tp1", "tp2", "tp3", "tp4"), 1)
         if key in targets
     )
-    direction_circle = "🟢" if event.get("direction") == "bullish" else "🔴"
     phase_label = {
         "emerging_trend": "شروع روند", "early_trend": "ابتدای روند",
         "healthy_mid_trend": "میانه سالم روند",
         "leader_wave2_early": "شروع موج دوم",
     }.get(event.get("candidate_phase"), event.get("candidate_phase") or "نامشخص")
-    hourly = event.get("hourly") or {}
-    hour_change = hourly.get("return_1h_pct")
-    day_change = event.get("daily_return_24h_pct")
-    pct = lambda value: f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
+    display_item = {
+        "symbol": event.get("symbol"), "direction": event.get("direction"),
+        "rank": event.get("candidate_rank"), "score": event.get("candidate_score"),
+        "technical_rating": event.get("technical_rating"),
+        "hourly": event.get("hourly") or {},
+        "daily_return_24h_pct": event.get("daily_return_24h_pct"),
+    }
+    from main import format_asset_summary
     lines = [
         "🚨 NEXUS FUTURES | سیگنال خودکار نهایی موتور سوم",
         "🌟 نشان طلایی کنار نام ارز = امتیاز نامزد بالاتر از ۸۰.",
-        f"{direction_circle} {event.get('symbol')} | امتیاز {event.get('candidate_score', 'ناموجود')} | رتبه {event.get('candidate_rank', 'ناموجود')} | مرحله: {phase_label} | جهت: {side}",
-        f"شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {_format_technical_rating_all(event.get('technical_rating'), event.get('direction'))}",
-        f"Technical Rating ALL: {_format_technical_rating_detail(event.get('technical_rating'))} | رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)}",
+        format_asset_summary(display_item),
+        f"مرحله روند: {phase_label} | جهت سیگنال: {side}",
         f"زمان تحقق شرایط: {event.get('signal_at')}",
         f"قیمت زنده هنگام تأیید: {event.get('live_price', 0):.8g}",
         f"قیمت ورود محاسبه‌شده: {event.get('entry_price', 0):.8g}",
