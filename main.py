@@ -288,9 +288,9 @@ def build_entry_report(
     if not all_plans:
         lines.append("موتور دوم نامزدی برای بررسی ورود انتخاب نکرده است.")
     elif not any(plan.get("status") == "setup_ready" for plan in all_plans):
-        lines.append("هنوز هیچ‌یک از نامزدهای موتور دوم به وضعیت SETUP_READY نرسیده است؛ جزئیات همهٔ نامزدها در ادامه آمده است.")
+        lines.append("هنوز هیچ‌یک از نامزدها آمادهٔ ورود نیست؛ جزئیات کامل همهٔ نامزدها در ادامه آمده است.")
     else:
-        lines.append("✅ ابتدا ستاپ‌های آماده ورود (SETUP_READY)")
+        lines.append("✅ ابتدا ستاپ‌های آمادهٔ بررسی ورود")
     for index, plan in enumerate(plans, 1):
         if index > 1 and plan.get("status") != "setup_ready" and plans[index - 2].get("status") == "setup_ready":
             lines.extend(["", "📋 سایر ارزهای منتخب موتور دوم | وضعیت و جزئیات کامل"])
@@ -316,6 +316,8 @@ def build_entry_report(
             planned = plan_status == "provisional_structural_plan"
             plan_status_fa = {
                 "provisional_structural_plan": "برنامه اولیه؛ منتظر تأیید ورود",
+                "confirmed_5m_trigger": "تأیید ورود تکمیل شده",
+                "risk_too_wide_for_10x": "ریسک حد ضرر بیش از سقف مجاز",
                 "calculated": "سطوح محاسبه شده",
                 "setup_ready": "آماده ورود",
                 "waiting_confirmation": "در انتظار تأیید",
@@ -345,7 +347,7 @@ def build_entry_report(
                 lines.append(f"بازده مارجین در اهرم ثابت 10x: TP1 {margin.get('tp1', 0):.1f}% | TP2 {margin.get('tp2', 0):.1f}% | TP3 {margin.get('tp3', 0):.1f}%")
             lines.append(f"وضعیت تأیید ورود 5M: {'تکمیل شده' if plan.get('five_minute_trend_confirmed') and plan.get('five_minute_volume_confirmed') else 'در انتظار تکمیل'}")
             if plan.get("risk_warning"):
-                lines.append("⚠️ " + plan["risk_warning"])
+                lines.append("⚠️ در اهرم 10x، فاصله حد ضرر از بودجه ریسک برنامه‌ریزی بیشتر است اما از سقف رد عبور نکرده؛ کارمزد، لغزش قیمت و مارجین نگهداری در این برآورد لحاظ نشده‌اند.")
             if planned:
                 lines.append("⏳ این سطوح برنامه‌ریزی اولیه‌اند؛ تا تأیید 5M و رسیدن قیمت به محدوده Limit، ورود قطعی نیست.")
         else:
