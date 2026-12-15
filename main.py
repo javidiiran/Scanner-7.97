@@ -85,17 +85,6 @@ def format_six_tf_line(analysis: dict[str, Any]) -> str:
         for tf in TECHNICAL_TIMEFRAMES
     )
 
-def format_technical_rating_detail(value: dict[str, Any] | None) -> str:
-    ratings = value or {}
-    if isinstance(ratings.get("ratings"), dict):
-        ratings = ratings["ratings"]
-    labels = {"BULLISH": "صعودی", "BEARISH": "نزولی", "NEUTRAL": "خنثی"}
-    return " | ".join(
-        f"{tf}={labels.get(str(ratings.get(tf) or '').upper(), 'ناموجود')}"
-        for tf in TECHNICAL_TIMEFRAMES
-    )
-
-
 def format_six_alignment_line(
     item: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None,
 ) -> str:
@@ -239,9 +228,7 @@ def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, An
         "رهبران قدرت نسبی در برابر BTC:",
     ]
     for item in (context.get("leaders") or [])[:15]:
-        symbol = item.get("symbol", "?")
-        dots = format_six_tf_line((six_tf or {}).get(symbol, {}))
-        lines.append(f"• {symbol} | {dots}")
+        lines.append(format_asset_summary(item, six_tf))
     lines.extend(["", "این موتور فقط وضعیت و زمینه بازار را تحلیل می‌کند و سیگنال ورود صادر نمی‌کند."])
     return "\n".join(lines)
 
@@ -261,11 +248,6 @@ def build_market_state_change_report(
     btc_tfs = btc.get("timeframes") or {}
     xaut = (context.get("assets") or {}).get("PF_XAUTUSD") or {}
     xaut_tfs = xaut.get("timeframes") or {}
-    def trend_line(source: dict[str, Any], timeframe: str) -> str:
-        item = source.get(timeframe) or {}
-        direction = item.get("direction", "نامشخص")
-        score = item.get("trend_score")
-        return f"{timeframe}: {direction} | قدرت {score if score is not None else 'ناموجود'}"
     xaut_price = xaut.get("last_price")
     bullish_pct = float(market.get("bullish_pct") or 0.0)
     bearish_pct = float(market.get("bearish_pct") or 0.0)
