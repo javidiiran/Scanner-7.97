@@ -593,7 +593,7 @@ def main():
     )
     active_selected_assets = {
         item["symbol"]: item["direction"]
-        for item in (ranked.get("selected_top_20") or ranked.get("selected_top_10") or [])
+        for item in (ranked.get("selected_top_20") or [])
         if item.get("symbol") and item.get("direction") in ("bullish", "bearish")
     }
     next_state = {
@@ -623,7 +623,7 @@ def main():
     # are complete. Telegram buttons read this snapshot, never transient run files.
     # One self-contained package for this completed cycle, including exact PNG bytes.
     engine2_chart_symbols = list(dict.fromkeys(
-        item.get("symbol") for item in (ranked.get("selected_top_10") or [])
+        item.get("symbol") for item in (ranked.get("selected_top_20") or [])
         if item.get("symbol")
     ))
     engine3_chart_symbols = list(dict.fromkeys(
