@@ -221,7 +221,12 @@ def send_manual_recommendation_report() -> None:
         archive = {"events": []}
     events = archive.get("events") or []
     symbols = sorted({str(item.get("symbol")) for item in events if item.get("symbol")})
-    prices = current_futures_prices(symbols) if symbols else {}
+    try:
+        prices = current_futures_prices(symbols) if symbols else {}
+    except Exception as exc:
+        # The manual archive report must remain available even if the live ticker API is down.
+        print(f"Live prices unavailable for manual report: {type(exc).__name__}: {exc}", flush=True)
+        prices = {}
     send_report(build_manual_recommendation_report(archive, prices))
 
 
