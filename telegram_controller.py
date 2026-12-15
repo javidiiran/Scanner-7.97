@@ -6,7 +6,7 @@ import json
 import os
 import time
 import zipfile
-from datetime import datetime
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from typing import Any
 
@@ -446,14 +446,44 @@ def send_manual_recommendation_report() -> None:
     send_report(build_manual_recommendation_report(archive, prices, market_context, six_tf))
 
 
+def _fresh_engine2_handoff(document: dict[str, Any]) -> bool:
+    if not document.get("source_engine1_fresh"):
+        return False
+    value = document.get("source_engine1_generated_at")
+    if not value:
+        return False
+    try:
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        age = (datetime.now(timezone.utc) - stamp).total_seconds()
+        return 0 <= age <= 15 * 60
+    except (TypeError, ValueError):
+        return False
+
+
+def _load_matching_engine1_context(document: dict[str, Any]) -> dict[str, Any] | None:
+    if not _fresh_engine2_handoff(document):
+        return None
+    payload = github_get(f"/repos/{REPO}/contents/data/engine1_latest.json?ref=main")
+    context = json.loads(base64.b64decode(payload.get("content", "")).decode("utf-8"))
+    if context.get("generated_at") != document.get("source_engine1_generated_at"):
+        return None
+    return context
+
+
 def send_top10_candidates() -> None:
     """Render the latest Engine 2 handoff directly so the button never shows an older full-scan snapshot."""
     payload = github_get(f"/repos/{REPO}/contents/data/engine2_candidates.json?ref=main")
     raw = base64.b64decode(payload.get("content", "")).decode("utf-8")
     document = json.loads(raw)
     gate = document.get("btc_gate") or {}
+    engine1_context = _load_matching_engine1_context(document)
+    if engine1_context is None:
+        send_report("📊 NEXUS FUTURES | ۱۰ ارز برتر\nدادهٔ موتور اول تازه و منطبق با آخرین خروجی موتور دوم در دسترس نیست؛ برای جلوگیری از نمایش فهرست قدیمی، گزارش جهت‌دار متوقف شد.")
+        return
     permitted_direction = gate.get("direction") if gate.get("active") else None
-    source_candidates = document.get("selected_top_10") or document.get("active_candidates") or []
+    source_candidates = document.get("selected_top_10") or []
     candidates = [item for item in source_candidates
                   if permitted_direction in ("bullish", "bearish")
                   and item.get("direction") == permitted_direction]
@@ -463,8 +493,13 @@ def send_top10_candidates() -> None:
     ), reverse=True)
     candidates = candidates[:10]
     direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(permitted_direction, "نامشخص")
+    from main import format_market_asset_summary
+    btc_context = engine1_context.get("btc") or {}
+    xaut_context = (engine1_context.get("assets") or {}).get("PF_XAUTUSD") or {}
     lines = [
         "📊 NEXUS FUTURES | ۱۰ ارز برتر آخرین انتخاب موتور دوم",
+        format_market_asset_summary("PF_XBTUSD", btc_context),
+        format_market_asset_summary("PF_XAUTUSD", xaut_context),
         f"جهت مجاز BTC روزانه: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
         f"زمان آخرین انتخاب: {document.get('generated_at', document.get('updated_at', 'نامشخص'))}",
         f"تعداد نامزدهای هم‌جهت فعال: {len(candidates)}",
@@ -512,6 +547,10 @@ def send_entry_points_report() -> None:
     if not candidates:
         send_report("🎯 NEXUS FUTURES | گزارش دستی نقطه ورود\nمجوز روزانه BTC بسته است یا نامزد هم‌جهتی برای محاسبه وجود ندارد. هیچ ارز مخالف جهتی جایگزین نمی‌شود.")
         return
+    engine1_context = _load_matching_engine1_context(document)
+    if engine1_context is None:
+        send_report("🎯 NEXUS FUTURES | گزارش دستی نقطه ورود\nدادهٔ موتور اول تازه و منطبق با آخرین انتخاب موتور دوم در دسترس نیست؛ محاسبهٔ ستاپ با دادهٔ قدیمی انجام نشد.")
+        return
     from main import build_entry_report
     from nexus.engine3 import EntryTradePlanner
     result = EntryTradePlanner().run({"selected_top_10": candidates})
@@ -521,12 +560,11 @@ def send_entry_points_report() -> None:
         for field in ("score", "rank", "technical_rating", "hourly", "daily", "daily_return_24h_pct", "phase"):
             if candidate.get(field) is not None:
                 plan[field] = candidate[field]
-    market_context = {
-        "btc": {"daily_trend": {
-            "status": "ok", "direction": permitted_direction,
-            "trend_stage": gate.get("stage", "unknown"),
-        }}
-    }
+    market_context = engine1_context
+    actual_btc_direction = ((market_context.get("btc") or {}).get("daily_trend") or {}).get("direction")
+    if actual_btc_direction != permitted_direction:
+        send_report("🎯 NEXUS FUTURES | گزارش دستی نقطه ورود\nجهت BTC در دادهٔ تازهٔ موتور اول با مجوز ذخیره‌شدهٔ موتور دوم یکسان نیست؛ گزارش برای جلوگیری از نمایش ارز مخالف متوقف شد.")
+        return
     report = build_entry_report(result, six_tf=None, market_context=market_context)
     report = (f"آخرین انتخاب موتور دوم: {document.get('generated_at', 'نامشخص')}\n"
               f"جهت مجاز: {permitted_direction} | تعداد نامزدهای محاسبه‌شده: {len(candidates)}\n\n" + report)
