@@ -34,7 +34,8 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("🟢 PF_TESTUSD", report)
         self.assertLess(report.index("جهت غالب بازار:"), report.index("PF_TESTUSD"))
         self.assertIn("شروع موج دوم", report)
-        self.assertIn("Technical Rating ALL:", report)
+        self.assertIn("⚪⚪⚪⚪⚪⚪", report)
+        self.assertNotIn("Technical Rating ALL", report)
         self.assertNotIn("ER7", report)
         self.assertNotIn("ADX", report)
         self.assertNotIn("RSI", report)
@@ -83,7 +84,8 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("طلا (XAUT)", report)
         self.assertIn("🟢 PF_BUYUSD | جهت: صعودی", report)
         self.assertIn("🔴 PF_SELLUSD | جهت: نزولی", report)
-        self.assertIn("Technical Rating ALL:", report)
+        self.assertIn("🟢🟢🟢🟢🟢🟢", report)
+        self.assertNotIn("Technical Rating ALL", report)
 
     def test_btc_report_shows_lifecycle_stage_and_latest_15m_smc_box_color(self):
         context = {"market": {}, "btc": {
@@ -198,11 +200,10 @@ class TelegramReportTests(unittest.TestCase):
             "1d": {"status": "ok", "all_rating": "BULLISH"},
         }
         line = format_six_tf_line(analysis)
-        self.assertIn("5m🟡", line)
-        self.assertIn("30m🟢", line)
-        self.assertIn("1h⚪", line)
-        self.assertIn("4h🔴", line)
-        self.assertIn("1d🟢", line)
+        self.assertEqual(line, "🟡🟡🟢⚪🔴🟢")
+        self.assertEqual(len(line), 6)
+        self.assertNotIn("5m", line)
+        self.assertNotIn("1d", line)
 
 
     def test_engine2_and_engine3_reports_show_dots_not_indicator_breakdown(self):
@@ -216,7 +217,8 @@ class TelegramReportTests(unittest.TestCase):
             "phase": "early_trend", "score": 80, "daily": {}, "hourly": {}, "evidence": []
         }]}
         engine2 = build_telegram_report(ranked, six_tf)
-        self.assertIn("Technical Rating ALL:", engine2)
+        self.assertIn("⚪⚪⚪⚪⚪⚪", engine2)
+        self.assertNotIn("Technical Rating ALL", engine2)
         self.assertLess(engine2.index("جهت غالب بازار:"), engine2.index("PF_TESTUSD"))
         self.assertNotIn("MACD", engine2)
         self.assertNotIn("RSI", engine2)
@@ -300,9 +302,11 @@ class TelegramReportTests(unittest.TestCase):
         six_tf = {"PF_XBTUSD": {tf: {"status": "ok", "all_rating": "BULLISH"} for tf in ("5m", "15m", "30m", "1h", "4h", "1d")},
                   "PF_XAUTUSD": {tf: {"status": "ok", "all_rating": "BEARISH"} for tf in ("5m", "15m", "30m", "1h", "4h", "1d")}}
         report = build_engine1_report({"market": {}, "btc": {}, "leaders": []}, six_tf)
-        self.assertIn("BTC | Technical Rating ALL", report)
-        self.assertIn("30m🟢", report)
-        self.assertIn("طلا XAUT | Technical Rating ALL", report)
+        self.assertIn("BTC: 🟢🟢🟢🟢🟢🟢", report)
+        self.assertIn("طلا XAUT: 🔴🔴🔴🔴🔴🔴", report)
+        self.assertNotIn("Technical Rating ALL", report)
+        self.assertNotIn("5m", report)
+        self.assertNotIn("30m", report)
         self.assertNotIn("MACD", report)
         self.assertNotIn("RSI", report)
 
