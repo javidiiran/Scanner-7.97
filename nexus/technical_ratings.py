@@ -156,7 +156,10 @@ def calculate_technical_rating(candles: list[dict[str, Any]]) -> dict[str, Any]:
     rsi_series=[]
     rsi_full=_rma(gains,14); loss_full=_rma(losses,14)
     for g,l in zip(rsi_full,loss_full):
-        rsi_series.append(100 if l == 0 and g else 50 if l == 0 else 100-100/(1+g/l))
+        if g is None or l is None:
+            rsi_series.append(None)
+        else:
+            rsi_series.append(100 if l == 0 and g else 50 if l == 0 else 100-100/(1+g/l))
     valid_rsi=[x for x in rsi_series[-14:] if x is not None]
     srsi=50 if not valid_rsi or max(valid_rsi)==min(valid_rsi) else 100*(valid_rsi[-1]-min(valid_rsi))/(max(valid_rsi)-min(valid_rsi))
     osc.append(1 if srsi < 20 else -1 if srsi > 80 else 0)
