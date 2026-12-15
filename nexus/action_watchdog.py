@@ -91,7 +91,7 @@ def _queued_market_runs(base: str, token: str,
         jobs = response.json().get("jobs", [])
         market_job = next((job for job in jobs if job.get("name") == "market-snapshot"), None)
         # GitHub can briefly expose a dispatched run before its job list is populated.
-        if market_job is None or market_job.get("status") == "queued":
+        if market_job is None or market_job.get("status") in ("queued", "pending"):
             selected.append(run)
     return selected
 
