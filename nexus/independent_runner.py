@@ -275,6 +275,21 @@ def _candidate_key(item: dict[str, Any]) -> str:
     return f"{item.get('symbol', '')}|{item.get('direction', '')}"
 
 
+def _rank_active_candidates(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Re-rank retained and newly selected candidates using their latest scores."""
+    ranked = sorted(
+        items,
+        key=lambda item: (
+            float(item.get("score") or 0.0),
+            float(item.get("quote_volume_24h") or 0.0),
+        ),
+        reverse=True,
+    )
+    for index, item in enumerate(ranked, 1):
+        item["rank"] = index
+    return ranked
+
+
 def _candidate_set_hash(items: list[dict[str, Any]], btc_gate: dict[str, Any]) -> str:
     stable = {
         "btc": (btc_gate.get("direction"), btc_gate.get("stage"), btc_gate.get("active")),
@@ -427,8 +442,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         active.append(candidate)
         active_keys.add(key)
 
-    for index, item in enumerate(active, 1):
-        item["rank"] = index
+    active = _rank_active_candidates(active)
 
     gate = dict(raw_result.get("btc_gate") or {})
     document = {
