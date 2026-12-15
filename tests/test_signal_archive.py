@@ -33,6 +33,28 @@ class RecommendationArchiveTests(unittest.TestCase):
         self.assertEqual(len(archive["events"]), 2)
         self.assertEqual(set(archive["events"][0]), {"symbol", "direction", "proposal_price", "proposed_at"})
 
+    def test_same_active_symbol_is_not_archived_again_each_scan(self):
+        ranked = {"generated_at": "2026-12-14T10:05:00+00:00",
+                  "selected_top_10": [{"symbol": "PF_XBTUSD", "direction": "bullish"}]}
+        context = {"assets": {"PF_XBTUSD": {"last_price": 91000}}}
+        self.assertEqual(build_recommendation_events(ranked, context, {"PF_XBTUSD": "bullish"}), [])
+
+    def test_symbol_reentering_after_removal_creates_a_new_entry_event(self):
+        ranked = {"generated_at": "2026-12-14T10:10:00+00:00",
+                  "selected_top_10": [{"symbol": "PF_XBTUSD", "direction": "bullish"}]}
+        context = {"assets": {"PF_XBTUSD": {"last_price": 92000}}}
+        events = build_recommendation_events(ranked, context, {})
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["proposal_price"], 92000.0)
+
+    def test_direction_reversal_while_selected_creates_a_new_recommendation(self):
+        ranked = {"generated_at": "2026-12-14T10:15:00+00:00",
+                  "selected_top_10": [{"symbol": "PF_XBTUSD", "direction": "bearish"}]}
+        context = {"assets": {"PF_XBTUSD": {"last_price": 90500}}}
+        events = build_recommendation_events(ranked, context, {"PF_XBTUSD": "bullish"})
+        self.assertEqual(events[0]["direction"], "bearish")
+        self.assertEqual(events[0]["proposal_price"], 90500.0)
+
     def test_exact_retry_is_idempotent(self):
         event = {"symbol": "PF_XBTUSD", "direction": "bullish", "proposal_price": 90000,
                  "proposed_at": "2026-12-14T10:00:00+00:00"}
