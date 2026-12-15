@@ -331,9 +331,6 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
 
 
 
-HIGH_SCORE_ALERT_THRESHOLD = 80.0
-
-
 def build_entry_report(
     result: dict[str, Any],
     six_tf: dict[str, dict[str, Any]] | None = None,
@@ -372,11 +369,7 @@ def build_entry_report(
         if index > 1 and plan.get("status") != "setup_ready" and plans[index - 2].get("status") == "setup_ready":
             lines.extend(["", "📋 سایر ارزهای منتخب موتور دوم | وضعیت و جزئیات کامل"])
 
-        direction = "خرید 🟢" if plan.get("side") == "long" else "فروش 🔴" if plan.get("side") == "short" else "بدون جهت"
         symbol = plan.get("symbol", "نامشخص")
-        dots = format_six_tf_line((six_tf or {}).get(symbol, {}))
-        phase_value = plan.get("phase") or plan.get("candidate_phase")
-        phase_label = PHASE_FA.get(phase_value, phase_value or "نامشخص")
         lines.append(format_asset_summary(plan, six_tf) + f" | وضعیت ستاپ: {plan.get('status', 'نامشخص')}")
         if plan.get("entry") is not None and plan.get("stop_loss") is not None:
             live_distance = plan.get("distance_live_to_entry_pct")
