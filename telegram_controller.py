@@ -496,11 +496,26 @@ def send_top20_candidates() -> None:
     # Do not re-rank, filter, or reconstruct this list in Telegram:
     # its order and membership must be byte-for-byte the canonical Engine 2 handoff.
     candidates = list(source_candidates)
+    selected_identity = [
+        (str(item.get("candidate_id") or ""), str(item.get("symbol") or "").upper(),
+         str(item.get("direction") or ""))
+        for item in candidates
+    ]
+    active_identity = [
+        (str(item.get("candidate_id") or ""), str(item.get("symbol") or "").upper(),
+         str(item.get("direction") or ""))
+        for item in (document.get("active_candidates") or [])
+    ]
+    btc_daily_direction = ((engine1_context.get("btc") or {}).get("daily_trend") or {}).get("direction")
     if (
         len(candidates) > 20
+        or permitted_direction not in ("bullish", "bearish")
+        or btc_daily_direction != permitted_direction
         or any(item.get("direction") != permitted_direction for item in candidates)
         or not document.get("generated_at")
-        or [str(x.get("symbol") or "").upper() for x in candidates] != [str(x.get("symbol") or "").upper() for x in (document.get("active_candidates") or [])]
+        or document.get("selected_count") != len(candidates)
+        or selected_identity != active_identity
+        or any(not item[0] for item in selected_identity)
     ):
         send_report("📊 NEXUS FUTURES | لیست ۲۰ ارز\nخروجی موتور دوم با قرارداد فهرست یگانهٔ ۲۰تایی یا مجوز جهت روزانه سازگار نیست؛ فهرست ناقص/بازسازی‌شده نمایش داده نشد.")
         return
