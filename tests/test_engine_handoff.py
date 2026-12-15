@@ -25,7 +25,10 @@ class EngineHandoffTests(unittest.TestCase):
     def _run_engine2(self, previous, engine3_state, raw_result):
         context = {
             "generated_at": datetime.now(timezone.utc).isoformat(),
-            "assets": {"PF_TESTUSD": {}},
+            "assets": {"PF_TESTUSD": {"technical_rating": {
+                "ratings": {"5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+                            "1h": "BULLISH", "4h": "BEARISH", "1d": "NEUTRAL"},
+            }}},
         }
         def fake_load(path, token, repository, default=None):
             if path == runner.ENGINE1_PATH:
@@ -57,6 +60,10 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(len(document["active_candidates"]), 1)
         self.assertEqual(document["active_candidates"][0]["candidate_id"], "candidate-1")
         self.assertTrue(document["active_candidates"][0]["retained"])
+        self.assertEqual(document["active_candidates"][0]["technical_rating"], {
+            "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+            "1h": "BULLISH", "4h": "BEARISH", "1d": "NEUTRAL",
+        })
         self.assertFalse(document["btc_gate"]["active"])
 
     def test_btc_direction_change_removes_all_old_direction_candidates(self):
