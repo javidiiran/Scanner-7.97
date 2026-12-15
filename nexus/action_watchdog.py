@@ -120,32 +120,6 @@ def _queued_market_runs(base: str, token: str,
     return selected
 
 
-def _cancel_and_delete_stale_queued(base: str, token: str,
-                                    queued: list[dict[str, Any]]) -> int:
-    keep = newest_run(queued)
-    if keep is None:
-        print("No queued NEXUS run exists.")
-        return 0
-    print(f"Keeping newest queued run #{keep.get('run_number')} (id={keep['id']}).")
-    stale = [run for run in queued if run["id"] != keep["id"]]
-    for run in stale:
-        run_id = run["id"]
-        request("POST", f"{base}/actions/runs/{run_id}/cancel", token)
-        print(f"Cancelled stale queued run #{run.get('run_number')} (id={run_id}).")
-        state: dict[str, Any] = {}
-        for attempt in range(5):
-            state = request("GET", f"{base}/actions/runs/{run_id}", token).json()
-            if state.get("status") == "completed" and state.get("conclusion") == "cancelled":
-                break
-            time.sleep(2)
-        if state.get("status") == "completed" and state.get("conclusion") == "cancelled":
-            request("DELETE", f"{base}/actions/runs/{run_id}", token)
-            print(f"Deleted stale queued run #{run.get('run_number')} (id={run_id}).")
-        else:
-            print(f"Cancelled run {run_id} has not settled; deletion deferred.")
-    return len(stale)
-
-
 def check_telegram_connection(token: str) -> None:
     """Verify bot credentials every guardian cycle and remove conflicting webhooks."""
     if not token:
@@ -217,7 +191,8 @@ def main() -> int:
     queued_workflows.extend(_list_runs(base, "pending", token))
     queued = _queued_market_runs(base, token, queued_workflows)
     in_progress = _list_runs(base, "in_progress", token)
-    stale_count = _cancel_and_delete_stale_queued(base, token, queued)
+    if queued:
+        print(f"Preserving all {len(queued)} queued NEXUS scan run(s); no queued request is cancelled.")
 
     active_market_jobs = _active_market_jobs(base, token, in_progress)
     if active_market_jobs:
@@ -264,8 +239,8 @@ def main() -> int:
             )
             return 0
         print(
-            f"NEXUS has one queued run #{keep.get('run_number')} (id={keep['id']}); "
-            "waiting for GitHub to start it."
+            f"NEXUS has {len(queued)} queued run(s); newest is #{keep.get('run_number')} "
+            f"(id={keep['id']}). All are preserved and will run sequentially."
         )
         return 0
 
@@ -273,7 +248,7 @@ def main() -> int:
         print(
             f"No engine run is active. The in-workflow watchdog cannot safely restart "
             f"its own workflow; the independent guardian will dispatch it. "
-            f"Stale queued runs processed: {stale_count}."
+            f"All queued requests remain preserved."
         )
         return 0
 
