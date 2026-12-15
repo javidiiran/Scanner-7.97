@@ -171,6 +171,8 @@ def main() -> int:
             print(f"TELEGRAM BUTTON HEALTH WARNING: {type(exc).__name__}: {exc}", flush=True)
             # Telegram failure must not stop the independent engine watchdog.
     queued = _list_runs(base, "queued", token)
+    pending = _list_runs(base, "pending", token)
+    queued.extend(pending)
     in_progress = _list_runs(base, "in_progress", token)
     stale_count = _cancel_and_delete_stale_queued(base, token, queued)
 
