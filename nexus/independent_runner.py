@@ -799,6 +799,9 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         cid = str(candidate.get("candidate_id") or "")
         if not cid:
             continue
+        if cid in resolved:
+            candidate_windows.pop(cid, None)
+            continue
         window = candidate_windows.get(cid)
         if not window:
             first_seen = now
