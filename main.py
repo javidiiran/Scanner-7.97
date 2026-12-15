@@ -189,7 +189,7 @@ def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, An
         *format_btc_regime_report_lines(btc),
         f"روند روزانه: {btc_daily.get('direction', 'نامشخص')} | مرحله: {btc_daily.get('trend_stage', 'نامشخص')}",
         f"BTC | تکنیکال ریت (5m، 15m، 1h، 4h، 1d): {format_six_tf_line((six_tf or {}).get('PF_XBTUSD', {}))}",
-        f"طلا XAUT | تکنیکال ریت (5m، 15m، 30m، 1h، 4h، 1d): {format_six_tf_line((six_tf or {}).get('PF_XAUTUSD', {}))}",
+        f"طلا XAUT | تکنیکال ریت (5m، 15m، 1h، 4h، 1d): {format_six_tf_line((six_tf or {}).get('PF_XAUTUSD', {}))}",
         "",
         "رهبران قدرت نسبی در برابر BTC:",
     ]
@@ -239,13 +239,13 @@ def build_market_state_change_report(
         "",
         "بیت‌کوین (BTC):",
         *format_btc_regime_report_lines(btc, include_smc=False),
-        f"تکنیکال ریت شش‌تایم‌فریمی: {format_six_tf_line(six_tf.get('PF_XBTUSD', {}))}",
+        f"تکنیکال ریت پنج‌تایم‌فریمی: {format_six_tf_line(six_tf.get('PF_XBTUSD', {}))}",
         "",
         "طلا (XAUT):",
         f"قیمت: {xaut_price if xaut_price is not None else 'ناموجود'}",
         trend_line(xaut_tfs, "1h"),
         trend_line(xaut_tfs, "4h"),
-        f"تکنیکال ریت شش‌تایم‌فریمی: {format_six_tf_line(six_tf.get('PF_XAUTUSD', {}))}",
+        f"تکنیکال ریت پنج‌تایم‌فریمی: {format_six_tf_line(six_tf.get('PF_XAUTUSD', {}))}",
         "",
         "این پیام فقط هنگام تغییر واقعی یکی از سه وضعیت بازار ارسال می‌شود.",
     ])
@@ -685,7 +685,7 @@ def main():
 
     # Deliver the consolidated full-cycle report before optional chart uploads.
     # It already contains market breadth, BTC/XAUT context, each selected asset's
-    # BUY/SELL direction, and six-timeframe Technical Rating. A chart delivery
+    # BUY/SELL direction, and five-timeframe Technical Rating. A chart delivery
     # failure must never leave the user with only a partial technical update.
     send_telegram_report(report, token, chat_id)
 
