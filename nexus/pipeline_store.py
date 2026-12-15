@@ -1,0 +1,86 @@
+"""Atomic JSON handoff storage for the three independent NEXUS engines."""
+from __future__ import annotations
+
+import base64
+import json
+import time
+from typing import Any
+
+import requests
+
+API = "https://api.github.com"
+BRANCH = "main"
+TIMEOUT = 35
+
+
+def _headers(token: str) -> dict[str, str]:
+    return {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
+
+def load_json(path: str, token: str, repository: str,
+              default: Any = None) -> tuple[Any, str | None]:
+    if not token or not repository:
+        raise RuntimeError("GITHUB_TOKEN and GITHUB_REPOSITORY are required for NEXUS engine handoffs.")
+    response = requests.get(
+        f"{API}/repos/{repository}/contents/{path}",
+        headers=_headers(token), params={"ref": BRANCH}, timeout=TIMEOUT,
+    )
+    if response.status_code == 404:
+        return default, None
+    response.raise_for_status()
+    payload = response.json()
+    encoded = payload.get("content") or ""
+    if not encoded.strip():
+        return default, payload.get("sha")
+    raw = base64.b64decode(encoded).decode("utf-8")
+    value = json.loads(raw)
+    return value, payload.get("sha")
+
+
+def save_json(path: str, value: Any, token: str, repository: str,
+              message: str, attempts: int = 6) -> str:
+    """Write one engine-owned file, refreshing its blob SHA after concurrent branch updates."""
+    if not token or not repository:
+        raise RuntimeError("GITHUB_TOKEN and GITHUB_REPOSITORY are required for NEXUS engine handoffs.")
+    url = f"{API}/repos/{repository}/contents/{path}"
+    encoded = base64.b64encode(
+        json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ).decode("ascii")
+    for attempt in range(attempts):
+        current = requests.get(
+            url, headers=_headers(token), params={"ref": BRANCH}, timeout=TIMEOUT,
+        )
+        if current.status_code == 404:
+            sha = None
+        else:
+            current.raise_for_status()
+            sha = current.json().get("sha")
+            existing_content = current.json().get("content") or ""
+            if existing_content.strip():
+                try:
+                    existing = json.loads(base64.b64decode(existing_content).decode("utf-8"))
+                    if existing == value:
+                        return str(sha or "")
+                except (ValueError, json.JSONDecodeError):
+                    pass
+        body = {
+            "message": message,
+            "content": encoded,
+            "branch": BRANCH,
+        }
+        if sha:
+            body["sha"] = sha
+        saved = requests.put(url, headers=_headers(token), json=body, timeout=TIMEOUT)
+        if saved.status_code in (409, 422) and attempt < attempts - 1:
+            time.sleep(0.5 * (attempt + 1))
+            continue
+        saved.raise_for_status()
+        result_sha = (saved.json().get("content") or {}).get("sha")
+        if not result_sha:
+            raise RuntimeError(f"GitHub did not confirm persistence of {path}.")
+        return str(result_sha)
+    raise RuntimeError(f"Could not persist {path} after {attempts} concurrent-write retries.")
