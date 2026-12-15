@@ -10,7 +10,7 @@ class TelegramControllerTests(unittest.TestCase):
     def test_keyboard_exposes_watchlist_scan_and_final_signal_archive_only(self):
         rows = keyboard()["inline_keyboard"]
         self.assertEqual([row[0]["callback_data"] for row in rows],
-                         ["show_top10", "full_scan", "signal_archive"])
+                         ["show_top10", "entry_points", "full_scan", "signal_archive"])
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.trigger_full_scan")
@@ -47,31 +47,19 @@ class TelegramControllerTests(unittest.TestCase):
 
 
 
-    @patch("telegram_controller.send_report")
-    @patch("telegram_controller.github_get")
-    def test_top10_button_report_ranks_active_candidates_and_shows_only_best_ten(self, github_get, send):
-        import base64
-        import json
-        candidates = [
-            {"symbol": f"PF_COIN{i}USD", "direction": "bullish", "score": float(i),
-             "phase": "early_trend", "technical_rating": {
-                 "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
-                 "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH",
-             } if i == 11 else {}}
-            for i in range(12)
-        ]
-        github_get.return_value = {"content": base64.b64encode(
-            json.dumps({"btc_gate": {"active": True, "direction": "bullish", "stage": "middle",
-                                      "stage_fa": "میانه روند", "h4_direction": "bullish"},
-                        "active_candidates": candidates}).encode()
-        ).decode()}
+    @patch("telegram_controller.send_latest_engine_report")
+    def test_top10_button_uses_latest_completed_cycle_snapshot(self, latest):
         send_top10_candidates()
-        report = send.call_args.args[0]
-        self.assertIn("نامزدهای فعال در کل فهرست پایش: 12/60", report)
-        self.assertIn("PF_COIN11USD", report)
-        self.assertNotIn("PF_COIN0USD", report)
-        self.assertEqual(sum(1 for line in report.splitlines() if "PF_COIN" in line), 10)
-        self.assertIn("🟢🔴🟡", report)
+        latest.assert_called_once_with("engine2")
+
+    @patch("telegram_controller.telegram")
+    @patch("telegram_controller.send_latest_engine_report")
+    def test_entry_points_button_sends_full_manual_engine3_report(self, latest, tg):
+        update = {"callback_query": {"id": "q-entry", "data": "entry_points",
+                  "message": {"chat": {"id": 123}}}}
+        with patch("telegram_controller.CHAT_ID", "123"):
+            self.assertTrue(handle_update(update))
+        latest.assert_called_once_with("engine3")
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.send_signal_archive_report")
