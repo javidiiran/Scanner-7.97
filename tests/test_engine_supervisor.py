@@ -109,7 +109,7 @@ class EngineSupervisorTests(unittest.TestCase):
             response({"status": "ahead", "files": [{"filename": "data/engine1_latest.json"}]}),
         ]
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine1.yml", "new-data-sha")
-        self.assertIn("last half-hour cycle completed", result)
+        self.assertIn("last 15-minute cycle completed", result)
         post.assert_not_called()
 
     @patch("nexus.engine_supervisor.requests.post")
