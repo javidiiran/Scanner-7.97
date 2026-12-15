@@ -125,6 +125,30 @@ class ActionWatchdogTests(unittest.TestCase):
         run = {"id": 32, "event": "workflow_dispatch", "run_number": 32}
         self.assertEqual(_queued_market_runs("https://api.github.com/repos/owner/repo", "token", [run]), [run])
 
+    @patch.dict(os.environ, {
+        "GITHUB_TOKEN": "test-token",
+        "GITHUB_REPOSITORY": "owner/repo",
+    })
+    @patch("nexus.action_watchdog.request")
+    @patch("nexus.action_watchdog._list_runs", side_effect=[
+        [
+            {"id": 41, "event": "workflow_dispatch", "run_number": 41},
+            {"id": 42, "event": "workflow_dispatch", "run_number": 42},
+        ],
+        [],
+        [],
+    ])
+    def test_watchdog_preserves_all_queued_scans_without_cancelling_earlier_requests(self, list_runs, request):
+        response = Mock()
+        response.json.return_value = {"jobs": [
+            {"name": "market-snapshot", "status": "pending"}
+        ]}
+        request.return_value = response
+        self.assertEqual(main(), 0)
+        self.assertEqual(request.call_count, 2)
+        self.assertFalse(any("/cancel" in str(call.args) for call in request.call_args_list))
+        self.assertFalse(any("/delete" in str(call.args) for call in request.call_args_list))
+
     def test_empty_queue(self):
         self.assertIsNone(newest_run([]))
 
