@@ -17,7 +17,7 @@ on:
         type: boolean
         default: true
       continuous:
-        description: "Keep alternating NEXUS scan and technical-completion cycles running continuously"
+        description: "Deprecated: full market scans only; technical-completion cycles are disabled"
         required: false
         type: boolean
         default: false
@@ -98,7 +98,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
-      - name: Run continuous alternating market and technical cycles
+      - name: Run repeated full market scans (no alternating completion cycle)
         if: github.event_name == 'workflow_dispatch' && inputs.continuous
         run: python -m nexus.continuous_runner --output-dir output
         env:
