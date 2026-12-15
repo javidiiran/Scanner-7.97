@@ -383,7 +383,6 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         fresh_item = raw_by_key.get(key) if fresh and (raw_result.get("btc_gate") or {}).get("active") else None
         window = candidate_windows.get(cid) if cid else None
         first_seen = parse_time((window or {}).get("first_seen_at") or old.get("first_seen_at") or old.get("added_at"))
-        last_selected = parse_time(old.get("last_selected_at") or old.get("selected_at") or old.get("first_seen_at") or old.get("added_at"))
         stored_deadline = (window or {}).get("expires_at") or old.get("expires_at")
         effective_deadline = float(stored_deadline) if stored_deadline is not None else None
         # Once Engine 3 has started a window, an expired candidate is never
@@ -405,7 +404,6 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             ):
                 if field in fresh_item:
                     kept[field] = fresh_item[field]
-            last_selected = now
             kept["last_selected_at"] = now.isoformat()
             if window or old.get("expires_at") is not None:
                 kept["expires_at"] = now.timestamp() + CANDIDATE_TTL_SECONDS
@@ -415,7 +413,6 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             # Every fresh Engine 2 output that still retains a candidate renews
             # its existing Engine 3 window, including while the BTC gate is closed.
             if fresh and effective_deadline is not None:
-                last_selected = now
                 kept["last_selected_at"] = now.isoformat()
                 kept["expires_at"] = now.timestamp() + CANDIDATE_TTL_SECONDS
             elif effective_deadline is not None:
