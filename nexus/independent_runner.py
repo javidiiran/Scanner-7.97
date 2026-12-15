@@ -235,8 +235,9 @@ def run_engine1_cycle(token: str, repository: str) -> None:
         def shown(value):
             return "N/A" if value is None else f"{value:.2f}" if isinstance(value, (int, float)) else str(value)
         message = "\n".join([
-            "₿ NEXUS FUTURES | گزارش وضعیت بیت‌کوین",
-            f"روند بیت‌کوین: {summary['direction_fa']} | موقعیت روند: {summary['stage_fa']}",
+            "₿ NEXUS FUTURES | گزارش تغییر وضعیت بیت‌کوین",
+            f"تغییر ماهیت روند: {state_labels.get(old_state, 'نامشخص')} ← {state_labels.get(three_state, 'نامشخص')}",
+            f"روند فعلی بیت‌کوین: {summary['direction_fa']} | موقعیت روند: {summary['stage_fa']}",
             f"وضعیت مجوز اسکن، انتخاب ۱۰ ارز و صدور سیگنال نهایی: {scan_status}",
             f"دلیل وضعیت مجوز: {scan_reason}",
             f"1H: {summary['direction_fa']} — {summary['stage_fa']} | امتیاز جهت {shown(h1e['trend_score'])} | اطمینان {confidence_text} | قدرت {summary['strength']}",
