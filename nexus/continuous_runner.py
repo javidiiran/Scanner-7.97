@@ -20,7 +20,7 @@ def next_cycle_delay(elapsed_seconds: float, interval_seconds: float = CYCLE_INT
 
 def cycle_command(output_dir: str) -> list[str]:
     # Every continuous cycle must rebuild Engine 1 and reselect the top ten in Engine 2.
-    return [sys.executable, "main.py", "--output-dir", output_dir, "--cycle-mode", "scan"]
+    return [sys.executable, "main.py", "--output-dir", output_dir]
 
 
 def dispatch_successor(token: str, repository: str) -> bool:
