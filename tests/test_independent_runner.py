@@ -20,8 +20,8 @@ from nexus.independent_runner import (
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
-    def test_engine3_receives_at_most_the_final_ten_engine2_candidates(self):
-        self.assertEqual(MAX_ACTIVE_CANDIDATES, 10)
+    def test_engine3_receives_at_most_the_final_twenty_engine2_candidates(self):
+        self.assertEqual(MAX_ACTIVE_CANDIDATES, 20)
 
     def test_engine2_snapshot_freshness_matches_fifteen_minute_agreement(self):
         self.assertEqual(MAX_ENGINE1_AGE_SECONDS, 15 * 60)
