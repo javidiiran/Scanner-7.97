@@ -1,4 +1,4 @@
-"""Run alternating NEXUS scan/completion cycles continuously inside a bounded Actions job."""
+"""Run repeated full NEXUS market scans continuously inside a bounded Actions job."""
 from __future__ import annotations
 
 import argparse
