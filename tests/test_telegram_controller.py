@@ -318,7 +318,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual(send.call_args_list[0].args[0], "گزارش ده ارز")
         self.assertEqual(send.call_args_list[1].args[0], "گزارش نقاط ورود")
         captions = [call.kwargs["data"]["caption"] for call in post.call_args_list]
-        self.assertIn("۱۰ ارز منتخب آخرین چرخه", captions[0])
+        self.assertIn("۲۰ ارز منتخب آخرین چرخه", captions[0])
         self.assertIn("نقاط ورود آخرین چرخه", captions[1])
 
     @patch("telegram_controller._load_latest_artifact_snapshot")
