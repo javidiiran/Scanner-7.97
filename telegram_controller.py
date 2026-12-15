@@ -432,7 +432,8 @@ def send_top10_candidates() -> None:
     document = json.loads(raw)
     gate = document.get("btc_gate") or {}
     permitted_direction = gate.get("direction") if gate.get("active") else None
-    candidates = [item for item in (document.get("active_candidates") or [])
+    source_candidates = document.get("selected_top_10") or document.get("active_candidates") or []
+    candidates = [item for item in source_candidates
                   if permitted_direction in ("bullish", "bearish")
                   and item.get("direction") == permitted_direction]
     candidates.sort(key=lambda item: (
