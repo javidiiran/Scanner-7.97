@@ -237,7 +237,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "asset_market": {**snapshot, "symbol": "PF_TESTUSD"},
         }
         message = _signal_message(event)
-        self.assertIn("🟢 PF_TESTUSD | امتیاز 81.5", message)
+        self.assertIn("🟢 PF_TESTUSD | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", message)
+        self.assertIn("امتیاز 81.5/100", message)
         self.assertIn("🟢🟡🔴", message)
         self.assertIn("بیت‌کوین", message)
         self.assertIn("طلا / XAUT", message)
