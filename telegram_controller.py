@@ -500,7 +500,7 @@ def send_signal_archive_report() -> None:
         lines.extend([
             f"{index}. {event.get('symbol')} {'🌟' if float(event.get('candidate_score') or 0) > 80 else ''} | {direction} | امتیاز {event.get('candidate_score', 'ناموجود')} | {event.get('signal_at', 'زمان نامشخص')}",
             f"   قیمت زنده: {event.get('live_price', 'ناموجود')} | ورود: {event.get('entry_price', 'ناموجود')} | SL: {event.get('stop_loss', 'ناموجود')}",
-            f"   {target_text} | وضعیت ارسال: {event.get('delivery_status', 'نامشخص')} | "
+            f"   {target_text} | وضعیت ارسال: {event.get('delivery_status', 'نامشخص')} |",
             format_technical_rating_all(event.get("technical_rating")),
         ])
     send_report("\n".join(lines))
