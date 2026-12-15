@@ -362,9 +362,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         blocked = {k: v for k, v in blocked.items() if k in current_keys}
 
     gate_open = bool((raw_result.get("btc_gate") or {}).get("active"))
-    # A closed daily BTC gate means Engine 2 is inactive: no old-direction
-    # candidates remain active or get handed to Engine 3.
-    previous_active = list(previous.get("active_candidates") or []) if gate_open else []
+    # A closed BTC gate pauses scanning but preserves unresolved candidates;
+    # Engine 3 pauses too, and the same candidates can resume when the gate reopens.
+    previous_active = list(previous.get("active_candidates") or [])
     active: list[dict[str, Any]] = []
     active_keys: set[str] = set()
     now = utc_now()
