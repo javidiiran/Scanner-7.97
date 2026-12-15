@@ -71,6 +71,55 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    def test_new_signal_is_sent_in_the_same_engine3_cycle(self, planner_class, confirmed, send, save):
+        candidate = {
+            "candidate_id": "candidate-1",
+            "symbol": "PF_TESTUSD",
+            "direction": "bullish",
+        }
+        planner = planner_class.return_value
+        planner.run.return_value = {"plans": [{
+            "symbol": "PF_TESTUSD",
+            "status": "setup_ready",
+            "entry_status": "entry_zone_reached_waiting_live_confirmation",
+            "side": "long",
+            "entry": 100.0,
+            "entry_zone": {"low": 99.5, "high": 100.5},
+            "stop_loss": 98.0,
+            "targets": {"tp1": 102.0},
+            "risk_pct_price": 2.0,
+            "recommended_leverage": 10.0,
+            "margin_loss_pct_at_recommended_leverage": 20.0,
+            "trigger": "breakout",
+            "volume_ratio_5m": 1.2,
+            "entry_basis": "test",
+        }]}
+        planner.client.get_perpetual_tickers.return_value = [
+            {"symbol": "PF_TESTUSD", "last": 100.0}
+        ]
+        with patch(
+            "nexus.independent_runner.load_json",
+            side_effect=[
+                ({"active_candidates": [candidate], "generated_at": "2026-12-15T12:00:00+00:00"}, "engine2-sha"),
+                ({"events": []}, "archive-sha"),
+                ({"resolved_candidates": {}}, "state-sha"),
+            ],
+        ):
+            run_engine3_cycle("token", "owner/repo")
+        confirmed.assert_called_once()
+        send.assert_called_once()
+        archived_calls = [
+            call for call in save.call_args_list
+            if call.args[0] == "data/engine3_signal_archive.json"
+        ]
+        self.assertEqual(len(archived_calls), 2)
+        self.assertEqual(archived_calls[0].args[1]["events"][0]["delivery_status"], "pending")
+        self.assertEqual(archived_calls[1].args[1]["events"][0]["delivery_status"], "delivered")
+
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
     def test_pending_signal_helper_persists_delivery_confirmation(self, send, save):
         events = [{
             "delivery_status": "pending",
