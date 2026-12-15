@@ -6,6 +6,7 @@ from unittest.mock import patch
 from nexus.independent_runner import (
     _btc_final_signal_gate,
     _btc_three_state,
+    _btc_regime_transition_changed,
     _deliver_pending_signal_events,
     _signal_message,
     live_entry_confirmed,
@@ -63,6 +64,16 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(_btc_three_state(context("bearish", "bearish")), "bearish")
         self.assertEqual(_btc_three_state(context("bullish", "bearish")), "range")
         self.assertEqual(_btc_three_state(context("neutral", "bearish")), "range")
+
+    def test_btc_transition_notice_only_triggers_on_regime_nature_change(self):
+        # Legacy tuple/list keys may contain stage and gate fields; those must be ignored.
+        self.assertFalse(_btc_regime_transition_changed(
+            ["bullish", "bullish", "bullish", "early", "middle", True], "bullish"
+        ))
+        self.assertTrue(_btc_regime_transition_changed("bullish", "bearish"))
+        self.assertTrue(_btc_regime_transition_changed("bearish", "range"))
+        self.assertTrue(_btc_regime_transition_changed("range", "bullish"))
+        self.assertTrue(_btc_regime_transition_changed(None, "bearish"))
 
     def test_signal_message_contains_btc_gold_and_asset_market_blocks(self):
         snapshot = {"data_status": "ok", "symbol": "PF_XBTUSD", "live_price_at_signal": 100.0,
