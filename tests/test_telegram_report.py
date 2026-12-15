@@ -78,8 +78,9 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("جهت غالب بازار: صعودی قدرتمند", report)
         self.assertIn("پهنای بازار: صعودی 70", report)
         self.assertIn("بیت‌کوین (BTC)", report)
-        self.assertIn("روند 1H BTC: صعودی", report)
-        self.assertIn("تأیید 4H BTC: صعودی", report)
+        self.assertIn("روند روزانه BTC: صعودی | مرحله: ابتدا", report)
+        self.assertNotIn("روند 1H BTC:", report)
+        self.assertNotIn("تأیید 4H BTC:", report)
         self.assertIn("طلا (XAUT)", report)
         self.assertIn("🟢 PF_BUYUSD | جهت: صعودی", report)
         self.assertIn("🔴 PF_SELLUSD | جهت: نزولی", report)
@@ -99,7 +100,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("میانه روند", report)
         self.assertIn("SMC Box 15M آخرین رنگ: قرمز (نزولی)", report)
 
-    def test_all_btc_reports_show_1h_direction_and_4h_confirmation(self):
+    def test_all_btc_reports_show_daily_direction_and_stage_only(self):
         btc = {
             "daily_trend": {"status": "ok", "direction": "bearish",
                             "trend_stage": "persistent"},
@@ -129,10 +130,10 @@ class TelegramReportTests(unittest.TestCase):
             build_market_state_change_report("range", context, {}),
         ]
         for report in reports:
-            self.assertIn("روند 1H BTC: نزولی", report)
-            self.assertIn("تأیید 4H BTC: صعودی", report)
-            self.assertIn("میانه روند", report)
-            self.assertNotIn("روند روزانه BTC:", report)
+            self.assertIn("روند روزانه BTC: نزولی | مرحله: میانه روند", report)
+            self.assertNotIn("روند 1H BTC:", report)
+            self.assertNotIn("تأیید 4H BTC:", report)
+            self.assertNotIn("اطمینان 91.4/100", report)
         self.assertIn("SMC Box 15M آخرین رنگ: سبز (صعودی)", reports[0])
 
     def test_scanner_76_rating_displays_only_source_categories(self):
