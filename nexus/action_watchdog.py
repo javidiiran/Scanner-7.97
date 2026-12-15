@@ -50,6 +50,21 @@ def _list_runs(base: str, status: str, token: str) -> list[dict[str, Any]]:
     ]
 
 
+def _active_market_jobs(base: str, token: str,
+                        in_progress_runs: list[dict[str, Any]]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Count only the market job; Telegram polling can outlive a completed scan."""
+    active: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for run in in_progress_runs:
+        response = request(
+            "GET", f"{base}/actions/runs/{run['id']}/jobs", token,
+            params={"per_page": 100},
+        )
+        jobs = response.json().get("jobs", [])
+        market_job = next((job for job in jobs if job.get("name") == "market-snapshot"), None)
+        if market_job and market_job.get("status") in ("queued", "in_progress"):
+            active.append((run, market_job))
+    return active
+
 def _cancel_and_delete_stale_queued(base: str, token: str,
                                     queued: list[dict[str, Any]]) -> int:
     keep = newest_run(queued)
@@ -147,11 +162,15 @@ def main() -> int:
     in_progress = _list_runs(base, "in_progress", token)
     stale_count = _cancel_and_delete_stale_queued(base, token, queued)
 
-    if in_progress:
-        active = newest_run(in_progress)
+    active_market_jobs = _active_market_jobs(base, token, in_progress)
+    if active_market_jobs:
+        active_run, active_job = max(
+            active_market_jobs,
+            key=lambda item: (item[0].get("run_number", 0), item[0].get("created_at", "")),
+        )
         print(
-            f"Healthy NEXUS execution is active: run #{active.get('run_number')} "
-            f"(id={active['id']}); no restart and no active run was interrupted."
+            f"NEXUS market scan is active: run #{active_run.get('run_number')} "
+            f"job={active_job.get('status')} (id={active_job.get('id')}); no duplicate scan dispatched."
         )
         return 0
     if queued:
