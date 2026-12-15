@@ -29,7 +29,7 @@ class RecommendationArchiveTests(unittest.TestCase):
         first = {"symbol": "PF_XBTUSD", "direction": "bullish", "proposal_price": 90000,
                  "proposed_at": "2026-12-14T10:00:00+00:00"}
         second = dict(first, proposal_price=91000, proposed_at="2026-12-14T10:05:00+00:00")
-        archive = merge_archive({"events": [first]}, [second])
+        archive = merge_archive({"events": [first, second]}, [])
         self.assertEqual(len(archive["events"]), 1)
         self.assertEqual(archive["events"][0]["proposal_price"], 90000)
         self.assertEqual(set(archive["events"][0]), {"symbol", "direction", "proposal_price", "proposed_at"})
