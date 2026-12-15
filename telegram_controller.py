@@ -535,12 +535,13 @@ def send_top20_candidates() -> None:
         adx = daily.get("adx14")
         er7 = daily.get("efficiency_ratio_7d")
         er14 = daily.get("efficiency_ratio_14d")
+        metric = lambda value: f"{float(value):.2f}" if isinstance(value, (int, float)) else "ناموجود"
         h1_direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(hourly.get("direction"), "نامشخص")
         lines.append(
             f"{direction_circle} {item.get('symbol', 'نامشخص')} | رتبه {index} | امتیاز {score_text} | "
             f"شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {format_technical_rating_all(item.get('technical_rating'), item.get('direction'))} | "
             f"Technical Rating ALL: {format_technical_rating_detail(item.get('technical_rating'))} | "
-            f"روند روزانه: {stage_fa} | ADX روزانه: {pct(adx) if adx is not None else 'ناموجود'} | ER7/ER14: {pct(er7) if er7 is not None else 'ناموجود'}/{pct(er14) if er14 is not None else 'ناموجود'} | "
+            f"روند روزانه: {stage_fa} | ADX روزانه: {metric(adx)} | ER7/ER14: {metric(er7)}/{metric(er14)} | "
             f"جهت ۱ساعته: {h1_direction} | رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)}"
         )
     lines.extend(["", f"جهت مجاز نهایی برای کل فهرست: {direction_fa} | مجوز روزانه BTC: {'فعال' if gate.get('active') else 'بسته'}"])
