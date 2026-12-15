@@ -139,17 +139,20 @@ def format_market_asset_summary(
     frames = snapshot.get("timeframes") or {}
     h1 = frames.get("1h") or {}
     direction = daily.get("direction")
+    direction = {"صعودی": "bullish", "نزولی": "bearish", "خنثی": "neutral"}.get(direction, direction)
     item = {
         "symbol": symbol, "direction": direction,
         "technical_rating": snapshot.get("technical_rating") or {},
         "hourly": {"return_1h_pct": (h1.get("momentum_pct") or {}).get("1bar")},
         "daily_return_24h_pct": daily.get("return_24h_pct"),
     }
+    raw_stage = daily.get("trend_stage")
     stage_fa = {
-        "developing": "ابتدای روند", "persistent": "میانه روند سالم",
-        "late_or_extended": "انتهای روند/کشیده", "range_or_choppy": "رنج",
-        "neutral": "خنثی",
-    }.get(daily.get("trend_stage"), "نامشخص")
+        "developing": "ابتدای روند", "early": "ابتدای روند", "ابتدا": "ابتدای روند",
+        "persistent": "میانه روند سالم", "middle": "میانه روند سالم", "میانه روند": "میانه روند سالم",
+        "late_or_extended": "انتهای روند/کشیده", "late": "انتهای روند/کشیده",
+        "range_or_choppy": "رنج", "range": "رنج", "neutral": "خنثی",
+    }.get(raw_stage, "نامشخص")
     direction_fa = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی"}.get(direction, "نامشخص")
     return f"{format_asset_summary(item, six_tf)} | روند روزانه: {direction_fa} | مرحله: {stage_fa}"
 
