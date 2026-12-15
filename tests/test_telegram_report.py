@@ -30,7 +30,13 @@ class TelegramReportTests(unittest.TestCase):
                 ],
             }],
         }
-        report = build_telegram_report(ranked, market_context={"btc": {"daily_trend": {"direction": "bullish"}}})
+        six_tf = {"PF_TESTUSD": {
+            tf: {"status": "ok", "all_rating": "BULLISH"}
+            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+        }}
+        report = build_telegram_report(
+            ranked, six_tf, market_context={"btc": {"daily_trend": {"direction": "bullish"}}}
+        )
         self.assertIn("🟢 PF_TESTUSD", report)
         self.assertLess(report.index("جهت غالب بازار:"), report.index("PF_TESTUSD"))
         self.assertNotIn("شروع موج دوم", report)
