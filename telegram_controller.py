@@ -493,14 +493,17 @@ def send_top20_candidates() -> None:
         return
     permitted_direction = gate.get("direction") if gate.get("active") else None
     source_candidates = document.get("selected_top_20") or []
-    candidates = [item for item in source_candidates
-                  if permitted_direction in ("bullish", "bearish")
-                  and item.get("direction") == permitted_direction]
-    candidates.sort(key=lambda item: (
-        float(item.get("score") or 0.0),
-        float(item.get("quote_volume_24h") or 0.0),
-    ), reverse=True)
-    candidates = candidates[:20]
+    # Do not re-rank, filter, or reconstruct this list in Telegram:
+    # its order and membership must be byte-for-byte the canonical Engine 2 handoff.
+    candidates = list(source_candidates)
+    if (
+        len(candidates) > 20
+        or any(item.get("direction") != permitted_direction for item in candidates)
+        or not document.get("generated_at")
+        or document.get("selected_count") != len(candidates)
+    ):
+        send_report("📊 NEXUS FUTURES | لیست ۲۰ ارز\nخروجی موتور دوم با قرارداد فهرست یگانهٔ ۲۰تایی یا مجوز جهت روزانه سازگار نیست؛ فهرست ناقص/بازسازی‌شده نمایش داده نشد.")
+        return
     direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(permitted_direction, "نامشخص")
     from main import format_market_asset_summary
     btc_context = engine1_context.get("btc") or {}
@@ -593,17 +596,25 @@ def send_entry_points_report() -> None:
         return
     engine2_generated_at = engine2_document.get("generated_at")
     engine3_source_at = status.get("source_engine2_generated_at")
-    engine2_symbols = [
-        str(item.get("symbol") or "").upper()
-        for item in (engine2_document.get("selected_top_20") or [])
+    engine2_candidates = engine2_document.get("selected_top_20") or []
+    engine2_identity = [
+        (str(item.get("candidate_id") or ""), str(item.get("symbol") or "").upper(),
+         str(item.get("direction") or ""))
+        for item in engine2_candidates
     ]
-    engine3_symbols = [
-        str(item.get("symbol") or "").upper() for item in plans
+    engine3_identity = [
+        (str(item.get("candidate_id") or ""), str(item.get("symbol") or "").upper(),
+         str(item.get("direction") or ""))
+        for item in plans
     ]
+    engine2_source_at = status.get("source_engine2_generated_at")
     if (
         not engine2_generated_at
         or engine3_source_at != engine2_generated_at
-        or sorted(engine2_symbols) != sorted(engine3_symbols)
+        or engine2_source_at != engine2_generated_at
+        or engine2_identity != engine3_identity
+        or len(engine2_identity) != len(engine3_identity)
+        or any(not item[0] for item in engine2_identity)
     ):
         send_report(
             "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\n"
