@@ -546,10 +546,8 @@ def send_engine2_charts(manifest: dict[str, Any], ranked: dict[str, Any], six_tf
         path = chart.get("path")
         if not path or not os.path.isfile(path):
             raise RuntimeError(f"Chart image missing for Engine 2 asset {symbol}")
-        direction = "صعودی" if item.get("direction") == "bullish" else "نزولی"
         phase = PHASE_FA.get(item.get("phase"), item.get("phase", "نامشخص"))
-        dots = format_six_tf_line(six_tf.get(symbol, {}))
-        caption = f"🧠 موتور دوم | {item.get('rank', '-')}. {symbol} | {dots} | {direction} | {phase} | امتیاز {item.get('score', 0):.1f}/100"
+        caption = f"🧠 موتور دوم | {format_asset_summary(item, six_tf)} | مرحله: {phase}"
         send_telegram_photo(path, caption, token, chat_id)
 
 
@@ -564,8 +562,7 @@ def send_engine3_charts(manifest: dict[str, Any], entry_result: dict[str, Any], 
         if not path or not os.path.isfile(path):
             raise RuntimeError(f"Chart image missing for Engine 3 asset {symbol}")
         status = plan.get("status", "نامشخص")
-        dots = format_six_tf_line(six_tf.get(symbol, {}))
-        caption = f"🎯 موتور سوم | {symbol} | {dots} | وضعیت: {status}"
+        caption = f"🎯 موتور سوم | {format_asset_summary(plan, six_tf)} | وضعیت: {status}"
         if plan.get("entry") is not None and plan.get("stop_loss") is not None:
             targets = plan.get("targets") or {}
             caption += (
