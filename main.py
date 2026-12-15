@@ -272,6 +272,9 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     btc = (market_context or {}).get("btc") or {}
     btc_tf = btc.get("timeframes") or {}
     btc_daily = btc.get("daily_trend") or {}
+    permitted_direction = btc_daily.get("direction")
+    if permitted_direction in ("bullish", "bearish"):
+        selected = [x for x in selected if x.get("direction") == permitted_direction]
     xaut = ((market_context or {}).get("assets") or {}).get("PF_XAUTUSD") or {}
     xaut_tf = xaut.get("timeframes") or {}
     lines = [
@@ -377,7 +380,10 @@ def build_entry_report(
         "",
     ]
     all_plans = result.get("plans") or []
-    # Reorder presentation only: retain every Engine 3 plan and all its fields.
+    daily_gate_direction = ((market_context or {}).get("btc") or {}).get("daily_trend", {}).get("direction")
+    if daily_gate_direction in ("bullish", "bearish"):
+        all_plans = [p for p in all_plans if p.get("direction") == daily_gate_direction]
+    # Reorder presentation only: retain every same-direction Engine 3 plan and all its fields.
     plans = sorted(all_plans, key=lambda plan: plan.get("status") != "setup_ready")
     if not all_plans:
         lines.append("موتور دوم نامزدی برای بررسی ورود انتخاب نکرده است.")
