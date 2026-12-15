@@ -81,9 +81,10 @@ class EngineHandoffTests(unittest.TestCase):
             {"active_candidates": [old], "resolved_blocks": {}}, state,
             {"btc_gate": closed_gate(), "selected_top_10": [], "universe_count": 1},
         )
-        self.assertGreater(
+        self.assertAlmostEqual(
             document["active_candidates"][0]["expires_at"],
-            old_deadline + 29 * 60,
+            datetime.now(timezone.utc).timestamp() + runner.CANDIDATE_TTL_SECONDS,
+            delta=3,
         )
 
     def test_btc_direction_change_removes_all_old_direction_candidates(self):
@@ -142,7 +143,7 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(document["active_candidates"], [])
         self.assertIn("PF_TESTUSD|bullish", document["resolved_blocks"])
 
-    def test_retained_candidate_window_is_not_renewed_while_btc_gate_is_closed(self):
+    def test_retained_candidate_window_is_renewed_while_btc_gate_is_closed(self):
         now = datetime.now(timezone.utc)
         old = candidate()
         old["selected_at"] = (now - timedelta(minutes=25)).isoformat()
@@ -162,8 +163,8 @@ class EngineHandoffTests(unittest.TestCase):
         kept = document["active_candidates"][0]
         self.assertEqual(kept["candidate_id"], old["candidate_id"])
         self.assertTrue(kept["retained"])
-        self.assertEqual(kept["expires_at"], old["expires_at"])
-        self.assertEqual(kept["last_selected_at"], old["last_selected_at"])
+        self.assertGreater(kept["expires_at"], old["expires_at"])
+        self.assertNotEqual(kept["last_selected_at"], old["last_selected_at"])
         self.assertFalse(document["btc_gate"]["active"])
 
     def test_candidate_expires_thirty_minutes_after_it_leaves_engine2_list(self):
@@ -249,7 +250,7 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(kept["candidate_id"], old["candidate_id"])
         self.assertGreater(kept["expires_at"], now.timestamp())
 
-    def test_legacy_expiry_is_not_renewed_while_btc_gate_is_closed(self):
+    def test_legacy_retained_expiry_is_refreshed_by_fresh_engine2_output(self):
         now = datetime.now(timezone.utc)
         first_seen = now - timedelta(minutes=25)
         old = candidate()
@@ -267,9 +268,10 @@ class EngineHandoffTests(unittest.TestCase):
         )
         self.assertEqual(len(document["active_candidates"]), 1)
         self.assertEqual(len(document["active_candidates"]), 1)
-        self.assertEqual(
+        self.assertAlmostEqual(
             document["active_candidates"][0]["expires_at"],
-            old["expires_at"],
+            datetime.now(timezone.utc).timestamp() + runner.CANDIDATE_TTL_SECONDS,
+            delta=3,
         )
 
     def test_new_candidate_gets_stable_handoff_identity(self):
