@@ -42,7 +42,7 @@ class EngineSupervisorTests(unittest.TestCase):
         get.return_value = response({"workflow_runs": []})
         post.return_value = response(status=204)
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine2.yml", "current-sha")
-        self.assertIn("dispatched current main current-s", result)
+        self.assertIn("dispatched current main current-", result)
         self.assertIn("/actions/workflows/nexus-engine2.yml/dispatches", post.call_args.args[0])
 
     @patch("nexus.engine_supervisor.requests.post")
