@@ -358,16 +358,53 @@ def _load_ticker_prices(client: KrakenPublicClient, symbols: list[str]) -> dict[
     return prices
 
 
+def _deliver_pending_signal_events(
+    events: list[dict[str, Any]], token: str, repository: str
+) -> int:
+    """Deliver archived signals with retry semantics; persist successful deliveries."""
+    delivered_count = 0
+    changed = False
+    for event in events:
+        if event.get("delivery_status") != "pending":
+            continue
+        try:
+            if send_telegram(_signal_message(event)):
+                event["delivery_status"] = "delivered"
+                event["delivered_at"] = utc_now().isoformat()
+                delivered_count += 1
+                changed = True
+        except Exception as exc:
+            print(
+                f"engine3: signal delivery remains pending: {type(exc).__name__}: {exc}",
+                flush=True,
+            )
+    if changed:
+        save_json(
+            ENGINE3_ARCHIVE_PATH,
+            {"schema_version": "nexus.engine3.signals.v1", "events": events},
+            token, repository, "Mark NEXUS Engine 3 signal delivery status",
+        )
+    return delivered_count
+
+
 def run_engine3_cycle(token: str, repository: str) -> None:
     document, _ = load_json(ENGINE2_PATH, token, repository, default={})
     document = document if isinstance(document, dict) else {}
     candidates = list(document.get("active_candidates") or [])
+    archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
+    archive = archive if isinstance(archive, dict) else {"events": []}
+    events = list(archive.get("events") or [])
+    # Delivery retries must run even when Engine 2 currently has no candidates.
+    _deliver_pending_signal_events(events, token, repository)
     if not candidates:
         empty_status = {
             "schema_version": "nexus.engine3.status.v1",
             "checked_at": utc_now().isoformat(),
             "candidate_count": 0,
             "signal_count": 0,
+            "pending_delivery_count": sum(
+                1 for event in events if event.get("delivery_status") == "pending"
+            ),
             "plans": [],
             "reason": "no_active_engine2_candidates",
         }
@@ -375,10 +412,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                   "Publish empty NEXUS Engine 3 monitoring status")
         print("engine3: no active Engine 2 candidates to monitor.", flush=True)
         return
-
-    archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
-    archive = archive if isinstance(archive, dict) else {"events": []}
-    events = list(archive.get("events") or [])
     signalled_ids = {str(x.get("candidate_id")) for x in events if x.get("candidate_id")}
     state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
@@ -386,17 +419,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     if isinstance(resolved, list):
         resolved = {str(x): {"reason": "legacy_resolved"} for x in resolved}
     resolved = dict(resolved)
-
-    pending = [x for x in events if x.get("delivery_status") == "pending"]
-    for event in pending:
-        try:
-            if send_telegram(_signal_message(event)):
-                event["delivery_status"] = "delivered"
-                event["delivered_at"] = utc_now().isoformat()
-                save_json(ENGINE3_ARCHIVE_PATH, {"schema_version": "nexus.engine3.signals.v1", "events": events},
-                          token, repository, "Mark NEXUS Engine 3 signal as delivered")
-        except Exception as exc:
-            print(f"engine3: signal delivery remains pending: {type(exc).__name__}: {exc}", flush=True)
 
     planner = EntryTradePlanner()
     ranked = {"selected_top_10": candidates, "generated_at": document.get("generated_at")}
@@ -459,8 +481,11 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     if new_events:
         events.extend(new_events)
         archive = {"schema_version": "nexus.engine3.signals.v1", "events": events}
+        # Persist the signal before attempting Telegram delivery, then deliver
+        # immediately in this same cycle rather than waiting for the next poll.
         save_json(ENGINE3_ARCHIVE_PATH, archive, token, repository,
                   "Archive automatic NEXUS Engine 3 final signals")
+        _deliver_pending_signal_events(events, token, repository)
 
     # Resolve any candidate whose signal was already archived before this cycle.
     for candidate in candidates:
