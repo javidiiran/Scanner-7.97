@@ -98,6 +98,41 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("وسط روند", report)
         self.assertIn("SMC Box 15M آخرین رنگ: قرمز (نزولی)", report)
 
+    def test_all_btc_reports_show_regime_confidence_and_4h_context(self):
+        btc = {
+            "regime_analysis": {"mode": "observe_only", "timeframes": {
+                "1h": {"status": "ok", "direction": "bearish", "direction_fa": "نزولی",
+                       "stage": "middle", "stage_fa": "وسط روند",
+                       "trend_strength_fa": "زیاد", "confidence": 91.4,
+                       "confidence_label_fa": "بسیار بالا",
+                       "evidence_fa": ["ساختار سقف/کف هم‌جهت", "تأیید Supertrend"]},
+                "4h": {"status": "ok", "direction": "bullish", "direction_fa": "صعودی",
+                       "stage": "middle", "stage_fa": "وسط روند",
+                       "trend_strength_fa": "متوسط", "confidence": 74.2,
+                       "confidence_label_fa": "بالا"},
+            }},
+            "smc_15m_latest_box": {"status": "ok", "color_fa": "سبز (صعودی)"},
+            "timeframes": {"1h": {"direction": "bullish", "trend_score": 70},
+                           "4h": {"direction": "bullish", "trend_score": 60}},
+        }
+        context = {"market": {}, "btc": btc, "assets": {}, "leaders": []}
+        ranked = {"universe_count": 0, "eligible_count": 0, "selected_top_10": []}
+        reports = [
+            build_engine1_report(context),
+            build_telegram_report(ranked, market_context=context),
+            build_entry_report({"candidate_count": 0, "setup_ready_count": 0,
+                                "waiting_confirmation_count": 0, "plans": []},
+                               market_context=context),
+            build_market_state_change_report("range", context, {}),
+        ]
+        for report in reports:
+            self.assertIn("روند کلی بیت‌کوین 1H: نزولی", report)
+            self.assertIn("وسط روند", report)
+            self.assertIn("اطمینان 91/100", report)
+            self.assertIn("زمینه اصلی بیت‌کوین 4H: صعودی", report)
+        self.assertIn("SMC Box 15M آخرین رنگ: سبز (صعودی)", reports[0])
+        self.assertIn("شواهد تشخیص 1H", reports[0])
+
     def test_six_timeframe_rating_is_only_six_dots_without_indicator_details(self):
         analysis = {
             "5m": {"status": "ok", "rating": "BUY", "all_rating": "BUY", "ma_rating": "BUY", "osc_rating": "NEUTRAL", "ma_score": 0.3, "osc_score": 0.0, "all_score": 0.3},
