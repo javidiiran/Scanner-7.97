@@ -43,7 +43,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
-      - name: Keep only the newest queued NEXUS run
+      - name: Preserve queued NEXUS requests and prevent duplicate scans
         run: python -m nexus.action_watchdog
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -88,6 +88,7 @@ jobs:
     timeout-minutes: 350
     concurrency:
       group: nexus-market-snapshot
+      queue: max
       cancel-in-progress: false
     permissions:
       actions: write
