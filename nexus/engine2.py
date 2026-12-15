@@ -106,9 +106,27 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     liquidity = 7 * (log1p(max(0.0, quote_volume or 0.0)) / log1p(max_quote_volume)) if max_quote_volume > 0 else 0.0
     rs = (asset.get("relative_strength_vs_btc") or {}).get("momentum_24h_difference_pct")
     rs_score = 5 * _clamp(0.5 + (rs or 0.0) / 4.0)
+
+    # Scanner 7.6 / TradingView Recommend.All is an additional multi-timeframe
+    # ranking input, not a hard gate. Missing or neutral ratings receive neutral
+    # midpoint credit so an external-source outage cannot reject a valid setup.
+    rating_map = ((asset.get("technical_rating") or {}).get("ratings") or {})
+    expected_rating = "BULLISH" if direction == "bullish" else "BEARISH"
+    opposite_rating = "BEARISH" if direction == "bullish" else "BULLISH"
+    rating_weights = {"1h": 4.0, "4h": 4.0, "1d": 3.0}
+    technical_rating_score = 0.0
+    for timeframe, weight in rating_weights.items():
+        rating = str(rating_map.get(timeframe) or "").upper()
+        if rating == expected_rating:
+            technical_rating_score += weight
+        elif rating == opposite_rating:
+            technical_rating_score += 0.0
+        else:
+            technical_rating_score += weight / 2.0
+
     wave2_bonus = 5.0 if daily_leader and phase == "leader_wave2_early" else 0.0
     total = max(0.0, min(100.0, daily_quality + timing + smoothness + liquidity + rs_score
-                         + wave2_bonus - volatility_penalty - extension_penalty))
+                         + technical_rating_score + wave2_bonus - volatility_penalty - extension_penalty))
     if direction in ("bullish", "bearish") and not rejects:
         reasons.insert(0, "daily_directional_trend_is_eligible")
         if daily.get("trend_stage") == "persistent":
@@ -120,6 +138,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             "weekly_directional_quality": round(daily_quality, 2),
             "early_wave_timing": round(timing, 2), "weekly_smoothness": round(smoothness, 2),
             "liquidity": round(liquidity, 2), "relative_strength": round(rs_score, 2),
+            "technical_rating_confluence": round(technical_rating_score, 2),
             "volatility_penalty": round(volatility_penalty, 2),
             "extension_penalty": round(extension_penalty, 2),
             "daily_leader_next_wave_bonus": round(wave2_bonus, 2),
@@ -132,6 +151,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
                    "four_hour_direction": h4dir},
         "quote_volume_24h": quote_volume,
         "daily_return_24h_pct": daily_return_24h,
+        "technical_rating": {tf: rating_map.get(tf) for tf in rating_weights},
         "daily_leader": daily_leader,
         "wave2_review": daily_leader and phase == "leader_wave2_early",
     }
