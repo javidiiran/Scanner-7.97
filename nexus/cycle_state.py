@@ -11,6 +11,24 @@ API = "https://api.github.com"
 STATE_PATH = "data/technical_cycle_state.json"
 
 
+def previous_active_assets(state: dict[str, Any] | None) -> dict[str, str]:
+    """Return only the prior Engine 2 selection; never confuse scanned symbols with selected ones."""
+    current = (state or {}).get("active_selected_assets")
+    if isinstance(current, dict):
+        return {
+            str(symbol): str(direction)
+            for symbol, direction in current.items()
+            if str(symbol).strip() and direction in ("bullish", "bearish", "unknown")
+        }
+    # Compatibility with older state files that stored only the selected symbols.
+    legacy = (state or {}).get("previous_selected_symbols")
+    if isinstance(legacy, list):
+        return {str(symbol): "unknown" for symbol in legacy if str(symbol).strip()}
+    # previous_scan_symbols is the entire technical scan universe, not the top-ten list.
+    # Treating it as active suppresses every future first-entry recommendation.
+    return {}
+
+
 def resolve_cycle_mode(requested: str, state: dict[str, Any] | None) -> str:
     if requested in ("scan", "complete"):
         return requested
