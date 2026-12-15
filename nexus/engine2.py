@@ -151,6 +151,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             "directional_consistency_7d", "directional_days_last_7", "return_3d_pct", "return_5d_pct",
             "return_7d_pct", "atr_pct", "extension_from_ema20_atr", "trend_stage")},
         "hourly": {"direction": h1dir, "trend_score": h1_score,
+                   "return_1h_pct": ((asset.get("timeframes") or {}).get("1h") or {}).get("momentum_pct", {}).get("1bar"),
                    "four_hour_direction": h4dir},
         "quote_volume_24h": quote_volume,
         "daily_return_24h_pct": daily_return_24h,
