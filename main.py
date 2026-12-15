@@ -160,11 +160,14 @@ def format_market_asset_summary(
 def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool = False) -> list[str]:
     """Report only BTC daily direction and lifecycle stage, without other technical indicators."""
     daily = (btc or {}).get("daily_trend") or {}
-    direction = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی"}.get(daily.get("direction"), "نامشخص")
+    raw_direction = daily.get("direction")
+    direction = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی",
+                 "صعودی": "صعودی", "نزولی": "نزولی", "خنثی": "خنثی"}.get(raw_direction, "نامشخص")
     stage = {
-        "developing": "ابتدای روند", "persistent": "میانه روند سالم",
-        "late_or_extended": "انتهای روند/کشیده", "range_or_choppy": "رنج",
-        "neutral": "خنثی",
+        "developing": "ابتدای روند", "early": "ابتدای روند", "ابتدا": "ابتدای روند",
+        "persistent": "میانه روند سالم", "middle": "میانه روند سالم", "میانه روند": "میانه روند سالم",
+        "late_or_extended": "انتهای روند/کشیده", "late": "انتهای روند/کشیده",
+        "range_or_choppy": "رنج", "range": "رنج", "neutral": "خنثی",
     }.get(daily.get("trend_stage"), "نامشخص")
     return [f"روند روزانه BTC: {direction} | مرحله: {stage}"]
 
