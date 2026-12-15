@@ -115,7 +115,7 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(document["active_candidates"], [])
         self.assertIn("PF_TESTUSD|bullish", document["resolved_blocks"])
 
-    def test_retained_candidate_window_renews_while_still_listed_even_when_btc_gate_is_closed(self):
+    def test_retained_candidate_window_is_not_renewed_while_btc_gate_is_closed(self):
         now = datetime.now(timezone.utc)
         old = candidate()
         old["selected_at"] = (now - timedelta(minutes=25)).isoformat()
@@ -135,7 +135,8 @@ class EngineHandoffTests(unittest.TestCase):
         kept = document["active_candidates"][0]
         self.assertEqual(kept["candidate_id"], old["candidate_id"])
         self.assertTrue(kept["retained"])
-        self.assertGreater(kept["expires_at"], now.timestamp() + 29 * 60)
+        self.assertEqual(kept["expires_at"], old["expires_at"])
+        self.assertEqual(kept["last_selected_at"], old["last_selected_at"])
         self.assertFalse(document["btc_gate"]["active"])
 
     def test_candidate_expires_thirty_minutes_after_it_leaves_engine2_list(self):
@@ -221,7 +222,7 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(kept["candidate_id"], old["candidate_id"])
         self.assertGreater(kept["expires_at"], now.timestamp())
 
-    def test_legacy_expiry_is_renewed_while_candidate_remains_active(self):
+    def test_legacy_expiry_is_not_renewed_while_btc_gate_is_closed(self):
         now = datetime.now(timezone.utc)
         first_seen = now - timedelta(minutes=25)
         old = candidate()
@@ -239,9 +240,9 @@ class EngineHandoffTests(unittest.TestCase):
         )
         self.assertEqual(len(document["active_candidates"]), 1)
         self.assertEqual(len(document["active_candidates"]), 1)
-        self.assertGreater(
+        self.assertEqual(
             document["active_candidates"][0]["expires_at"],
-            now.timestamp() + 29 * 60,
+            old["expires_at"],
         )
 
     def test_new_candidate_gets_stable_handoff_identity(self):
