@@ -203,7 +203,10 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     blocked = previous.get("resolved_blocks") or {}
     raw_selected = list(raw_result.get("selected_top_10") or [])
     current_keys = {_candidate_key(x) for x in raw_selected}
-    blocked = {k: v for k, v in blocked.items() if k in current_keys}
+    # Do not clear resolved-symbol blocks while the BTC gate is closed or the
+    # Engine 1 snapshot is stale; clear only after a fresh eligible scan omits it.
+    if fresh and (raw_result.get("btc_gate") or {}).get("active"):
+        blocked = {k: v for k, v in blocked.items() if k in current_keys}
 
     previous_active = list(previous.get("active_candidates") or [])
     active: list[dict[str, Any]] = []
