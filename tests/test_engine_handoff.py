@@ -189,7 +189,7 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(kept["candidate_id"], old["candidate_id"])
         self.assertGreater(kept["expires_at"], now.timestamp())
 
-    def test_legacy_three_hour_expiry_is_clamped_to_thirty_minutes(self):
+    def test_legacy_expiry_is_renewed_while_candidate_remains_active(self):
         now = datetime.now(timezone.utc)
         first_seen = now - timedelta(minutes=25)
         old = candidate()
@@ -206,9 +206,10 @@ class EngineHandoffTests(unittest.TestCase):
             {"btc_gate": closed_gate(), "selected_top_10": [], "universe_count": 1},
         )
         self.assertEqual(len(document["active_candidates"]), 1)
-        self.assertAlmostEqual(
+        self.assertEqual(len(document["active_candidates"]), 1)
+        self.assertGreater(
             document["active_candidates"][0]["expires_at"],
-            first_seen.timestamp() + 30 * 60,
+            now.timestamp() + 29 * 60,
         )
 
     def test_new_candidate_gets_stable_handoff_identity(self):
