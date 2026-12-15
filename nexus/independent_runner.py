@@ -187,10 +187,11 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     previous = state.get("last_btc_regime_key")
     delivered = previous == list(key)
     if previous != list(key):
-        state_labels = {"bullish": "صعودی", "bearish": "نزولی", "range": "رنج"}
+        state_labels = {"bullish": "صعودی", "bearish": "نزولی", "range": "رنج", "unknown": "نامشخص"}
+        old_state = state.get("last_btc_three_state", "unknown")
         message = "\\n".join([
             "₿ NEXUS FUTURES | تغییر وضعیت سه‌حالتهٔ بیت‌کوین",
-            f"وضعیت بازار: {state_labels[three_state]}",
+            f"تغییر وضعیت: {state_labels.get(old_state, 'نامشخص')} ← {state_labels[three_state]}",
             f"جهت 1H: {summary['direction']} | مرحله: {summary['stage_fa']}",
             f"قدرت روند: {summary['strength']} | اطمینان: {summary['confidence'] if summary['confidence'] is not None else 'ناموجود'}",
             f"جهت 4H: {summary['h4_direction']}",
