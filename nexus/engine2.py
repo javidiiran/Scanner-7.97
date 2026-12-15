@@ -70,22 +70,22 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     aligned_4h = h4dir == direction
     h1_score = h1.get("trend_score") or 0
     directional_h1 = h1_score if direction == "bullish" else -h1_score
-    # "Beginning of trend" is a hard eligibility condition, not a ranking bonus:
-    # 1h must be directional but not yet mature, and 4h must confirm the same side.
-    beginning_of_trend = aligned_1h and aligned_4h and 25 <= directional_h1 < 65
-    if beginning_of_trend:
+    # BTC may lead from either the early or middle phase; late/range/transition
+    # states remain blocked. Asset-level timing rules below are unchanged.
+    directional_trend_allowed = aligned_1h and aligned_4h and 25 <= directional_h1
+    if directional_trend_allowed:
         timing = 20.0 if not emerging else 17.0
         phase = "emerging_trend" if emerging else "early_trend"
-        reasons.append("fresh_1h_trend_at_beginning_with_4h_confirmation")
+        reasons.append("fresh_directional_1h_trend_with_4h_confirmation")
     else:
         timing = 0.0
         phase = "not_qualified"
         if not aligned_1h or not aligned_4h:
             rejects.append("1h_and_4h_must_confirm_same_direction")
-        elif directional_h1 >= 65:
-            rejects.append("trend_is_already_established_not_at_beginning")
-        else:
+        elif directional_h1 < 25:
             rejects.append("1h_trend_has_not_reached_directional_start_threshold")
+        else:
+            rejects.append("trend_is_late_or_exhausted")
     if daily_leader:
         if beginning_of_trend and not daily.get("late_or_extended"):
             phase = "leader_wave2_early"
@@ -156,8 +156,8 @@ class TrendIntelligenceEngine:
             reasons.append("btc_regime_data_unavailable")
         if direction not in ("bullish", "bearish"):
             reasons.append("btc_has_no_directional_regime")
-        if stage != "early":
-            reasons.append("btc_is_not_at_the_beginning_of_a_trend")
+        if stage not in ("early", "middle"):
+            reasons.append("btc_is_late_range_or_not_in_a_valid_trend_phase")
         if h4.get("status") != "ok" or h4.get("direction") != direction:
             reasons.append("btc_4h_does_not_confirm_1h_direction")
         if not isinstance(confidence, (int, float)) or confidence < TrendIntelligenceEngine.BTC_MIN_CONFIDENCE:
