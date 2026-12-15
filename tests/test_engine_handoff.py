@@ -59,6 +59,38 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertTrue(document["active_candidates"][0]["retained"])
         self.assertFalse(document["btc_gate"]["active"])
 
+    def test_btc_direction_change_removes_all_old_direction_candidates(self):
+        old = candidate("candidate-old-bear")
+        old.update({"symbol": "PF_OLDUSD", "direction": "bearish"})
+        previous = {
+            "candidate_set_hash": "old-hash",
+            "active_candidates": [old],
+            "resolved_blocks": {},
+        }
+        document = self._run_engine2(
+            previous, {"resolved_candidates": {}},
+            {
+                "btc_gate": {
+                    "active": True, "direction": "bullish", "stage": "early",
+                    "stage_fa": "ابتدای روند", "confidence": 58,
+                    "rejection_reasons": [],
+                },
+                "selected_top_10": [{
+                    "symbol": "PF_NEWUSD", "direction": "bullish",
+                    "score": 55.0, "phase": "early_trend",
+                }],
+                "universe_count": 2, "eligible_count": 1,
+            },
+        )
+        self.assertEqual(
+            [(x["symbol"], x["direction"]) for x in document["active_candidates"]],
+            [("PF_NEWUSD", "bullish")],
+        )
+        self.assertEqual(
+            document["resolved_blocks"]["PF_OLDUSD|bearish"]["reason"],
+            "btc_direction_changed",
+        )
+
     def test_engine3_resolved_candidate_is_removed_and_blocked_while_still_eligible(self):
         old = candidate()
         previous = {
