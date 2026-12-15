@@ -19,7 +19,7 @@ import requests
 
 from .engine1 import MarketIntelligenceEngine
 from .engine2 import TrendIntelligenceEngine
-from .engine3 import EntryTradePlanner
+from .engine3 import EntryTradePlanner, _valid_entry_zone
 from .pipeline_store import load_json, save_json
 from .market_data import KrakenPublicClient
 from .btc_regime import analyze_btc_market_regime
@@ -534,7 +534,7 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None) -> bool
     # have entered the zone, or live touches can be missed indefinitely.
     zone = plan.get("entry_zone") or {}
     low, high = zone.get("low"), zone.get("high")
-    if not isinstance(low, (int, float)) or not isinstance(high, (int, float)) or low > high:
+    if not _valid_entry_zone(zone):
         return False
     targets = plan.get("targets") or {}
     if not targets:
