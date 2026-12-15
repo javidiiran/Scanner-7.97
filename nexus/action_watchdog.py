@@ -228,18 +228,23 @@ def main() -> int:
         runtime_is_outdated = _runtime_is_outdated(
             base, token, active_run.get("head_sha", "")
         )
-        if runtime_is_outdated and guardian_mode and not queued:
+        queued_run = newest_run(queued)
+        queued_is_outdated = (
+            bool(queued_run)
+            and _runtime_is_outdated(base, token, queued_run.get("head_sha", ""))
+        )
+        if runtime_is_outdated and guardian_mode and (not queued_run or queued_is_outdated):
             request(
                 "POST", f"{base}/actions/workflows/{WORKFLOW}/dispatches", token,
                 json={"ref": "main", "inputs": {"run_market_snapshot": "true", "continuous": "true"}},
             )
             print(
-                f"A newer NEXUS runner version is available. Successor session queued while "
-                f"current run #{active_run.get('run_number')} finishes without interruption."
+                f"Latest scanner code queued as the successor to active run "
+                f"#{active_run.get('run_number')}; the current scan is not interrupted."
             )
             return 0
         if queued:
-            print("A successor scanner run is already queued; current market cycle remains active.")
+            print("A successor scanner run is already queued with the latest runtime; current market cycle remains active.")
         else:
             print(
                 f"NEXUS market scan is active: run #{active_run.get('run_number')} "
