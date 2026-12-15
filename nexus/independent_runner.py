@@ -447,8 +447,11 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             continue
         block = blocked.get(key)
         if block:
-            block_reason = block.get("reason")
-            block_at = parse_time(block.get("blocked_at") or block.get("expired_at"))
+            resolved_block = resolved.get(str(block.get("candidate_id") or "")) or {}
+            block_reason = block.get("reason") or resolved_block.get("reason")
+            block_at = parse_time(
+                block.get("blocked_at") or block.get("expired_at") or resolved_block.get("resolved_at")
+            )
             can_reconsider = (
                 block_reason in ("thirty_minute_engine3_entry_window_expired", "thirty_minute_entry_window_expired", "btc_direction_changed")
                 and source_snapshot_at is not None and block_at is not None
