@@ -85,6 +85,17 @@ def format_six_tf_line(analysis: dict[str, Any]) -> str:
         for tf in TECHNICAL_TIMEFRAMES
     )
 
+def format_technical_rating_detail(value: dict[str, Any] | None) -> str:
+    ratings = value or {}
+    if isinstance(ratings.get("ratings"), dict):
+        ratings = ratings["ratings"]
+    labels = {"BULLISH": "صعودی", "BEARISH": "نزولی", "NEUTRAL": "خنثی"}
+    return " | ".join(
+        f"{tf}={labels.get(str(ratings.get(tf) or '').upper(), 'ناموجود')}"
+        for tf in TECHNICAL_TIMEFRAMES
+    )
+
+
 def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None) -> str:
     """One canonical asset identity line shared by every NEXUS list/report."""
     direction = item.get("direction")
@@ -110,8 +121,12 @@ def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]]
                        for tf in TECHNICAL_TIMEFRAMES)
     rank = item.get("rank")
     rank_text = f" | رتبه {rank}" if rank is not None else ""
+    rating_detail = item.get("technical_rating") or {}
+    if not rating_detail and rating_source is not None:
+        rating_detail = {tf: (rating_source.get(tf) or {}).get("all_rating") for tf in TECHNICAL_TIMEFRAMES}
     return (f"{circle} {symbol}{rank_text} | امتیاز {score_text} | "
-            f"Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {dots} | "
+            f"شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {dots} | "
+            f"Technical Rating ALL: {format_technical_rating_detail(rating_detail)} | "
             f"رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)}")
 
 
