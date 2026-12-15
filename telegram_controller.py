@@ -413,15 +413,84 @@ def send_manual_recommendation_report() -> None:
     send_report(build_manual_recommendation_report(archive, prices, market_context, six_tf))
 
 
+def send_top10_candidates() -> None:
+    try:
+        payload = github_get(f"/repos/{REPO}/contents/data/engine2_candidates.json?ref=main")
+        raw = base64.b64decode(payload.get("content", "")).decode("utf-8")
+        document = json.loads(raw)
+    except requests.HTTPError as exc:
+        if exc.response is None or exc.response.status_code != 404:
+            raise
+        document = {}
+    gate = document.get("btc_gate") or {}
+    candidates = document.get("active_candidates") or []
+    direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(gate.get("direction"), "نامشخص")
+    lines = [
+        "🧠 NEXUS FUTURES | ده نامزد برتر موتور دوم",
+        f"مجوز اسکن BTC: {'فعال' if gate.get('active') else 'غیرفعال'}",
+        f"جهت BTC: {direction} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
+        f"اطمینان BTC: {gate.get('confidence') if gate.get('confidence') is not None else 'ناموجود'}",
+        f"نامزدهای در حال پایش موتور سوم: {len(candidates)}/10",
+        "این فهرست سیگنال نیست؛ فقط نامزدهایی است که موتور سوم تا تعیین تکلیف پایش می‌کند.",
+        "",
+    ]
+    if not candidates:
+        lines.append("در حال حاضر نامزد فعالی وجود ندارد.")
+        if gate.get("rejection_reasons"):
+            lines.append("علت بسته بودن مجوز یا نبود انتخاب: " + "، ".join(gate["rejection_reasons"]))
+    for item in candidates:
+        arrow = "🟢 BUY" if item.get("direction") == "bullish" else "🔴 SELL"
+        lines.append(
+            f"{item.get('rank', '-')}. {item.get('symbol', 'نامشخص')} | {arrow} | "
+            f"امتیاز {item.get('score', 0):.1f}/100 | {item.get('phase', 'نامشخص')}"
+            + (" | در حال پایش از چرخه قبل" if item.get("retained") else "")
+        )
+    send_report("\n".join(lines))
+
+
+def send_signal_archive_report() -> None:
+    try:
+        payload = github_get(f"/repos/{REPO}/contents/data/engine3_signal_archive.json?ref=main")
+        raw = base64.b64decode(payload.get("content", "")).decode("utf-8")
+        archive = json.loads(raw)
+    except requests.HTTPError as exc:
+        if exc.response is None or exc.response.status_code != 404:
+            raise
+        archive = {"events": []}
+    events = sorted(archive.get("events") or [], key=lambda x: x.get("signal_at") or "")
+    lines = [
+        "📚 NEXUS FUTURES | آرشیو سیگنال‌های نهایی موتور سوم",
+        f"تعداد سیگنال‌های ثبت‌شده: {len(events)}",
+        "این آرشیو فقط سیگنال‌هایی را نشان می‌دهد که شروط ورود موتور سوم را تکمیل کرده‌اند.",
+        "",
+    ]
+    if not events:
+        lines.append("هنوز سیگنال نهایی در آرشیو ثبت نشده است.")
+    for index, event in enumerate(events, 1):
+        direction = "خرید 🟢" if event.get("direction") == "bullish" else "فروش 🔴"
+        targets = event.get("targets") or {}
+        target_text = " | ".join(
+            f"TP{i}: {targets[key]:.8g}"
+            for i, key in enumerate(("tp1", "tp2", "tp3", "tp4"), 1)
+            if isinstance(targets.get(key), (int, float))
+        ) or "هدف ساختاری ثبت نشده"
+        lines.extend([
+            f"{index}. {event.get('symbol')} | {direction} | {event.get('signal_at', 'زمان نامشخص')}",
+            f"   قیمت زنده: {event.get('live_price', 'ناموجود')} | ورود: {event.get('entry_price', 'ناموجود')} | SL: {event.get('stop_loss', 'ناموجود')}",
+            f"   {target_text} | وضعیت ارسال: {event.get('delivery_status', 'نامشخص')}",
+        ])
+    send_report("\n".join(lines))
+
+
 def trigger_full_scan() -> None:
     response = requests.post(
-        f"{GITHUB_API}/repos/{REPO}/actions/workflows/{WORKFLOW}/dispatches",
+        f"{GITHUB_API}/repos/{REPO}/actions/workflows/nexus-engine1.yml/dispatches",
         headers={
             "Authorization": f"Bearer {GITHUB_TOKEN}",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
         },
-        json={"ref": "main", "inputs": {"run_market_snapshot": "true"}},
+        json={"ref": "main"},
         timeout=TIMEOUT,
     )
     if response.status_code not in (201, 204):
@@ -466,18 +535,16 @@ def handle_update(update: dict[str, Any]) -> bool:
     try:
         telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ درخواست دریافت شد؛ در حال پردازش است.", "reply_markup": keyboard()})
         if action == "show_top10":
-            send_latest_engine_report("engine2")
+            send_top10_candidates()
         elif action == "full_scan":
             trigger_full_scan()
             telegram("sendMessage", {
                 "chat_id": CHAT_ID,
-                "text": "🔄 اسکن کامل شروع شد و درخواست اجرای هر سه موتور در GitHub ثبت شد. پس از پایان، گزارش موتور اول، فهرست ۱۰ ارز موتور دوم و برنامه ورود موتور سوم به همین گفتگو ارسال می‌شوند.",
+                "text": "🔄 درخواست اسکن کامل به موتور اول ارسال شد. موتور دوم پس از دریافت داده‌ها، فقط در ابتدای روند BTC نامزدهای هم‌جهت را انتخاب می‌کند و موتور سوم آن‌ها را تا تحقق شرایط ورود پایش خواهد کرد.",
                 "reply_markup": keyboard(),
             })
-        elif action == "entry_report":
-            send_latest_engine_report("engine3")
-        elif action == "manual_report":
-            send_manual_recommendation_report()
+        elif action == "signal_archive":
+            send_signal_archive_report()
         else:
             telegram("sendMessage", {
                 "chat_id": CHAT_ID, "text": "فرمان ناشناخته است؛ از منوی زیر استفاده کنید.",
@@ -498,8 +565,7 @@ def keyboard() -> dict[str, Any]:
     return {"inline_keyboard": [
         [{"text": "📊 نمایش ۱۰ ارز برتر", "callback_data": "show_top10"}],
         [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
-        [{"text": "🎯 گزارش نقاط ورود", "callback_data": "entry_report"}],
-        [{"text": "📚 گزارش دستی همه پیشنهادها", "callback_data": "manual_report"}],
+        [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
     ]}
 
 
