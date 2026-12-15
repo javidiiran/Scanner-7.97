@@ -247,8 +247,14 @@ def main() -> int:
     if queued:
         first_queued = oldest_run(queued)
         last_queued = newest_run(queued)
-        first_is_outdated = _runtime_is_outdated(base, token, first_queued.get("head_sha", ""))
-        last_is_outdated = _runtime_is_outdated(base, token, last_queued.get("head_sha", ""))
+        first_is_outdated = (
+            guardian_mode
+            and _runtime_is_outdated(base, token, first_queued.get("head_sha", ""))
+        )
+        last_is_outdated = (
+            guardian_mode
+            and _runtime_is_outdated(base, token, last_queued.get("head_sha", ""))
+        )
         if guardian_mode and first_is_outdated and last_is_outdated:
             request(
                 "POST", f"{base}/actions/workflows/{WORKFLOW}/dispatches", token,
