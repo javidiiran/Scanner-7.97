@@ -203,6 +203,40 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(archived_calls[0]["events"][0]["delivery_status"], "pending")
         self.assertEqual(archived_calls[1]["events"][0]["delivery_status"], "delivered")
 
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    def test_candidate_is_cancelled_when_final_btc_direction_does_not_match(self, planner_class, confirmed, send):
+        candidate = {"candidate_id": "candidate-btc-mismatch", "symbol": "PF_TESTUSD", "direction": "bullish"}
+        planner = planner_class.return_value
+        planner.run.return_value = {"plans": [{
+            "symbol": "PF_TESTUSD", "direction": "bullish", "status": "setup_ready",
+            "entry_status": "entry_zone_reached_waiting_live_confirmation", "side": "long",
+            "entry": 100.0, "entry_zone": {"low": 99.5, "high": 100.5},
+            "stop_loss": 98.0, "targets": {"tp1": 102.0},
+        }]}
+        planner.client.get_perpetual_tickers.return_value = [{"symbol": "PF_TESTUSD", "last": 100.0}]
+        snapshots = []
+        def capture_save(path, document, *args, **kwargs):
+            snapshots.append((path, copy.deepcopy(document)))
+        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={
+            "allowed": False, "reason": "btc_direction_changed_or_unconfirmed",
+        }):
+            with patch("nexus.independent_runner.load_json", side_effect=[
+                ({"active_candidates": [candidate], "generated_at": "2026-12-15T12:00:00+00:00"}, "engine2"),
+                ({"events": []}, "archive"),
+                ({"resolved_candidates": {}}, "state"),
+                ({"btc": {}, "assets": {}}, "engine1"),
+            ]):
+                with patch("nexus.independent_runner.save_json", side_effect=capture_save):
+                    run_engine3_cycle("token", "owner/repo")
+        confirmed.assert_called_once()
+        send.assert_not_called()
+        final_states = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
+        self.assertEqual(final_states[-1]["resolved_candidates"]["candidate-btc-mismatch"]["reason"],
+                         "btc_final_direction_mismatch")
+        self.assertNotIn("candidate-btc-mismatch", final_states[-1]["candidate_windows"])
+
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     def test_pending_signal_helper_persists_delivery_confirmation(self, send, save):
