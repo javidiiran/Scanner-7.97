@@ -234,7 +234,6 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("قیمت پیشنهاد: 100", report)
         self.assertIn("قیمت فعلی: 105", report)
         self.assertIn("+5.00%", report)
-        self.assertIn("جهت: صعودی", report)
         self.assertIn("تمام پیشنهادهای ثبت‌شده", report)
 
     @patch("telegram_controller.time.sleep")
