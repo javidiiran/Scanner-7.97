@@ -522,8 +522,9 @@ def build_entry_report(
                 f"کف/سقف ساختاری ۱ساعته: کف {plan.get('hourly_structural_floor_1h', 0):.8g} | سقف {plan.get('hourly_structural_ceiling_1h', 0):.8g}",
                 f"ورود Limit بهینه: {plan['entry']:.8g} | محدوده: {plan.get('entry_zone', {}).get('low', plan['entry']):.8g} تا {plan.get('entry_zone', {}).get('high', plan['entry']):.8g}",
                 f"فاصله ورود از کف/سقف ساختاری: {plan.get('distance_entry_from_swing_pct', 0):.3f}% | فاصله قیمت مرجع 5M تا ورود: {plan.get('distance_to_entry_pct', 0):.3f}%",
-                f"حد ضرر بر اساس کف/سقف 1H: {plan['stop_loss']:.8g} ({plan.get('stop_reference', 'ساختار 1H')}) | فاصله SL: {plan.get('risk_pct_price', 0):.2f}%",
+                f"حد ضرر بر اساس کف/سقف 1H: {plan['stop_loss']:.8g} ({plan.get('stop_reference', 'ساختار 1H')}) | سطح ساختاری مبنا: {plan.get('stop_structure_level_1h', 0):.8g} | حاشیه ATR: {plan.get('stop_atr_buffer_1h', 0):.8g} | فاصله SL: {plan.get('risk_pct_price', 0):.2f}%",
                 f"حد سودهای ساختاری 1H: {target_text if target_text else 'مقاومت/حمایت تأییدشدهٔ پیش‌رو پیدا نشد؛ هدف عددی جعل نشد.'}",
+                f"فاصله ساختاری اهداف از ورود: {' | '.join(f'{key.upper()} {value:.2f}%' for key, value in (plan.get('target_distances_pct') or {}).items()) or 'ناموجود؛ بدون ضریب ثابت'}",
             ])
             if plan.get("recommended_leverage") is not None:
                 lines.append(f"اهرم پیشنهادی: {plan['recommended_leverage']}x | زیان مارجین تا SL: {plan.get('margin_loss_pct_at_recommended_leverage', 0):.1f}%")
@@ -546,7 +547,7 @@ def build_entry_report(
 
 def telegram_keyboard() -> dict[str, Any]:
     return {"inline_keyboard": [
-        [{"text": "📊 نمایش ۲۰ ارز برتر", "callback_data": "show_top20"}],
+        [{"text": "📊 لیست ۲۰ ارز", "callback_data": "show_top20"}],
         [{"text": "🎯 نقطه ورود و تحلیل کامل ۲۰ ارز", "callback_data": "entry_points"}],
         [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
         [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
@@ -616,7 +617,7 @@ def send_telegram_photo(path: str, caption: str, token: str, chat_id: str) -> No
 
 
 def send_engine2_charts(manifest: dict[str, Any], ranked: dict[str, Any], six_tf: dict[str, dict[str, Any]], token: str, chat_id: str) -> None:
-    for item in (ranked.get("selected_top_20") or ranked.get("selected_top_10") or []):
+    for item in (ranked.get("selected_top_20") or []):
         symbol = item.get("symbol", "")
         chart = manifest.get(symbol) or {}
         path = chart.get("path")
@@ -656,7 +657,7 @@ def send_engine3_charts(manifest: dict[str, Any], entry_result: dict[str, Any], 
 
 
 def main():
-    parser = argparse.ArgumentParser(description="NEXUS FUTURES — repeated full-market scans and fresh top-ten selection")
+    parser = argparse.ArgumentParser(description="NEXUS FUTURES — three-engine market scan and canonical top-twenty handoff")
     parser.add_argument("--output-dir", default="output")
     args = parser.parse_args()
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
@@ -673,7 +674,7 @@ def main():
     # before ranking so every recommendation can be archived at its signal price.
     refresh_live_ticker_prices(context)
     context_path = os.path.join(args.output_dir, "engine1_context.json")
-    trend_path = os.path.join(args.output_dir, "engine2_top10.json")
+    trend_path = os.path.join(args.output_dir, "engine2_top20.json")
     telegram_path = os.path.join(args.output_dir, "engine2_telegram_report.txt")
     entry_path = os.path.join(args.output_dir, "engine3_entry_plans.json")
     entry_report_path = os.path.join(args.output_dir, "engine3_entry_report.txt")
