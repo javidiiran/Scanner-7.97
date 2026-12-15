@@ -515,15 +515,19 @@ def send_top20_candidates() -> None:
         for item in (document.get("active_candidates") or [])
     ]
     btc_daily_direction = ((engine1_context.get("btc") or {}).get("daily_trend") or {}).get("direction")
+    gate_open = bool(gate.get("active"))
     if (
         len(candidates) > 20
-        or permitted_direction not in ("bullish", "bearish")
-        or btc_daily_direction != permitted_direction
-        or any(item.get("direction") != permitted_direction for item in candidates)
         or not document.get("generated_at")
         or document.get("selected_count") != len(candidates)
         or selected_identity != active_identity
         or any(not item[0] for item in selected_identity)
+        or (gate_open and (
+            permitted_direction not in ("bullish", "bearish")
+            or btc_daily_direction != permitted_direction
+            or any(item.get("direction") != permitted_direction for item in candidates)
+        ))
+        or (not gate_open and bool(candidates))
     ):
         send_report("📊 NEXUS FUTURES | لیست ۲۰ ارز\nخروجی موتور دوم با قرارداد فهرست یگانهٔ ۲۰تایی یا مجوز جهت روزانه سازگار نیست؛ فهرست ناقص/بازسازی‌شده نمایش داده نشد.")
         return
