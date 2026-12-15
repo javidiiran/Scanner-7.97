@@ -108,13 +108,28 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("تکنیکال ریت: 🟢 🟢 🟢 🟢 🟢 🟢", engine2)
         self.assertNotIn("MACD", engine2)
         self.assertNotIn("RSI", engine2)
-        entry = build_entry_report({"candidate_count": 1, "plans": [{
-            "symbol": "PF_TESTUSD", "side": "long", "status": "waiting_confirmation",
-            "reason": "waiting"
-        }]}, six_tf)
-        self.assertIn("PF_TESTUSD | تکنیکال ریت: 🟢 🟢 🟢 🟢 🟢 🟢", entry)
+        entry = build_entry_report({"candidate_count": 2, "setup_ready_count": 1,
+            "waiting_confirmation_count": 1, "plans": [
+                {"symbol": "PF_READYUSD", "side": "long", "status": "setup_ready",
+                 "reason": "confirmed"},
+                {"symbol": "PF_WAITUSD", "side": "short", "status": "waiting_confirmation",
+                 "reason": "waiting"},
+            ]}, six_tf)
+        self.assertIn("PF_READYUSD", entry)
+        self.assertNotIn("PF_WAITUSD", entry)
+        self.assertIn("SETUP_READY", entry)
         self.assertNotIn("MACD", entry)
         self.assertNotIn("RSI", entry)
+
+    def test_entry_report_hides_all_non_ready_candidates(self):
+        entry = build_entry_report({"candidate_count": 2, "setup_ready_count": 0,
+            "waiting_confirmation_count": 2, "plans": [
+                {"symbol": "PF_WAIT1USD", "status": "waiting_confirmation", "reason": "waiting"},
+                {"symbol": "PF_WAIT2USD", "status": "waiting_confirmation", "reason": "waiting"},
+            ]})
+        self.assertIn("هیچ ستاپی به وضعیت SETUP_READY نرسیده", entry)
+        self.assertNotIn("PF_WAIT1USD", entry)
+        self.assertNotIn("PF_WAIT2USD", entry)
 
     def test_engine1_report_shows_market_assets_six_dots(self):
         six_tf = {"PF_XBTUSD": {tf: {"status": "ok", "direction": "صعودی"} for tf in ("5m", "15m", "30m", "1h", "4h", "1d")},
