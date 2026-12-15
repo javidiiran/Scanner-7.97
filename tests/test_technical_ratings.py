@@ -32,6 +32,22 @@ class Scanner76TechnicalRatingTests(unittest.TestCase):
         parsed = _parse_rows(rows, {"PF_ETHUSD": "KRAKEN:ETHUSD"})
         self.assertEqual(parsed["PF_ETHUSD"], [0.2, 0.1, 0.15, -0.2, 0.0, 0.4])
 
+    def test_incomplete_batch_row_retries_single_ticker_for_all_six_timeframes(self):
+        from unittest.mock import patch
+        from nexus.technical_ratings import fetch_technical_ratings
+
+        with patch("nexus.technical_ratings._request_ratings", side_effect=[
+            [{"s": "KRAKEN:TESTUSD", "d": [0.2, -0.2, 0.0]}],
+            [{"s": "KRAKEN:TESTUSD", "d": [0.2, -0.2, 0.0, 0.3, -0.3, 0.15]}],
+        ]) as request:
+            result = fetch_technical_ratings(["PF_TESTUSD"])
+
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(result["PF_TESTUSD"]["ratings"], {
+            "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+            "1h": "BULLISH", "4h": "BEARISH", "1d": "BULLISH",
+        })
+
 
 if __name__ == "__main__":
     unittest.main()
