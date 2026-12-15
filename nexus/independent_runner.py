@@ -760,11 +760,6 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"TP{i}: {targets[key]:.8g}" for i, key in enumerate(("tp1", "tp2", "tp3", "tp4"), 1)
         if key in targets
     )
-    phase_label = {
-        "emerging_trend": "شروع روند", "early_trend": "ابتدای روند",
-        "healthy_mid_trend": "میانه سالم روند",
-        "leader_wave2_early": "شروع موج دوم",
-    }.get(event.get("candidate_phase"), event.get("candidate_phase") or "نامشخص")
     display_item = {
         "symbol": event.get("symbol"), "direction": event.get("direction"),
         "rank": event.get("candidate_rank"), "score": event.get("candidate_score"),
@@ -777,7 +772,7 @@ def _signal_message(event: dict[str, Any]) -> str:
         "🚨 NEXUS FUTURES | سیگنال خودکار نهایی موتور سوم",
 
         format_asset_summary(display_item),
-        f"مرحله روند: {phase_label} | جهت سیگنال: {side}",
+        f"وضعیت سیگنال: نهایی | جهت: {side}",
         f"زمان تحقق شرایط: {event.get('signal_at')}",
         f"قیمت زنده هنگام تأیید: {event.get('live_price', 0):.8g}",
         f"قیمت ورود محاسبه‌شده: {event.get('entry_price', 0):.8g}",
