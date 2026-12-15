@@ -224,7 +224,7 @@ def build_high_score_alert_report(
         for item in qualifying
     )
     full_list_report = build_telegram_report(ranked, six_tf, market_context)
-    return "\\n".join([
+    return "\n".join([
         "🔥 NEXUS FUTURES | هشدار امتیاز بسیار بالا",
         f"حداقل یک ارز از فهرست منتخب موتور دوم به امتیاز {HIGH_SCORE_ALERT_THRESHOLD:.0f}/100 یا بالاتر رسیده است.",
         f"ارزهای فعال‌کننده هشدار: {symbols}",
