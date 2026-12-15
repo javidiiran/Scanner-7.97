@@ -1,4 +1,4 @@
-"""NEXUS FUTURES Engine 2: rank persistent daily trends and early/healthy 1h phases."""
+"""NEXUS FUTURES Engine 2: select early asset trends in BTC's daily direction."""
 from __future__ import annotations
 from math import log1p
 from typing import Any
@@ -160,37 +160,46 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
 
 
 class TrendIntelligenceEngine:
-    """Select early asset trends aligned with BTC's valid non-range/non-late directional 1H regime."""
+    """Select early asset trends only in BTC's valid daily directional regime."""
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
         btc = context.get("btc") or {}
-        regime = btc.get("regime_analysis") or {}
-        frames = regime.get("timeframes") or {}
-        h1, h4 = frames.get("1h") or {}, frames.get("4h") or {}
-        direction = h1.get("direction")
-        confidence = h1.get("confidence")
-        stage = h1.get("stage")
+        daily = btc.get("daily_trend") or {}
+        direction = daily.get("direction")
+        raw_stage = daily.get("trend_stage")
+        # Engine 1's daily profile uses developing/persistent for the two
+        # permitted lifecycle phases. Keep the existing daily calculations;
+        # only map their labels to the scan-gate vocabulary here.
+        stage_map = {
+            "developing": "early",
+            "persistent": "middle",
+            "late_or_extended": "late",
+            "range_or_choppy": "range",
+            "neutral": "range",
+        }
+        stage = stage_map.get(raw_stage, "unknown")
         reasons = []
-        if regime.get("status") != "ok" or h1.get("status") != "ok":
-            reasons.append("btc_regime_data_unavailable")
+        if daily.get("status") != "ok":
+            reasons.append("btc_daily_data_unavailable")
         if direction not in ("bullish", "bearish"):
-            reasons.append("btc_has_no_directional_regime")
-        if stage in ("late", "range"):
-            reasons.append("btc_is_late_or_range")
-        elif stage == "transition":
-            reasons.append("btc_regime_transition_not_confirmed")
+            reasons.append("btc_daily_has_no_directional_trend")
+        if daily.get("range_like") or stage == "range":
+            reasons.append("btc_daily_is_neutral_or_range")
+        elif daily.get("late_or_extended") or stage == "late":
+            reasons.append("btc_daily_trend_is_late")
         elif stage not in ("early", "middle"):
-            reasons.append("btc_regime_stage_unavailable")
-        if h4.get("status") != "ok" or h4.get("direction") != direction:
-            reasons.append("btc_4h_does_not_confirm_1h_direction")
+            reasons.append("btc_daily_trend_stage_unavailable")
         return {
             "active": not reasons,
             "direction": direction if direction in ("bullish", "bearish") else None,
-            "stage": stage or "unknown",
-            "confidence": confidence,
-            "stage_fa": h1.get("stage_fa", "نامشخص"),
-            "h4_direction": h4.get("direction", "unknown"),
+            "stage": stage,
+            "daily_stage": raw_stage or "unknown",
+            "confidence": None,
+            "stage_fa": ("ابتدای روند" if stage == "early" else
+                         "میانه روند" if stage == "middle" else
+                         "انتهای روند" if stage == "late" else "رنج / نامشخص"),
+            "timeframe": "1d",
             "rejection_reasons": reasons,
         }
 
@@ -274,7 +283,7 @@ class TrendIntelligenceEngine:
                                 "btc_bearish_directional" if btc_direction == "bearish" and gate_active else "btc_gate_closed",
                 "dominant_direction": btc_direction if gate_active else None,
                 "excluded_before_scoring_count": len(skipped),
-                "policy": "Engine 2 starts a directional market scan whenever BTC 1H has a valid bullish/bearish direction and is not in RANGE or LATE stage, provided BTC 4H confirms the same direction. BTC confidence score is informational only and never gates the scan. Only assets at the beginning of their own trend and aligned with BTC are scored.",
+                "policy": "Engine 2 scans only when BTC daily trend is bullish or bearish and its daily lifecycle is developing (early) or persistent (middle). Daily neutral/range, late/extended, or unavailable data closes the gate. All selected assets must match the one daily BTC direction; BTC 1H/4H never provide an alternate scan permission.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
@@ -299,7 +308,7 @@ class TrendIntelligenceEngine:
             "selected_count": len(selected),
             "selected_top_10": selected,
             "daily_leader_review": {
-                "policy": "Daily leaders are only secondary ranking context; they cannot bypass the BTC direction gate or the asset's early-trend requirement.",
+                "policy": "Daily leaders are only secondary ranking context; they cannot bypass the BTC daily direction gate or the asset's early-trend requirement.",
                 "gainers": [{"symbol": sym, "return_24h_pct": ret} for sym, ret in top_gainers],
                 "losers": [{"symbol": sym, "return_24h_pct": ret} for sym, ret in top_losers],
                 "wave2_watchlist": [x for x in selected if x.get("phase") == "leader_wave2_early"],
