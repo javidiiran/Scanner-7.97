@@ -86,6 +86,7 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
         "btc_regime_data_unavailable": "داده معتبر روند بیت‌کوین در دسترس نیست",
         "btc_has_no_directional_regime": "جهت مشخص صعودی یا نزولی ندارد",
         "btc_is_late_or_range": "بیت‌کوین در رنج یا انتهای روند است",
+        "btc_regime_stage_unavailable": "مرحله روند بیت‌کوین نامشخص است",
         "btc_4h_does_not_confirm_1h_direction": "روند ۴ساعته، جهت ۱ساعته را تأیید نمی‌کند",
     }
     rejection_reasons = gate.get("rejection_reasons") or []
@@ -247,7 +248,6 @@ def run_engine1_cycle(token: str, repository: str) -> None:
             f"1H روند/شتاب: EMA20/50/200 {shown(h1e['ema20'])}/{shown(h1e['ema50'])}/{shown(h1e['ema200'])} | شیب EMA20/ATR {shown(h1e['ema20_slope_atr_6bars'])} | MACD-H {shown(h1e['macd_histogram'])} | Supertrend {shown(h1e['supertrend_direction'])}",
             f"1H ساختار/مرحله: ساختار {shown(h1e['structure_direction'])} | شکست {shown(h1e['structure_breakout'])} | کندل از شکست {shown(h1e['bars_since_breakout'])} | ER14 {shown(h1e['efficiency_ratio_14'])} | فاصله EMA20/ATR {shown(h1e['extension_from_ema20_atr'])} | OBV {shown(h1e['obv_slope_20'])} | فرسودگی {shown(h1e['exhaustion_confirmed'])}",
             f"4H: {summary['h4_direction_fa']} — {summary['h4_stage_fa']} | امتیاز جهت {shown(h4e['trend_score'])} | ADX {shown(h4e['adx14'])} | RSI {shown(h4e['rsi14'])} | EMA20/50/200 {shown(h4e['ema20'])}/{shown(h4e['ema50'])}/{shown(h4e['ema200'])} | MACD-H {shown(h4e['macd_histogram'])} | ساختار {shown(h4e['structure_direction'])}",
-            f"حداقل اطمینان لازم: {summary['minimum_confidence']}/100",
             f"آخرین SMC Box در 15m: {summary['smc_15m_color']}",
         ])
         try:
@@ -592,7 +592,7 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
         btc_4h = h4.get("direction", "unknown")
         btc_stage = h1.get("stage")
         btc_confidence = h1.get("confidence")
-        stage_allowed = btc_stage not in ("late", "range")
+        stage_allowed = btc_stage in ("early", "middle", "transition")
         allowed = (
             regime.get("status") == "ok"
             and h1.get("status") == "ok"
@@ -603,8 +603,10 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
         )
         if allowed:
             reason = "btc_direction_and_phase_confirmed"
-        elif not stage_allowed:
+        elif btc_stage in ("late", "range"):
             reason = "btc_late_range_or_unconfirmed_phase"
+        elif not stage_allowed:
+            reason = "btc_regime_stage_unavailable"
         else:
             reason = "btc_direction_changed_or_unconfirmed"
         return {
