@@ -9,6 +9,10 @@ import time
 CYCLE_INTERVAL_SECONDS = 300
 
 
+def next_cycle_delay(elapsed_seconds: float, interval_seconds: float = CYCLE_INTERVAL_SECONDS) -> float:
+    return max(5.0, interval_seconds - elapsed_seconds)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Continuous NEXUS FUTURES cycle runner")
     parser.add_argument("--output-dir", default="output")
@@ -31,7 +35,7 @@ def main() -> int:
             )
         else:
             print(f"NEXUS cycle #{cycle_number} completed successfully in {elapsed:.1f}s.", flush=True)
-        delay = max(5.0, CYCLE_INTERVAL_SECONDS - elapsed)
+        delay = next_cycle_delay(elapsed)
         print(f"Next cycle starts in approximately {delay:.0f}s.", flush=True)
         time.sleep(delay)
 
