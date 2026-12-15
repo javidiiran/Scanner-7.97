@@ -154,8 +154,35 @@ class TrendIntelligenceEngine:
         top_gainers = sorted((x for x in valid_movers if x[1] > 0), key=lambda x: x[1], reverse=True)[:10]
         top_losers = sorted((x for x in valid_movers if x[1] < 0), key=lambda x: x[1])[:10]
         daily_leader_symbols = {sym for sym, _ in top_gainers + top_losers}
+        # Apply a market-wide directional gate only when BTC itself confirms
+        # a strong trend in the same direction as broad market breadth.
+        market = engine1_context.get("market") or {}
+        btc = engine1_context.get("btc") or {}
+        btc_tfs = btc.get("timeframes") or {}
+        btc_1h = btc_tfs.get("1h") or {}
+        btc_4h = btc_tfs.get("4h") or {}
+        btc_dmi = btc_1h.get("dmi_adx14") or {}
+        broad_direction = ("bullish" if market.get("regime") == "broad_risk_on" else
+                           "bearish" if market.get("regime") == "broad_risk_off" else None)
+        btc_direction = btc_1h.get("direction")
+        btc_strength = abs(btc_1h.get("trend_score") or 0)
+        btc_adx = btc_dmi.get("adx") or 0
+        directional_gate_active = bool(
+            broad_direction in ("bullish", "bearish")
+            and btc_1h.get("status") == "ok"
+            and btc_4h.get("status") == "ok"
+            and btc_direction == broad_direction
+            and btc_4h.get("direction") == broad_direction
+            and btc_strength >= 65
+            and btc_adx >= 25
+        )
         evaluations = [_asset_score(asset, max_volume, sym in daily_leader_symbols)
                        for sym, asset in assets.items()]
+        if directional_gate_active:
+            for item in evaluations:
+                if item.get("direction") in ("bullish", "bearish") and item["direction"] != broad_direction:
+                    item["eligible"] = False
+                    item["rejection_reasons"].append("opposes_strong_btc_led_market_direction")
         eligible = [x for x in evaluations if x["eligible"]]
         eligible.sort(key=lambda x: (x["score"], x["quote_volume_24h"] or 0), reverse=True)
         selected = eligible[:MAX_CANDIDATES]
@@ -165,6 +192,15 @@ class TrendIntelligenceEngine:
             "schema_version": SCHEMA_VERSION, "engine": "trend_intelligence_brain",
             "generated_at": engine1_context.get("generated_at"),
             "source_schema": engine1_context.get("schema_version"),
+            "market_direction_gate": {
+                "active": directional_gate_active,
+                "dominant_direction": broad_direction if directional_gate_active else None,
+                "btc_1h_direction": btc_direction,
+                "btc_1h_trend_strength": btc_strength,
+                "btc_1h_adx14": btc_adx,
+                "btc_4h_direction": btc_4h.get("direction"),
+                "policy": "When market breadth is at least 60% in one direction and BTC confirms the same direction on 1h and 4h with 1h trend score >=65 and ADX >=25, reject candidates in the opposite direction. Otherwise retain both directions subject to existing filters."
+            },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
                 "ranking_priority": [
