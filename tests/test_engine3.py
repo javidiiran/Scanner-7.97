@@ -1,5 +1,5 @@
 import unittest
-from nexus.engine3 import LEVERAGE, _hourly_swing_levels, _plan_one
+from nexus.engine3 import LEVERAGE, _hourly_swing_levels, _plan_one, _sqzmom_series, _smc_order_block
 
 
 def candle(ts, value, volume=1000):
@@ -120,6 +120,19 @@ class EngineThreeTests(unittest.TestCase):
                       "low": 110.5, "close": 111.5}
         _, remaining = _hourly_swing_levels(broken, "long", 101.0, 1.0)
         self.assertNotIn(110.0, remaining.values())
+
+
+    def test_squeeze_momentum_and_smc_order_block_are_calculated(self):
+        values = [100 + i * 0.05 for i in range(70)]
+        candles = [candle(self.now - (70-i)*300000, value, 1000) for i, value in enumerate(values)]
+        candles[-8] = {"time": candles[-8]["time"], "open": 103.0, "high": 103.2,
+                       "low": 102.0, "close": 102.2, "volume": 900}
+        candles[-1] = {"time": candles[-1]["time"], "open": 104.0, "high": 105.5,
+                       "low": 103.9, "close": 105.2, "volume": 1800}
+        sqz = _sqzmom_series(candles)
+        self.assertGreaterEqual(len(sqz), 2)
+        box = _smc_order_block(candles, "long", 0.5)
+        self.assertIn(box["status"], ("valid", "no_recent_displacement"))
 
     def test_insufficient_data_is_reported(self):
         result = _plan_one(self.candidate, [], [], self.now)
