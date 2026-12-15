@@ -16,7 +16,7 @@ class EngineThreeTests(unittest.TestCase):
             "hourly": {"four_hour_direction": "bullish"},
         }
 
-    def test_planner_builds_a_separate_entry_plan_for_all_ten_engine2_candidates(self):
+    def test_planner_builds_a_separate_entry_plan_for_all_twenty_engine2_candidates(self):
         class FakeClient:
             def get_many_1h(self, symbols, lookback_hours):
                 return ({symbol: [] for symbol in symbols}, set())
@@ -30,15 +30,15 @@ class EngineThreeTests(unittest.TestCase):
              "hourly": {"four_hour_direction": "bullish"},
              "technical_rating": {"5m": "BULLISH", "15m": "BULLISH", "30m": "NEUTRAL",
                                   "1h": "BULLISH", "4h": "BULLISH", "1d": "BULLISH"}}
-            for i in range(10)
+            for i in range(20)
         ]
         with patch("nexus.engine3._plan_one", side_effect=lambda item, *_: {
             "symbol": item["symbol"], "direction": item["direction"],
             "status": "waiting_confirmation", "reason": "simulated provisional plan",
         }):
-            result = EntryTradePlanner(client=FakeClient()).run({"selected_top_10": candidates})
-        self.assertEqual(result["candidate_count"], 10)
-        self.assertEqual(len(result["plans"]), 10)
+            result = EntryTradePlanner(client=FakeClient()).run({"selected_top_20": candidates})
+        self.assertEqual(result["candidate_count"], 20)
+        self.assertEqual(len(result["plans"]), 20)
         self.assertEqual([item["symbol"] for item in result["plans"]],
                          [item["symbol"] for item in candidates])
         self.assertTrue(all(item["status"] == "waiting_confirmation" for item in result["plans"]))
