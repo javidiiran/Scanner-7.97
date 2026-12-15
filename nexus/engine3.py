@@ -187,8 +187,15 @@ def _hourly_swing_levels(candles: list[dict], side: str, entry: float, atr: floa
             pivot_lows.append(i)
 
     if side == "long":
-        floors = [lows[i] for i in pivot_lows[-72:] if lows[i] < entry]
-        floor = floors[-1] if floors else min(lows[-24:])
+        # A stop anchor must be an intact, confirmed 1H swing low below entry.
+        # A pivot whose level has since been closed through is no longer support.
+        intact_floors = [
+            i for i in pivot_lows[-72:]
+            if lows[i] < entry and not any(closes[j] < lows[i] for j in range(i + 1, len(candles)))
+        ]
+        floor = lows[intact_floors[-1]] if intact_floors else min(lows[-24:])
+        if floor >= entry:
+            return None, {}
         stop = floor - 0.25 * atr
         zones = []
         for i in pivot_highs:
@@ -208,8 +215,14 @@ def _hourly_swing_levels(candles: list[dict], side: str, entry: float, atr: floa
                 merged[-1][1] = max(merged[-1][1], high)
         values = [zone[0] for zone in merged]
     else:
-        ceilings = [highs[i] for i in pivot_highs[-72:] if highs[i] > entry]
-        ceiling = ceilings[-1] if ceilings else max(highs[-24:])
+        # A short stop anchor must be an intact, confirmed 1H swing high above entry.
+        intact_ceilings = [
+            i for i in pivot_highs[-72:]
+            if highs[i] > entry and not any(closes[j] > highs[i] for j in range(i + 1, len(candles)))
+        ]
+        ceiling = highs[intact_ceilings[-1]] if intact_ceilings else max(highs[-24:])
+        if ceiling <= entry:
+            return None, {}
         stop = ceiling + 0.25 * atr
         zones = []
         for i in pivot_lows:
@@ -448,7 +461,13 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         "distance_to_entry_pct": abs(last_close / entry - 1.0) * 100.0,
         "stop_loss": stop, "stop_reference": "below_1h_structural_floor" if side == "long" else "above_1h_structural_ceiling",
         "stop_structure_timeframe": "1h",
+        "stop_structure_level_1h": stop + 0.25 * h1_atr if side == "long" else stop - 0.25 * h1_atr,
+        "stop_atr_buffer_1h": 0.25 * h1_atr,
         "risk_distance": risk, "risk_pct_price": risk_pct, "targets": targets,
+        "target_distances_pct": {
+            key: abs(float(value) / entry - 1.0) * 100.0
+            for key, value in targets.items()
+        },
         "target_method": "intact_1h_supply_demand_zone_first_touch_edges_after_breakout_validation_no_fixed_multiple",
         "target_timeframe": "1h",
         "trigger": trigger, "volume_ratio_5m": volume_ratio,
@@ -513,7 +532,7 @@ class EntryTradePlanner:
         self.client = client or KrakenPublicClient()
 
     def run(self, ranked: dict[str, Any]) -> dict[str, Any]:
-        candidates = ranked.get("selected_top_20") or ranked.get("selected_top_10") or []
+        candidates = ranked.get("selected_top_20") or []
         symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
         raw_1h, fail_1h = self.client.get_many_1h(symbols, lookback_hours=240)
