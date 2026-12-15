@@ -494,8 +494,9 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
             "reason": "Stop distance would exceed the 30% margin-loss planning ceiling at fixed 10x; no 10x setup is approved.",
         })
         return result
-    entry_reached = (last_close <= entry_zone["high"] if side == "long"
-                     else last_close >= entry_zone["low"])
+    # A zone is touched only when price is inside both structural boundaries.
+    # A one-sided comparison incorrectly marked prices far beyond the zone as reached.
+    entry_reached = entry_zone["low"] <= last_close <= entry_zone["high"]
     confluence_ok = confluence["score"] >= 3
     confirmation_ok = trend_5m and trigger is not None and volume_ok and confluence_ok
     result.update({
