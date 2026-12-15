@@ -490,7 +490,8 @@ def send_entry_points_report() -> None:
     document = json.loads(base64.b64decode(payload.get("content", "")).decode("utf-8"))
     gate = document.get("btc_gate") or {}
     permitted_direction = gate.get("direction") if gate.get("active") else None
-    candidates = [item for item in (document.get("active_candidates") or [])
+    source_candidates = document.get("selected_top_10") or document.get("active_candidates") or []
+    candidates = [item for item in source_candidates
                   if permitted_direction in ("bullish", "bearish")
                   and item.get("direction") == permitted_direction]
     candidates.sort(key=lambda item: (
