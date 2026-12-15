@@ -382,17 +382,6 @@ def _candidate_key(item: dict[str, Any]) -> str:
 TECHNICAL_RATING_TIMEFRAMES = ("5m", "15m", "30m", "1h", "4h", "1d")
 
 
-def _format_technical_rating_detail(value: dict[str, Any] | None) -> str:
-    ratings = value or {}
-    if isinstance(ratings.get("ratings"), dict):
-        ratings = ratings["ratings"]
-    labels = {"BULLISH": "صعودی", "BEARISH": "نزولی", "NEUTRAL": "خنثی"}
-    return " | ".join(
-        f"{tf}={labels.get(str(ratings.get(tf) or '').upper(), 'ناموجود')}"
-        for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
-    )
-
-
 def _format_technical_rating_all(value: dict[str, Any] | None, direction: str | None = None) -> str:
     """Six dots encode alignment/conflict relative to the BTC-approved direction."""
     ratings = value or {}
