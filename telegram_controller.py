@@ -270,7 +270,7 @@ def send_entry_points_report() -> None:
         or engine3_source_at != engine2_generated_at
         or engine2_source_at != engine2_generated_at
         or status.get("source_engine1_generated_at") != engine2_document.get("source_engine1_generated_at")
-        or engine2_document.get("source_engine1_fresh") is not True
+        or not _fresh_engine2_handoff(engine2_document)
         or engine2_identity != engine3_identity
         or len(engine2_identity) != len(engine3_identity)
         or any(not item[0] for item in engine2_identity)
