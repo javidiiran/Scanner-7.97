@@ -78,7 +78,8 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("جهت غالب بازار: صعودی قدرتمند", report)
         self.assertIn("پهنای بازار: صعودی 70", report)
         self.assertIn("بیت‌کوین (BTC)", report)
-        self.assertIn("روند روزانه BTC: صعودی", report)
+        self.assertIn("روند 1H BTC: صعودی", report)
+        self.assertIn("تأیید 4H BTC: صعودی", report)
         self.assertIn("طلا (XAUT)", report)
         self.assertIn("🟢 PF_BUYUSD | جهت: صعودی", report)
         self.assertIn("🔴 PF_SELLUSD | جهت: نزولی", report)
@@ -98,7 +99,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("میانه روند", report)
         self.assertIn("SMC Box 15M آخرین رنگ: قرمز (نزولی)", report)
 
-    def test_all_btc_reports_show_daily_direction_and_stage_only(self):
+    def test_all_btc_reports_show_1h_direction_and_4h_confirmation(self):
         btc = {
             "daily_trend": {"status": "ok", "direction": "bearish",
                             "trend_stage": "persistent"},
@@ -128,10 +129,10 @@ class TelegramReportTests(unittest.TestCase):
             build_market_state_change_report("range", context, {}),
         ]
         for report in reports:
-            self.assertIn("روند روزانه BTC: نزولی", report)
+            self.assertIn("روند 1H BTC: نزولی", report)
+            self.assertIn("تأیید 4H BTC: صعودی", report)
             self.assertIn("میانه روند", report)
-            self.assertNotIn("روند 1H: نزولی", report)
-            self.assertNotIn("زمینه اصلی بیت‌کوین 4H:", report)
+            self.assertNotIn("روند روزانه BTC:", report)
         self.assertIn("SMC Box 15M آخرین رنگ: سبز (صعودی)", reports[0])
 
     def test_scanner_76_rating_displays_only_source_categories(self):
@@ -299,7 +300,7 @@ class TelegramReportTests(unittest.TestCase):
         six_tf = {"PF_XBTUSD": {tf: {"status": "ok", "all_rating": "BULLISH"} for tf in ("5m", "15m", "30m", "1h", "4h", "1d")},
                   "PF_XAUTUSD": {tf: {"status": "ok", "all_rating": "BEARISH"} for tf in ("5m", "15m", "30m", "1h", "4h", "1d")}}
         report = build_engine1_report({"market": {}, "btc": {}, "leaders": []}, six_tf)
-        self.assertIn("BTC | تکنیکال ریت", report)
+        self.assertIn("BTC | Technical Rating ALL", report)
         self.assertIn("30m🟢", report)
         self.assertIn("طلا XAUT | تکنیکال ریت", report)
         self.assertNotIn("MACD", report)
