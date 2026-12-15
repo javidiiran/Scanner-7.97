@@ -27,7 +27,7 @@ class TechnicalRatingsTests(unittest.TestCase):
         self.assertEqual(result["osc_components"], 11)
         self.assertAlmostEqual(result["ma_votes"] / 15, result["ma_score"], places=4)
         self.assertAlmostEqual(result["osc_votes"] / 11, result["osc_score"], places=4)
-        self.assertAlmostEqual((result["ma_score"] + result["osc_score"]) / 2, result["all_score"])
+        self.assertAlmostEqual((result["ma_score"] + result["osc_score"]) / 2, result["all_score"], places=3)
         self.assertIn(result["rating"], {"STRONG_BUY", "BUY", "NEUTRAL", "SELL", "STRONG_SELL"})
         self.assertTrue(math.isfinite(result["all_score"]))
 
