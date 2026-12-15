@@ -25,6 +25,32 @@ TECHNICAL_TIMEFRAMES = ("5m", "15m", "30m", "1h", "4h", "1d")
 TF_LOOKBACK_HOURS = {"5m": 72, "15m": 120, "30m": 240, "1h": 480, "4h": 1440, "1d": 2880}
 
 
+def refresh_live_ticker_prices(context: dict[str, Any]) -> dict[str, Any]:
+    """Refresh ticker prices immediately before Engine 2 selection and recommendation capture."""
+    from nexus.market_data import KrakenPublicClient
+    tickers = KrakenPublicClient().get_perpetual_tickers()
+    latest = {
+        str(item.get("symbol") or "").upper(): item
+        for item in tickers if item.get("symbol")
+    }
+    updated = 0
+    for symbol, asset in (context.get("assets") or {}).items():
+        ticker = latest.get(str(symbol).upper())
+        try:
+            price = float(ticker.get("last")) if ticker else None
+        except (TypeError, ValueError):
+            price = None
+        asset["last_price"] = price if price is not None and price > 0 else None
+        asset["last_price_source"] = "fresh_ticker_before_engine2" if asset["last_price"] else None
+        if asset["last_price"] is not None:
+            updated += 1
+    context["price_refresh_at"] = __import__("datetime").datetime.now(
+        __import__("datetime").timezone.utc
+    ).isoformat()
+    context["price_refresh_count"] = updated
+    return context
+
+
 def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]]:
     """Refresh six timeframe summaries on every scan cycle, retrying missing feeds."""
     from nexus.market_data import KrakenPublicClient
@@ -561,6 +587,9 @@ def main():
             return
 
     context = MarketIntelligenceEngine().run()
+    # The market scan can take several minutes; refresh live prices immediately
+    # before ranking so every recommendation can be archived at its signal price.
+    refresh_live_ticker_prices(context)
     context_path = os.path.join(args.output_dir, "engine1_context.json")
     trend_path = os.path.join(args.output_dir, "engine2_top10.json")
     telegram_path = os.path.join(args.output_dir, "engine2_telegram_report.txt")
@@ -568,6 +597,9 @@ def main():
     entry_report_path = os.path.join(args.output_dir, "engine3_entry_report.txt")
     write_report(context, context_path)
     ranked = TrendIntelligenceEngine().run(context)
+    ranked["generated_at"] = __import__("datetime").datetime.now(
+        __import__("datetime").timezone.utc
+    ).isoformat()
     previous_active = cycle_state.get("active_selected_assets")
     if not isinstance(previous_active, dict):
         previous_symbols = cycle_state.get("previous_selected_symbols")
