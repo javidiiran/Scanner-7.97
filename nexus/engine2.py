@@ -70,22 +70,22 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     aligned_4h = h4dir == direction
     h1_score = h1.get("trend_score") or 0
     directional_h1 = h1_score if direction == "bullish" else -h1_score
-    # BTC may lead from either the early or middle phase; late/range/transition
-    # states remain blocked. Asset-level timing rules below are unchanged.
-    directional_trend_allowed = aligned_1h and aligned_4h and 25 <= directional_h1
-    if directional_trend_allowed:
+    # Asset-level eligibility remains early-only; BTC's middle-phase allowance
+    # is implemented separately in TrendIntelligenceEngine._btc_gate.
+    beginning_of_trend = aligned_1h and aligned_4h and 25 <= directional_h1 < 65
+    if beginning_of_trend:
         timing = 20.0 if not emerging else 17.0
         phase = "emerging_trend" if emerging else "early_trend"
-        reasons.append("fresh_directional_1h_trend_with_4h_confirmation")
+        reasons.append("fresh_1h_trend_at_beginning_with_4h_confirmation")
     else:
         timing = 0.0
         phase = "not_qualified"
         if not aligned_1h or not aligned_4h:
             rejects.append("1h_and_4h_must_confirm_same_direction")
-        elif directional_h1 < 25:
-            rejects.append("1h_trend_has_not_reached_directional_start_threshold")
+        elif directional_h1 >= 65:
+            rejects.append("trend_is_already_established_not_at_beginning")
         else:
-            rejects.append("trend_is_late_or_exhausted")
+            rejects.append("1h_trend_has_not_reached_directional_start_threshold")
     if daily_leader:
         if beginning_of_trend and not daily.get("late_or_extended"):
             phase = "leader_wave2_early"
@@ -253,7 +253,7 @@ class TrendIntelligenceEngine:
                                 "btc_early_bearish" if btc_direction == "bearish" and gate_active else "btc_gate_closed",
                 "dominant_direction": btc_direction if gate_active else None,
                 "excluded_before_scoring_count": len(skipped),
-                "policy": "Engine 2 starts a directional market scan only when BTC 1H is classified EARLY with confidence >=65 and BTC 4H confirms the same direction. Only assets aligned with BTC are scored.",
+                "policy": "Engine 2 starts a directional market scan only when BTC 1H is classified EARLY or MIDDLE with confidence >=65 and BTC 4H confirms the same direction. Only assets aligned with BTC are scored.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
