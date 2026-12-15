@@ -326,7 +326,9 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         f"وضعیت مجوز BTC: {'فعال' if gate.get('active') else 'غیرفعال'}",
         f"جهت BTC: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
         f"اطمینان BTC: {gate.get('confidence') if gate.get('confidence') is not None else 'ناموجود'}",
-        f"نامزدهای فعال در پایش موتور سوم: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}",
+        (f"نامزدهای فعال در پایش موتور سوم: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}"
+         if gate.get("active") else
+         f"نامزدهای نگهداری‌شده؛ پایش متوقف تا بازشدن مجوز BTC: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}"),
         "این فهرست فقط نامزدهای پایش است؛ سیگنال نهایی را فقط موتور سوم صادر می‌کند.",
         "🌟 نشان طلایی = امتیاز ارز بالاتر از ۸۰ از ۱۰۰.",
         "",
@@ -343,7 +345,9 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
             f"{item.get('rank', '-')}. {arrow} {item.get('symbol')} {'🌟' if float(item.get('score') or 0) > 80 else ''} | "
             f"{'خرید' if item.get('direction') == 'bullish' else 'فروش'} | "
             f"امتیاز {item.get('score', 0):.1f}/100 | {item.get('phase', 'نامشخص')}"
-            + (" | نامزد قبلیِ در حال پایش" if item.get("retained") else "")
+            + (" | نامزد قبلیِ متوقف تا بازشدن مجوز BTC"
+               if item.get("retained") and not gate.get("active") else
+               " | نامزد قبلیِ در حال پایش" if item.get("retained") else "")
         )
         lines.append("Technical Rating ALL: " + _format_technical_rating_all(item.get("technical_rating")))
     return "\n".join(lines)
