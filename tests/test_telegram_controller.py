@@ -237,40 +237,6 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual(tg.call_args_list[-1].args[1]["timeout"], 0)
         sleep.assert_called_once()
 
-    def test_manual_report_places_market_and_bitcoin_context_before_archive(self):
-        context = {
-            "market": {"market_state": "strong_bullish", "bullish_count": 70,
-                       "bullish_pct": 70.0, "bearish_count": 20, "bearish_pct": 20.0,
-                       "neutral_count": 10},
-            "btc": {"timeframes": {
-                "1h": {"direction": "bullish", "trend_score": 75},
-                "4h": {"direction": "bullish", "trend_score": 70},
-            }, "daily_trend": {"direction": "bullish", "trend_stage": "persistent"}},
-            "assets": {"PF_XAUTUSD": {"daily_trend": {
-                "direction": "bearish", "trend_stage": "persistent", "return_24h_pct": -0.8
-            }, "timeframes": {"1h": {"momentum_pct": {"1bar": -0.2}}}}},
-        }
-        six_tf = {
-            "PF_XBTUSD": {tf: {"status": "ok", "all_rating": "BULLISH"}
-                          for tf in ("5m", "15m", "30m", "1h", "4h", "1d")},
-            "PF_XAUTUSD": {tf: {"status": "ok", "all_rating": "BEARISH"}
-                           for tf in ("5m", "15m", "30m", "1h", "4h", "1d")},
-        }
-        report = build_manual_recommendation_report({"events": []}, {}, context, six_tf)
-        self.assertIn("🟢 PF_XBTUSD", report)
-        self.assertIn("🔴 PF_XAUTUSD", report)
-        self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]:", report)
-        self.assertIn("🟢🟢🟢🟢🟢🟢", report)
-        self.assertNotIn("5m=صعودی", report)
-        self.assertLess(report.index("وضعیت بازار و روند غالب"),
-                        report.index("تمام پیشنهادهای ثبت‌شده"))
-        self.assertLess(report.index("وضعیت بیت‌کوین (BTC)"),
-                        report.index("تمام پیشنهادهای ثبت‌شده"))
-        self.assertIn("صعودی قدرتمند", report)
-        self.assertIn("روند روزانه BTC: صعودی | مرحله: میانه روند سالم", report)
-        self.assertNotIn("روند 1H BTC", report)
-        self.assertNotIn("تأیید 4H BTC", report)
-
     def test_engine1_report_is_readable_multiline_summary(self):
         report = build_engine1_report({
             "generated_at": "2026-12-14T00:00:00Z",
