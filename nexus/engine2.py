@@ -7,7 +7,7 @@ from typing import Any
 from .technical_ratings import TV_INTERVAL_COLUMNS
 
 SCHEMA_VERSION = "nexus.engine2.trend-rank.v1"
-MAX_CANDIDATES = 10
+MAX_CANDIDATES = 20
 
 
 def _clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
@@ -320,13 +320,14 @@ class TrendIntelligenceEngine:
                     "asset_not_at_beginning_or_healthy_persistent_mid_trend", "late_or_overextended",
                     "range_or_choppy", "insufficient_data",
                 ],
-                "note": "The top-ten list includes fresh early trends and objectively healthy persistent middle trends. It is a watchlist/handoff only, not a trade signal. Fewer than ten are returned when fewer qualify.",
+                "note": "The top-twenty list includes only fresh early trends and objectively healthy persistent middle trends aligned with the single BTC daily direction. It is a watchlist/handoff only, not a trade signal. Fewer than twenty are returned when fewer qualify.",
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
             "eligible_count": len(eligible),
             "selected_count": len(selected),
-            "selected_top_10": selected,
+            "selected_top_20": selected,
+            "selected_top_10": selected,  # Backward-compatible alias; this list now contains up to 20 BTC-aligned candidates.
             "daily_leader_review": {
                 "policy": "Daily leaders are only secondary ranking context; they cannot bypass the BTC daily direction gate or the asset's early-trend requirement.",
                 "gainers": [{"symbol": sym, "return_24h_pct": ret} for sym, ret in top_gainers],
