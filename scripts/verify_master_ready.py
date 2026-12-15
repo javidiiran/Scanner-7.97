@@ -41,6 +41,16 @@ def age_seconds(value: str | None) -> float:
     return (datetime.now(timezone.utc) - parse_time(value)).total_seconds()
 
 
+# Separate GitHub runners can have small UTC clock offsets. Snapshot provenance
+# must match exactly; freshness allows up to ten minutes of future clock skew.
+CLOCK_SKEW_TOLERANCE_SECONDS = 10 * 60
+
+
+def within_age(value: str | None, max_age_seconds: int) -> bool:
+    age = age_seconds(value)
+    return -CLOCK_SKEW_TOLERANCE_SECONDS <= age <= max_age_seconds
+
+
 def read_repo_json(path: str):
     payload = get_json(f"{API}/repos/{REPO}/contents/{path}", params={"ref": "main"})
     encoded = payload.get("content") or ""
@@ -116,7 +126,7 @@ def verify_once() -> dict:
     for label, run in (("Engine 1", engine1_run), ("Engine 2", engine2_run)):
         if run.get("status") != "completed" or run.get("conclusion") != "success":
             raise RuntimeError(f"{label} latest run is not completed successfully.")
-        if not 0 <= age_seconds(run.get("completed_at")) <= 20 * 60:
+        if not within_age(run.get("completed_at"), 20 * 60):
             raise RuntimeError(f"{label} has no successful cycle within the last 20 minutes.")
         compare_runtime_version(str(run.get("head_sha") or ""), main_sha)
 
@@ -129,11 +139,11 @@ def verify_once() -> dict:
     engine1_at = engine1.get("generated_at")
     engine2_at = engine2.get("generated_at")
     engine3_at = engine3.get("checked_at")
-    if not 0 <= age_seconds(engine1_at) <= 15 * 60:
+    if not within_age(engine1_at, 15 * 60):
         raise RuntimeError("Engine 1 market snapshot is stale.")
-    if not 0 <= age_seconds(engine2_at) <= 15 * 60:
+    if not within_age(engine2_at, 15 * 60):
         raise RuntimeError("Engine 2 candidate snapshot is stale.")
-    if not 0 <= age_seconds(engine3_at) <= 4 * 60:
+    if not within_age(engine3_at, 4 * 60):
         raise RuntimeError("Engine 3 entry-plan snapshot is stale.")
     if engine2.get("source_engine1_fresh") is not True:
         raise RuntimeError("Engine 2 did not confirm a fresh Engine 1 source snapshot.")
