@@ -544,7 +544,7 @@ class MarketIntelligenceEngine:
             "assets":assets,
             "handoff":{
                 "engine2":{"scope":"all_active_kraken_futures_perpetuals",
-                    "instruction":"Apply the three-state market regime first. In strong bullish/bearish markets, only score assets aligned with the dominant direction. In all market states, candidates must be at the beginning of a fresh 1h trend aligned with 4h; range permits both directions. Never fill the top ten with mid-trend, late, choppy or opposite-direction assets.",
+                    "instruction":"Apply the BTC directional gate first: BTC 1H must be bullish or bearish in early or middle phase, confidence >=65, and BTC 4H must confirm the same direction. If BTC is range, late, transition, unknown, low-confidence, or 4H disagrees, do not select new assets. When the gate is open, only score assets aligned with BTC and at the beginning of their own fresh 1H trend, confirmed by 4H.",
                     "per_symbol_records":len(assets),"records_include_insufficient_data":True},
                 "engine3":{"scope":"same_universe_context","instruction":"Use each asset's 1h/4h structure, volatility, momentum and volume context when evaluating 5m entries; re-fetch fresh 5m candles for execution timing."},
                 "engine4":{"scope":"trade_planning_context","instruction":"Use volatility and structure as context for later risk planning; recompute entry/stop/targets from fresh price data."}
