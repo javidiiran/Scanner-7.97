@@ -174,12 +174,16 @@ def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool
         return f"اطمینان {float(value):.0f}/100 ({label})"
 
     h1_direction = direction_fa(h1 or legacy_h1)
-    h1_stage = h1.get("stage_fa") or legacy_h1.get("trend_lifecycle_stage_fa") or "نامشخص"
-    h1_strength = h1.get("trend_strength_fa") or legacy_h1.get("trend_strength_fa") or legacy_h1.get("trend_score") or "نامشخص"
+    h1_stage = (h1.get("stage_fa") or "نامشخص") if h1 and h1.get("status") != "ok" else (
+        h1.get("stage_fa") or legacy_h1.get("trend_lifecycle_stage_fa") or "نامشخص")
+    h1_strength = (h1.get("trend_strength_fa") or "نامشخص") if h1 and h1.get("status") != "ok" else (
+        h1.get("trend_strength_fa") or legacy_h1.get("trend_strength_fa") or legacy_h1.get("trend_score") or "نامشخص")
     h1_confidence = confidence(h1, legacy_h1)
     h4_direction = direction_fa(h4 or legacy_h4)
-    h4_stage = h4.get("stage_fa") or legacy_h4.get("trend_stage") or "نامشخص"
-    h4_strength = h4.get("trend_strength_fa") or legacy_h4.get("trend_score") or "نامشخص"
+    h4_stage = (h4.get("stage_fa") or "نامشخص") if h4 and h4.get("status") != "ok" else (
+        h4.get("stage_fa") or legacy_h4.get("trend_stage") or "نامشخص")
+    h4_strength = (h4.get("trend_strength_fa") or "نامشخص") if h4 and h4.get("status") != "ok" else (
+        h4.get("trend_strength_fa") or legacy_h4.get("trend_score") or "نامشخص")
     h4_confidence = confidence(h4, legacy_h4)
     lines = [
         f"روند 1H: {h1_direction} | جهت کلی بیت‌کوین | مرحله: {h1_stage} | قدرت: {h1_strength} | {h1_confidence}",
@@ -331,7 +335,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         f"پهنای بازار: صعودی {market.get('bullish_count', 0)} ({market.get('bullish_pct', 0)}%) | نزولی {market.get('bearish_count', 0)} ({market.get('bearish_pct', 0)}%) | خنثی {market.get('neutral_count', 0)}",
         "━━ بیت‌کوین (BTC) ━━",
         *format_btc_regime_report_lines(btc),
-        f"روند 4H: {(btc_tf.get('4h') or {}).get('direction', 'نامشخص')} | روزانه: {btc_daily.get('direction', 'نامشخص')} ({btc_daily.get('trend_stage', 'نامشخص')})",
+        f"روند روزانه BTC: {btc_daily.get('direction', 'نامشخص')} | مرحله: {btc_daily.get('trend_stage', 'نامشخص')}",
         "شش تایم‌فریم BTC: " + format_six_tf_line((six_tf or {}).get("PF_XBTUSD", {})),
         "━━ طلا (XAUT) ━━",
         f"قیمت: {xaut.get('last_price', 'ناموجود')} | روند 1H: {(xaut_tf.get('1h') or {}).get('direction', 'نامشخص')} | روند 4H: {(xaut_tf.get('4h') or {}).get('direction', 'نامشخص')}",
