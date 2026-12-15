@@ -1,0 +1,109 @@
+import unittest
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+from nexus import independent_runner as runner
+
+
+def candidate(candidate_id="candidate-1"):
+    return {
+        "candidate_id": candidate_id, "symbol": "PF_TESTUSD",
+        "direction": "bullish", "score": 48.5, "phase": "early_trend",
+        "rank": 1, "retained": False,
+    }
+
+
+def closed_gate():
+    return {
+        "active": False, "direction": "bearish", "stage": "middle",
+        "stage_fa": "وسط روند", "confidence": 88,
+        "rejection_reasons": ["btc_is_not_at_the_beginning_of_a_trend"],
+    }
+
+
+class EngineHandoffTests(unittest.TestCase):
+    def _run_engine2(self, previous, engine3_state, raw_result):
+        context = {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "assets": {"PF_TESTUSD": {}},
+        }
+        def fake_load(path, token, repository, default=None):
+            if path == runner.ENGINE1_PATH:
+                return context, None
+            if path == runner.ENGINE2_PATH:
+                return previous, None
+            if path == runner.ENGINE3_STATE_PATH:
+                return engine3_state, None
+            return default, None
+        saved = []
+        with patch.object(runner, "load_json", side_effect=fake_load), \
+             patch.object(runner, "save_json", side_effect=lambda *a, **k: saved.append(a)), \
+             patch.object(runner.TrendIntelligenceEngine, "run", return_value=raw_result), \
+             patch.object(runner, "send_telegram", return_value=True):
+            runner.run_engine2_cycle("token", "owner/repo")
+        return saved[0][1]
+
+    def test_previous_unresolved_candidates_survive_btc_gate_closing(self):
+        old = candidate()
+        previous = {
+            "candidate_set_hash": "old-hash",
+            "active_candidates": [old],
+            "resolved_blocks": {},
+        }
+        document = self._run_engine2(
+            previous, {"resolved_candidates": {}},
+            {"btc_gate": closed_gate(), "selected_top_10": [], "universe_count": 1},
+        )
+        self.assertEqual(len(document["active_candidates"]), 1)
+        self.assertEqual(document["active_candidates"][0]["candidate_id"], "candidate-1")
+        self.assertTrue(document["active_candidates"][0]["retained"])
+        self.assertFalse(document["btc_gate"]["active"])
+
+    def test_engine3_resolved_candidate_is_removed_and_blocked_while_still_eligible(self):
+        old = candidate()
+        previous = {
+            "candidate_set_hash": "old-hash",
+            "active_candidates": [old],
+            "resolved_blocks": {},
+        }
+        document = self._run_engine2(
+            previous,
+            {"resolved_candidates": {"candidate-1": {"reason": "signal_issued"}}},
+            {
+                "btc_gate": {
+                    "active": True, "direction": "bullish", "stage": "early",
+                    "stage_fa": "ابتدای روند", "confidence": 90,
+                    "rejection_reasons": [],
+                },
+                "selected_top_10": [{"symbol": "PF_TESTUSD", "direction": "bullish",
+                                     "score": 50.0, "phase": "early_trend"}],
+                "universe_count": 1, "eligible_count": 1,
+            },
+        )
+        self.assertEqual(document["active_candidates"], [])
+        self.assertIn("PF_TESTUSD|bullish", document["resolved_blocks"])
+
+    def test_new_candidate_gets_stable_handoff_identity(self):
+        previous = {"candidate_set_hash": None, "active_candidates": [], "resolved_blocks": {}}
+        document = self._run_engine2(
+            previous, {"resolved_candidates": {}},
+            {
+                "btc_gate": {
+                    "active": True, "direction": "bullish", "stage": "early",
+                    "stage_fa": "ابتدای روند", "confidence": 90,
+                    "rejection_reasons": [],
+                },
+                "selected_top_10": [{"symbol": "PF_NEWUSD", "direction": "bullish",
+                                     "score": 51.0, "phase": "early_trend"}],
+                "universe_count": 1, "eligible_count": 1,
+            },
+        )
+        selected = document["active_candidates"]
+        self.assertEqual(len(selected), 1)
+        self.assertTrue(selected[0]["candidate_id"])
+        self.assertEqual(selected[0]["symbol"], "PF_NEWUSD")
+        self.assertEqual(selected[0]["btc_direction"], "bullish")
+
+
+if __name__ == "__main__":
+    unittest.main()
