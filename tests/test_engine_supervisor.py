@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 
 from nexus.engine_supervisor import ensure_engine_workflow
@@ -44,6 +45,37 @@ class EngineSupervisorTests(unittest.TestCase):
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine2.yml", "current-sha")
         self.assertIn("dispatched current main current-", result)
         self.assertIn("/actions/workflows/nexus-engine2.yml/dispatches", post.call_args.args[0])
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
+    def test_data_only_commit_does_not_cancel_current_runner(self, get, post):
+        get.side_effect = [
+            response({"workflow_runs": [{
+                "id": 21, "run_number": 21, "head_branch": "main",
+                "head_sha": "runner-sha", "status": "in_progress",
+                "created_at": "2026-12-15T10:00:00Z",
+            }]}),
+            response({"status": "ahead", "files": [{"filename": "data/engine1_latest.json"}]}),
+        ]
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine3.yml", "new-data-sha")
+        self.assertIn("current main in_progress run #21", result)
+        post.assert_not_called()
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
+    def test_recent_completed_engine1_cycle_survives_data_only_commit(self, get, post):
+        completed = datetime.now(timezone.utc).isoformat()
+        get.side_effect = [
+            response({"workflow_runs": [{
+                "id": 22, "run_number": 22, "head_branch": "main",
+                "head_sha": "runner-sha", "status": "completed",
+                "completed_at": completed,
+            }]}),
+            response({"status": "ahead", "files": [{"filename": "data/engine1_latest.json"}]}),
+        ]
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine1.yml", "new-data-sha")
+        self.assertIn("last half-hour cycle completed", result)
+        post.assert_not_called()
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
