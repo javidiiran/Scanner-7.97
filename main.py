@@ -86,7 +86,7 @@ def format_six_tf_line(analysis: dict[str, Any]) -> str:
     )
 
 def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool = True) -> list[str]:
-    """Show the authoritative BTC 1H lifecycle and its required 4H direction confirmation."""
+    """Show daily BTC scan permission first, followed by intraday BTC context."""
     btc = btc or {}
     regime = btc.get("regime_analysis") or {}
     frames = regime.get("timeframes") or {}
