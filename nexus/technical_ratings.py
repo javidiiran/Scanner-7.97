@@ -46,7 +46,7 @@ def _classify(score: float) -> str:
         return "BUY"
     if score >= -0.1:
         return "NEUTRAL"
-    if score > -0.5:
+    if score >= -0.5:
         return "SELL"
     return "STRONG_SELL"
 
