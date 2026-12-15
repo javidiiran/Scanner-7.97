@@ -983,6 +983,24 @@
       "direction": "bearish",
       "proposal_price": 0.2314,
       "proposed_at": "2026-12-15T16:03:14.147759+00:00"
+    },
+    {
+      "symbol": "PF_AXSUSD",
+      "direction": "bearish",
+      "proposal_price": 0.4904,
+      "proposed_at": "2026-12-15T17:03:13.875776+00:00"
+    },
+    {
+      "symbol": "PF_MANAUSD",
+      "direction": "bearish",
+      "proposal_price": 0.04679,
+      "proposed_at": "2026-12-15T17:03:13.875776+00:00"
+    },
+    {
+      "symbol": "PF_SUPERUSD",
+      "direction": "bearish",
+      "proposal_price": 0.08702,
+      "proposed_at": "2026-12-15T17:03:13.875776+00:00"
     }
   ]
 }
