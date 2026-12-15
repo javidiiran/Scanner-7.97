@@ -154,7 +154,7 @@ def build_market_context_header(
         "strong_bullish": "صعودی قدرتمند",
         "strong_bearish": "نزولی قدرتمند",
         "range": "رنج بازار؛ مجوز جهت‌دار فقط با روند معتبر BTC",
-    }.get(state, "رنج؛ هر دو جهت مجاز")
+    }.get(state, "رنج بازار؛ مجوز جهت‌دار فقط با روند معتبر BTC")
     h1, h4 = btc_tf.get("1h") or {}, btc_tf.get("4h") or {}
     return [
         "🌍 وضعیت بازار و روند غالب",
