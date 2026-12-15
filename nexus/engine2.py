@@ -29,7 +29,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     h4dir = h4.get("direction", "unknown")
     er7 = daily.get("efficiency_ratio_7d") or 0.0
     emerging = (daily_direction not in ("bullish", "bearish")
-                and daily_stage == "developing"
+                and daily_stage in ("neutral", "developing")
                 and h1dir in ("bullish", "bearish") and h4dir == h1dir and er7 >= 0.30)
     direction = daily_direction if daily_direction in ("bullish", "bearish") else (
         h1dir if emerging else "unknown")
@@ -41,7 +41,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         rejects.append("daily_market_is_range_or_choppy")
     if daily.get("late_or_extended") or daily_stage in ("late_or_extended", "late"):
         rejects.append("daily_trend_is_late_or_overextended")
-    if daily_stage in ("range_or_choppy", "range", "neutral"):
+    if daily_stage in ("range_or_choppy", "range") or (daily_stage == "neutral" and not emerging):
         rejects.append("daily_trend_is_range_or_neutral")
     if daily_direction in ("bullish", "bearish") and daily_stage not in ("developing", "persistent"):
         rejects.append("daily_directional_trend_stage_is_not_early_or_middle")
