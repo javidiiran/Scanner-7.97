@@ -78,7 +78,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("جهت غالب بازار: صعودی قدرتمند", report)
         self.assertIn("پهنای بازار: صعودی 70", report)
         self.assertIn("بیت‌کوین (BTC)", report)
-        self.assertIn("روند 1H: صعودی", report)
+        self.assertIn("روند روزانه BTC: صعودی", report)
         self.assertIn("طلا (XAUT)", report)
         self.assertIn("🟢 PF_BUYUSD | جهت: صعودی", report)
         self.assertIn("🔴 PF_SELLUSD | جهت: نزولی", report)
@@ -86,6 +86,8 @@ class TelegramReportTests(unittest.TestCase):
 
     def test_btc_report_shows_lifecycle_stage_and_latest_15m_smc_box_color(self):
         context = {"market": {}, "btc": {
+            "daily_trend": {"status": "ok", "direction": "bearish",
+                            "trend_stage": "persistent"},
             "timeframes": {"1h": {"direction": "bearish", "trend_score": -72,
                                   "trend_lifecycle_stage_fa": "وسط روند"},
                            "4h": {"direction": "bearish", "trend_score": -60}},
@@ -93,11 +95,13 @@ class TelegramReportTests(unittest.TestCase):
         report = build_entry_report({"candidate_count": 0, "setup_ready_count": 0,
             "waiting_confirmation_count": 0, "plans": []}, market_context=context)
         self.assertIn("نزولی", report)
-        self.assertIn("وسط روند", report)
+        self.assertIn("میانه روند", report)
         self.assertIn("SMC Box 15M آخرین رنگ: قرمز (نزولی)", report)
 
-    def test_all_btc_reports_show_regime_confidence_and_4h_context(self):
+    def test_all_btc_reports_show_daily_direction_and_stage_only(self):
         btc = {
+            "daily_trend": {"status": "ok", "direction": "bearish",
+                            "trend_stage": "persistent"},
             "regime_analysis": {"mode": "observe_only", "timeframes": {
                 "1h": {"status": "ok", "direction": "bearish", "direction_fa": "نزولی",
                        "stage": "middle", "stage_fa": "وسط روند",
@@ -124,12 +128,11 @@ class TelegramReportTests(unittest.TestCase):
             build_market_state_change_report("range", context, {}),
         ]
         for report in reports:
-            self.assertIn("روند 1H: نزولی", report)
-            self.assertIn("وسط روند", report)
-            self.assertIn("اطمینان 91/100", report)
-            self.assertIn("زمینه اصلی بیت‌کوین 4H: صعودی", report)
+            self.assertIn("روند روزانه BTC: نزولی", report)
+            self.assertIn("میانه روند", report)
+            self.assertNotIn("روند 1H:", report)
+            self.assertNotIn("زمینه اصلی بیت‌کوین 4H:", report)
         self.assertIn("SMC Box 15M آخرین رنگ: سبز (صعودی)", reports[0])
-        self.assertIn("شواهد تشخیص 1H", reports[0])
 
     def test_scanner_76_rating_displays_only_source_categories(self):
         analysis = {
@@ -141,11 +144,14 @@ class TelegramReportTests(unittest.TestCase):
             "1d": {"status": "unavailable", "all_rating": "UNAVAILABLE"},
         }
         line = format_six_tf_line(analysis)
-        self.assertIn("5m: 🟢صعودی", line)
-        self.assertIn("15m: 🔴نزولی", line)
-        self.assertIn("30m: 🟡خنثی", line)
-        self.assertIn("1h: 🟡خنثی", line)
-        self.assertIn("1d: ⚪ناموجود", line)
+        self.assertIn("5m🟢", line)
+        self.assertIn("15m🔴", line)
+        self.assertIn("30m🟡", line)
+        self.assertIn("1h🟡", line)
+        self.assertIn("1d⚪", line)
+        self.assertNotIn("صعودی", line)
+        self.assertNotIn("نزولی", line)
+        self.assertNotIn("خنثی", line)
         self.assertNotIn("MA:", line)
         self.assertNotIn("OSC:", line)
 
@@ -191,11 +197,11 @@ class TelegramReportTests(unittest.TestCase):
             "1d": {"status": "ok", "all_rating": "BULLISH"},
         }
         line = format_six_tf_line(analysis)
-        self.assertIn("5m: 🟡خنثی", line)
-        self.assertIn("30m: 🟢صعودی", line)
-        self.assertIn("1h: ⚪ناموجود", line)
-        self.assertIn("4h: 🔴نزولی", line)
-        self.assertIn("1d: 🟢صعودی", line)
+        self.assertIn("5m🟡", line)
+        self.assertIn("30m🟢", line)
+        self.assertIn("1h⚪", line)
+        self.assertIn("4h🔴", line)
+        self.assertIn("1d🟢", line)
 
 
     def test_engine2_and_engine3_reports_show_dots_not_indicator_breakdown(self):
