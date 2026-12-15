@@ -104,7 +104,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("تعداد سیگنال‌های ثبت‌شده: 45", report)
         for i in range(45):
             self.assertIn(f"PF_SIGNAL{i}USD", report)
-        self.assertIn("Technical Rating ALL: 5m 🟢صعودی | 15m 🔴نزولی | 30m 🟡خنثی", report)
+        self.assertIn("Technical Rating ALL: 5m🟢 | 15m🔴 | 30m🟡", report)
 
     def test_manual_report_marks_directional_move_and_shows_both_prices(self):
         archive = {"events": [
