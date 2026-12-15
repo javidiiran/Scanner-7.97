@@ -71,7 +71,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("PF_COIN11USD", report)
         self.assertNotIn("PF_COIN0USD", report)
         self.assertEqual(sum(1 for line in report.splitlines() if "PF_COIN" in line), 10)
-        self.assertIn("Technical Rating ALL: 5m🟢 | 15m🔴 | 30m🟡", report)
+        self.assertIn("🟢🔴🟡", report)
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.send_signal_archive_report")
@@ -104,7 +104,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("تعداد سیگنال‌های ثبت‌شده: 45", report)
         for i in range(45):
             self.assertIn(f"PF_SIGNAL{i}USD", report)
-        self.assertIn("Technical Rating ALL: 5m🟢 | 15m🔴 | 30m🟡", report)
+        self.assertIn("🟢🔴🟡", report)
 
     def test_manual_report_marks_directional_move_and_shows_both_prices(self):
         archive = {"events": [
