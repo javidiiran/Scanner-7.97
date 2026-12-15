@@ -745,13 +745,21 @@ def handle_update(update: dict[str, Any]) -> bool:
         _answer_callback(callback, "این دکمه برای این گفتگو مجاز نیست.")
         return True
 
-    _answer_callback(callback, "درخواست دریافت شد؛ در حال پردازش…")
     action = callback.get("data")
+    # Report buttons only read the latest persisted engine snapshots. They never
+    # start a scan or emit a misleading "processing" chat message.
+    report_actions = {"show_top20", "entry_points", "signal_archive"}
+    _answer_callback(
+        callback,
+        "گزارش ذخیره‌شده در حال ارسال است." if action in report_actions
+        else "درخواست اسکن به موتور اول ارسال می‌شود." if action == "full_scan"
+        else "درخواست دریافت شد.",
+    )
     try:
-        telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ درخواست دریافت شد؛ در حال پردازش است.", "reply_markup": keyboard()})
         if action == "show_top20":
             send_top20_candidates()
         elif action == "full_scan":
+            telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ اسکن کامل بازار به موتور اول سپرده شد.", "reply_markup": keyboard()})
             trigger_full_scan()
             telegram("sendMessage", {
                 "chat_id": CHAT_ID,
