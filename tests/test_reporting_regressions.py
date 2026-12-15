@@ -9,7 +9,7 @@ class ReportingRegressionTests(unittest.TestCase):
             "generated_at": "2026-12-15T11:00:00Z",
             "universe_count": 100,
             "eligible_count": 2,
-            "selected_top_10": [{
+            "selected_top_20": [{
                 "rank": 1, "symbol": "PF_TESTUSD", "direction": "bullish",
                 "phase": "early_trend", "score": 84.5,
                 "daily": {}, "hourly": {}, "evidence": [],
