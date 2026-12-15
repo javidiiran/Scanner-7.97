@@ -262,11 +262,12 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     btc_daily = btc.get("daily_trend") or {}
     xaut = ((market_context or {}).get("assets") or {}).get("PF_XAUTUSD") or {}
     xaut_tf = xaut.get("timeframes") or {}
-    complete_ratings = sum(
-        all((((six_tf or {}).get(item.get("symbol", "")) or {}).get(tf) or {}).get("status") == "ok")
-            for tf in TECHNICAL_TIMEFRAMES
-        ) for item in selected
-    )
+    complete_ratings = 0
+    for selected_item in selected:
+        selected_tf = (six_tf or {}).get(selected_item.get("symbol", "")) or {}
+        if all((selected_tf.get(tf) or {}).get("status") == "ok"
+               for tf in TECHNICAL_TIMEFRAMES):
+            complete_ratings += 1
     lines = [
         "🧠 NEXUS FUTURES | گزارش مغز روند",
         "🌍 نمای کلی بازار پیش از فهرست ده ارز",
