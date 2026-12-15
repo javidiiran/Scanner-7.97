@@ -148,7 +148,7 @@ class TelegramControllerTests(unittest.TestCase):
         import json
         stamp = datetime.now(timezone.utc).isoformat()
         plans = [
-            {"symbol": f"PF_COIN{i}USD", "direction": "bullish", "side": "long",
+            {"candidate_id": f"candidate-{i}", "symbol": f"PF_COIN{i}USD", "direction": "bullish", "side": "long",
              "score": 90-i, "rank": i+1, "status": "waiting_confirmation",
              "entry": 100.0, "entry_zone": {"low": 99.0, "high": 101.0},
              "stop_loss": 98.0, "targets": {"tp1": 102.0},
@@ -171,7 +171,7 @@ class TelegramControllerTests(unittest.TestCase):
         }
         engine2 = {
             "generated_at": stamp,
-            "selected_top_20": [{"symbol": plan["symbol"]} for plan in plans],
+            "selected_top_20": [{"candidate_id": plan["candidate_id"], "symbol": plan["symbol"], "direction": plan["direction"]} for plan in plans],
         }
         github_get.side_effect = [
             {"content": base64.b64encode(json.dumps(status).encode()).decode()},
