@@ -54,6 +54,15 @@ def parse_time(value: str | None) -> datetime | None:
     except (TypeError, ValueError):
         return None
 
+def engine1_snapshot_is_fresh(context: dict[str, Any], now: datetime | None = None) -> bool:
+    """Accept only a valid Engine 1 snapshot from the previous 15 minutes."""
+    generated = parse_time(context.get("generated_at"))
+    if generated is None:
+        return False
+    current = now or utc_now()
+    age_seconds = (current - generated).total_seconds()
+    return 0 <= age_seconds <= MAX_ENGINE1_AGE_SECONDS
+
 
 def send_telegram(text: str) -> bool:
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
@@ -389,8 +398,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     if not isinstance(context, dict):
         print("engine2: waiting for the first Engine 1 snapshot.", flush=True)
         return
-    generated = parse_time(context.get("generated_at"))
-    if generated is None or (utc_now() - generated).total_seconds() > MAX_ENGINE1_AGE_SECONDS:
+    if not engine1_snapshot_is_fresh(context):
         print("engine2: Engine 1 snapshot is stale; no new candidate selection is allowed.", flush=True)
         fresh = False
         raw_result = {
