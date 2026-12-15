@@ -215,7 +215,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("🟢 PF_XBTUSD | رشد روزانه: +2.00% | رشد ساعتی: +0.50%", report)
         self.assertIn("🔴 PF_XAUTUSD | رشد روزانه: -1.00% | رشد ساعتی: -0.30%", report)
         self.assertIn("Technical Rating ALL:", report)
-        self.assertIn("جهت روزانه BTC: صعودی | مرحله: ابتدای روند", report)
+        self.assertIn("روند روزانه BTC: صعودی | مرحله: ابتدای روند", report)
 
     def test_signal_message_contains_btc_gold_and_asset_market_blocks(self):
         snapshot = {"data_status": "ok", "symbol": "PF_XBTUSD", "live_price_at_signal": 100.0,
