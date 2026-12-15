@@ -275,6 +275,25 @@ def _candidate_key(item: dict[str, Any]) -> str:
     return f"{item.get('symbol', '')}|{item.get('direction', '')}"
 
 
+TECHNICAL_RATING_TIMEFRAMES = ("5m", "15m", "30m", "1h", "4h", "1d")
+
+
+def _format_technical_rating_all(value: dict[str, Any] | None) -> str:
+    ratings = value or {}
+    if isinstance(ratings.get("ratings"), dict):
+        ratings = ratings["ratings"]
+    labels = {
+        "BULLISH": ("🟢", "صعودی"),
+        "BEARISH": ("🔴", "نزولی"),
+        "NEUTRAL": ("🟡", "خنثی"),
+    }
+    parts = []
+    for timeframe in TECHNICAL_RATING_TIMEFRAMES:
+        icon, label = labels.get(str(ratings.get(timeframe) or "").upper(), ("⚪", "ناموجود"))
+        parts.append(f"{timeframe} {icon}{label}")
+    return " | ".join(parts)
+
+
 def _rank_active_candidates(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Re-rank retained and newly selected candidates using their latest scores."""
     ranked = sorted(
@@ -326,6 +345,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
             f"امتیاز {item.get('score', 0):.1f}/100 | {item.get('phase', 'نامشخص')}"
             + (" | نامزد قبلیِ در حال پایش" if item.get("retained") else "")
         )
+        lines.append("Technical Rating ALL: " + _format_technical_rating_all(item.get("technical_rating")))
     return "\n".join(lines)
 
 
@@ -380,7 +400,14 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         if key in active_keys or not old.get("symbol") or old.get("direction") not in ("bullish", "bearish"):
             continue
         kept = dict(old)
-        fresh_item = raw_by_key.get(key) if fresh and (raw_result.get("btc_gate") or {}).get("active") else None
+        current_gate = raw_result.get("btc_gate") or {}
+        if current_gate.get("active") and old.get("direction") != current_gate.get("direction"):
+            blocked[key] = {
+                "candidate_id": cid, "blocked_at": now.isoformat(),
+                "reason": "btc_direction_changed",
+            }
+            continue
+        fresh_item = raw_by_key.get(key) if fresh and current_gate.get("active") else None
         window = candidate_windows.get(cid) if cid else None
         first_seen = parse_time((window or {}).get("first_seen_at") or old.get("first_seen_at") or old.get("added_at"))
         stored_deadline = (window or {}).get("expires_at") or old.get("expires_at")
@@ -462,7 +489,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
         "raw_eligible_count": raw_result.get("eligible_count", 0),
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "BTC 1H valid bullish/bearish direction outside RANGE and LATE, plus same-direction BTC 4H confirmation, opens the scan gate; confidence is informational only. Engine 2 chooses only assets at the beginning of their own aligned trend and hands them to Engine 3. Engine 3 continuously searches for entry while a candidate remains on Engine 2's active list. Each fresh Engine 2 output that continues to include the candidate renews its 30-minute entry-search window; after removal from Engine 2, the last confirmed window may run out.",
+        "policy": "BTC 1H valid bullish/bearish direction in EARLY or MIDDLE phase, plus same-direction BTC 4H confirmation, opens the scan gate; RANGE, LATE, TRANSITION, unknown phase, stale data, and missing confirmation close it; confidence is informational only. Engine 2 chooses only assets at the beginning of their own aligned trend and hands them to Engine 3. Engine 3 continuously searches for entry while a candidate remains on Engine 2's active list. Each fresh Engine 2 output that continues to include the candidate renews its 30-minute entry-search window; after removal from Engine 2, the last confirmed window may run out.",
     }
     old_hash = previous.get("candidate_set_hash")
     changed = document["candidate_set_hash"] != old_hash
@@ -490,8 +517,9 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None) -> bool
     """Require a confirmed 5M trigger plus a live ticker inside the planned entry zone."""
     if plan.get("status") != "setup_ready" or live_price is None or live_price <= 0:
         return False
-    if plan.get("entry_status") != "entry_zone_reached_waiting_live_confirmation":
-        return False
+    # The 5M setup is already confirmed; the live ticker itself decides whether
+    # the limit zone has been touched. Do not require the last candle close to
+    # have entered the zone, or live touches can be missed indefinitely.
     zone = plan.get("entry_zone") or {}
     low, high = zone.get("low"), zone.get("high")
     if not isinstance(low, (int, float)) or not isinstance(high, (int, float)) or low > high:
@@ -520,6 +548,7 @@ def _signal_message(event: dict[str, Any]) -> str:
         "🚨 NEXUS FUTURES | سیگنال خودکار نهایی موتور سوم",
         "🌟 نشان طلایی کنار نام ارز = امتیاز نامزد بالاتر از ۸۰.",
         f"ارز: {event.get('symbol')} {'🌟' if float(event.get('candidate_score') or 0) > 80 else ''} | امتیاز نامزد: {event.get('candidate_score', 'ناموجود')} | جهت: {side}",
+        "Technical Rating ALL: " + _format_technical_rating_all(event.get("technical_rating")),
         f"زمان تحقق شرایط: {event.get('signal_at')}",
         f"قیمت زنده هنگام تأیید: {event.get('live_price', 0):.8g}",
         f"قیمت ورود محاسبه‌شده: {event.get('entry_price', 0):.8g}",
@@ -609,7 +638,7 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
         btc_4h = h4.get("direction", "unknown")
         btc_stage = h1.get("stage")
         btc_confidence = h1.get("confidence")
-        stage_allowed = btc_stage in ("early", "middle", "transition")
+        stage_allowed = btc_stage in ("early", "middle")
         allowed = (
             regime.get("status") == "ok"
             and h1.get("status") == "ok"
@@ -622,6 +651,8 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
             reason = "btc_direction_and_phase_confirmed"
         elif btc_stage in ("late", "range"):
             reason = "btc_late_range_or_unconfirmed_phase"
+        elif btc_stage == "transition":
+            reason = "btc_regime_transition_not_confirmed"
         elif not stage_allowed:
             reason = "btc_regime_stage_unavailable"
         else:
@@ -798,6 +829,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "symbol": symbol,
             "direction": candidate.get("direction"),
             "candidate_score": candidate.get("score"),
+            "technical_rating": candidate.get("technical_rating") or {},
             "signal_at": utc_now().isoformat(),
             "live_price": live_price,
             "entry_price": plan.get("entry"),
