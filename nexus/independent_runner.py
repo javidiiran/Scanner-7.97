@@ -104,6 +104,7 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
         "direction_fa": direction_fa,
         "stage": gate.get("stage", "unknown"),
         "stage_fa": gate.get("stage_fa", "نامشخص"),
+        "confidence": h1.get("confidence"),
         "h4_direction": h4.get("direction", "unknown"),
         "h4_stage": h4.get("stage", "unknown"),
         "h4_stage_fa": h4.get("stage_fa", "نامشخص"),
@@ -230,13 +231,14 @@ def run_engine1_cycle(token: str, repository: str) -> None:
         scan_status = "مجاز" if summary["scan_allowed"] else "غیرمجاز"
         scan_reason = "؛ ".join(summary["scan_reasons_fa"]) if summary["scan_reasons_fa"] else "جهت و مرحله روند معتبر است"
         message = "\n".join([
-            "₿ NEXUS FUTURES | گزارش تغییر وضعیت روند روزانه بیت‌کوین",
-            f"تغییر جهت روزانه: {state_labels.get(old_state, 'نامشخص')} ← {state_labels.get(three_state, 'نامشخص')}",
-            f"روند روزانه BTC: {summary['direction_fa']} | مرحله: {summary['stage_fa']}",
+            "₿ NEXUS FUTURES | گزارش تغییر وضعیت روند 1H بیت‌کوین",
+            f"تغییر وضعیت روند 1H: {state_labels.get(old_state, 'نامشخص')} ← {state_labels.get(three_state, 'نامشخص')}",
+            f"روند 1H BTC: {summary['direction_fa']} | مرحله: {summary['stage_fa']} | اطمینان: {shown(summary.get('confidence'))}",
+            f"تأیید 4H BTC: {summary.get('h4_direction', 'نامشخص')} | مرحله: {summary.get('h4_stage_fa', 'نامشخص')}",
             f"وضعیت مجوز موتور دوم و انتخاب ۱۰ ارز: {scan_status}",
             f"دلیل وضعیت مجوز: {scan_reason}",
-            f"قدرت روزانه: ADX {shown(summary.get('daily_adx14'))} | ER7 {shown(summary.get('daily_efficiency_ratio_7d'))} | ER14 {shown(summary.get('daily_efficiency_ratio_14d'))} | پایداری ۷روزه {shown(summary.get('daily_consistency_7d'))}",
-            f"وضعیت کشیدگی: RSI {shown(summary.get('daily_rsi14'))} | فاصله EMA20/ATR {shown(summary.get('daily_extension_from_ema20_atr'))} | بازده ۷روزه {shown(summary.get('daily_return_7d_pct'))}%",
+            f"قدرت 1H: امتیاز {shown((summary.get('h1_evidence') or {}).get('trend_score'))} | ADX {shown((summary.get('h1_evidence') or {}).get('adx14'))} | RSI {shown((summary.get('h1_evidence') or {}).get('rsi14'))}",
+            f"قدرت تأیید 4H: امتیاز {shown((summary.get('h4_evidence') or {}).get('trend_score'))} | ADX {shown((summary.get('h4_evidence') or {}).get('adx14'))} | RSI {shown((summary.get('h4_evidence') or {}).get('rsi14'))}",
             f"آخرین SMC Box در 15m: {summary['smc_15m_color']}",
         ])
         try:
@@ -308,16 +310,16 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
     lines = [
         "🧠 NEXUS FUTURES | موتور دوم — فهرست نامزدهای هم‌جهت با BTC",
         f"وضعیت مجوز BTC: {'فعال' if gate.get('active') else 'غیرفعال'}",
-        f"جهت BTC: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
+        f"جهت مجاز BTC در 1H: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))} | تأیید 4H: { {'bullish': 'صعودی', 'bearish': 'نزولی'}.get(gate.get('h4_direction'), 'نامشخص') }",
         f"نامزدهای فعال در پایش موتور سوم: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}",
-        "این فهرست فقط نامزدهای هم‌جهت با روند روزانه BTC است؛ سیگنال نهایی را فقط موتور سوم صادر می‌کند.",
+        "این فهرست فقط نامزدهای هم‌جهت با جهت مجاز 1H بیت‌کوین و تأییدشده در 4H است؛ سیگنال نهایی را فقط موتور سوم صادر می‌کند.",
         "🌟 نشان طلایی = امتیاز ارز بالاتر از ۸۰ از ۱۰۰.",
         "",
     ]
     if not gate.get("active"):
         reasons = gate.get("rejection_reasons") or ["BTC در وضعیت مجاز روند نیست یا داده/تأیید لازم فراهم نشده است."]
         lines.append("اسکن اولیهٔ جهت‌دار جدید آغاز نشده است: " + "، ".join(reasons))
-        lines.append("با بسته‌شدن مجوز روزانه BTC، فهرست فعال پاک می‌شود و هیچ نامزدی به موتور سوم تحویل داده نمی‌شود.")
+        lines.append("با بسته‌شدن مجوز BTC، اسکن و پایش موتور سوم متوقف می‌شود؛ نامزدهای حل‌نشده حفظ می‌شوند تا در صورت بازگشت مجوز، ادامهٔ پایش ممکن باشد.")
     if not candidates:
         lines.append("در حال حاضر نامزد فعالی برای پایش وجود ندارد.")
     for item in candidates:
@@ -409,8 +411,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         if stored_deadline is None and first_seen is not None:
             stored_deadline = first_seen.timestamp() + CANDIDATE_TTL_SECONDS
         effective_deadline = float(stored_deadline) if stored_deadline is not None else None
-        # A fresh Engine 2 re-selection renews an expired-but-not-resolved window;
-        # mere retention does not. Engine 3's resolved IDs are blocked above.
+        # Expired windows are not revived by retention; only a fresh selection
+        # may recreate a candidate after its prior window has expired.
         if (not fresh_item and effective_deadline is not None
                 and effective_deadline <= now.timestamp()):
             blocked[key] = {
@@ -419,9 +421,13 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             }
             continue
 
+        if fresh and effective_deadline is not None:
+            # Every fresh Engine 2 output retaining this candidate renews its
+            # 30-minute window, even while the BTC gate is closed and Engine 3 pauses.
+            kept["last_selected_at"] = now.isoformat()
+            kept["expires_at"] = now.timestamp() + CANDIDATE_TTL_SECONDS
+
         if fresh_item:
-            # Refresh only an Engine-3-started window. A newly selected candidate
-            # without an Engine 3 window gets its first 30 minutes at first_seen.
             for field in (
                 "score", "phase", "daily", "hourly", "evidence", "components",
                 "technical_rating", "quote_volume_24h", "daily_return_24h_pct",
@@ -429,11 +435,6 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             ):
                 if field in fresh_item:
                     kept[field] = fresh_item[field]
-            kept["last_selected_at"] = now.isoformat()
-            if window or old.get("expires_at") is not None or first_seen is not None:
-                kept["expires_at"] = now.timestamp() + CANDIDATE_TTL_SECONDS
-            else:
-                kept.pop("expires_at", None)
         if first_seen is not None:
             kept["first_seen_at"] = first_seen.isoformat()
         kept["retained"] = True
@@ -476,7 +477,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
         "raw_eligible_count": raw_result.get("eligible_count", 0),
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "Only BTC daily bullish/bearish direction in the developing (early) or persistent (middle) stage opens Engine 2. Daily neutral/range, late/extended, or unavailable data closes the gate and clears active candidates. 1H/4H BTC do not grant alternate permission. All selected assets match the single BTC daily direction. Engine 3 monitors only candidates selected under the active daily gate.",
+        "policy": "Only BTC 1H bullish/bearish direction in EARLY or MIDDLE stage, confirmed by the exact same 4H direction, opens Engine 2. TRANSITION, RANGE, LATE, stale/unknown data, or 4H disagreement closes the gate. BTC confidence is informational only; daily trend is supporting context. All selected assets match the single BTC 1H direction. A closed gate pauses Engine 3 but preserves unresolved candidates.",
     }
     old_hash = previous.get("candidate_set_hash")
     changed = document["candidate_set_hash"] != old_hash
