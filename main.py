@@ -85,7 +85,7 @@ def format_six_tf_line(analysis: dict[str, Any]) -> str:
 def format_six_alignment_line(
     item: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None,
 ) -> str:
-    """Six dots show whether each timeframe rating aligns with the BTC-permitted asset direction."""
+    """Six dots show raw Technical Rating ALL direction: bullish green, bearish red."""
     symbol = str(item.get("symbol") or "")
     ratings = item.get("technical_rating") or {}
     if isinstance(ratings.get("ratings"), dict):
