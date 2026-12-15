@@ -83,10 +83,10 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(document["active_candidates"], [])
         self.assertIn("PF_TESTUSD|bullish", document["resolved_blocks"])
 
-    def test_candidate_expires_after_three_hours_and_is_not_recreated_in_same_selection(self):
+    def test_candidate_expires_after_thirty_minutes_and_is_not_recreated_in_same_selection(self):
         now = datetime.now(timezone.utc)
         old = candidate()
-        old["first_seen_at"] = (now - timedelta(hours=3, minutes=1)).isoformat()
+        old["first_seen_at"] = (now - timedelta(minutes=31)).isoformat()
         previous = {
             "generated_at": now.isoformat(),
             "candidate_set_hash": "old-hash",
@@ -107,14 +107,14 @@ class EngineHandoffTests(unittest.TestCase):
         )
         self.assertEqual(document["active_candidates"], [])
         self.assertEqual(document["resolved_blocks"]["PF_TESTUSD|bullish"]["reason"],
-                         "three_hour_entry_window_expired")
+                         "thirty_minute_entry_window_expired")
 
-    def test_reselection_does_not_extend_original_three_hour_window(self):
+    def test_reselection_does_not_extend_original_thirty_minute_window(self):
         now = datetime.now(timezone.utc)
-        first_seen = now - timedelta(hours=2, minutes=50)
+        first_seen = now - timedelta(minutes=25)
         old = candidate()
         old["first_seen_at"] = first_seen.isoformat()
-        old["expires_at"] = first_seen.timestamp() + 3 * 60 * 60
+        old["expires_at"] = first_seen.timestamp() + 30 * 60
         previous = {
             "generated_at": now.isoformat(),
             "candidate_set_hash": "old-hash",
