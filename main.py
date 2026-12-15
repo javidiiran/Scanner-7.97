@@ -630,7 +630,6 @@ def main():
         **{key: value for key, value in cycle_state.items()
            if key not in ("technical_analysis", "previous_scan_symbols", "last_cycle_type")},
         "schema_version": "nexus.full-scan-state.v3",
-        "last_cycle_type": "scan",
         "last_cycle_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
         "last_scan_at": scan_at,
         "last_market_state": current_market_state,
