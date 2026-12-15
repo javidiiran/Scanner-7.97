@@ -65,8 +65,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertFalse(live_entry_confirmed(self.plan(targets={}), 100.0))
         self.assertFalse(live_entry_confirmed(self.plan(), None))
         self.assertFalse(live_entry_confirmed(
-            self.plan(entry_status="waiting_for_limit_entry"), 100.0
+            self.plan(entry_status="waiting_for_limit_entry"), 101.0
         ))
+
+    def test_live_price_touch_triggers_signal_even_if_last_closed_candle_did_not_close_in_zone(self):
+        plan = self.plan(entry_status="waiting_for_limit_entry")
+        self.assertTrue(live_entry_confirmed(plan, 100.0))
 
     def test_no_signal_when_structural_stop_or_target_is_invalid(self):
         self.assertFalse(live_entry_confirmed(self.plan(stop_loss=101.0), 100.0))
@@ -108,12 +112,15 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "macd_confirmation": "momentum_rising", "sqzmom_confirmation": "histogram_rising",
             "btc_final_check": {"allowed": True, "reason": "btc_direction_confirmed",
                                 "btc_1h_direction": "bullish", "btc_4h_direction": "bullish"},
+            "technical_rating": {"5m": "BULLISH", "15m": "NEUTRAL", "30m": "BEARISH",
+                                 "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"},
             "btc_market": snapshot,
             "gold_market": {**snapshot, "symbol": "PF_XAUTUSD"},
             "asset_market": {**snapshot, "symbol": "PF_TESTUSD"},
         }
         message = _signal_message(event)
         self.assertIn("PF_TESTUSD 🌟", message)
+        self.assertIn("Technical Rating ALL: 5m 🟢صعودی | 15m 🟡خنثی | 30m 🔴نزولی", message)
         self.assertIn("بیت‌کوین", message)
         self.assertIn("طلا / XAUT", message)
         self.assertIn("ارز سیگنال", message)
@@ -157,7 +164,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(result["btc_1h_direction"], "bullish")
         self.assertEqual(result["btc_4h_direction"], "bullish")
 
-    def test_btc_final_gate_allows_transition_phase(self):
+    def test_btc_final_gate_rejects_transition_phase(self):
         from unittest.mock import Mock
         client = Mock()
         client.get_candles.return_value = [{}]
@@ -172,7 +179,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 },
             }):
                 result = _btc_final_signal_gate(client, "bearish")
-        self.assertTrue(result["allowed"])
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["reason"], "btc_regime_transition_not_confirmed")
 
     def test_btc_final_gate_rejects_late_or_range_phase(self):
         from unittest.mock import Mock
