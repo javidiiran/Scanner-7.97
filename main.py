@@ -128,115 +128,56 @@ def format_six_alignment_line(
 
 
 def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None) -> str:
-    """One canonical asset identity line shared by every NEXUS list/report."""
+    """Canonical minimal asset row: direction, symbol, daily/hourly change, six TR-ALL dots only."""
     direction = item.get("direction")
     circle = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "⚪"
     symbol = item.get("symbol", "نامشخص")
-    score = item.get("score", item.get("candidate_score"))
-    score_text = f"{float(score):.1f}/100" if isinstance(score, (int, float)) else "ناموجود"
     hourly = item.get("hourly") or {}
     daily = item.get("daily") or {}
     hour_change = hourly.get("return_1h_pct")
     day_change = item.get("daily_return_24h_pct", daily.get("return_24h_pct"))
     def pct(value: Any) -> str:
         return f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
-    rating_source = (six_tf or {}).get(symbol)
     dots = format_six_alignment_line(item, six_tf)
-    rank = item.get("rank")
-    rank_text = f" | رتبه {rank}" if rank is not None else ""
-    rating_detail = item.get("technical_rating") or {}
-    if not rating_detail and rating_source is not None:
-        rating_detail = {tf: (rating_source.get(tf) or {}).get("all_rating") for tf in TECHNICAL_TIMEFRAMES}
-    # Canonical row order in every report: direction dot, symbol, daily change,
-    # hourly change, six aligned timeframe dots, then the detailed Technical Rating.
     return (f"{circle} {symbol} | رشد روزانه: {pct(day_change)} | رشد ساعتی: {pct(hour_change)} | "
-            f"شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {dots} | "
-            f"Technical Rating ALL: {format_technical_rating_detail(rating_detail)}"
-            f"{rank_text} | امتیاز {score_text}")
+            f"Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {dots}")
 
 
 def format_market_asset_summary(
     symbol: str, snapshot: dict[str, Any] | None,
     six_tf: dict[str, dict[str, Any]] | None = None,
 ) -> str:
-    """Keep BTC/XAUT identity rows in the same fixed order as every other asset."""
+    """BTC/XAUT row with the common asset format plus their daily trend phase."""
     snapshot = snapshot or {}
     daily = snapshot.get("daily_trend") or {}
     frames = snapshot.get("timeframes") or {}
     h1 = frames.get("1h") or {}
     direction = daily.get("direction")
-    hourly_change = ((h1.get("momentum_pct") or {}).get("1bar"))
-    daily_change = daily.get("return_24h_pct")
     item = {
         "symbol": symbol, "direction": direction,
         "technical_rating": snapshot.get("technical_rating") or {},
-        "hourly": {"return_1h_pct": hourly_change},
-        "daily_return_24h_pct": daily_change,
+        "hourly": {"return_1h_pct": (h1.get("momentum_pct") or {}).get("1bar")},
+        "daily_return_24h_pct": daily.get("return_24h_pct"),
     }
-    stage = daily.get("trend_stage") or h1.get("trend_stage") or "unknown"
     stage_fa = {
         "developing": "ابتدای روند", "persistent": "میانه روند سالم",
         "late_or_extended": "انتهای روند/کشیده", "range_or_choppy": "رنج",
-        "neutral": "خنثی", "strong_trend": "روند قوی",
-        "developing_trend": "روند در حال شکل‌گیری",
-        "weak_or_range": "ضعیف/رنج", "mixed": "ترکیبی",
-    }.get(stage, stage)
-    score = h1.get("trend_score")
-    score_text = f"{float(score):+.0f}/100" if isinstance(score, (int, float)) else "ناموجود"
-    price = snapshot.get("last_price", snapshot.get("last_closed_price"))
-    direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(direction, "نامشخص")
-    return (
-        f"{format_asset_summary(item, six_tf)} | جهت روزانه: {direction_fa} "
-        f"| مرحله: {stage_fa} | امتیاز روند 1H: {score_text} "
-        f"| قیمت: {price if price is not None else 'ناموجود'}"
-    )
+        "neutral": "خنثی",
+    }.get(daily.get("trend_stage"), "نامشخص")
+    direction_fa = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی"}.get(direction, "نامشخص")
+    return f"{format_asset_summary(item, six_tf)} | روند روزانه: {direction_fa} | مرحله: {stage_fa}"
 
 
-def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool = True) -> list[str]:
-    """Show daily BTC scan permission first, followed by intraday BTC context."""
-    btc = btc or {}
-    regime = btc.get("regime_analysis") or {}
-    frames = regime.get("timeframes") or {}
-    legacy = btc.get("timeframes") or {}
-    h1 = frames.get("1h") or legacy.get("1h") or {}
-    h4 = frames.get("4h") or legacy.get("4h") or {}
-
-    def direction_text(frame: dict[str, Any]) -> str:
-        value = frame.get("direction_fa") or frame.get("direction") or "نامشخص"
-        return {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی",
-                "unknown": "نامشخص"}.get(value, value)
-
-    def phase_text(frame: dict[str, Any]) -> str:
-        value = frame.get("stage_fa") or frame.get("trend_lifecycle_stage_fa")
-        if value:
-            return str(value)
-        raw = frame.get("stage") or frame.get("trend_lifecycle_stage") or frame.get("trend_stage") or "نامشخص"
-        return {"early": "ابتدای روند", "middle": "میانه روند", "late": "انتهای روند",
-                "range": "رنج", "transition": "گذار نامطمئن", "developing": "ابتدای روند",
-                "persistent": "میانه روند", "late_or_extended": "انتهای روند",
-                "range_or_choppy": "رنج"}.get(raw, raw)
-
-    def strength_text(frame: dict[str, Any]) -> str:
-        score = frame.get("trend_score")
-        strength = frame.get("trend_strength_fa") or "ناموجود"
-        return f"{strength} ({score})" if score is not None else str(strength)
-
-    confidence = h1.get("confidence")
-    confidence_text = f"{confidence}/100" if confidence is not None else "ناموجود"
-    daily = btc.get("daily_trend") or {}
-    daily_direction = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی"}.get(daily.get("direction"), "نامشخص")
-    daily_stage = {"developing": "ابتدای روند", "persistent": "میانه روند",
-                   "late_or_extended": "انتهای روند", "range_or_choppy": "رنج",
-                   "neutral": "خنثی"}.get(daily.get("trend_stage"), "نامشخص")
-    lines = [
-        f"روند روزانه BTC: {daily_direction} | مرحله: {daily_stage}",
-        f"روند 1H BTC: {direction_text(h1)} | مرحله: {phase_text(h1)} | قدرت: {strength_text(h1)} | اطمینان: {confidence_text}",
-        f"تأیید 4H BTC: {direction_text(h4)} | مرحله: {phase_text(h4)} | قدرت: {strength_text(h4)}",
-    ]
-    if include_smc:
-        box = btc.get("smc_15m_latest_box") or {}
-        lines.append(f"SMC Box 15M آخرین رنگ: {box.get('color_fa', 'نامشخص')}")
-    return lines
+def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool = False) -> list[str]:
+    """Report only BTC daily direction and lifecycle stage, without other technical indicators."""
+    daily = (btc or {}).get("daily_trend") or {}
+    direction = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی"}.get(daily.get("direction"), "نامشخص")
+    stage = {
+        "developing": "ابتدای روند", "persistent": "میانه روند سالم",
+        "late_or_extended": "انتهای روند/کشیده", "range_or_choppy": "رنج",
+        "neutral": "خنثی",
+    }.get(daily.get("trend_stage"), "نامشخص")
+    return [f"روند روزانه BTC: {direction} | مرحله: {stage}"]
 
 
 def build_market_context_header(
