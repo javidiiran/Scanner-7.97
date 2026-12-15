@@ -115,9 +115,69 @@ def latest_report_bundle(filename: str, fallback: str) -> tuple[str, list[tuple[
 def latest_report(filename: str, fallback: str) -> str:
     return latest_report_bundle(filename, fallback)[0]
 
+def _load_latest_artifact_snapshot() -> dict[str, Any]:
+    """Recover the latest completed cycle from its Actions artifact if the pointer is not published."""
+    runs = github_get(f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs?status=success&per_page=30")
+    for run in runs.get("workflow_runs", []):
+        if run.get("head_branch") != "main":
+            continue
+        artifacts = github_get(f"/repos/{REPO}/actions/runs/{run['id']}/artifacts")
+        artifact = next((item for item in artifacts.get("artifacts", [])
+                         if item.get("name") == "nexus-daily-market-and-top10"
+                         and not item.get("expired")), None)
+        if not artifact:
+            continue
+        response = requests.get(
+            f"{GITHUB_API}/repos/{REPO}/actions/artifacts/{artifact['id']}/zip",
+            headers={"Authorization": f"Bearer {GITHUB_TOKEN}",
+                     "Accept": "application/vnd.github+json"},
+            timeout=60,
+        )
+        response.raise_for_status()
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            names = archive.namelist()
+            def read_json(suffix: str) -> dict[str, Any]:
+                match = next((name for name in names if name.endswith(suffix)), None)
+                return json.loads(archive.read(match).decode("utf-8")) if match else {}
+            def read_text(suffix: str) -> str:
+                match = next((name for name in names if name.endswith(suffix)), None)
+                return archive.read(match).decode("utf-8") if match else ""
+            charts: dict[str, str] = {}
+            for name in names:
+                if name.lower().endswith(".png") and "/charts/" in f"/{name.lower()}":
+                    symbol = name.rsplit("/", 1)[-1][:-4]
+                    charts[symbol] = base64.b64encode(archive.read(name)).decode("ascii")
+            engine2 = read_json("engine2_top10.json")
+            engine3 = read_json("engine3_entry_plans.json")
+            engine2_symbols = [item.get("symbol") for item in engine2.get("selected_top_10", [])
+                               if item.get("symbol")]
+            engine3_symbols = [item.get("symbol") for item in engine3.get("plans", [])
+                               if item.get("status") == "setup_ready" and item.get("symbol")]
+            if not engine2_symbols and not read_text("engine2_telegram_report.txt"):
+                continue
+            return {
+                "schema_version": "nexus.latest-results.v2",
+                "completed_at": run.get("updated_at") or run.get("created_at"),
+                "engine2_report": read_text("engine2_telegram_report.txt"),
+                "engine3_report": read_text("engine3_entry_report.txt"),
+                "engine1_context": read_json("engine1_context.json"),
+                "engine2": engine2, "engine3": engine3,
+                "six_timeframe_technical": read_json("six_timeframe_technical.json"),
+                "engine2_chart_symbols": engine2_symbols,
+                "engine3_chart_symbols": engine3_symbols,
+                "chart_images": charts,
+            }
+    raise RuntimeError("هنوز بستهٔ کامل و ذخیره‌شده‌ای از اسکن بازار برای دکمه‌ها در دسترس نیست؛ پس از پایان یک اسکن کامل دوباره تلاش کنید.")
+
+
 def load_latest_results() -> dict[str, Any]:
-    """Resolve the latest pointer to the immutable, complete per-cycle package."""
-    payload = github_get(f"/repos/{REPO}/contents/data/latest_scan_results.json?ref=main")
+    """Resolve the latest pointer, with a saved Actions artifact as recovery source."""
+    try:
+        payload = github_get(f"/repos/{REPO}/contents/data/latest_scan_results.json?ref=main")
+    except requests.HTTPError as exc:
+        if exc.response is None or exc.response.status_code != 404:
+            raise
+        return _load_latest_artifact_snapshot()
     raw = base64.b64decode(payload.get("content", "")).decode("utf-8")
     latest = json.loads(raw)
     if not isinstance(latest, dict):
@@ -175,18 +235,26 @@ def send_latest_engine_report(engine: str) -> None:
         raise RuntimeError("گزارش ذخیره‌شده برای این موتور موجود نیست.")
     symbols_key = "engine2_chart_symbols" if engine == "engine2" else "engine3_chart_symbols"
     symbols = snapshot.get(symbols_key) or []
-    images = [(symbol, load_latest_chart(symbol, snapshot)) for symbol in symbols]
+    label = "۱۰ ارز منتخب آخرین چرخه" if engine == "engine2" else "نقاط ورود آخرین چرخه"
     send_report(report)
-    for symbol, image_bytes in images:
-        response = requests.post(
-            f"{API}/bot{BOT_TOKEN}/sendPhoto",
-            data={"chat_id": CHAT_ID, "caption": f"📈 {label} | {symbol}"},
-            files={"photo": (symbol + ".png", io.BytesIO(image_bytes), "image/png")},
-            timeout=45,
-        )
-        response.raise_for_status()
-        if not response.json().get("ok"):
-            raise RuntimeError(f"Telegram chart delivery failed for {symbol}")
+    for symbol in symbols:
+        try:
+            image_bytes = load_latest_chart(symbol, snapshot)
+            response = requests.post(
+                f"{API}/bot{BOT_TOKEN}/sendPhoto",
+                data={"chat_id": CHAT_ID, "caption": f"📈 {label} | {symbol}"},
+                files={"photo": (symbol + ".png", io.BytesIO(image_bytes), "image/png")},
+                timeout=45,
+            )
+            response.raise_for_status()
+            if not response.json().get("ok"):
+                raise RuntimeError(f"Telegram chart delivery failed for {symbol}")
+        except Exception as exc:
+            # Keep the saved text report available even if one optional chart is missing.
+            telegram("sendMessage", {
+                "chat_id": CHAT_ID,
+                "text": f"⚠️ گزارش ارسال شد، اما نمودار {symbol} دریافت نشد: {str(exc)[:300]}",
+            })
 
 
 def send_report_bundle(filename: str, fallback: str, report_label: str) -> None:
