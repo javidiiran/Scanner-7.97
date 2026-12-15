@@ -1136,6 +1136,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         zone = plan.get("entry_zone") or {}
         published = dict(plan)
         published.update({
+            "candidate_id": candidate.get("candidate_id"),
+            "source_engine2_generated_at": document.get("generated_at"),
             "rank": candidate.get("rank"),
             "score": candidate.get("score"),
             "phase": candidate.get("phase"),
