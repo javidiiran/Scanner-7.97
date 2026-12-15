@@ -510,24 +510,27 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         window = candidate_windows.get(cid) if cid else None
         first_seen = parse_time((window or {}).get("first_seen_at") or old.get("first_seen_at") or old.get("added_at"))
         stored_deadline = (window or {}).get("expires_at") or old.get("expires_at")
-        if stored_deadline is None and first_seen is not None:
-            stored_deadline = first_seen.timestamp() + CANDIDATE_TTL_SECONDS
+        if first_seen is not None:
+            # Migrate legacy 30-minute deadlines to a fixed five-hour lifetime
+            # measured from first observation; do not extend it on each refresh.
+            five_hour_deadline = first_seen.timestamp() + CANDIDATE_TTL_SECONDS
+            if stored_deadline is None or float(stored_deadline) < five_hour_deadline:
+                stored_deadline = five_hour_deadline
         effective_deadline = float(stored_deadline) if stored_deadline is not None else None
         # Expired windows are not revived by retention; only a fresh selection
         # may recreate a candidate after its prior window has expired.
-        if (not fresh_item and effective_deadline is not None
-                and effective_deadline <= now.timestamp()):
+        if effective_deadline is not None and effective_deadline <= now.timestamp():
             blocked[key] = {
                 "candidate_id": cid, "expired_at": now.isoformat(),
-                "reason": "thirty_minute_engine3_entry_window_expired",
+                "reason": "five_hour_engine3_entry_window_expired",
             }
             continue
 
         if fresh and effective_deadline is not None:
-            # Every fresh Engine 2 output retaining this candidate renews its
-            # five-hour window, even while the BTC gate is closed and Engine 3 pauses.
+            # Refresh candidate evidence every Engine 2 cycle without extending
+            # the fixed five-hour entry-search lifetime.
             kept["last_selected_at"] = now.isoformat()
-            kept["expires_at"] = now.timestamp() + CANDIDATE_TTL_SECONDS
+            kept["expires_at"] = effective_deadline
 
         if fresh_item:
             for field in (
@@ -850,9 +853,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             }
             candidate_windows[cid] = window
         first_seen = parse_time(window.get("first_seen_at")) or now
-        # Engine 2 is authoritative: a fresh 15-minute confirmation refreshes
-        # candidate["expires_at"]; Engine 3 must honor it without resetting it
-        # on every 60-second monitoring cycle.
+        # Engine 2 is authoritative for the fixed five-hour candidate deadline;
+        # Engine 3 refreshes setup evidence without resetting that deadline.
         candidate_deadline = candidate.get("expires_at")
         if candidate_deadline is not None:
             expires_at = float(candidate_deadline)
@@ -867,7 +869,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         if expires_at <= now.timestamp():
             resolved[cid] = {
                 "symbol": candidate.get("symbol"), "direction": candidate.get("direction"),
-                "reason": "thirty_minute_entry_window_expired", "resolved_at": now.isoformat(),
+                "reason": "five_hour_entry_window_expired", "resolved_at": now.isoformat(),
             }
             candidate_windows.pop(cid, None)
             continue
