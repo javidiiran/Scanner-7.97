@@ -186,8 +186,8 @@ def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool
         h4.get("trend_strength_fa") or legacy_h4.get("trend_score") or "نامشخص")
     h4_confidence = confidence(h4, legacy_h4)
     lines = [
-        f"روند 1H: {h1_direction} | جهت کلی بیت‌کوین | مرحله: {h1_stage} | قدرت: {h1_strength} | {h1_confidence}",
-        f"زمینه اصلی بیت‌کوین 4H: {h4_direction} | مرحله: {h4_stage} | قدرت: {h4_strength} | {h4_confidence}",
+        f"روند 1H: {h1_direction} | جهت کلی بیت‌کوین | مرحله: {h1_stage} | قدرت {h1_strength} | {h1_confidence}",
+        f"زمینه اصلی بیت‌کوین 4H: {h4_direction} | مرحله: {h4_stage} | قدرت {h4_strength} | {h4_confidence}",
     ]
     if include_smc:
         box = btc.get("smc_15m_latest_box") or {}
