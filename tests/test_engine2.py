@@ -84,12 +84,13 @@ class EngineTwoTests(unittest.TestCase):
             self.assertIn("btc_is_late_or_range",
                           result["btc_gate"]["rejection_reasons"])
 
-    def test_btc_transition_phase_remains_allowed(self):
+    def test_btc_transition_phase_closes_directional_scan_gate(self):
         result = TrendIntelligenceEngine().run(
             context({"PF_BULLUSD": candidate()}, "bullish", "transition", 42.0)
         )
-        self.assertTrue(result["btc_gate"]["active"])
-        self.assertEqual(result["btc_gate"]["direction"], "bullish")
+        self.assertFalse(result["btc_gate"]["active"])
+        self.assertIn("btc_regime_transition_not_confirmed", result["btc_gate"]["rejection_reasons"])
+        self.assertEqual(result["selected_top_10"], [])
 
     def test_unknown_btc_phase_is_treated_as_unavailable(self):
         result = TrendIntelligenceEngine().run(
@@ -171,6 +172,19 @@ class EngineTwoTests(unittest.TestCase):
         result = _asset_score(candidate(), 1_000_000)
         self.assertTrue(result["eligible"])
         self.assertEqual(result["components"]["technical_rating_confluence"], 5.5)
+
+    def test_all_six_recommend_all_values_are_carried_without_changing_score_weights(self):
+        asset = candidate()
+        asset["technical_rating"] = {"ratings": {
+            "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+            "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH",
+        }}
+        result = _asset_score(asset, 1_000_000)
+        self.assertEqual(result["technical_rating"], {
+            "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+            "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH",
+        })
+        self.assertEqual(result["components"]["technical_rating_confluence"], 8.0)
 
     def test_candidate_without_price_is_rejected(self):
         asset = candidate()
