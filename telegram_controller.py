@@ -484,13 +484,14 @@ def send_top10_candidates(limit: int = 20) -> None:
     """Render an independent top-10 or top-20 view from the same validated Engine 2 ranking."""
     if limit not in (10, 20):
         raise ValueError("Candidate report limit must be 10 or 20.")
+    report_size = "۱۰" if limit == 10 else "۲۰"
     payload = github_get(f"/repos/{REPO}/contents/data/engine2_candidates.json?ref=main")
     raw = base64.b64decode(payload.get("content", "")).decode("utf-8")
     document = json.loads(raw)
     gate = document.get("btc_gate") or {}
     engine1_context = _load_matching_engine1_context(document)
     if engine1_context is None:
-        send_report("📊 NEXUS FUTURES | ۲۰ ارز برتر\nدادهٔ موتور اول تازه و منطبق با آخرین خروجی موتور دوم در دسترس نیست؛ برای جلوگیری از نمایش فهرست قدیمی، گزارش جهت‌دار متوقف شد.")
+        send_report(f"📊 NEXUS FUTURES | {report_size} ارز برتر\nدادهٔ موتور اول تازه و منطبق با آخرین خروجی موتور دوم در دسترس نیست؛ برای جلوگیری از نمایش فهرست قدیمی، گزارش جهت‌دار متوقف شد.")
         return
     permitted_direction = gate.get("direction") if gate.get("active") else None
     source_candidates = document.get("selected_top_20") or document.get("selected_top_10") or []
@@ -502,7 +503,6 @@ def send_top10_candidates(limit: int = 20) -> None:
         float(item.get("quote_volume_24h") or 0.0),
     ), reverse=True)
     candidates = candidates[:limit]
-    report_size = "۱۰" if limit == 10 else "۲۰"
     direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(permitted_direction, "نامشخص")
     from main import format_market_asset_summary
     btc_context = engine1_context.get("btc") or {}
