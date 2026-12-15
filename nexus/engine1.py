@@ -548,7 +548,7 @@ class MarketIntelligenceEngine:
             "assets":assets,
             "handoff":{
                 "engine2":{"scope":"all_active_kraken_futures_perpetuals",
-                    "instruction":"Apply the authoritative btc.regime_analysis gate first: BTC 1H must have a valid bullish/bearish direction in early, middle, or valid transition phase; RANGE and LATE are blocked; BTC 4H must confirm the exact same direction. BTC confidence is informational only and has no independent threshold. Unknown/stale data or an unavailable phase fails closed. When the gate is open, score only assets aligned with BTC and at the beginning of their own fresh 1H trend, with exact 4H directional confirmation.",
+                    "instruction":"Apply the authoritative btc.regime_analysis gate first: BTC 1H must have a valid bullish/bearish direction in early or middle phase; TRANSITION, RANGE, and LATE are blocked; BTC 4H must confirm the exact same direction. BTC confidence is informational only and has no independent threshold. Unknown/stale data or an unavailable phase fails closed. When the gate is open, score only assets aligned with BTC and at the beginning of their own fresh 1H trend, with exact 4H directional confirmation.",
                     "per_symbol_records":len(assets),"records_include_insufficient_data":True},
                 "engine3":{"scope":"same_universe_context","instruction":"Use each asset's 1h/4h structure, volatility, momentum and volume context when evaluating 5m entries; re-fetch fresh 5m candles for execution timing."},
                 "engine4":{"scope":"trade_planning_context","instruction":"Use volatility and structure as context for later risk planning; recompute entry/stop/targets from fresh price data."}
