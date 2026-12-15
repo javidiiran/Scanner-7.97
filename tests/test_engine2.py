@@ -36,6 +36,7 @@ def context(assets, direction="bullish", stage="early", confidence=82, h4_direct
         "btc": {
             "daily_trend": {
                 "status": "ok", "direction": direction,
+                "last_closed_candle_time": int(__import__("time").time() * 1000) - 24 * 3600 * 1000,
                 "trend_stage": {"early": "developing", "middle": "persistent",
                                 "late": "late_or_extended", "range": "range_or_choppy",
                                 "transition": "unknown", "unknown": "unknown"}.get(stage, stage),
