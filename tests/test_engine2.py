@@ -23,6 +23,22 @@ def candidate(symbol="PF_TESTUSD", direction="bullish", score=50, volume=1_000_0
 
 class EngineTwoTests(unittest.TestCase):
 
+
+    def test_strong_market_skips_opposite_direction_before_scoring(self):
+        assets = {"PF_BULLUSD": candidate("PF_BULLUSD", "bullish"),
+                  "PF_BEARUSD": candidate("PF_BEARUSD", "bearish")}
+        context = {"schema_version":"test","generated_at":"now","assets":assets,
+                   "market":{"market_state":"strong_bullish"},
+                   "btc":{"timeframes":{
+                       "1h":{"status":"ok","direction":"bullish","trend_score":75,
+                             "dmi_adx14":{"adx":30}},
+                       "4h":{"status":"ok","direction":"bullish","trend_score":70}}}}
+        result = TrendIntelligenceEngine().run(context)
+        by_symbol = {x["symbol"]: x for x in result["all_asset_evaluations"]}
+        self.assertEqual(by_symbol["PF_BEARUSD"]["evaluation_status"], "not_scored")
+        self.assertIsNone(by_symbol["PF_BEARUSD"]["score"])
+        self.assertEqual(by_symbol["PF_BULLUSD"]["evaluation_status"], "scored")
+
     def test_strong_btc_led_bull_market_rejects_opposite_direction(self):
         assets = {"PF_BULLUSD": candidate("PF_BULLUSD", "bullish"),
                   "PF_BEARUSD": candidate("PF_BEARUSD", "bearish")}
