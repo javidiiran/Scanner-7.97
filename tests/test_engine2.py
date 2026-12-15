@@ -43,7 +43,7 @@ class EngineTwoTests(unittest.TestCase):
         assets = {"PF_BULLUSD": candidate("PF_BULLUSD", "bullish"),
                   "PF_BEARUSD": candidate("PF_BEARUSD", "bearish")}
         context = {"schema_version":"test","generated_at":"now","assets":assets,
-                   "market":{"regime":"broad_risk_on","bullish_pct":70},
+                   "market":{"market_state":"strong_bullish","bullish_pct":70},
                    "btc":{"timeframes":{
                        "1h":{"status":"ok","direction":"bullish","trend_score":75,
                              "dmi_adx14":{"adx":30}},
@@ -73,7 +73,7 @@ class EngineTwoTests(unittest.TestCase):
         assets = {"PF_BULLUSD": candidate("PF_BULLUSD", "bullish"),
                   "PF_BEARUSD": candidate("PF_BEARUSD", "bearish")}
         context = {"schema_version":"test","generated_at":"now","assets":assets,
-                   "market":{"regime":"broad_risk_on"},
+                   "market":{"market_state":"range"},
                    "btc":{"timeframes":{
                        "1h":{"status":"ok","direction":"bullish","trend_score":55,
                              "dmi_adx14":{"adx":30}},
