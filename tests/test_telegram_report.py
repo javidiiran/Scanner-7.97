@@ -126,7 +126,7 @@ class TelegramReportTests(unittest.TestCase):
             build_market_state_change_report("range", context, {}),
         ]
         for report in reports:
-            self.assertIn("روند کلی بیت‌کوین 1H: نزولی", report)
+            self.assertIn("روند 1H: نزولی", report)
             self.assertIn("وسط روند", report)
             self.assertIn("اطمینان 91/100", report)
             self.assertIn("زمینه اصلی بیت‌کوین 4H: صعودی", report)
