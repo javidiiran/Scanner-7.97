@@ -191,7 +191,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("PF_WAITUSD", entry)
         self.assertIn("📋 برنامهٔ ورود همهٔ نامزدها", entry)
         self.assertLess(entry.index("PF_READYUSD"), entry.index("PF_WAITUSD"))
-        self.assertIn("وضعیت ستاپ: آماده ورود", entry)
+        self.assertIn("وضعیت ستاپ: آمادهٔ بررسی ورود", entry)
         self.assertIn("وضعیت ستاپ: در انتظار تأیید", entry)
         self.assertNotIn("MACD", entry)
         self.assertNotIn("RSI", entry)
