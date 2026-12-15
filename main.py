@@ -78,64 +78,28 @@ def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]
     return output
 
 def format_six_tf_line(analysis: dict[str, Any]) -> str:
-    """Display Scanner 7.6 Technical Rating categories per source timeframe."""
-    labels = {"BULLISH": ("صعودی", "🟢"), "BEARISH": ("نزولی", "🔴"), "NEUTRAL": ("خنثی", "🟡")}
-    parts = []
-    for tf in TECHNICAL_TIMEFRAMES:
-        item = analysis.get(tf) or {}
-        label, icon = labels.get(item.get("all_rating"), ("ناموجود", "⚪"))
-        parts.append(f"{tf}: {icon}{label}")
-    return " | ".join(parts)
+    """Compact Technical Rating ALL display: timeframe plus direction dot only."""
+    labels = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
+    return " | ".join(
+        f"{tf}{labels.get((analysis.get(tf) or {}).get('all_rating'), '⚪')}"
+        for tf in TECHNICAL_TIMEFRAMES
+    )
 
 def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool = True) -> list[str]:
-    """Format the independent BTC regime analysis; never infer a live value when absent."""
+    """Show only BTC daily direction and lifecycle; this is the Engine 2 scan permission."""
     btc = btc or {}
-    regime = btc.get("regime_analysis") or {}
-    regime_tfs = regime.get("timeframes") or {}
-    legacy_tfs = btc.get("timeframes") or {}
-    h1 = regime_tfs.get("1h") or {}
-    h4 = regime_tfs.get("4h") or {}
-    legacy_h1 = legacy_tfs.get("1h") or {}
-    legacy_h4 = legacy_tfs.get("4h") or {}
-
-    def direction_fa(item: dict[str, Any]) -> str:
-        value = item.get("direction_fa") or item.get("direction") or "نامشخص"
-        return {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی",
-                "unknown": "نامشخص"}.get(value, value)
-
-    def confidence(item: dict[str, Any], fallback: dict[str, Any]) -> str:
-        value = item.get("confidence")
-        if value is None:
-            value = fallback.get("trend_confidence")
-        if value is None:
-            return "اطمینان ناموجود"
-        label = item.get("confidence_label_fa") or "تحلیلی"
-        return f"اطمینان {float(value):.0f}/100 ({label})"
-
-    h1_direction = direction_fa(h1 or legacy_h1)
-    h1_stage = (h1.get("stage_fa") or "نامشخص") if h1 and h1.get("status") != "ok" else (
-        h1.get("stage_fa") or legacy_h1.get("trend_lifecycle_stage_fa") or "نامشخص")
-    h1_strength = (h1.get("trend_strength_fa") or "نامشخص") if h1 and h1.get("status") != "ok" else (
-        h1.get("trend_strength_fa") or legacy_h1.get("trend_strength_fa") or legacy_h1.get("trend_score") or "نامشخص")
-    h1_confidence = confidence(h1, legacy_h1)
-    h4_direction = direction_fa(h4 or legacy_h4)
-    h4_stage = (h4.get("stage_fa") or "نامشخص") if h4 and h4.get("status") != "ok" else (
-        h4.get("stage_fa") or legacy_h4.get("trend_stage") or "نامشخص")
-    h4_strength = (h4.get("trend_strength_fa") or "نامشخص") if h4 and h4.get("status") != "ok" else (
-        h4.get("trend_strength_fa") or legacy_h4.get("trend_score") or "نامشخص")
-    h4_confidence = confidence(h4, legacy_h4)
-    lines = [
-        f"روند 1H: {h1_direction} | جهت کلی بیت‌کوین | مرحله: {h1_stage} | قدرت {h1_strength} | {h1_confidence}",
-        f"زمینه اصلی بیت‌کوین 4H: {h4_direction} | مرحله: {h4_stage} | قدرت {h4_strength} | {h4_confidence}",
-    ]
+    daily = btc.get("daily_trend") or {}
+    direction = {"bullish": "صعودی", "bearish": "نزولی",
+                 "neutral": "خنثی", "unknown": "نامشخص"}.get(
+                     daily.get("direction"), daily.get("direction", "نامشخص"))
+    raw_stage = daily.get("trend_stage", "نامشخص")
+    stage = {"developing": "ابتدای روند", "persistent": "میانه روند",
+             "late_or_extended": "انتهای روند",
+             "range_or_choppy": "رنج", "neutral": "خنثی"}.get(raw_stage, raw_stage)
+    lines = [f"روند روزانه BTC: {direction} | مرحله: {stage}"]
     if include_smc:
         box = btc.get("smc_15m_latest_box") or {}
         lines.append(f"SMC Box 15M آخرین رنگ: {box.get('color_fa', 'نامشخص')}")
-    evidence = h1.get("evidence_fa") or []
-    if evidence:
-        lines.append("شواهد تشخیص 1H: " + "، ".join(evidence[:5]))
-    if h1.get("status") not in (None, "ok"):
-        lines.append("کیفیت تشخیص 1H: داده یا تاریخچه کافی نیست؛ جهت/مرحله قطعی اعلام نشود.")
     return lines
 
 
@@ -163,9 +127,7 @@ def build_market_context_header(
         f"({market.get('bearish_pct', 0)}%)، خنثی {market.get('neutral_count', 0)}",
         "━━ وضعیت بیت‌کوین (BTC) ━━",
         *format_btc_regime_report_lines(btc),
-        f"روزانه: {daily.get('direction', 'نامشخص')} | مرحله {daily.get('trend_stage', 'نامشخص')}",
-        "تکنیکال ریت ALL شش‌تایم‌فریمی BTC: "
-        + format_six_tf_line((six_tf or {}).get("PF_XBTUSD", {})),
+        f"روند روزانه BTC: {daily.get('direction', 'نامشخص')} | مرحله {daily.get('trend_stage', 'نامشخص')}",
         "",
     ]
 
@@ -275,7 +237,6 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         "━━ بیت‌کوین (BTC) ━━",
         *format_btc_regime_report_lines(btc),
         f"روند روزانه BTC: {btc_daily.get('direction', 'نامشخص')} | مرحله: {btc_daily.get('trend_stage', 'نامشخص')}",
-        "شش تایم‌فریم Technical Rating ALL بیت‌کوین: " + format_six_tf_line((six_tf or {}).get("PF_XBTUSD", {})),
         "━━ طلا (XAUT) ━━",
         f"قیمت: {xaut.get('last_price', 'ناموجود')} | روند 1H: {(xaut_tf.get('1h') or {}).get('direction', 'نامشخص')} | روند 4H: {(xaut_tf.get('4h') or {}).get('direction', 'نامشخص')}",
         "شش تایم‌فریم Technical Rating ALL طلا: " + format_six_tf_line((six_tf or {}).get("PF_XAUTUSD", {})),
@@ -290,7 +251,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         "",
         f"ارزیابی کل بازار: {ranked.get('universe_count', 0)} ارز | واجد شرایط: {ranked.get('eligible_count', 0)} | انتخاب نهایی: {len(selected)} از ۱۰",
         f"پوشش تکنیکال ریت فهرست منتخب: {complete_ratings}/{len(selected)} ارز با هر شش تایم‌فریم کامل؛ کمبود تاریخچه از خطای دریافت جداگانه نمایش داده می‌شود.",
-        "قاعده اصلی انتخاب: فقط وقتی BTC در ابتدای یا میانه روند جهت‌دار معتبر است و 4H همان جهت را تأیید می‌کند، اسکن مجاز است؛ رنج، انتهای روند و گذار نامطمئن مجوز را می‌بندند. تمام ارزهای منتخب باید هم‌جهت با BTC و در ابتدای روند خودشان باشند. امتیاز و نقدشوندگی فقط پس از عبور از این شروط اثر دارند.",
+        "فیلتر اصلی انتخاب ده ارز فقط روند روزانه BTC است: جهت صعودی/نزولی با مرحله ابتدای/میانه روند. روزانه خنثی، رنج، انتهای روند یا داده نامعتبر، موتور دوم را متوقف می‌کند. در زمان مجاز بودن اسکن، همه ارزهای منتخب فقط در همان یک جهت BTC هستند؛ وضعیت کلی بازار صرفاً اطلاعاتی است و مجوز جداگانه نیست.",
         "توجه: این فهرست نامزد بررسی ورود است، نه دستور معامله.",
         "",
         "📋 فهرست ده ارز منتخب | تحلیل تکنیکال و دلایل انتخاب:",
