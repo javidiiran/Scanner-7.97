@@ -404,6 +404,12 @@ class MarketIntelligenceEngine:
         sorted_assets = sorted(valid,key=lambda a:a["relative_strength_vs_btc"]["momentum_24h_difference_pct"]
                                if a["relative_strength_vs_btc"]["momentum_24h_difference_pct"] is not None else -1e9,reverse=True)
         btc1d = _closed_candles(candles1d.get(BTC_SYMBOL, []),24*3600,now_ms)
+        btc_state = _snapshot(
+            BTC_SYMBOL, btc1, btc4, btc_ret, btc_mom,
+            ticker_map.get(BTC_SYMBOL, {}), btc1d,
+        )
+        btc_1h = btc_state["timeframes"].get("1h", {})
+        btc_4h = btc_state["timeframes"].get("4h", {})
         regime = _classify_market_state(bull_pct, bear_pct, btc_1h, btc_4h)
         return {
             "schema_version": SCHEMA_VERSION, "engine":"market_intelligence",
