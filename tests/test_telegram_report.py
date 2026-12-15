@@ -96,7 +96,7 @@ class TelegramReportTests(unittest.TestCase):
         report = build_entry_report({"candidate_count": 0, "setup_ready_count": 0,
             "waiting_confirmation_count": 0, "plans": []}, market_context=context)
         self.assertIn("نزولی", report)
-        self.assertIn("میانه روند", report)
+        self.assertIn("روند روزانه BTC: نزولی | مرحله: میانه روند", report)
         self.assertIn("SMC Box 15M آخرین رنگ: قرمز (نزولی)", report)
 
     def test_all_btc_reports_show_1h_direction_and_4h_confirmation(self):
@@ -302,7 +302,7 @@ class TelegramReportTests(unittest.TestCase):
         report = build_engine1_report({"market": {}, "btc": {}, "leaders": []}, six_tf)
         self.assertIn("BTC | Technical Rating ALL", report)
         self.assertIn("30m🟢", report)
-        self.assertIn("طلا XAUT | تکنیکال ریت", report)
+        self.assertIn("طلا XAUT | Technical Rating ALL", report)
         self.assertNotIn("MACD", report)
         self.assertNotIn("RSI", report)
 
