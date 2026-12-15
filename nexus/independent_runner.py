@@ -300,18 +300,15 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         "🧠 NEXUS FUTURES | موتور دوم — فهرست نامزدهای هم‌جهت با BTC",
         f"وضعیت مجوز BTC: {'فعال' if gate.get('active') else 'غیرفعال'}",
         f"جهت BTC: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
-        f"اطمینان BTC: {gate.get('confidence') if gate.get('confidence') is not None else 'ناموجود'}",
-        (f"نامزدهای فعال در پایش موتور سوم: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}"
-         if gate.get("active") else
-         f"نامزدهای نگهداری‌شده؛ پایش متوقف تا بازشدن مجوز BTC: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}"),
-        "این فهرست فقط نامزدهای پایش است؛ سیگنال نهایی را فقط موتور سوم صادر می‌کند.",
+        f"نامزدهای فعال در پایش موتور سوم: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}",
+        "این فهرست فقط نامزدهای هم‌جهت با روند روزانه BTC است؛ سیگنال نهایی را فقط موتور سوم صادر می‌کند.",
         "🌟 نشان طلایی = امتیاز ارز بالاتر از ۸۰ از ۱۰۰.",
         "",
     ]
     if not gate.get("active"):
         reasons = gate.get("rejection_reasons") or ["BTC در وضعیت مجاز روند نیست یا داده/تأیید لازم فراهم نشده است."]
         lines.append("اسکن اولیهٔ جهت‌دار جدید آغاز نشده است: " + "، ".join(reasons))
-        lines.append("نامزدهای قبلی حفظ می‌شوند؛ پایش موتور سوم تا بازشدن مجوز BTC متوقف است، اما هر خروجی تازهٔ موتور دوم که نامزد را حفظ کند مهلت ۳۰ دقیقه‌ای آن را تمدید می‌کند.")
+        lines.append("با بسته‌شدن مجوز روزانه BTC، فهرست فعال پاک می‌شود و هیچ نامزدی به موتور سوم تحویل داده نمی‌شود.")
     if not candidates:
         lines.append("در حال حاضر نامزد فعالی برای پایش وجود ندارد.")
     for item in candidates:
