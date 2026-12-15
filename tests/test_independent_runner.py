@@ -44,8 +44,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "daily_trend": {"status": "ok", "direction": "bullish", "adx14": 30.0},
             "derivatives": {"quote_volume_24h": 5000000.0},
         }
-        with patch("nexus.independent_runner.KrakenPublicClient") as client_class, \\
-             patch("nexus.independent_runner._closed_candles", return_value=[]), \\
+        with patch("nexus.independent_runner.KrakenPublicClient") as client_class, \
+             patch("nexus.independent_runner._closed_candles", return_value=[]), \
              patch("nexus.independent_runner._snapshot", return_value=supplemental):
             client = client_class.return_value
             client.get_perpetual_tickers.return_value = [
