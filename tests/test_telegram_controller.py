@@ -49,6 +49,16 @@ class TelegramControllerTests(unittest.TestCase):
 
 
     @patch("telegram_controller.github_get")
+    def test_manual_report_loader_prefers_exact_embedded_engine1_context(self, github_get):
+        stamp = datetime.now(timezone.utc).isoformat()
+        context = {"btc": {"daily_trend": {"direction": "bearish"}},
+                   "assets": {"PF_XAUTUSD": {"last_price": 2600}}}
+        document = {"source_engine1_fresh": True, "source_engine1_generated_at": stamp,
+                    "market_context": context}
+        self.assertEqual(_load_matching_engine1_context(document), context)
+        github_get.assert_not_called()
+
+    @patch("telegram_controller.github_get")
     def test_manual_report_loader_decodes_compressed_engine1_snapshot(self, github_get):
         import base64
         import gzip
