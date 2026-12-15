@@ -365,7 +365,7 @@ def build_market_state_change_report(
 
 def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None, market_context: dict[str, Any] | None = None, previous_scan_at: str | None = None) -> str:
     """Create a concise Persian Telegram report with evidence for every selected asset."""
-    selected = ranked.get("selected_top_20") or ranked.get("selected_top_20") or ranked.get("selected_top_10") or []
+    selected = ranked.get("selected_top_20") or ranked.get("selected_top_10") or []
     market = (market_context or {}).get("market") or {}
     btc = (market_context or {}).get("btc") or {}
     btc_tf = btc.get("timeframes") or {}
@@ -616,7 +616,7 @@ def send_telegram_photo(path: str, caption: str, token: str, chat_id: str) -> No
 
 
 def send_engine2_charts(manifest: dict[str, Any], ranked: dict[str, Any], six_tf: dict[str, dict[str, Any]], token: str, chat_id: str) -> None:
-    for item in ranked.get("selected_top_10") or []:
+    for item in (ranked.get("selected_top_20") or ranked.get("selected_top_10") or []):
         symbol = item.get("symbol", "")
         chart = manifest.get(symbol) or {}
         path = chart.get("path")
@@ -746,7 +746,7 @@ def main():
     )
     active_selected_assets = {
         item["symbol"]: item["direction"]
-        for item in (ranked.get("selected_top_10") or [])
+        for item in (ranked.get("selected_top_20") or ranked.get("selected_top_10") or [])
         if item.get("symbol") and item.get("direction") in ("bullish", "bearish")
     }
     next_state = {
@@ -835,7 +835,7 @@ def main():
         if not path or not os.path.isfile(path):
             raise RuntimeError(f"Market context chart missing for {symbol}")
         dots = format_six_tf_line(six_tf_analysis.get(symbol, {}))
-        send_telegram_photo(path, f"🌍 نمای کلی بازار | {label} | {dots} | پیش از فهرست ده ارز منتخب", token, chat_id)
+        send_telegram_photo(path, f"🌍 نمای کلی بازار | {label} | {dots} | پیش از فهرست بیست ارز منتخب", token, chat_id)
     send_engine2_charts(chart_manifest, ranked, six_tf_analysis, token, chat_id)
     # Engine 3 plans are delivered manually through the dedicated entry-points button.
     # Automatic final signals are emitted only by independent_runner after live zone touch.
