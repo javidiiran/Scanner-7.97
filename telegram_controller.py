@@ -73,15 +73,25 @@ def format_technical_rating_detail(value: dict[str, Any] | None) -> str:
     )
 
 
-def format_technical_rating_all(value: dict[str, Any] | None) -> str:
+def format_technical_rating_all(value: dict[str, Any] | None, direction: str | None = None) -> str:
+    """Six dots are alignment markers relative to the permitted asset direction."""
     ratings = value or {}
     if isinstance(ratings.get("ratings"), dict):
         ratings = ratings["ratings"]
-    labels = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
-    return "".join(
-        labels.get(str(ratings.get(tf) or "").upper(), "⚪")
-        for tf in TECHNICAL_RATING_TIMEFRAMES
-    )
+    expected = "BULLISH" if direction == "bullish" else "BEARISH" if direction == "bearish" else None
+    opposite = "BEARISH" if expected == "BULLISH" else "BULLISH" if expected == "BEARISH" else None
+    output = []
+    for timeframe in TECHNICAL_RATING_TIMEFRAMES:
+        rating = str(ratings.get(timeframe) or "").upper()
+        if rating == "NEUTRAL":
+            output.append("🟡")
+        elif expected and rating == expected:
+            output.append("🟢")
+        elif opposite and rating == opposite:
+            output.append("🔴")
+        else:
+            output.append("⚪")
+    return "".join(output)
 
 
 def send_report(text: str) -> None:
@@ -477,7 +487,7 @@ def send_top10_candidates() -> None:
         pct = lambda value: f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
         lines.append(
             f"{direction_circle} {item.get('symbol', 'نامشخص')} | رتبه {index} | امتیاز {score_text} | "
-            f"شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {format_technical_rating_all(item.get('technical_rating'))} | "
+            f"شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {format_technical_rating_all(item.get('technical_rating'), item.get('direction'))} | "
             f"Technical Rating ALL: {format_technical_rating_detail(item.get('technical_rating'))} | "
             f"رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)}"
         )
@@ -555,7 +565,7 @@ def send_signal_archive_report() -> None:
         pct = lambda value: f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
         lines.extend([
             f"{direction_circle} {event.get('symbol')} | رتبه آرشیو {index} | امتیاز {event.get('candidate_score', 'ناموجود')} | زمان: {event.get('signal_at', 'زمان نامشخص')}",
-            f"   شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {format_technical_rating_all(event.get('technical_rating'))}",
+            f"   شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {format_technical_rating_all(event.get('technical_rating'), event.get('direction'))}",
             f"   Technical Rating ALL: {format_technical_rating_detail(event.get('technical_rating'))} | رشد ۱ساعته: {pct(hourly.get('return_1h_pct'))} | رشد ۲۴ساعته: {pct(event.get('daily_return_24h_pct'))}",
             f"   قیمت زنده: {event.get('live_price', 'ناموجود')} | ورود: {event.get('entry_price', 'ناموجود')} | SL: {event.get('stop_loss', 'ناموجود')}",
             f"   {target_text} | وضعیت ارسال: {event.get('delivery_status', 'نامشخص')}",
