@@ -7,6 +7,7 @@ from nexus.independent_runner import (
     CANDIDATE_TTL_SECONDS,
     MAX_ACTIVE_CANDIDATES,
     MAX_ENGINE1_AGE_SECONDS,
+    INTERVALS,
     _rank_active_candidates,
     _btc_final_signal_gate,
     _btc_three_state,
@@ -25,6 +26,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
     def test_engine2_snapshot_freshness_matches_fifteen_minute_agreement(self):
         self.assertEqual(MAX_ENGINE1_AGE_SECONDS, 15 * 60)
+        self.assertEqual(INTERVALS["engine1"], 15 * 60)
+
+    def test_engine3_candidate_lifetime_is_five_hours(self):
+        self.assertEqual(CANDIDATE_TTL_SECONDS, 5 * 60 * 60)
 
     def test_retained_candidates_are_reranked_after_score_refresh(self):
         candidates = [
