@@ -441,7 +441,7 @@ def send_top10_candidates() -> None:
     for item in candidates:
         arrow = "🟢 BUY" if item.get("direction") == "bullish" else "🔴 SELL"
         lines.append(
-            f"{item.get('rank', '-')}. {item.get('symbol', 'نامشخص')} | {arrow} | "
+            f"{item.get('rank', '-')}. {item.get('symbol', 'نامشخص')} {'🟨' if float(item.get('score') or 0) > 80 else ''} | {arrow} | "
             f"امتیاز {item.get('score', 0):.1f}/100 | {item.get('phase', 'نامشخص')}"
             + (" | در حال پایش از چرخه قبل" if item.get("retained") else "")
         )
@@ -475,7 +475,7 @@ def send_signal_archive_report() -> None:
             if isinstance(targets.get(key), (int, float))
         ) or "هدف ساختاری ثبت نشده"
         lines.extend([
-            f"{index}. {event.get('symbol')} | {direction} | {event.get('signal_at', 'زمان نامشخص')}",
+            f"{index}. {event.get('symbol')} {'🟨' if float(event.get('candidate_score') or 0) > 80 else ''} | {direction} | امتیاز {event.get('candidate_score', 'ناموجود')} | {event.get('signal_at', 'زمان نامشخص')}",
             f"   قیمت زنده: {event.get('live_price', 'ناموجود')} | ورود: {event.get('entry_price', 'ناموجود')} | SL: {event.get('stop_loss', 'ناموجود')}",
             f"   {target_text} | وضعیت ارسال: {event.get('delivery_status', 'نامشخص')}",
         ])
