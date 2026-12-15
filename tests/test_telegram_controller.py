@@ -1,5 +1,6 @@
 import unittest
 from unittest.mock import patch
+from datetime import datetime, timezone
 
 from telegram_controller import handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top10_candidates, send_entry_points_report
 from main import build_engine1_report
@@ -60,10 +61,23 @@ class TelegramControllerTests(unittest.TestCase):
             for i in range(12)
         ]
         candidates.append({"symbol": "PF_OPPOSITEUSD", "direction": "bearish", "score": 999})
-        github_get.return_value = {"content": base64.b64encode(json.dumps({
-            "btc_gate": {"active": True, "direction": "bullish", "stage_fa": "ابتدای روند"},
-            "generated_at": "2026-12-15T18:00:00Z", "active_candidates": candidates,
-        }).encode()).decode()}
+        stamp = datetime.now(timezone.utc).isoformat()
+        engine1 = {"generated_at": stamp,
+                   "btc": {"symbol": "PF_XBTUSD", "last_price": 90000,
+                           "daily_trend": {"direction": "bullish", "trend_stage": "developing", "return_24h_pct": 2.0},
+                           "timeframes": {"1h": {"trend_score": 70, "momentum_pct": {"1bar": 0.5}}},
+                           "technical_rating": {"ratings": {tf: "BULLISH" for tf in ("5m","15m","30m","1h","4h","1d")}}},
+                   "assets": {"PF_XAUTUSD": {"symbol": "PF_XAUTUSD", "last_price": 2600,
+                           "daily_trend": {"direction": "bearish", "trend_stage": "persistent", "return_24h_pct": -0.5},
+                           "timeframes": {"1h": {"trend_score": -65, "momentum_pct": {"1bar": -0.2}}},
+                           "technical_rating": {"ratings": {tf: "BEARISH" for tf in ("5m","15m","30m","1h","4h","1d")}}}}}
+        engine2 = {"btc_gate": {"active": True, "direction": "bullish", "stage_fa": "ابتدای روند"},
+                   "generated_at": stamp, "source_engine1_generated_at": stamp,
+                   "source_engine1_fresh": True, "selected_top_10": candidates}
+        github_get.side_effect = [
+            {"content": base64.b64encode(json.dumps(engine2).encode()).decode()},
+            {"content": base64.b64encode(json.dumps(engine1).encode()).decode()},
+        ]
         send_top10_candidates()
         report = send.call_args.args[0]
         self.assertEqual(sum("PF_COIN" in line for line in report.splitlines()), 10)
@@ -73,6 +87,9 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("5m=صعودی | 15m=نزولی | 30m=خنثی | 1h=صعودی | 4h=صعودی | 1d=نزولی", report)
         self.assertIn("رشد ۱ساعته: +1.25%", report)
         self.assertIn("رشد ۲۴ساعته: +4.50%", report)
+        self.assertIn("🟢 PF_XBTUSD | جهت روزانه: صعودی", report)
+        self.assertIn("🔴 PF_XAUTUSD | جهت روزانه: نزولی", report)
+        self.assertIn("Technical Rating ALL:", report)
         coin_line = next(line for line in report.splitlines() if "🟢 PF_COIN11USD" in line)
         self.assertTrue(coin_line.index("🟢 PF_COIN11USD") < coin_line.index("Technical Rating ALL"))
         self.assertIn("\n", report)
@@ -109,11 +126,20 @@ class TelegramControllerTests(unittest.TestCase):
              "hourly": {"return_1h_pct": 1.0}, "daily_return_24h_pct": 5.0}
             for i in range(10)
         ]
-        github_get.return_value = {"content": base64.b64encode(json.dumps({
-            "btc_gate": {"active": True, "direction": "bullish", "stage": "early"},
-            "generated_at": "2026-12-15T18:00:00Z", "selected_top_10": selected,
-            "active_candidates": selected[:3],
-        }).encode()).decode()}
+        stamp = datetime.now(timezone.utc).isoformat()
+        engine2 = {"btc_gate": {"active": True, "direction": "bullish", "stage": "early"},
+                   "generated_at": stamp, "source_engine1_generated_at": stamp,
+                   "source_engine1_fresh": True, "selected_top_10": selected,
+                   "active_candidates": selected[:3]}
+        engine1 = {"generated_at": stamp,
+                   "btc": {"daily_trend": {"direction": "bullish", "trend_stage": "developing"},
+                           "timeframes": {}, "technical_rating": {}},
+                   "assets": {"PF_XAUTUSD": {"daily_trend": {"direction": "bearish", "trend_stage": "persistent"},
+                           "timeframes": {}, "technical_rating": {}}}}
+        github_get.side_effect = [
+            {"content": base64.b64encode(json.dumps(engine2).encode()).decode()},
+            {"content": base64.b64encode(json.dumps(engine1).encode()).decode()},
+        ]
         planner_class.return_value.run.return_value = {"plans": [
             {"symbol": "PF_COIN0USD", "direction": "bullish", "side": "long", "status": "waiting_confirmation"}
         ]}
@@ -124,6 +150,8 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual(plan["score"], 90)
         self.assertEqual(plan["technical_rating"]["1d"], "BULLISH")
         self.assertEqual(plan["hourly"]["return_1h_pct"], 1.0)
+        self.assertEqual(build_report.call_args.args[2]["btc"]["daily_trend"]["direction"], "bullish")
+        self.assertIn("PF_XAUTUSD", build_report.call_args.args[2]["assets"])
         send.assert_called_once()
 
     @patch("telegram_controller.telegram")
