@@ -17,6 +17,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     h1 = (asset.get("timeframes") or {}).get("1h") or {}
     h4 = (asset.get("timeframes") or {}).get("4h") or {}
     quote_volume = (asset.get("derivatives") or {}).get("quote_volume_24h")
+    live_price = asset.get("last_price")
     reasons, rejects = [], []
     daily_return_24h = daily.get("return_24h_pct")
     daily_direction = daily.get("direction", "unknown")
@@ -55,6 +56,8 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         rejects.append("weak_7d_directional_persistence")
     if quote_volume is None or quote_volume <= 0:
         rejects.append("quote_volume_unavailable_or_zero")
+    if not isinstance(live_price, (int, float)) or isinstance(live_price, bool) or live_price <= 0:
+        rejects.append("live_proposal_price_unavailable")
 
     # Weekly path quality receives the strongest historical weight.
     # ER measures net directional travel / total path, so choppy zig-zags score poorly.
