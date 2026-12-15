@@ -558,10 +558,35 @@ def send_entry_points_report() -> None:
         return
     from main import build_entry_report
     from nexus.engine3 import EntryTradePlanner
-    result = EntryTradePlanner().run({"selected_top_10": candidates})
+    planner = EntryTradePlanner()
+    result = planner.run({"selected_top_10": candidates})
+    wanted_symbols = {str(item.get("symbol") or "").upper() for item in candidates}
+    live_prices: dict[str, float] = {}
+    try:
+        for ticker in planner.client.get_perpetual_tickers():
+            symbol = str(ticker.get("symbol") or "").upper()
+            try:
+                price = float(ticker.get("last"))
+            except (TypeError, ValueError):
+                continue
+            if symbol in wanted_symbols and price > 0:
+                live_prices[symbol] = price
+    except Exception:
+        live_prices = {}
     candidate_by_symbol = {str(item.get("symbol")): item for item in candidates}
     for plan in result.get("plans") or []:
         candidate = candidate_by_symbol.get(str(plan.get("symbol") or ""), {})
+        live_price = live_prices.get(str(plan.get("symbol") or "").upper())
+        plan["live_price"] = live_price
+        zone = plan.get("entry_zone") or {}
+        if live_price is not None and isinstance(plan.get("entry"), (int, float)) and plan.get("entry") > 0:
+            plan["distance_live_to_entry_pct"] = abs(live_price / plan["entry"] - 1.0) * 100.0
+        plan["live_price_inside_entry_zone"] = (
+            live_price is not None
+            and isinstance(zone.get("low"), (int, float))
+            and isinstance(zone.get("high"), (int, float))
+            and zone["low"] <= live_price <= zone["high"]
+        )
         for field in ("score", "rank", "technical_rating", "hourly", "daily", "daily_return_24h_pct", "phase"):
             if candidate.get(field) is not None:
                 plan[field] = candidate[field]
