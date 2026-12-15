@@ -30,7 +30,7 @@ class TelegramReportTests(unittest.TestCase):
                 ],
             }],
         }
-        report = build_telegram_report(ranked)
+        report = build_telegram_report(ranked, market_context={"btc": {"daily_trend": {"direction": "bullish"}}})
         self.assertIn("🟢 PF_TESTUSD", report)
         self.assertLess(report.index("جهت غالب بازار:"), report.index("PF_TESTUSD"))
         self.assertIn("شروع موج دوم", report)
@@ -215,7 +215,7 @@ class TelegramReportTests(unittest.TestCase):
             "rank": 1, "symbol": "PF_TESTUSD", "direction": "bullish",
             "phase": "early_trend", "score": 80, "daily": {}, "hourly": {}, "evidence": []
         }]}
-        engine2 = build_telegram_report(ranked, six_tf)
+        engine2 = build_telegram_report(ranked, six_tf, {"btc": {"daily_trend": {"direction": "bullish"}}})
         self.assertIn("⚪⚪⚪⚪⚪⚪", engine2)
         self.assertIn("Technical Rating ALL", engine2)
         self.assertLess(engine2.index("جهت غالب بازار:"), engine2.index("PF_TESTUSD"))
@@ -223,11 +223,11 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn("RSI", engine2)
         entry = build_entry_report({"candidate_count": 2, "setup_ready_count": 1,
             "waiting_confirmation_count": 1, "plans": [
-                {"symbol": "PF_READYUSD", "side": "long", "status": "setup_ready",
+                {"symbol": "PF_READYUSD", "side": "long", "direction": "bullish", "status": "setup_ready",
                  "reason": "confirmed"},
-                {"symbol": "PF_WAITUSD", "side": "short", "status": "waiting_confirmation",
+                {"symbol": "PF_WAITUSD", "side": "long", "direction": "bullish", "status": "waiting_confirmation",
                  "reason": "waiting"},
-            ]}, six_tf)
+            ]}, six_tf, {"btc": {"daily_trend": {"direction": "bullish"}}})
         self.assertIn("PF_READYUSD", entry)
         self.assertIn("PF_WAITUSD", entry)
         self.assertIn("SETUP_READY", entry)
@@ -239,17 +239,17 @@ class TelegramReportTests(unittest.TestCase):
     def test_entry_report_keeps_all_candidates_and_orders_ready_first(self):
         entry = build_entry_report({"candidate_count": 3, "setup_ready_count": 1,
             "waiting_confirmation_count": 2, "plans": [
-                {"symbol": "PF_WAIT1USD", "side": "short", "status": "waiting_confirmation",
+                {"symbol": "PF_WAIT1USD", "side": "long", "direction": "bullish", "status": "waiting_confirmation",
                  "reason": "waiting", "entry": 12.5, "stop_loss": 13.2,
                  "targets": {"tp1": 11.0}, "current_reference_price": 12.7,
                  "entry_zone": {"low": 12.4, "high": 12.6}, "risk_pct_price": 5.6,
                  "five_minute_trend_confirmed": False, "five_minute_volume_confirmed": True,
                  "trigger": "pullback_reclaim"},
-                {"symbol": "PF_READYUSD", "side": "long", "status": "setup_ready",
+                {"symbol": "PF_READYUSD", "side": "long", "direction": "bullish", "status": "setup_ready",
                  "reason": "confirmed"},
-                {"symbol": "PF_WAIT2USD", "side": "long", "status": "insufficient_data",
+                {"symbol": "PF_WAIT2USD", "side": "long", "direction": "bullish", "status": "insufficient_data",
                  "reason": "not enough closed candles"},
-            ]})
+            ]}, market_context={"btc": {"daily_trend": {"direction": "bullish"}}})
         self.assertLess(entry.index("PF_READYUSD"), entry.index("PF_WAIT1USD"))
         self.assertLess(entry.index("PF_WAIT1USD"), entry.index("PF_WAIT2USD"))
         self.assertIn("12.5", entry)
