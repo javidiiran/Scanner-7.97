@@ -41,7 +41,7 @@ class AssetHistoryTests(unittest.TestCase):
 
     def test_snapshot_contains_selected_assets_and_technical_context(self):
         ranked = {"generated_at": "2026-12-15T09:00:00+00:00", "universe_count": 100,
-                  "eligible_count": 12, "selected_top_10": [
+                  "eligible_count": 12, "selected_top_20": [
                       {"rank": 1, "symbol": "PF_TEST", "direction": "bullish",
                        "phase": "early_trend", "score": 88.5}]}
         context = {"market": {"market_state": "strong_bullish"}, "assets": {
