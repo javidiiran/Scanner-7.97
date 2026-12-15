@@ -62,6 +62,30 @@ def _file_blob_sha(base: str, token: str, path: str, ref: str) -> str | None:
         return None
 
 
+def _runtime_is_outdated(base: str, token: str, run_ref: str) -> bool:
+    """Compare only executable scanner files; archive commits do not force restarts."""
+    runtime_paths = (
+        "main.py",
+        "nexus/continuous_runner.py",
+        "nexus/engine1.py",
+        "nexus/engine2.py",
+        "nexus/engine3.py",
+        "nexus/asset_history.py",
+        "nexus/signal_archive.py",
+        "nexus/market_data.py",
+        "nexus/cycle_state.py",
+    )
+    for path in runtime_paths:
+        latest_sha = _file_blob_sha(base, token, path, "main")
+        if not latest_sha:
+            continue
+        run_sha = _file_blob_sha(base, token, path, run_ref)
+        if run_sha != latest_sha:
+            print(f"Scanner runtime update detected in {path}.")
+            return True
+    return False
+
+
 def _active_market_jobs(base: str, token: str,
                         in_progress_runs: list[dict[str, Any]]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
     """Count only the market job; Telegram polling can outlive a completed scan."""
@@ -201,12 +225,10 @@ def main() -> int:
             active_market_jobs,
             key=lambda item: (item[0].get("run_number", 0), item[0].get("created_at", "")),
         )
-        latest_runner_sha = _file_blob_sha(base, token, "nexus/continuous_runner.py", "main")
-        active_runner_sha = _file_blob_sha(
-            base, token, "nexus/continuous_runner.py", active_run.get("head_sha", "")
+        runtime_is_outdated = _runtime_is_outdated(
+            base, token, active_run.get("head_sha", "")
         )
-        runner_is_outdated = bool(latest_runner_sha and active_runner_sha and latest_runner_sha != active_runner_sha)
-        if runner_is_outdated and guardian_mode and not queued:
+        if runtime_is_outdated and guardian_mode and not queued:
             request(
                 "POST", f"{base}/actions/workflows/{WORKFLOW}/dispatches", token,
                 json={"ref": "main", "inputs": {"run_market_snapshot": "true", "continuous": "true"}},
@@ -226,6 +248,16 @@ def main() -> int:
         return 0
     if queued:
         keep = newest_run(queued)
+        if guardian_mode and _runtime_is_outdated(base, token, keep.get("head_sha", "")):
+            request(
+                "POST", f"{base}/actions/workflows/{WORKFLOW}/dispatches", token,
+                json={"ref": "main", "inputs": {"run_market_snapshot": "true", "continuous": "true"}},
+            )
+            print(
+                f"Queued scanner run #{keep.get('run_number')} used outdated code; "
+                "a replacement session with the latest scanner code was queued."
+            )
+            return 0
         print(
             f"NEXUS has one queued run #{keep.get('run_number')} (id={keep['id']}); "
             "waiting for GitHub to start it."
