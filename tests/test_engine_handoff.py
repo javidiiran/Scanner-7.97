@@ -158,6 +158,8 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertTrue(selected[0]["candidate_id"])
         self.assertEqual(selected[0]["symbol"], "PF_NEWUSD")
         self.assertEqual(selected[0]["btc_direction"], "bullish")
+        self.assertNotIn("first_seen_at", selected[0])
+        self.assertTrue(selected[0]["selected_at"])
 
 
 if __name__ == "__main__":
