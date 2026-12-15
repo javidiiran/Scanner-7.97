@@ -81,7 +81,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         snapshot = {"data_status": "ok", "symbol": "PF_XBTUSD", "live_price_at_signal": 100.0,
                     "timeframes": {}, "daily_trend": {"direction": "bullish"}}
         event = {
-            "symbol": "PF_TESTUSD", "direction": "bullish", "signal_at": "now",
+            "symbol": "PF_TESTUSD", "direction": "bullish", "candidate_score": 81.5, "signal_at": "now",
             "live_price": 100.0, "entry_price": 99.0, "entry_zone": {"low": 98.8, "high": 99.2},
             "stop_loss": 97.0, "targets": {"tp1": 102.0}, "risk_pct_price": 2.0,
             "recommended_leverage": 10.0, "margin_loss_pct_at_recommended_leverage": 20.0,
@@ -205,6 +205,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "candidate_id": "candidate-1",
             "symbol": "PF_TESTUSD",
             "direction": "bullish",
+            "expires_at": datetime.now(timezone.utc).timestamp() + 20 * 60,
+            "last_selected_at": datetime.now(timezone.utc).isoformat(),
         }
         planner = planner_class.return_value
         planner.run.return_value = {"plans": [{
@@ -248,6 +250,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertGreaterEqual(len(initial_states), 1)
         self.assertIn("candidate-1", initial_states[0]["candidate_windows"])
         self.assertIn("first_seen_at", initial_states[0]["candidate_windows"]["candidate-1"])
+        self.assertAlmostEqual(initial_states[0]["candidate_windows"]["candidate-1"]["expires_at"], candidate["expires_at"], delta=1)
         archived_calls = [doc for path, doc in snapshots if path == "data/engine3_signal_archive.json"]
         self.assertEqual(len(archived_calls), 2)
         self.assertEqual(archived_calls[0]["events"][0]["delivery_status"], "pending")
