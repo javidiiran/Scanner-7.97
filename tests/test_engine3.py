@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch
-from nexus.engine3 import LEVERAGE, _hourly_swing_levels, _plan_one, _sqzmom_series, _smc_order_block
+from nexus.engine3 import LEVERAGE, _hourly_swing_levels, _plan_one, _sqzmom_series, _smc_order_block, _valid_entry_zone
 
 
 def candle(ts, value, volume=1000):
@@ -15,6 +15,12 @@ class EngineThreeTests(unittest.TestCase):
             "symbol": "PF_TESTUSD", "direction": "bullish",
             "hourly": {"four_hour_direction": "bullish"},
         }
+
+    def test_inverted_or_nonpositive_entry_zone_is_rejected(self):
+        self.assertFalse(_valid_entry_zone({"low": 0.933, "high": 0.932}))
+        self.assertFalse(_valid_entry_zone({"low": 0.0, "high": 0.1}))
+        self.assertTrue(_valid_entry_zone({"low": 0.9, "high": 0.9}))
+        self.assertTrue(_valid_entry_zone({"low": 0.9, "high": 1.0}))
 
     def test_refuses_when_hourly_trend_is_invalidated(self):
         h1 = [candle(self.now - (100-i)*3600000, 200-i) for i in range(90)]
