@@ -46,7 +46,7 @@ class EngineHandoffTests(unittest.TestCase):
             runner.run_engine2_cycle("token", "owner/repo")
         return saved[0][1]
 
-    def test_previous_unresolved_candidates_survive_btc_gate_closing(self):
+    def test_previous_unresolved_candidates_are_cleared_when_btc_gate_closes(self):
         old = candidate()
         previous = {
             "candidate_set_hash": "old-hash",
@@ -57,16 +57,10 @@ class EngineHandoffTests(unittest.TestCase):
             previous, {"resolved_candidates": {}},
             {"btc_gate": closed_gate(), "selected_top_10": [], "universe_count": 1},
         )
-        self.assertEqual(len(document["active_candidates"]), 1)
-        self.assertEqual(document["active_candidates"][0]["candidate_id"], "candidate-1")
-        self.assertTrue(document["active_candidates"][0]["retained"])
-        self.assertEqual(document["active_candidates"][0]["technical_rating"], {
-            "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
-            "1h": "BULLISH", "4h": "BEARISH", "1d": "NEUTRAL",
-        })
+        self.assertEqual(document["active_candidates"], [])
         self.assertFalse(document["btc_gate"]["active"])
 
-    def test_fresh_engine2_output_renews_retained_candidate_even_when_btc_gate_is_closed(self):
+    def test_fresh_engine2_output_does_not_keep_candidates_when_btc_gate_is_closed(self):
         now = datetime.now(timezone.utc)
         old = candidate()
         first_seen = now - timedelta(minutes=20)
@@ -81,11 +75,7 @@ class EngineHandoffTests(unittest.TestCase):
             {"active_candidates": [old], "resolved_blocks": {}}, state,
             {"btc_gate": closed_gate(), "selected_top_10": [], "universe_count": 1},
         )
-        self.assertAlmostEqual(
-            document["active_candidates"][0]["expires_at"],
-            datetime.now(timezone.utc).timestamp() + runner.CANDIDATE_TTL_SECONDS,
-            delta=3,
-        )
+        self.assertEqual(document["active_candidates"], [])
 
     def test_btc_direction_change_removes_all_old_direction_candidates(self):
         old = candidate("candidate-old-bear")
@@ -143,7 +133,7 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(document["active_candidates"], [])
         self.assertIn("PF_TESTUSD|bullish", document["resolved_blocks"])
 
-    def test_retained_candidate_window_is_renewed_while_btc_gate_is_closed(self):
+    def test_retained_candidate_window_is_cleared_when_btc_gate_is_closed(self):
         now = datetime.now(timezone.utc)
         old = candidate()
         old["selected_at"] = (now - timedelta(minutes=25)).isoformat()
@@ -159,12 +149,7 @@ class EngineHandoffTests(unittest.TestCase):
             previous, {"resolved_candidates": {}},
             {"btc_gate": closed_gate(), "selected_top_10": [], "universe_count": 1},
         )
-        self.assertEqual(len(document["active_candidates"]), 1)
-        kept = document["active_candidates"][0]
-        self.assertEqual(kept["candidate_id"], old["candidate_id"])
-        self.assertTrue(kept["retained"])
-        self.assertGreater(kept["expires_at"], old["expires_at"])
-        self.assertNotEqual(kept["last_selected_at"], old["last_selected_at"])
+        self.assertEqual(document["active_candidates"], [])
         self.assertFalse(document["btc_gate"]["active"])
 
     def test_candidate_expires_thirty_minutes_after_it_leaves_engine2_list(self):
@@ -250,7 +235,7 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(kept["candidate_id"], old["candidate_id"])
         self.assertGreater(kept["expires_at"], now.timestamp())
 
-    def test_legacy_retained_expiry_is_refreshed_by_fresh_engine2_output(self):
+    def test_legacy_retained_candidate_is_cleared_when_btc_gate_is_closed(self):
         now = datetime.now(timezone.utc)
         first_seen = now - timedelta(minutes=25)
         old = candidate()
@@ -266,13 +251,7 @@ class EngineHandoffTests(unittest.TestCase):
             previous, {"resolved_candidates": {}},
             {"btc_gate": closed_gate(), "selected_top_10": [], "universe_count": 1},
         )
-        self.assertEqual(len(document["active_candidates"]), 1)
-        self.assertEqual(len(document["active_candidates"]), 1)
-        self.assertAlmostEqual(
-            document["active_candidates"][0]["expires_at"],
-            datetime.now(timezone.utc).timestamp() + runner.CANDIDATE_TTL_SECONDS,
-            delta=3,
-        )
+        self.assertEqual(document["active_candidates"], [])
 
     def test_new_candidate_gets_stable_handoff_identity(self):
         previous = {"candidate_set_hash": None, "active_candidates": [], "resolved_blocks": {}}
