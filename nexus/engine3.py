@@ -412,7 +412,7 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         return result
     entry_reached = (last_close <= entry_zone["high"] if side == "long"
                      else last_close >= entry_zone["low"])
-    confluence_ok = confluence["score"] >= 2
+    confluence_ok = confluence["score"] >= 3
     confirmation_ok = trend_5m and trigger is not None and volume_ok and confluence_ok
     result.update({
         "status": "setup_ready" if confirmation_ok else "waiting_confirmation",
@@ -425,7 +425,7 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
             "5M trigger and volume are confirmed. Wait for the calculated limit zone and live structural confirmation."
             if confirmation_ok else
             "Structural entry, stop and targets are calculated for planning only; " +
-            "; ".join(confirmation_reasons + ([] if confluence_ok else ["MACD/SQZMOM/RSI/SMC confluence below 2 of 5"])) + ". No confirmed entry signal yet."
+            "; ".join(confirmation_reasons + ([] if confluence_ok else ["MACD/SQZMOM/RSI/SMC/volume confluence below 3 of 5"])) + ". No confirmed entry signal yet."
         ),
         "leverage_assumption": LEVERAGE,
         "recommended_leverage": recommended_leverage,
@@ -478,7 +478,9 @@ class EntryTradePlanner:
             "plans": plans,
             "policy": {
                 "entry_timeframe": "5m", "trend_validation_timeframe": "1h",
-                "entry_setups": ["breakout", "pullback_reclaim", "healthy_pullback_continuation", "calculated_pullback_limit"],
+                "entry_setups": ["breakout", "pullback_reclaim", "healthy_pullback_continuation", "calculated_pullback_limit", "SMC_order_block_retest"],
+                "entry_confluence_minimum": "3_of_5_MACD_SQZMOM_RSI_SMC_volume",
+                "entry_extreme_policy": "prefer the nearest valid 5M SMC order-block retest price; otherwise use closed-candle swing and EMA/ATR pullback structure; no exact absolute low/high is claimed",
                 "planned_levels_policy": "Every candidate with valid 1H direction and sufficient 5M/1H data receives a provisional structural limit entry, a stop beyond the confirmed 1H floor/ceiling, and up to four next 1H swing targets even before 5M trigger confirmation; status remains waiting_confirmation until trigger and volume align.",
                 "healthy_pullback_rule": "EMA20/EMA50 aligned; a recent closed candle tests the EMA20/EMA50 area without losing EMA50 structure; latest closed candle resumes in trend direction; volume ratio >= 0.80.",
                 "entry_method": "estimated_structural_pullback_limit_below_market_for_long_above_market_for_short",
