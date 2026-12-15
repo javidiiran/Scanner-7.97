@@ -71,6 +71,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
 
     aligned_1h = h1dir == direction
     aligned_4h = h4dir == direction
+    extension = daily.get("extension_from_ema20_atr")
     h1_score = h1.get("trend_score") or 0
     directional_h1 = h1_score if direction == "bullish" else -h1_score
     beginning_of_trend = aligned_1h and aligned_4h and 25 <= directional_h1 < 65
