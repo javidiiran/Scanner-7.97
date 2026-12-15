@@ -26,8 +26,7 @@ PHASE_FA = {
 
 
 
-TECHNICAL_TIMEFRAMES = ("5m", "15m", "30m", "1h", "4h", "1d")
-TF_LOOKBACK_HOURS = {"5m": 72, "15m": 120, "30m": 240, "1h": 480, "4h": 1440, "1d": 7200}
+TECHNICAL_TIMEFRAMES = ("5m", "15m", "1h", "4h", "1d")
 
 
 def refresh_live_ticker_prices(context: dict[str, Any]) -> dict[str, Any]:
@@ -59,94 +58,34 @@ def refresh_live_ticker_prices(context: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]]:
-    """Calculate full 26-vote Technical Ratings concurrently on six closed-candle timeframes."""
-    from nexus.market_data import KrakenPublicClient
-    from nexus.technical_ratings import calculate_technical_rating
-    client = KrakenPublicClient(workers=2)
-    fetchers = {
-        "5m": client.get_many_5m, "15m": client.get_many_15m,
-        "30m": client.get_many_30m, "1h": client.get_many_1h,
-        "4h": client.get_many_4h,
-        "1d": lambda syms, lookback_hours: client.get_many_1d(
-            syms, lookback_days=max(1, lookback_hours // 24)
-        ),
-    }
-    now_ms = int(__import__("datetime").datetime.now(__import__("datetime").timezone.utc).timestamp() * 1000)
-    def fetch_timeframe(tf: str, fetch: Any) -> tuple[str, dict[str, list[dict]], set[str]]:
-        raw, failures = fetch(symbols, lookback_hours=TF_LOOKBACK_HOURS[tf])
-        failed = set(failures)
-        # 220 closed bars match the validated Scanner 1 warm-up for all 26 components.
-        # Retry only deficient symbols once instead of repeating two full rounds.
-        retry = sorted(
-            symbol for symbol in symbols
-            if symbol in failed or len(closed_candles(raw.get(symbol, []), tf, now_ms)) < 220
-        )
-        if retry:
-            retry_raw, retry_failures = fetch(retry, lookback_hours=TF_LOOKBACK_HOURS[tf])
-            raw.update(retry_raw)
-            failed.difference_update(retry)
-            failed.update(retry_failures)
-            failed.update(symbol for symbol in retry if not retry_raw.get(symbol))
-        return tf, raw, failed
-
-    raw_by_tf: dict[str, dict[str, list[dict]]] = {}
-    failed_by_tf: dict[str, set[str]] = {}
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        futures = [pool.submit(fetch_timeframe, tf, fetch) for tf, fetch in fetchers.items()]
-        for future in futures:
-            tf, raw, failed = future.result()
-            raw_by_tf[tf] = raw
-            failed_by_tf[tf] = failed
-
-    output = {}
+    """Fetch Scanner 7.6 TradingView Recommend.All for its five source timeframes."""
+    from nexus.technical_ratings import fetch_technical_ratings
+    fetched = fetch_technical_ratings(symbols)
+    output: dict[str, dict[str, Any]] = {}
     for symbol in symbols:
+        source = fetched.get(symbol, {})
         output[symbol] = {}
+        ratings = source.get("ratings") or {}
         for tf in TECHNICAL_TIMEFRAMES:
-            candles = closed_candles(raw_by_tf[tf].get(symbol, []), tf, now_ms)
-            rating = calculate_technical_rating(candles)
-            if rating.get("status") != "ok":
-                rating["status"] = "fetch_error" if symbol in failed_by_tf[tf] else "insufficient_data"
-                rating["direction"] = "نامشخص"
-                rating["closed_candles"] = len(candles)
-            output[symbol][tf] = rating
+            rating = ratings.get(tf)
+            output[symbol][tf] = {
+                "status": "ok" if rating in ("BULLISH", "BEARISH", "NEUTRAL") else "unavailable",
+                "all_rating": rating or "UNAVAILABLE",
+                "direction": "صعودی" if rating == "BULLISH" else "نزولی" if rating == "BEARISH" else "خنثی" if rating == "NEUTRAL" else "نامشخص",
+                "source": source.get("source", "TradingView Recommend.All"),
+                "ticker": source.get("ticker"),
+            }
     return output
 
 def format_six_tf_line(analysis: dict[str, Any]) -> str:
-    """Show MA, OSC and combined ALL ratings, including an explicit reason for missing data."""
-    labels = {
-        "STRONG_BUY": ("خریدقوی", "🟢🟢"),
-        "BUY": ("خرید", "🟢"),
-        "NEUTRAL": ("خنثی", "🟡"),
-        "SELL": ("فروش", "🔴"),
-        "STRONG_SELL": ("فروش‌قوی", "🔴🔴"),
-    }
+    """Display Scanner 7.6 Technical Rating categories per source timeframe."""
+    labels = {"BULLISH": ("صعودی", "🟢"), "BEARISH": ("نزولی", "🔴"), "NEUTRAL": ("خنثی", "🟡")}
     parts = []
     for tf in TECHNICAL_TIMEFRAMES:
         item = analysis.get(tf) or {}
-        if item.get("status") != "ok":
-            if item.get("status") == "insufficient_data" and item.get("closed_candles") is not None:
-                parts.append(
-                    f"{tf}: ⚪ تاریخچه ناکافی {item.get('closed_candles', 0)}/"
-                    f"{item.get('required_candles', 220)}"
-                )
-            elif item.get("status") == "fetch_error":
-                parts.append(f"{tf}: ⚪ خطای دریافت داده")
-            else:
-                parts.append(f"{tf}: ⚪ داده ناموجود")
-            continue
-        def rating_part(score_key: str, rating_key: str) -> str:
-            rating = item.get(rating_key, "UNAVAILABLE")
-            label, icon = labels.get(rating, ("نامشخص", "⚪"))
-            score = item.get(score_key)
-            value = f"{float(score):+.2f}" if score is not None else "—"
-            return f"{icon}{label} {value}"
-        parts.append(
-            f"{tf} [MA: {rating_part('ma_score', 'ma_rating')} | "
-            f"OSC: {rating_part('osc_score', 'osc_rating')} | "
-            f"ALL: {rating_part('all_score', 'all_rating')} ]"
-        )
+        label, icon = labels.get(item.get("all_rating"), ("ناموجود", "⚪"))
+        parts.append(f"{tf}: {icon}{label}")
     return " | ".join(parts)
-
 
 def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool = True) -> list[str]:
     """Format the independent BTC regime analysis; never infer a live value when absent."""
@@ -225,7 +164,7 @@ def build_market_context_header(
         "━━ وضعیت بیت‌کوین (BTC) ━━",
         *format_btc_regime_report_lines(btc),
         f"روزانه: {daily.get('direction', 'نامشخص')} | مرحله {daily.get('trend_stage', 'نامشخص')}",
-        "تکنیکال ریت شش‌تایم‌فریمی BTC: "
+        "تکنیکال ریت پنج‌تایم‌فریمی BTC: "
         + format_six_tf_line((six_tf or {}).get("PF_XBTUSD", {})),
         "",
     ]
@@ -249,7 +188,7 @@ def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, An
         "BTC:",
         *format_btc_regime_report_lines(btc),
         f"روند روزانه: {btc_daily.get('direction', 'نامشخص')} | مرحله: {btc_daily.get('trend_stage', 'نامشخص')}",
-        f"BTC | تکنیکال ریت (5m، 15m، 30m، 1h، 4h، 1d): {format_six_tf_line((six_tf or {}).get('PF_XBTUSD', {}))}",
+        f"BTC | تکنیکال ریت (5m، 15m، 1h، 4h، 1d): {format_six_tf_line((six_tf or {}).get('PF_XBTUSD', {}))}",
         f"طلا XAUT | تکنیکال ریت (5m، 15m، 30m، 1h، 4h، 1d): {format_six_tf_line((six_tf or {}).get('PF_XAUTUSD', {}))}",
         "",
         "رهبران قدرت نسبی در برابر BTC:",
@@ -336,10 +275,10 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         "━━ بیت‌کوین (BTC) ━━",
         *format_btc_regime_report_lines(btc),
         f"روند روزانه BTC: {btc_daily.get('direction', 'نامشخص')} | مرحله: {btc_daily.get('trend_stage', 'نامشخص')}",
-        "شش تایم‌فریم BTC: " + format_six_tf_line((six_tf or {}).get("PF_XBTUSD", {})),
+        "پنج تایم‌فریم BTC: " + format_six_tf_line((six_tf or {}).get("PF_XBTUSD", {})),
         "━━ طلا (XAUT) ━━",
         f"قیمت: {xaut.get('last_price', 'ناموجود')} | روند 1H: {(xaut_tf.get('1h') or {}).get('direction', 'نامشخص')} | روند 4H: {(xaut_tf.get('4h') or {}).get('direction', 'نامشخص')}",
-        "شش تایم‌فریم XAUT: " + format_six_tf_line((six_tf or {}).get("PF_XAUTUSD", {})),
+        "پنج تایم‌فریم XAUT: " + format_six_tf_line((six_tf or {}).get("PF_XAUTUSD", {})),
         f"زمان تشکیل فهرست جدید: {ranked.get('generated_at', 'نامشخص')}",
         (
             f"⚠️ فهرست قبلی {selected_list_age_minutes(previous_scan_at):.0f} دقیقه عمر داشت و از حد ۳۰ دقیقه عبور کرده بود؛ در این چرخه از نو اسکن و جایگزین شد."
@@ -350,7 +289,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         ),
         "",
         f"ارزیابی کل بازار: {ranked.get('universe_count', 0)} ارز | واجد شرایط: {ranked.get('eligible_count', 0)} | انتخاب نهایی: {len(selected)} از ۱۰",
-        f"پوشش تکنیکال ریت فهرست منتخب: {complete_ratings}/{len(selected)} ارز با هر شش تایم‌فریم کامل؛ کمبود تاریخچه از خطای دریافت جداگانه نمایش داده می‌شود.",
+        f"پوشش تکنیکال ریت فهرست منتخب: {complete_ratings}/{len(selected)} ارز با هر پنج تایم‌فریم کامل؛ کمبود تاریخچه از خطای دریافت جداگانه نمایش داده می‌شود.",
         "قاعده اصلی انتخاب: فقط ابتدای روند تازه در 1H با تأیید هم‌جهت 4H؛ در بازار قدرتمند فقط هم‌جهت با بازار، و در رنج هر دو جهت. روند میانی، دیرهنگام یا فرسوده حذف می‌شود. امتیاز و نقدشوندگی فقط پس از عبور از این شروط اثر دارند.",
         "توجه: این فهرست نامزد بررسی ورود است، نه دستور معامله.",
         "",
