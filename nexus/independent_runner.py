@@ -567,6 +567,49 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     if isinstance(resolved, list):
         resolved = {str(x): {"reason": "legacy_resolved"} for x in resolved}
     resolved = dict(resolved)
+    candidate_windows = dict(state.get("candidate_windows") or {})
+    now = utc_now()
+    active_for_entry: list[dict[str, Any]] = []
+    for candidate in candidates:
+        cid = str(candidate.get("candidate_id") or "")
+        if not cid:
+            continue
+        window = candidate_windows.get(cid)
+        if not window:
+            first_seen = now
+            window = {
+                "first_seen_at": first_seen.isoformat(),
+                "expires_at": first_seen.timestamp() + CANDIDATE_TTL_SECONDS,
+            }
+            candidate_windows[cid] = window
+        first_seen = parse_time(window.get("first_seen_at")) or now
+        expires_at = float(window.get("expires_at") or (first_seen.timestamp() + CANDIDATE_TTL_SECONDS))
+        candidate["first_seen_at"] = first_seen.isoformat()
+        candidate["expires_at"] = expires_at
+        if expires_at <= now.timestamp():
+            resolved[cid] = {
+                "symbol": candidate.get("symbol"), "direction": candidate.get("direction"),
+                "reason": "three_hour_entry_window_expired", "resolved_at": now.isoformat(),
+            }
+            candidate_windows.pop(cid, None)
+            continue
+        active_for_entry.append(candidate)
+    candidates = active_for_entry
+    if not candidates:
+        save_json(ENGINE3_STATE_PATH, {
+            "schema_version": "nexus.engine3.state.v1",
+            "updated_at": utc_now().isoformat(),
+            "resolved_candidates": resolved,
+            "candidate_windows": candidate_windows,
+        }, token, repository, "Persist NEXUS Engine 3 expired candidate windows")
+        save_json(ENGINE3_STATUS_PATH, {
+            "schema_version": "nexus.engine3.status.v1",
+            "checked_at": utc_now().isoformat(),
+            "candidate_count": 0, "signal_count": 0,
+            "pending_delivery_count": sum(1 for event in events if event.get("delivery_status") == "pending"),
+            "plans": [], "reason": "all_candidates_expired_or_resolved",
+        }, token, repository, "Publish NEXUS Engine 3 expired candidate status")
+        return
 
     engine1_context, _ = load_json(ENGINE1_PATH, token, repository, default={})
     engine1_context = engine1_context if isinstance(engine1_context, dict) else {}
@@ -587,6 +630,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         expires_at = candidate.get("expires_at")
         if expires_at is not None and float(expires_at) <= utc_now().timestamp():
             resolved[candidate_id] = {"symbol": symbol, "direction": candidate.get("direction"), "reason": "three_hour_entry_window_expired", "resolved_at": utc_now().isoformat()}
+            candidate_windows.pop(candidate_id, None)
             continue
         if plan.get("direction") != candidate.get("direction"):
             continue
@@ -595,12 +639,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "symbol": symbol, "direction": candidate.get("direction"),
                 "reason": "engine3_invalidated", "resolved_at": utc_now().isoformat(),
             }
+            candidate_windows.pop(candidate_id, None)
             continue
         if candidate_id in signalled_ids:
             resolved[candidate_id] = {
                 "symbol": symbol, "direction": candidate.get("direction"),
                 "reason": "signal_already_archived", "resolved_at": utc_now().isoformat(),
             }
+            candidate_windows.pop(candidate_id, None)
             continue
         live_price = prices.get(symbol.upper())
         if not live_entry_confirmed(plan, live_price):
@@ -616,6 +662,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "btc_final_check": btc_check,
                 "resolved_at": utc_now().isoformat(),
             }
+            candidate_windows.pop(candidate_id, None)
             print(f"engine3: BTC final gate cancelled {symbol}: {btc_check.get('reason')}", flush=True)
             continue
         signal_id = hashlib.sha256(candidate_id.encode()).hexdigest()[:24]
@@ -660,6 +707,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "symbol": symbol, "direction": candidate.get("direction"),
             "reason": "signal_issued", "resolved_at": event["signal_at"],
         }
+        candidate_windows.pop(candidate_id, None)
 
     if new_events:
         events.extend(new_events)
@@ -678,11 +726,13 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "symbol": candidate.get("symbol"), "direction": candidate.get("direction"),
                 "reason": "signal_already_archived", "resolved_at": utc_now().isoformat(),
             }
+            candidate_windows.pop(cid, None)
 
     state = {
         "schema_version": "nexus.engine3.state.v1",
         "updated_at": utc_now().isoformat(),
         "resolved_candidates": resolved,
+        "candidate_windows": candidate_windows,
     }
     save_json(ENGINE3_STATE_PATH, state, token, repository,
               "Persist NEXUS Engine 3 candidate resolution state")
