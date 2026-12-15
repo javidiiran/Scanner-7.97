@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 import requests
 from main import (build_engine1_report, build_entry_report, build_telegram_report, build_high_score_alert_report,
-                  build_market_state_change_report,
+                  build_market_state_change_report, refresh_live_ticker_prices,
                   format_six_tf_line, send_telegram_photo, telegram_keyboard,
                   build_six_timeframe_analysis)
 
@@ -49,6 +49,21 @@ class TelegramReportTests(unittest.TestCase):
             "1d": {"status": "insufficient_data"},
         }
         self.assertEqual(format_six_tf_line(analysis), "🟢 🔴 🟡 🟢 🔴 ⚪")
+
+    def test_live_prices_are_refreshed_immediately_before_engine2_selection(self):
+        class FakeClient:
+            def get_perpetual_tickers(self):
+                return [
+                    {"symbol": "PF_A", "last": "123.45"},
+                    {"symbol": "PF_B", "last": "invalid"},
+                ]
+        context = {"assets": {"PF_A": {"last_price": 1}, "PF_B": {"last_price": 2}}}
+        with patch("nexus.market_data.KrakenPublicClient", return_value=FakeClient()):
+            result = refresh_live_ticker_prices(context)
+        self.assertEqual(result["assets"]["PF_A"]["last_price"], 123.45)
+        self.assertEqual(result["assets"]["PF_A"]["last_price_source"], "fresh_ticker_before_engine2")
+        self.assertIsNone(result["assets"]["PF_B"]["last_price"])
+        self.assertIsNotNone(result["price_refresh_at"])
 
     def test_partial_candle_history_is_retried_before_reporting(self):
         class FakeClient:
