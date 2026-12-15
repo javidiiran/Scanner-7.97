@@ -661,23 +661,28 @@ def send_signal_archive_report() -> None:
     ]
     if not events:
         lines.append("هنوز سیگنال نهایی در آرشیو ثبت نشده است.")
+    from main import format_asset_summary
     for index, event in enumerate(events, 1):
-        direction = "خرید 🟢" if event.get("direction") == "bullish" else "فروش 🔴"
+        display_item = {
+            "symbol": event.get("symbol"),
+            "direction": event.get("direction"),
+            "rank": index,
+            "score": event.get("candidate_score"),
+            "technical_rating": event.get("technical_rating"),
+            "hourly": event.get("hourly") or {},
+            "daily_return_24h_pct": event.get("daily_return_24h_pct"),
+        }
+        direction_circle = "🟢" if event.get("direction") == "bullish" else "🔴"
         targets = event.get("targets") or {}
         target_text = " | ".join(
             f"TP{i}: {targets[key]:.8g}"
             for i, key in enumerate(("tp1", "tp2", "tp3", "tp4"), 1)
             if isinstance(targets.get(key), (int, float))
         ) or "هدف ساختاری ثبت نشده"
-        direction_circle = "🟢" if event.get("direction") == "bullish" else "🔴"
-        hourly = event.get("hourly") or {}
-        pct = lambda value: f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
         lines.extend([
-            f"{direction_circle} {event.get('symbol')} | رتبه آرشیو {index} | امتیاز {event.get('candidate_score', 'ناموجود')} | زمان: {event.get('signal_at', 'زمان نامشخص')}",
-            f"   شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {format_technical_rating_all(event.get('technical_rating'), event.get('direction'))}",
-            f"   Technical Rating ALL: {format_technical_rating_detail(event.get('technical_rating'))} | رشد ۱ساعته: {pct(hourly.get('return_1h_pct'))} | رشد ۲۴ساعته: {pct(event.get('daily_return_24h_pct'))}",
-            f"   قیمت زنده: {event.get('live_price', 'ناموجود')} | ورود: {event.get('entry_price', 'ناموجود')} | SL: {event.get('stop_loss', 'ناموجود')}",
-            f"   {target_text} | وضعیت ارسال: {event.get('delivery_status', 'نامشخص')}",
+            format_asset_summary(display_item),
+            f"   زمان سیگنال: {event.get('signal_at', 'زمان نامشخص')} | قیمت زنده: {event.get('live_price', 'ناموجود')} | ورود: {event.get('entry_price', 'ناموجود')}",
+            f"   حد ضرر: {event.get('stop_loss', 'ناموجود')} | {target_text} | وضعیت ارسال: {event.get('delivery_status', 'نامشخص')}",
         ])
     send_report("\n".join(lines))
 
