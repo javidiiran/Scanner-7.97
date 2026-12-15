@@ -171,8 +171,8 @@ def build_market_context_header(
         f"({market.get('bullish_pct', 0)}%)، نزولی {market.get('bearish_count', 0)} "
         f"({market.get('bearish_pct', 0)}%)، خنثی {market.get('neutral_count', 0)}",
         "━━ وضعیت بیت‌کوین (BTC) ━━",
-        f"1H: {h1.get('direction', 'نامشخص')} | قدرت {h1.get('trend_score', 'ناموجود')} | "
-        f"مرحله {h1.get('trend_stage', 'نامشخص')}",
+        f"1H: {('صعودی' if h1.get('direction') == 'bullish' else 'نزولی' if h1.get('direction') == 'bearish' else h1.get('direction', 'نامشخص'))} | مرحله {h1.get('trend_lifecycle_stage_fa', h1.get('trend_stage', 'نامشخص'))} | قدرت {h1.get('trend_score', 'ناموجود')}",
+        f"SMC Box 15M آخرین رنگ: {(btc.get('smc_15m_latest_box') or {}).get('color_fa', 'نامشخص')}",
         f"4H: {h4.get('direction', 'نامشخص')} | قدرت {h4.get('trend_score', 'ناموجود')}",
         f"روزانه: {daily.get('direction', 'نامشخص')} | مرحله {daily.get('trend_stage', 'نامشخص')}",
         "تکنیکال ریت شش‌تایم‌فریمی BTC: "
@@ -197,7 +197,8 @@ def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, An
         f"پهنای بازار: صعودی {market.get('bullish_count', 0)} ({market.get('bullish_pct', 0)}%) | نزولی {market.get('bearish_count', 0)} ({market.get('bearish_pct', 0)}%) | خنثی {market.get('neutral_count', 0)}",
         "",
         "BTC:",
-        f"1H: {(btc_tf.get('1h') or {}).get('direction', 'نامشخص')} | قدرت {(btc_tf.get('1h') or {}).get('trend_score', 'ناموجود')}",
+        f"1H: {('صعودی' if (btc_tf.get('1h') or {}).get('direction') == 'bullish' else 'نزولی' if (btc_tf.get('1h') or {}).get('direction') == 'bearish' else (btc_tf.get('1h') or {}).get('direction', 'نامشخص'))} | مرحله {(btc_tf.get('1h') or {}).get('trend_lifecycle_stage_fa', 'نامشخص')} | قدرت {(btc_tf.get('1h') or {}).get('trend_score', 'ناموجود')}",
+        f"SMC Box 15M آخرین رنگ: {(btc.get('smc_15m_latest_box') or {}).get('color_fa', 'نامشخص')}",
         f"4H: {(btc_tf.get('4h') or {}).get('direction', 'نامشخص')} | قدرت {(btc_tf.get('4h') or {}).get('trend_score', 'ناموجود')}",
         f"روند روزانه: {btc_daily.get('direction', 'نامشخص')} | مرحله: {btc_daily.get('trend_stage', 'نامشخص')}",
         f"BTC | تکنیکال ریت (5m، 15m، 30m، 1h، 4h، 1d): {format_six_tf_line((six_tf or {}).get('PF_XBTUSD', {}))}",
@@ -286,7 +287,8 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         f"مرحله روند بازار: {('روند صعودی قدرتمند' if market.get('market_phase') == 'strong_bullish_trend' else 'روند نزولی قدرتمند' if market.get('market_phase') == 'strong_bearish_trend' else 'رنج یا گذار')}",
         f"پهنای بازار: صعودی {market.get('bullish_count', 0)} ({market.get('bullish_pct', 0)}%) | نزولی {market.get('bearish_count', 0)} ({market.get('bearish_pct', 0)}%) | خنثی {market.get('neutral_count', 0)}",
         "━━ بیت‌کوین (BTC) ━━",
-        f"روند 1H: {(btc_tf.get('1h') or {}).get('direction', 'نامشخص')} | قدرت: {(btc_tf.get('1h') or {}).get('trend_score', 'ناموجود')} | مرحله: {(btc_tf.get('1h') or {}).get('trend_stage', 'نامشخص')}",
+        f"روند 1H: {('صعودی' if (btc_tf.get('1h') or {}).get('direction') == 'bullish' else 'نزولی' if (btc_tf.get('1h') or {}).get('direction') == 'bearish' else (btc_tf.get('1h') or {}).get('direction', 'نامشخص'))} | مرحله: {(btc_tf.get('1h') or {}).get('trend_lifecycle_stage_fa', (btc_tf.get('1h') or {}).get('trend_stage', 'نامشخص'))} | قدرت: {(btc_tf.get('1h') or {}).get('trend_score', 'ناموجود')}",
+        f"SMC Box 15M آخرین رنگ: {(btc.get('smc_15m_latest_box') or {}).get('color_fa', 'نامشخص')}",
         f"روند 4H: {(btc_tf.get('4h') or {}).get('direction', 'نامشخص')} | روزانه: {btc_daily.get('direction', 'نامشخص')} ({btc_daily.get('trend_stage', 'نامشخص')})",
         "شش تایم‌فریم BTC: " + format_six_tf_line((six_tf or {}).get("PF_XBTUSD", {})),
         "━━ طلا (XAUT) ━━",
