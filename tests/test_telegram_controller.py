@@ -164,14 +164,21 @@ class TelegramControllerTests(unittest.TestCase):
             },
             "plans": plans,
         }
-        github_get.return_value = {"content": base64.b64encode(json.dumps(status).encode()).decode()}
+        engine2 = {
+            "generated_at": stamp,
+            "selected_top_20": [{"symbol": plan["symbol"]} for plan in plans],
+        }
+        github_get.side_effect = [
+            {"content": base64.b64encode(json.dumps(status).encode()).decode()},
+            {"content": base64.b64encode(json.dumps(engine2).encode()).decode()},
+        ]
         send_entry_points_report()
         result = build_report.call_args.args[0]
         self.assertEqual(len(result["plans"]), 20)
         self.assertEqual(result["plans"][0]["symbol"], "PF_COIN0USD")
         self.assertEqual(build_report.call_args.kwargs["market_context"]["btc"]["daily_trend"]["direction"], "bullish")
         self.assertIn("همان خروجی ۲۰تایی موتور دوم", send.call_args.args[0])
-        github_get.assert_called_once()
+        self.assertEqual(github_get.call_count, 2)
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.send_signal_archive_report")
