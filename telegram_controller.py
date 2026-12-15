@@ -81,7 +81,7 @@ def send_report(text: str) -> None:
 
 
 def latest_report_bundle(filename: str, fallback: str) -> tuple[str, list[tuple[str, bytes]]]:
-    runs = github_get(f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs?status=success&per_page=30")
+    runs = github_get(f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs?status=success&per_page=100&page=1")
     for run in runs.get("workflow_runs", []):
         if run.get("head_branch") != "main":
             continue
