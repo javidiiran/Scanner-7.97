@@ -66,14 +66,9 @@ def format_technical_rating_all(value: dict[str, Any] | None) -> str:
     ratings = value or {}
     if isinstance(ratings.get("ratings"), dict):
         ratings = ratings["ratings"]
-    labels = {
-        "BULLISH": ("🟢", "صعودی"),
-        "BEARISH": ("🔴", "نزولی"),
-        "NEUTRAL": ("🟡", "خنثی"),
-    }
+    labels = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
     return " | ".join(
-        f"{tf} {labels.get(str(ratings.get(tf) or '').upper(), ('⚪', 'ناموجود'))[0]}"
-        f"{labels.get(str(ratings.get(tf) or '').upper(), ('⚪', 'ناموجود'))[1]}"
+        f"{tf}{labels.get(str(ratings.get(tf) or '').upper(), '⚪')}"
         for tf in TECHNICAL_RATING_TIMEFRAMES
     )
 
@@ -360,10 +355,7 @@ def build_manual_recommendation_report(
         f"({market.get('bullish_pct', 0)}%)، نزولی {market.get('bearish_count', 0)} "
         f"({market.get('bearish_pct', 0)}%)، خنثی {market.get('neutral_count', 0)}",
         "━━ وضعیت بیت‌کوین (BTC) ━━",
-        f"1H: {(btc_tf.get('1h') or {}).get('direction', 'نامشخص')} | قدرت {(btc_tf.get('1h') or {}).get('trend_score', 'ناموجود')}",
-        f"4H: {(btc_tf.get('4h') or {}).get('direction', 'نامشخص')} | قدرت {(btc_tf.get('4h') or {}).get('trend_score', 'ناموجود')}",
-        f"روزانه: {btc_daily.get('direction', 'نامشخص')} | مرحله {btc_daily.get('trend_stage', 'نامشخص')}",
-        "تکنیکال ریت BTC: " + format_six_tf_line((six_tf or {}).get("PF_XBTUSD", {})),
+        f"روند روزانه BTC: {btc_daily.get('direction', 'نامشخص')} | مرحله {btc_daily.get('trend_stage', 'نامشخص')}",
         "",
         "📚 گزارش دستی NEXUS FUTURES | تمام پیشنهادهای ثبت‌شده",
         "آرشیو دائمی | ترتیب: زمان پیشنهاد",
@@ -455,8 +447,7 @@ def send_top10_candidates() -> None:
     lines = [
         "🧠 NEXUS FUTURES | ده نامزد برتر موتور دوم",
         f"مجوز اسکن BTC: {'فعال' if gate.get('active') else 'غیرفعال'}",
-        f"جهت BTC: {direction} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
-        f"اطمینان BTC: {gate.get('confidence') if gate.get('confidence') is not None else 'ناموجود'}",
+        f"روند روزانه BTC: {direction} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
         f"نامزدهای فعال در کل فهرست پایش: {len(active_candidates)}/60",
         "در ادامه ۱۰ نامزد با بالاترین امتیاز از فهرست فعال نمایش داده می‌شوند.",
         "این فهرست سیگنال نیست؛ فقط نامزدهایی است که موتور سوم تا تعیین تکلیف پایش می‌کند.",
