@@ -15,7 +15,9 @@ class ReportingRegressionTests(unittest.TestCase):
                 "daily": {}, "hourly": {}, "evidence": [],
             }],
         }
-        report = build_telegram_report(ranked, {}, {"market": {}, "btc": {}, "assets": {}})
+        report = build_telegram_report(ranked, {}, {
+            "market": {}, "btc": {"daily_trend": {"direction": "bullish"}}, "assets": {}
+        })
         self.assertEqual(report.count("هشدار امتیاز بسیار بالا"), 1)
         self.assertIn("PF_TESTUSD (84.5)", report)
         self.assertNotIn("گزارش تکراری جداگانه ارسال نمی‌شود", report)
