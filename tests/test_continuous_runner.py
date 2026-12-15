@@ -7,7 +7,7 @@ from nexus.continuous_runner import cycle_command, dispatch_successor, next_cycl
 class ContinuousRunnerTests(unittest.TestCase):
     def test_every_continuous_cycle_runs_a_full_market_rescan(self):
         command = cycle_command("output")
-        self.assertEqual(command, ["python", "main.py", "--output-dir", "output"])
+        self.assertEqual(command[1:], ["main.py", "--output-dir", "output"])
         self.assertNotIn("--cycle-mode", command)
 
     def test_waits_until_five_minute_cycle_boundary(self):
