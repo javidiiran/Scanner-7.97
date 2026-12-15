@@ -7,6 +7,7 @@ from nexus.engine2 import TrendIntelligenceEngine
 from nexus.engine3 import EntryTradePlanner
 from nexus.chart_reports import build_market_charts, closed_candles, macd_lines, rsi_series
 from nexus.signal_archive import build_recommendation_events, load_merge_and_persist
+from nexus.asset_history import build_asset_snapshot, load_merge_and_persist as persist_asset_snapshot, selected_list_age_minutes
 from nexus.cycle_state import (load_cycle_state, save_cycle_state, resolve_cycle_mode, merge_technical_results)
 
 PHASE_FA = {
@@ -409,11 +410,20 @@ def send_engine3_charts(manifest: dict[str, Any], entry_result: dict[str, Any], 
 
 
 def build_technical_completion_report(
-    analysis: dict[str, dict[str, Any]], symbols: list[str]
+    analysis: dict[str, dict[str, Any]], symbols: list[str], last_scan_at: str | None = None
 ) -> str:
+    age_minutes = selected_list_age_minutes(last_scan_at)
+    if age_minutes is None:
+        freshness = "⚠️ زمان تشکیل فهرست منتخب ثبت نشده است؛ تازگی فهرست قابل تأیید نیست."
+    elif age_minutes > 30:
+        freshness = f"⚠️ هشدار تازگی فهرست: از تشکیل فهرست منتخب {age_minutes:.0f} دقیقه گذشته است؛ بیش از حد ۳۰ دقیقه. در چرخه اسکن کامل بعدی باید فهرست دوباره ارزیابی و به‌روز شود."
+    else:
+        freshness = f"✅ تازگی فهرست منتخب: {age_minutes:.0f} دقیقه از آخرین تشکیل آن گذشته است (حد مجاز گزارش: ۳۰ دقیقه)."
     lines = [
         "🔄 NEXUS FUTURES | چرخه تکمیل اطلاعات تکنیکال",
-        "این چرخه فقط فهرست چرخه اسکن قبلی را به‌روزرسانی کرده است؛ اسکن بازار و انتخاب ارز جدید اجرا نشده است.",
+        "این چرخه فقط اطلاعات فهرست اسکن قبلی را تکمیل می‌کند؛ اسکن بازار و انتخاب ارز جدید اجرا نشده است.",
+        f"زمان آخرین تشکیل فهرست: {last_scan_at or 'نامشخص'}",
+        freshness,
         f"تعداد ارزهای در حال تکمیل: {len(symbols)}",
         "ترتیب دایره‌ها: 5m، 15m، 30m، 1h، 4h، 1d | 🟢 صعودی | 🔴 نزولی | 🟡 ترکیبی/خنثی | ⚪ ناقص یا نیازمند به‌روزرسانی",
         "",
@@ -470,7 +480,7 @@ def main():
             six_tf_path = os.path.join(args.output_dir, "six_timeframe_technical.json")
             with open(six_tf_path, "w", encoding="utf-8") as f:
                 json.dump(six_tf_analysis, f, ensure_ascii=False, indent=2)
-            report = build_technical_completion_report(six_tf_analysis, symbols)
+            report = build_technical_completion_report(six_tf_analysis, symbols, cycle_state.get("last_scan_at"))
             report_path = os.path.join(args.output_dir, "technical_completion_report.txt")
             with open(report_path, "w", encoding="utf-8") as f:
                 f.write(report)
@@ -530,10 +540,18 @@ def main():
         json.dump(chart_manifest, f, ensure_ascii=False, indent=2)
 
     # The next scheduled invocation is reserved exclusively for this exact list.
+    scan_at = ranked.get("generated_at") or context.get("generated_at") or __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+    asset_snapshot = build_asset_snapshot(ranked, context, six_tf_analysis)
+    asset_history = persist_asset_snapshot(asset_snapshot, github_token, repository)
+    asset_history_path = os.path.join(args.output_dir, "selected_assets_hourly.json")
+    with open(asset_history_path, "w", encoding="utf-8") as f:
+        json.dump(asset_history, f, ensure_ascii=False, indent=2)
+
     next_state = {
         "schema_version": "nexus.technical-cycle.v1",
         "last_cycle_type": "scan",
         "last_cycle_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+        "last_scan_at": scan_at,
         "previous_scan_symbols": technical_symbols,
         "technical_analysis": six_tf_analysis,
     }
@@ -581,6 +599,7 @@ def main():
         "engine3_output": entry_path, "entry_report": entry_report_path,
         "chart_manifest": chart_manifest_path, "chart_count": len(chart_manifest),
         "six_tf_analysis": six_tf_path, "signal_archive": archive_output_path,
+        "selected_assets_hourly_archive": asset_history_path,
         "telegram_report": telegram_path, "state_sha": state_sha,
     }, ensure_ascii=False))
 
