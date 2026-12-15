@@ -32,10 +32,10 @@ jobs:
         run: pip install requests
       - name: Verify tests, three engines, and synchronized live snapshots
         env:
-          GITHUB_TOKEN: \${{ github.token }}
-          GITHUB_REPOSITORY: \${{ github.repository }}
-          TESTED_SHA: \${{ github.event.workflow_run.head_sha }}
-          TEST_RUN_ID: \${{ github.event.workflow_run.id }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+          TEST_RUN_ID: ${{ github.event.workflow_run.id }}
         run: python scripts/verify_master_ready.py
       - name: Build the NEXUS FUTURES master archive
         run: |
@@ -59,7 +59,7 @@ jobs:
           retention-days: 90
       - name: Publish the verified master file as a GitHub Release asset
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           TAG="nexus-futures-master-$(date -u +%Y%m%d-%H%M%S)"
           gh release create "$TAG" \
