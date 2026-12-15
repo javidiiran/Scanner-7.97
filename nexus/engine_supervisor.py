@@ -110,8 +110,8 @@ def ensure_engine_workflow(
             f" ({current_sha[:8]}){suffix}"
         )
 
-    # Engines 1 and 2 run one scheduled cycle every 30 minutes.
-    # Do not let the guardian turn them into five-minute polling jobs.
+    # Engine 1 publishes every 15 minutes; Engine 2 is dispatched after each
+    # successful Engine 1 cycle. The guardian only repairs a missed dispatch.
     if workflow in {"nexus-engine1.yml", "nexus-engine2.yml"}:
         from datetime import datetime, timezone
         now = datetime.now(timezone.utc)
@@ -122,13 +122,13 @@ def ensure_engine_workflow(
                 continue
             stamp = datetime.fromisoformat(completed_at.replace("Z", "+00:00"))
             age = (now - stamp).total_seconds()
-            if 0 <= age < 35 * 60:
+            if 0 <= age < 20 * 60:
                 recent_completed.append((run, age))
         recent_completed = [(run, age) for run, age in recent_completed if same_version(run)]
         if recent_completed:
             latest, age = min(recent_completed, key=lambda item: item[1])
             return (
-                f"{workflow}: last half-hour cycle completed "
+                f"{workflow}: last 15-minute cycle completed "
                 f"{int(age)}s ago; waiting for its next scheduled cycle"
             )
 
