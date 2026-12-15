@@ -18,7 +18,7 @@ class ReportingRegressionTests(unittest.TestCase):
         report = build_telegram_report(ranked, {}, {"market": {}, "btc": {}, "assets": {}})
         self.assertEqual(report.count("هشدار امتیاز بسیار بالا"), 1)
         self.assertIn("PF_TESTUSD (84.5)", report)
-        self.assertNotIn("گزارش تکراری جداگانه ارسال نمی‌شود", report.split("📋 فهرست ده ارز منتخب")[0] if False else "")
+        self.assertNotIn("گزارش تکراری جداگانه ارسال نمی‌شود", report)
 
     def test_market_transition_includes_numeric_breadth_and_btc_strength(self):
         context = {
