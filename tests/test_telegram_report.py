@@ -41,7 +41,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn("دلایل:", report)
 
     def test_full_cycle_report_includes_market_btc_and_signal_direction(self):
-        timeframes = ("5m", "15m", "1h", "4h", "1d")
+        timeframes = ("5m", "15m", "30m", "1h", "4h", "1d")
         six_tf = {
             symbol: {
                 tf: {"status": "ok", "all_rating": "BULLISH"}
@@ -135,6 +135,7 @@ class TelegramReportTests(unittest.TestCase):
         analysis = {
             "5m": {"status": "ok", "all_rating": "BULLISH"},
             "15m": {"status": "ok", "all_rating": "BEARISH"},
+            "30m": {"status": "ok", "all_rating": "NEUTRAL"},
             "1h": {"status": "ok", "all_rating": "NEUTRAL"},
             "4h": {"status": "ok", "all_rating": "BEARISH"},
             "1d": {"status": "unavailable", "all_rating": "UNAVAILABLE"},
@@ -142,6 +143,7 @@ class TelegramReportTests(unittest.TestCase):
         line = format_six_tf_line(analysis)
         self.assertIn("5m: 🟢صعودی", line)
         self.assertIn("15m: 🔴نزولی", line)
+        self.assertIn("30m: 🟡خنثی", line)
         self.assertIn("1h: 🟡خنثی", line)
         self.assertIn("1d: ⚪ناموجود", line)
         self.assertNotIn("MA:", line)
@@ -175,7 +177,7 @@ class TelegramReportTests(unittest.TestCase):
             result = build_six_timeframe_analysis(["PF_TESTUSD"])
         fetch.assert_called_once_with(["PF_TESTUSD"])
         self.assertTrue(all(result["PF_TESTUSD"][tf]["status"] == "ok"
-                            for tf in ("5m", "15m", "1h", "4h", "1d")))
+                            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")))
         self.assertEqual(result["PF_TESTUSD"]["4h"]["all_rating"], "BULLISH")
 
 
@@ -183,12 +185,14 @@ class TelegramReportTests(unittest.TestCase):
         analysis = {
             "5m": {"status": "ok", "all_rating": "NEUTRAL"},
             "15m": {"status": "ok", "all_rating": "NEUTRAL"},
+            "30m": {"status": "ok", "all_rating": "BULLISH"},
             "1h": {"status": "unavailable", "all_rating": "UNAVAILABLE"},
             "4h": {"status": "ok", "all_rating": "BEARISH"},
             "1d": {"status": "ok", "all_rating": "BULLISH"},
         }
         line = format_six_tf_line(analysis)
         self.assertIn("5m: 🟡خنثی", line)
+        self.assertIn("30m: 🟢صعودی", line)
         self.assertIn("1h: ⚪ناموجود", line)
         self.assertIn("4h: 🔴نزولی", line)
         self.assertIn("1d: 🟢صعودی", line)
@@ -198,7 +202,7 @@ class TelegramReportTests(unittest.TestCase):
         six_tf = {"PF_TESTUSD": {
             tf: {"status": "ok", "direction": "صعودی", "macd_direction": "صعودی",
                  "macd_line": 1.2, "signal_line": 1.0, "rsi14": 61}
-            for tf in ("5m", "15m", "1h", "4h", "1d")
+            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
         }}
         ranked = {"universe_count": 1, "eligible_count": 1, "selected_top_10": [{
             "rank": 1, "symbol": "PF_TESTUSD", "direction": "bullish",
@@ -285,11 +289,12 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("2500", report)
         self.assertGreaterEqual(len(report.splitlines()), 10)
 
-    def test_engine1_report_shows_market_assets_five_source_ratings(self):
+    def test_engine1_report_shows_market_assets_six_source_ratings(self):
         six_tf = {"PF_XBTUSD": {tf: {"status": "ok", "direction": "صعودی"} for tf in ("5m", "15m", "30m", "1h", "4h", "1d")},
                   "PF_XAUTUSD": {tf: {"status": "ok", "direction": "نزولی"} for tf in ("5m", "15m", "30m", "1h", "4h", "1d")}}
         report = build_engine1_report({"market": {}, "btc": {}, "leaders": []}, six_tf)
         self.assertIn("BTC | تکنیکال ریت", report)
+        self.assertIn("30m:", report)
         self.assertIn("طلا XAUT | تکنیکال ریت", report)
         self.assertNotIn("MACD", report)
         self.assertNotIn("RSI", report)
