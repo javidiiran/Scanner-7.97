@@ -428,10 +428,6 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 kept["expires_at"] = now.timestamp() + CANDIDATE_TTL_SECONDS
             else:
                 kept.pop("expires_at", None)
-        else:
-            # Retained candidates are renewed only while the daily BTC gate is
-            # active; when it closes, previous_active is empty and no handoff
-            # candidate survives into Engine 3.
         if first_seen is not None:
             kept["first_seen_at"] = first_seen.isoformat()
         kept["retained"] = True
