@@ -258,6 +258,20 @@ def _daily_trend_profile(candles: list[dict]) -> dict[str, Any]:
         "smoothness_7d": smoothness,
     }
 
+def _classify_market_state(bull_pct: float, bear_pct: float, btc_1h: dict, btc_4h: dict) -> str:
+    btc_adx = ((btc_1h.get("dmi_adx14") or {}).get("adx") or 0.0)
+    score = btc_1h.get("trend_score") or 0
+    if (bull_pct >= 60 and btc_1h.get("status") == "ok" and btc_4h.get("status") == "ok"
+            and btc_1h.get("direction") == "bullish" and btc_4h.get("direction") == "bullish"
+            and score >= 65 and btc_adx >= 25):
+        return "strong_bullish"
+    if (bear_pct >= 60 and btc_1h.get("status") == "ok" and btc_4h.get("status") == "ok"
+            and btc_1h.get("direction") == "bearish" and btc_4h.get("direction") == "bearish"
+            and score <= -65 and btc_adx >= 25):
+        return "strong_bearish"
+    return "range"
+
+
 def _snapshot(symbol: str, c1: list[dict], c4: list[dict], btc_ret: list[float],
               btc_momentum: float | None, ticker: dict[str, Any], c1d: list[dict] | None = None) -> dict[str, Any]:
     closes = [x["close"] for x in c1]
@@ -380,8 +394,8 @@ class MarketIntelligenceEngine:
         bull, bear, neutral = dirs.count("bullish"), dirs.count("bearish"), dirs.count("neutral")
         n = len(valid)
         bull_pct, bear_pct = (bull/n*100 if n else 0), (bear/n*100 if n else 0)
-        regime = "broad_risk_on" if bull_pct>=60 else "broad_risk_off" if bear_pct>=60 else (
-            "mixed_or_range" if max(bull_pct,bear_pct)<40 else "divergent")
+        # Provisional breadth is not enough: BTC must confirm the same strong
+        # direction on both 1h and 4h before the market is classified one-sided.
         mom = [a["relative_strength_vs_btc"]["return_24h_pct"] for a in valid
                if a["relative_strength_vs_btc"]["return_24h_pct"] is not None]
         rs = [a["relative_strength_vs_btc"]["momentum_24h_difference_pct"] for a in valid
@@ -390,14 +404,26 @@ class MarketIntelligenceEngine:
         sorted_assets = sorted(valid,key=lambda a:a["relative_strength_vs_btc"]["momentum_24h_difference_pct"]
                                if a["relative_strength_vs_btc"]["momentum_24h_difference_pct"] is not None else -1e9,reverse=True)
         btc1d = _closed_candles(candles1d.get(BTC_SYMBOL, []),24*3600,now_ms)
-        btc_state = _snapshot(BTC_SYMBOL,btc1,btc4,btc_ret,btc_mom,ticker_map.get(BTC_SYMBOL,{}),btc1d)
+        regime = _classify_market_state(bull_pct, bear_pct, btc_1h, btc_4h)
         return {
             "schema_version": SCHEMA_VERSION, "engine":"market_intelligence",
             "generated_at":datetime.now(timezone.utc).isoformat(),
             "as_of_closed_1h_candle_ms":btc1[-1]["time"],
             "btc":btc_state,
             "market":{
-                "regime":regime,"perpetual_universe_count":len(universe),
+                "regime":regime,
+                "market_state":regime,
+                "dominant_direction":"bullish" if regime == "strong_bullish" else
+                                     "bearish" if regime == "strong_bearish" else None,
+                "btc_direction_confirmation":{
+                    "1h_direction":btc_1h.get("direction"),
+                    "1h_trend_score":btc_1h.get("trend_score"),
+                    "1h_adx14":btc_adx,
+                    "4h_direction":btc_4h.get("direction"),
+                    "confirmed_bullish":btc_confirms_bull,
+                    "confirmed_bearish":btc_confirms_bear,
+                },
+                "perpetual_universe_count":len(universe),
                 "contracts_with_sufficient_1h_data":n,"contracts_without_sufficient_1h_data":len(universe)-n,
                 "bullish_count":bull,"bearish_count":bear,"neutral_count":neutral,
                 "bullish_pct":round(bull_pct,2),"bearish_pct":round(bear_pct,2),
