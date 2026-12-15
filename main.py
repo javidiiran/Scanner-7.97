@@ -120,7 +120,7 @@ def format_six_tf_line(analysis: dict[str, Any]) -> str:
             label, icon = labels.get(rating, ("نامشخص", "⚪"))
             score = item.get(score_key)
             value = f"{float(score):+.2f}" if score is not None else "—"
-            return f"{name} {icon}{label} {value}"
+            return f"{icon}{label} {value}"
         parts.append(
             f"{tf} [MA: {rating_part('MA', 'ma_score', 'ma_rating')} | "
             f"OSC: {rating_part('OSC', 'osc_score', 'osc_rating')} | "
