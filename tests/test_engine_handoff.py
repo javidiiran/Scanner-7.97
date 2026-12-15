@@ -104,6 +104,8 @@ class EngineHandoffTests(unittest.TestCase):
             [(x["symbol"], x["direction"]) for x in document["active_candidates"]],
             [("PF_NEWUSD", "bullish")],
         )
+        self.assertIn("btc", document["market_context"])
+        self.assertIn("PF_XAUTUSD", document["market_context"]["assets"])
         self.assertEqual(
             document["resolved_blocks"]["PF_OLDUSD|bearish"]["reason"],
             "btc_direction_changed",
