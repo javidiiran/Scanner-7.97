@@ -140,9 +140,10 @@ def _format_market_snapshot(title: str, snapshot: dict[str, Any]) -> list[str]:
     daily = snapshot.get("daily_trend") or {}
     frames = snapshot.get("timeframes") or {}
     h1_context = frames.get("1h") or {}
-    direction = daily.get("direction")
-    if direction not in ("bullish", "bearish"):
-        direction = h1_context.get("direction")
+    daily_direction = {"صعودی": "bullish", "نزولی": "bearish"}.get(daily.get("direction"), daily.get("direction"))
+    direction = daily_direction if daily_direction in ("bullish", "bearish") else None
+    h1_direction = {"صعودی": "bullish", "نزولی": "bearish"}.get(h1_context.get("direction"), h1_context.get("direction"))
+    h1_direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(h1_direction, "نامشخص")
     circle = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "⚪"
     direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(direction, "نامشخص")
     stage = daily.get("trend_stage") or h1_context.get("trend_stage") or "نامشخص"
@@ -156,7 +157,7 @@ def _format_market_snapshot(title: str, snapshot: dict[str, Any]) -> list[str]:
     pct = lambda value: f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
     rating = snapshot.get("technical_rating") or {}
     lines.append(
-        f"{circle} {snapshot.get('symbol', 'N/A')} | جهت روزانه: {direction_fa} | مرحله: {stage_fa} | امتیاز روند 1H: {score_text}"
+        f"{circle} {snapshot.get('symbol', 'N/A')} | جهت روزانه: {direction_fa} | مرحله: {stage_fa} | روند 1H: {h1_direction_fa} | امتیاز روند 1H: {score_text}"
     )
     lines.append(
         f"شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {_format_technical_rating_all(rating, direction)} | "
