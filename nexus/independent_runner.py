@@ -375,7 +375,12 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         cid = str(old.get("candidate_id") or "")
         key = _candidate_key(old)
         if cid and cid in resolved_ids:
-            blocked[key] = {"candidate_id": cid, "blocked_at": utc_now().isoformat()}
+            resolved_item = resolved.get(cid) or {}
+            blocked[key] = {
+                "candidate_id": cid,
+                "blocked_at": utc_now().isoformat(),
+                "reason": resolved_item.get("reason", "resolved_candidate"),
+            }
             continue
         if key in active_keys or not old.get("symbol") or old.get("direction") not in ("bullish", "bearish"):
             continue
@@ -432,12 +437,26 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         active.append(kept)
         active_keys.add(key)
 
-    # A resolved candidate cannot be immediately re-created from the same
-    # still-current Engine 1 snapshot.
+    # Expired entry windows may be reconsidered only after Engine 1 has
+    # published a newer market snapshot. A candidate already signalled remains
+    # blocked, preventing duplicate alerts for the same symbol and direction.
+    source_snapshot_at = parse_time(context.get("generated_at"))
     for item in raw_selected:
         key = _candidate_key(item)
-        if key in active_keys or key in blocked or len(active) >= MAX_ACTIVE_CANDIDATES:
+        if key in active_keys or len(active) >= MAX_ACTIVE_CANDIDATES:
             continue
+        block = blocked.get(key)
+        if block:
+            block_reason = block.get("reason")
+            block_at = parse_time(block.get("blocked_at") or block.get("expired_at"))
+            can_reconsider = (
+                block_reason in ("thirty_minute_engine3_entry_window_expired", "btc_direction_changed")
+                and source_snapshot_at is not None and block_at is not None
+                and source_snapshot_at > block_at
+            )
+            if not can_reconsider:
+                continue
+            blocked.pop(key, None)
         candidate = dict(item)
         candidate["candidate_id"] = str(uuid.uuid4())
         candidate["retained"] = False
