@@ -331,8 +331,11 @@ class TelegramReportTests(unittest.TestCase):
         report = build_engine1_report(context, six_tf)
         self.assertIn("🟢 PF_XBTUSD | رشد روزانه: +1.50% | رشد ساعتی: +0.40%", report)
         self.assertIn("🔴 PF_XAUTUSD | رشد روزانه: -0.80% | رشد ساعتی: -0.20%", report)
-        self.assertIn("شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: 🟢🟢🟢🟢🟢🟢", report)
-        self.assertIn("Technical Rating ALL: 5m=صعودی", report)
+        self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]:", report)
+        self.assertIn("🟢🟢🟢🟢🟢🟢", report)
+        self.assertNotIn("5m=صعودی", report)
+        self.assertNotIn("RSI", report)
+        self.assertNotIn("MACD", report)
         self.assertIn("جهت روزانه: صعودی | مرحله: ابتدای روند", report)
         self.assertIn("روند روزانه BTC: صعودی", report)
 
