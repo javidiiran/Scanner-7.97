@@ -8,7 +8,7 @@ from nexus.engine3 import EntryTradePlanner
 from nexus.chart_reports import build_market_charts, closed_candles, macd_lines, rsi_series
 from nexus.signal_archive import build_recommendation_events, load_merge_and_persist
 from nexus.asset_history import build_asset_snapshot, load_merge_and_persist as persist_asset_snapshot, selected_list_age_minutes
-from nexus.cycle_state import (load_cycle_state, save_cycle_state, resolve_cycle_mode, merge_technical_results)
+from nexus.cycle_state import (load_cycle_state, save_cycle_state, resolve_cycle_mode, merge_technical_results, previous_active_assets)
 
 PHASE_FA = {
     "leader_wave2_early": "شروع موج دوم پس از بازیابی از فرسودگی",
@@ -602,15 +602,9 @@ def main():
     ranked["generated_at"] = __import__("datetime").datetime.now(
         __import__("datetime").timezone.utc
     ).isoformat()
-    previous_active = cycle_state.get("active_selected_assets")
-    if not isinstance(previous_active, dict):
-        previous_symbols = cycle_state.get("previous_selected_symbols")
-        if previous_symbols is None:
-            previous_symbols = [
-                symbol for symbol in (cycle_state.get("previous_scan_symbols") or [])
-                if symbol not in ("PF_XBTUSD", "PF_XAUTUSD")
-            ]
-        previous_active = {symbol: "unknown" for symbol in previous_symbols}
+    # Only the previous Engine 2 selected list defines an active recommendation.
+    # The full technical scan universe must never be treated as already selected.
+    previous_active = previous_active_assets(cycle_state)
     recommendation_events = build_recommendation_events(ranked, context, previous_active)
     signal_archive = load_merge_and_persist(recommendation_events, github_token, repository)
     archive_output_path = os.path.join(args.output_dir, "signal_archive.json")
