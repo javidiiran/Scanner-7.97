@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from telegram_controller import handle_update, keyboard, main as poller_main, send_signal_archive_report
+from telegram_controller import handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top10_candidates
 from main import build_engine1_report
 from telegram_controller import build_manual_recommendation_report
 
@@ -43,6 +43,27 @@ class TelegramControllerTests(unittest.TestCase):
         latest.assert_called_once_with()
 
 
+
+    @patch("telegram_controller.send_report")
+    @patch("telegram_controller.github_get")
+    def test_top10_button_report_ranks_active_candidates_and_shows_only_best_ten(self, github_get, send):
+        import base64
+        import json
+        candidates = [
+            {"symbol": f"PF_COIN{i}USD", "direction": "bullish", "score": float(i),
+             "phase": "early_trend"}
+            for i in range(12)
+        ]
+        github_get.return_value = {"content": base64.b64encode(
+            json.dumps({"btc_gate": {"active": True, "direction": "bullish"},
+                        "active_candidates": candidates}).encode()
+        ).decode()}
+        send_top10_candidates()
+        report = send.call_args.args[0]
+        self.assertIn("نامزدهای فعال در کل فهرست پایش: 12/60", report)
+        self.assertIn("PF_COIN11USD", report)
+        self.assertNotIn("PF_COIN0USD", report)
+        self.assertEqual(sum(1 for line in report.splitlines() if "PF_COIN" in line), 10)
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.send_signal_archive_report")
