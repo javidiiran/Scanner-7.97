@@ -107,9 +107,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual(sum("PF_COIN" in line for line in report.splitlines()), 20)
         self.assertNotIn("PF_OPPOSITEUSD", report)
         self.assertIn("🟢 PF_COIN0USD | رشد روزانه: +4.50% | رشد ساعتی: +1.25%", report)
-        self.assertIn("| رتبه 1 | امتیاز 100.0/100", report)
         self.assertIn("🟢🔴🟡🟢🟢🔴", report)
-        self.assertIn("5m=صعودی | 15m=نزولی | 30m=خنثی | 1h=صعودی | 4h=صعودی | 1d=نزولی", report)
         self.assertIn("رشد روزانه: +4.50% | رشد ساعتی: +1.25%", report)
         self.assertIn("روند روزانه BTC: صعودی | مرحله: ابتدای روند", report)
         self.assertIn("🟢 PF_XBTUSD | رشد روزانه: +2.00% | رشد ساعتی: +0.50%", report)
@@ -117,7 +115,8 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertLess(report.index("روند روزانه BTC:"), report.index("🟢 PF_XBTUSD"))
         self.assertLess(report.index("🟢 PF_XBTUSD"), report.index("🔴 PF_XAUTUSD"))
         self.assertLess(report.index("🔴 PF_XAUTUSD"), report.index("🟢 PF_COIN0USD"))
-        self.assertIn("Technical Rating ALL:", report)
+        self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🔴🟡🟢🟢🔴", report)
+        self.assertNotIn("5m=صعودی", report)
         coin_line = next(line for line in report.splitlines() if "🟢 PF_COIN11USD" in line)
         self.assertTrue(coin_line.index("🟢 PF_COIN11USD") < coin_line.index("Technical Rating ALL"))
         self.assertIn("\n", report)
@@ -280,8 +279,9 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertLess(report.index("وضعیت بیت‌کوین (BTC)"),
                         report.index("تمام پیشنهادهای ثبت‌شده"))
         self.assertIn("صعودی قدرتمند", report)
-        self.assertIn("روند 1H BTC: صعودی", report)
-        self.assertIn("تأیید 4H BTC: صعودی", report)
+        self.assertIn("روند روزانه BTC: صعودی | مرحله: میانه روند سالم", report)
+        self.assertNotIn("روند 1H BTC", report)
+        self.assertNotIn("تأیید 4H BTC", report)
 
     def test_engine1_report_is_readable_multiline_summary(self):
         report = build_engine1_report({
