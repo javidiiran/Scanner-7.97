@@ -84,7 +84,18 @@ def fetch_technical_ratings(symbols: list[str]) -> dict[str, dict[str, Any]]:
 
     for symbol, ticker in requested.items():
         values = parsed.get(symbol)
-        if values is None:
+        expected_count = len(TV_INTERVAL_COLUMNS)
+        # Some batch responses contain only a prefix of the requested columns.
+        # Retry incomplete rows per ticker; this changes retrieval completeness,
+        # never the Recommend.All source, timeframe order, or classification rule.
+        def complete(row: list[Any] | None) -> bool:
+            return bool(
+                isinstance(row, list) and len(row) >= expected_count
+                and all(value is not None for value in row[:expected_count])
+            )
+
+        if not complete(values):
+            best_values = list(values) if isinstance(values, list) else []
             candidates = [ticker]
             if ticker == "KRAKEN:XBTUSD":
                 candidates.append("KRAKEN:BTCUSD")
@@ -92,16 +103,26 @@ def fetch_technical_ratings(symbols: list[str]) -> dict[str, dict[str, Any]]:
                 try:
                     rows = _request_ratings([candidate])
                     one = _parse_rows(rows, {symbol: candidate})
-                    values = one.get(symbol)
-                    if values is None and isinstance(rows, list) and len(rows) == 1:
+                    candidate_values = one.get(symbol)
+                    if candidate_values is None and isinstance(rows, list) and len(rows) == 1:
                         row_values = rows[0].get("d") if isinstance(rows[0], dict) else None
-                        values = row_values if isinstance(row_values, list) else None
-                    if values is not None:
-                        if candidate != ticker:
+                        candidate_values = row_values if isinstance(row_values, list) else None
+                    if isinstance(candidate_values, list):
+                        if len(candidate_values) > len(best_values):
+                            best_values = list(candidate_values)
+                        elif len(candidate_values) == len(best_values):
+                            # Prefer non-null values if two responses have the same width.
+                            best_values = [
+                                new if old is None else old
+                                for old, new in zip(best_values, candidate_values)
+                            ]
+                        if candidate_values and (candidate != ticker):
                             output[symbol]["ticker"] = candidate
-                        break
+                        if complete(best_values):
+                            break
                 except Exception as exc:
                     LOG.warning("TradingView Technical Ratings unavailable for %s: %s", candidate, exc)
+            values = best_values or None
         if values is None:
             continue
         ratings = {}
