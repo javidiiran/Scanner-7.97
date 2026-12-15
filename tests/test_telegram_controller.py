@@ -77,13 +77,13 @@ class TelegramControllerTests(unittest.TestCase):
         import base64
         import json
         candidates = [
-            {"symbol": f"PF_COIN{i}USD", "direction": "bullish", "score": float(i),
+            {"candidate_id": f"candidate-{i}", "symbol": f"PF_COIN{i}USD",
+             "direction": "bullish", "score": float(100-i), "rank": i+1,
              "hourly": {"return_1h_pct": 1.25}, "daily_return_24h_pct": 4.5,
              "technical_rating": {"5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
                                   "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"}}
-            for i in range(22)
+            for i in range(20)
         ]
-        candidates.append({"symbol": "PF_OPPOSITEUSD", "direction": "bearish", "score": 999})
         stamp = datetime.now(timezone.utc).isoformat()
         engine1 = {"generated_at": stamp,
                    "btc": {"symbol": "PF_XBTUSD", "last_price": 90000,
@@ -96,7 +96,8 @@ class TelegramControllerTests(unittest.TestCase):
                            "technical_rating": {"ratings": {tf: "BEARISH" for tf in ("5m","15m","30m","1h","4h","1d")}}}}}
         engine2 = {"btc_gate": {"active": True, "direction": "bullish", "stage_fa": "ابتدای روند"},
                    "generated_at": stamp, "source_engine1_generated_at": stamp,
-                   "source_engine1_fresh": True, "selected_top_20": candidates}
+                   "source_engine1_fresh": True, "selected_top_20": candidates,
+                   "active_candidates": candidates}
         github_get.side_effect = [
             {"content": base64.b64encode(json.dumps(engine2).encode()).decode()},
             {"content": base64.b64encode(json.dumps(engine1).encode()).decode()},
@@ -105,13 +106,17 @@ class TelegramControllerTests(unittest.TestCase):
         report = send.call_args.args[0]
         self.assertEqual(sum("PF_COIN" in line for line in report.splitlines()), 20)
         self.assertNotIn("PF_OPPOSITEUSD", report)
-        self.assertIn("🟢 PF_COIN21USD | رتبه 1 | امتیاز 21.0/100", report)
+        self.assertIn("🟢 PF_COIN0USD | رشد روزانه: +4.50% | رشد ساعتی: +1.25%", report)
+        self.assertIn("| رتبه 1 | امتیاز 100.0/100", report)
         self.assertIn("🟢🔴🟡🟢🟢🔴", report)
         self.assertIn("5m=صعودی | 15m=نزولی | 30m=خنثی | 1h=صعودی | 4h=صعودی | 1d=نزولی", report)
-        self.assertIn("رشد ۱ساعته: +1.25%", report)
-        self.assertIn("رشد ۲۴ساعته: +4.50%", report)
-        self.assertIn("🟢 PF_XBTUSD | جهت روزانه: صعودی", report)
-        self.assertIn("🔴 PF_XAUTUSD | جهت روزانه: نزولی", report)
+        self.assertIn("رشد روزانه: +4.50% | رشد ساعتی: +1.25%", report)
+        self.assertIn("روند روزانه BTC: صعودی | مرحله: ابتدای روند", report)
+        self.assertIn("🟢 PF_XBTUSD | رشد روزانه: +2.00% | رشد ساعتی: +0.50%", report)
+        self.assertIn("🔴 PF_XAUTUSD | رشد روزانه: -0.50% | رشد ساعتی: -0.20%", report)
+        self.assertLess(report.index("روند روزانه BTC:"), report.index("🟢 PF_XBTUSD"))
+        self.assertLess(report.index("🟢 PF_XBTUSD"), report.index("🔴 PF_XAUTUSD"))
+        self.assertLess(report.index("🔴 PF_XAUTUSD"), report.index("🟢 PF_COIN0USD"))
         self.assertIn("Technical Rating ALL:", report)
         coin_line = next(line for line in report.splitlines() if "🟢 PF_COIN11USD" in line)
         self.assertTrue(coin_line.index("🟢 PF_COIN11USD") < coin_line.index("Technical Rating ALL"))
