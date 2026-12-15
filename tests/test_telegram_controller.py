@@ -70,7 +70,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("PF_COIN11USD", report)
         self.assertNotIn("PF_COIN0USD", report)
         self.assertEqual(sum(1 for line in report.splitlines() if "PF_COIN" in line), 10)
-        self.assertIn("Technical Rating ALL: 5m 🟢صعودی | 15m 🔴نزولی | 30m 🟡خنثی", report)
+        self.assertIn("Technical Rating ALL: 5m🟢 | 15m🔴 | 30m🟡", report)
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.send_signal_archive_report")
