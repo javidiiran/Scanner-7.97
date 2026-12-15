@@ -380,7 +380,10 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     if fresh and (raw_result.get("btc_gate") or {}).get("active"):
         blocked = {k: v for k, v in blocked.items() if k in current_keys}
 
-    previous_active = list(previous.get("active_candidates") or [])
+    gate_open = bool((raw_result.get("btc_gate") or {}).get("active"))
+    # A closed daily BTC gate means Engine 2 is inactive: no old-direction
+    # candidates remain active or get handed to Engine 3.
+    previous_active = list(previous.get("active_candidates") or []) if gate_open else []
     active: list[dict[str, Any]] = []
     active_keys: set[str] = set()
     now = utc_now()
@@ -442,14 +445,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             else:
                 kept.pop("expires_at", None)
         else:
-            # Every fresh Engine 2 output that retains a candidate renews its
-            # 30-minute window. A closed BTC gate pauses Engine 3, but does not
-            # discard or age out a still-retained candidate.
-            if fresh and effective_deadline is not None:
-                kept["last_selected_at"] = now.isoformat()
-                kept["expires_at"] = now.timestamp() + CANDIDATE_TTL_SECONDS
-            elif effective_deadline is not None:
-                kept["expires_at"] = effective_deadline
+            # Retained candidates are renewed only while the daily BTC gate is
+            # active; when it closes, previous_active is empty and no handoff
+            # candidate survives into Engine 3.
         if first_seen is not None:
             kept["first_seen_at"] = first_seen.isoformat()
         kept["retained"] = True
@@ -492,7 +490,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
         "raw_eligible_count": raw_result.get("eligible_count", 0),
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "BTC 1H valid bullish/bearish direction in EARLY or MIDDLE phase, plus same-direction BTC 4H confirmation, opens the scan gate; RANGE, LATE, TRANSITION, unknown phase, stale data, and missing confirmation close it; confidence is informational only. Engine 2 chooses only assets at the beginning of their own aligned trend and hands them to Engine 3. Engine 3 monitors entries only while the BTC gate is active. When the gate closes, existing candidates are paused and their current 30-minute window is not renewed; expired candidates are removed. A fresh eligible reselection can renew an unresolved candidate window.",
+        "policy": "Only BTC daily bullish/bearish direction in the developing (early) or persistent (middle) stage opens Engine 2. Daily neutral/range, late/extended, or unavailable data closes the gate and clears active candidates. 1H/4H BTC do not grant alternate permission. All selected assets match the single BTC daily direction. Engine 3 monitors only candidates selected under the active daily gate.",
     }
     old_hash = previous.get("candidate_set_hash")
     changed = document["candidate_set_hash"] != old_hash
