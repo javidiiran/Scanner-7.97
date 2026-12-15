@@ -620,10 +620,7 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
 def run_engine3_cycle(token: str, repository: str) -> None:
     document, _ = load_json(ENGINE2_PATH, token, repository, default={})
     document = document if isinstance(document, dict) else {}
-    btc_gate_for_candidates = document.get("btc_gate") or {}
-    permitted_direction = btc_gate_for_candidates.get("direction") if btc_gate_for_candidates.get("active") else None
-    candidates = [x for x in (document.get("active_candidates") or [])
-                  if permitted_direction in ("bullish", "bearish") and x.get("direction") == permitted_direction]
+    candidates = list(document.get("active_candidates") or [])
     archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
     archive = archive if isinstance(archive, dict) else {"events": []}
     events = list(archive.get("events") or [])
