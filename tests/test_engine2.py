@@ -153,14 +153,14 @@ class EngineTwoTests(unittest.TestCase):
         self.assertTrue(result["btc_gate"]["active"])
         self.assertEqual(result["btc_gate"]["direction"], "bullish")
 
-    def test_selects_at_most_ten_and_ranks_only_aligned_eligible_assets(self):
+    def test_selects_at_most_twenty_and_ranks_only_aligned_eligible_assets(self):
         assets = {f"PF_{i}USD": candidate(f"PF_{i}USD", "bullish", 40 + (i % 20))
-                  for i in range(14)}
+                  for i in range(24)}
         result = TrendIntelligenceEngine().run(context(assets, "bullish"))
-        self.assertEqual(result["universe_count"], 14)
-        self.assertEqual(result["selected_count"], 10)
-        self.assertEqual(len(result["selected_top_10"]), 10)
-        self.assertTrue(all(x["direction"] == "bullish" for x in result["selected_top_10"]))
+        self.assertEqual(result["universe_count"], 24)
+        self.assertEqual(result["selected_count"], 20)
+        self.assertEqual(len(result["selected_top_20"]), 20)
+        self.assertTrue(all(x["direction"] == "bullish" for x in result["selected_top_20"]))
 
     def test_asset_daily_direction_must_not_conflict_with_hourly(self):
         asset = candidate()
