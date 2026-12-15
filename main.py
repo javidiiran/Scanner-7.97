@@ -15,6 +15,7 @@ PHASE_FA = {
     "early_trend": "ابتدای روند",
     "healthy_mid_trend": "میانه سالم روند",
     "early_confirmation": "تأیید اولیه روند",
+    "not_qualified": "واجد شرایط نیست",
 }
 
 
@@ -111,7 +112,8 @@ def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, An
         f"زمان تولید: {context.get('generated_at', 'نامشخص')}",
         f"تعداد قراردادهای دائمی: {market.get('perpetual_universe_count', 0)}",
         f"داده 1H معتبر: {market.get('contracts_with_sufficient_1h_data', 0)} | داده ناکافی: {market.get('contracts_without_sufficient_1h_data', 0)}",
-        f"وضعیت کلی بازار: {market.get('regime', 'نامشخص')}",
+        f"جهت غالب بازار: {('صعودی قدرتمند' if market.get('market_state', market.get('regime')) == 'strong_bullish' else 'نزولی قدرتمند' if market.get('market_state', market.get('regime')) == 'strong_bearish' else 'بدون جهت غالب / رنج')}",
+        f"مرحله روند بازار: {('روند صعودی قدرتمند' if market.get('market_phase') == 'strong_bullish_trend' else 'روند نزولی قدرتمند' if market.get('market_phase') == 'strong_bearish_trend' else 'رنج یا گذار')}",
         f"پهنای بازار: صعودی {market.get('bullish_count', 0)} ({market.get('bullish_pct', 0)}%) | نزولی {market.get('bearish_count', 0)} ({market.get('bearish_pct', 0)}%) | خنثی {market.get('neutral_count', 0)}",
         "",
         "BTC:",
@@ -141,9 +143,10 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     lines = [
         "🧠 NEXUS FUTURES | گزارش مغز روند",
         "🌍 نمای کلی بازار پیش از فهرست ده ارز",
-        f"وضعیت کل بازار: {market.get('regime', 'نامشخص')}",
+        f"جهت غالب بازار: {('صعودی قدرتمند' if market.get('market_state', market.get('regime')) == 'strong_bullish' else 'نزولی قدرتمند' if market.get('market_state', market.get('regime')) == 'strong_bearish' else 'بدون جهت غالب / رنج')}",
+        f"مرحله روند بازار: {('روند صعودی قدرتمند' if market.get('market_phase') == 'strong_bullish_trend' else 'روند نزولی قدرتمند' if market.get('market_phase') == 'strong_bearish_trend' else 'رنج یا گذار')}",
         f"پهنای بازار: صعودی {market.get('bullish_count', 0)} ({market.get('bullish_pct', 0)}%) | نزولی {market.get('bearish_count', 0)} ({market.get('bearish_pct', 0)}%) | خنثی {market.get('neutral_count', 0)}",
-        f"BTC | روند 1H: {(btc_tf.get('1h') or {}).get('direction', 'نامشخص')} | قدرت: {(btc_tf.get('1h') or {}).get('trend_score', 'ناموجود')} | روند 4H: {(btc_tf.get('4h') or {}).get('direction', 'نامشخص')} | روزانه: {btc_daily.get('direction', 'نامشخص')} ({btc_daily.get('trend_stage', 'نامشخص')})",
+        f"BTC | روند 1H: {(btc_tf.get('1h') or {}).get('direction', 'نامشخص')} | قدرت: {(btc_tf.get('1h') or {}).get('trend_score', 'ناموجود')} | مرحله: {(btc_tf.get('1h') or {}).get('trend_stage', 'نامشخص')} | روند 4H: {(btc_tf.get('4h') or {}).get('direction', 'نامشخص')} | روزانه: {btc_daily.get('direction', 'نامشخص')} ({btc_daily.get('trend_stage', 'نامشخص')})",
         "",
         "وضعیت تکنیکال BTC و طلا XAUT | شش تایم‌فریم:",
     ] + [
@@ -152,7 +155,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     ] + [
         "",
         f"ارزیابی کل بازار: {ranked.get('universe_count', 0)} ارز | واجد شرایط: {ranked.get('eligible_count', 0)} | انتخاب نهایی: {len(selected)} از ۱۰",
-        "معیار انتخاب: روند چندروزه جهت‌دار و کم‌نوسان، شروع موج تازه، هم‌جهتی 1H/4H و نقدشوندگی.",
+        "قاعده اصلی انتخاب: فقط ابتدای روند تازه در 1H با تأیید هم‌جهت 4H؛ در بازار قدرتمند فقط هم‌جهت با بازار، و در رنج هر دو جهت. روند میانی، دیرهنگام یا فرسوده حذف می‌شود. امتیاز و نقدشوندگی فقط پس از عبور از این شروط اثر دارند.",
         "توجه: این فهرست نامزد بررسی ورود است، نه دستور معامله.",
         "",
         "📋 فهرست ده ارز منتخب | تحلیل تکنیکال و دلایل انتخاب:",
