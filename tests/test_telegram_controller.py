@@ -103,7 +103,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("تعداد سیگنال‌های ثبت‌شده: 45", report)
         for i in range(45):
             self.assertIn(f"PF_SIGNAL{i}USD", report)
-        self.assertIn("Technical Rating ALL: 5m 🟢صعودی | 15m 🔴نزولی | 30m 🟡خنثی", report)
+        self.assertIn("Technical Rating ALL: 5m🟢 | 15m🔴 | 30m🟡", report)
 
     def test_manual_report_marks_directional_move_and_shows_both_prices(self):
         archive = {"events": [
@@ -157,6 +157,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertLess(report.index("وضعیت بیت‌کوین (BTC)"),
                         report.index("تمام پیشنهادهای ثبت‌شده"))
         self.assertIn("صعودی قدرتمند", report)
+        self.assertIn("روند روزانه BTC: صعودی | مرحله: میانه روند", report)
 
     def test_engine1_report_is_readable_multiline_summary(self):
         report = build_engine1_report({
