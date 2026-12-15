@@ -203,13 +203,21 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     btc = (market_context or {}).get("btc") or {}
     btc_tf = btc.get("timeframes") or {}
     btc_daily = btc.get("daily_trend") or {}
+    xaut = (market_context or {}).get("assets", {}).get("PF_XAUTUSD") or {}
+    xaut_tf = xaut.get("timeframes") or {}
     lines = [
         "🧠 NEXUS FUTURES | گزارش مغز روند",
         "🌍 نمای کلی بازار پیش از فهرست ده ارز",
         f"جهت غالب بازار: {('صعودی قدرتمند' if market.get('market_state', market.get('regime')) == 'strong_bullish' else 'نزولی قدرتمند' if market.get('market_state', market.get('regime')) == 'strong_bearish' else 'بدون جهت غالب / رنج')}",
         f"مرحله روند بازار: {('روند صعودی قدرتمند' if market.get('market_phase') == 'strong_bullish_trend' else 'روند نزولی قدرتمند' if market.get('market_phase') == 'strong_bearish_trend' else 'رنج یا گذار')}",
         f"پهنای بازار: صعودی {market.get('bullish_count', 0)} ({market.get('bullish_pct', 0)}%) | نزولی {market.get('bearish_count', 0)} ({market.get('bearish_pct', 0)}%) | خنثی {market.get('neutral_count', 0)}",
-        f"BTC | روند 1H: {(btc_tf.get('1h') or {}).get('direction', 'نامشخص')} | قدرت: {(btc_tf.get('1h') or {}).get('trend_score', 'ناموجود')} | مرحله: {(btc_tf.get('1h') or {}).get('trend_stage', 'نامشخص')} | روند 4H: {(btc_tf.get('4h') or {}).get('direction', 'نامشخص')} | روزانه: {btc_daily.get('direction', 'نامشخص')} ({btc_daily.get('trend_stage', 'نامشخص')})",
+        "━━ بیت‌کوین (BTC) ━━",
+        f"روند 1H: {(btc_tf.get('1h') or {}).get('direction', 'نامشخص')} | قدرت: {(btc_tf.get('1h') or {}).get('trend_score', 'ناموجود')} | مرحله: {(btc_tf.get('1h') or {}).get('trend_stage', 'نامشخص')}",
+        f"روند 4H: {(btc_tf.get('4h') or {}).get('direction', 'نامشخص')} | روزانه: {btc_daily.get('direction', 'نامشخص')} ({btc_daily.get('trend_stage', 'نامشخص')})",
+        "شش تایم‌فریم BTC: " + format_six_tf_line((six_tf or {}).get("PF_XBTUSD", {})),
+        "━━ طلا (XAUT) ━━",
+        f"قیمت: {xaut.get('last_price', 'ناموجود')} | روند 1H: {(xaut_tf.get('1h') or {}).get('direction', 'نامشخص')} | روند 4H: {(xaut_tf.get('4h') or {}).get('direction', 'نامشخص')}",
+        "شش تایم‌فریم XAUT: " + format_six_tf_line((six_tf or {}).get("PF_XAUTUSD", {})),
         f"زمان تشکیل فهرست جدید: {ranked.get('generated_at', 'نامشخص')}",
         (
             f"⚠️ فهرست قبلی {selected_list_age_minutes(previous_scan_at):.0f} دقیقه عمر داشت و از حد ۳۰ دقیقه عبور کرده بود؛ در این چرخه از نو اسکن و جایگزین شد."
@@ -218,12 +226,6 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
             if selected_list_age_minutes(previous_scan_at) is not None
             else "این نخستین فهرست ثبت‌شده است یا زمان فهرست قبلی موجود نیست."
         ),
-        "",
-        "وضعیت تکنیکال BTC و طلا XAUT | شش تایم‌فریم:",
-    ] + [
-        f"{label} | تکنیکال ریت: " + format_six_tf_line((six_tf or {}).get(symbol, {}))
-        for label, symbol in (("BTC", "PF_XBTUSD"), ("طلا XAUT", "PF_XAUTUSD"))
-    ] + [
         "",
         f"ارزیابی کل بازار: {ranked.get('universe_count', 0)} ارز | واجد شرایط: {ranked.get('eligible_count', 0)} | انتخاب نهایی: {len(selected)} از ۱۰",
         "قاعده اصلی انتخاب: فقط ابتدای روند تازه در 1H با تأیید هم‌جهت 4H؛ در بازار قدرتمند فقط هم‌جهت با بازار، و در رنج هر دو جهت. روند میانی، دیرهنگام یا فرسوده حذف می‌شود. امتیاز و نقدشوندگی فقط پس از عبور از این شروط اثر دارند.",
@@ -236,7 +238,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     for item in selected:
         daily = item.get("daily") or {}
         hourly = item.get("hourly") or {}
-        direction = "صعودی 🟢" if item.get("direction") == "bullish" else "نزولی 🔴"
+        direction = "صعودی" if item.get("direction") == "bullish" else "نزولی" if item.get("direction") == "bearish" else "خنثی"
         phase = PHASE_FA.get(item.get("phase"), item.get("phase", "نامشخص"))
         er7, er14 = daily.get("efficiency_ratio_7d"), daily.get("efficiency_ratio_14d")
         consistency, adx = daily.get("directional_consistency_7d"), daily.get("adx14")
@@ -260,7 +262,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         if item.get("daily_leader"):
             reasons.append("در گروه رهبران مثبت/منفی ۲۴ساعته بررسی ویژه شده است")
         lines.extend([
-            f"{item.get('rank', '-')}. {'🟢' if item.get('direction') == 'bullish' else '🔴' if item.get('direction') == 'bearish' else '⚪'} {item.get('symbol', 'نامشخص')} | {direction} | امتیاز {item.get('score', 0):.1f}/100",
+            f"{item.get('rank', '-')}. {'🟢' if item.get('direction') == 'bullish' else '🔴' if item.get('direction') == 'bearish' else '⚪'} {item.get('symbol', 'نامشخص')} | جهت: {direction} | امتیاز {item.get('score', 0):.1f}/100",
             f"مرحله: {phase}",
             "تکنیکال ریت: " + format_six_tf_line((six_tf or {}).get(item.get("symbol", ""), {})),
             "",
