@@ -146,8 +146,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
         client.get_candles.return_value = closed_1d
         profile = profile or {"status": "ok", "direction": "bullish", "trend_stage": "persistent",
                               "range_like": False, "late_or_extended": False}
-        with patch("nexus.engine1._daily_trend_profile", return_value=profile):
-            return _btc_final_signal_gate(client, direction)
+        with patch("nexus.independent_runner._closed_candles", return_value=closed_1d):
+            with patch("nexus.engine1._daily_trend_profile", return_value=profile):
+                return _btc_final_signal_gate(client, direction)
 
     def test_btc_final_gate_uses_daily_direction_and_phase_without_confidence_cutoff(self):
         result = self._run_btc_final_gate(direction="bullish")
