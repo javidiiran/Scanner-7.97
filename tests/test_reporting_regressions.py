@@ -44,7 +44,8 @@ class ReportingRegressionTests(unittest.TestCase):
         self.assertIn("🟢 PF_XBTUSD | رشد روزانه: +2.50% | رشد ساعتی: +0.80%", btc_line)
         self.assertIn("🔴 PF_XAUTUSD | رشد روزانه: -1.20% | رشد ساعتی: -0.30%", xaut_line)
         self.assertIn("مرحله: میانه روند سالم", btc_line)
-        self.assertIn("Technical Rating ALL: 5m=صعودی | 15m=نزولی | 30m=خنثی", btc_line)
+        self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🔴🟡🟢🟢🔴", btc_line)
+        self.assertNotIn("5m=صعودی", btc_line)
         self.assertIn("جهت روزانه: صعودی | مرحله: میانه روند سالم", btc_line)
         header = build_market_context_header({"btc": btc, "assets": {"PF_XAUTUSD": xaut}, "market": {}}, None)
         joined = "\n".join(header)
@@ -78,8 +79,10 @@ class ReportingRegressionTests(unittest.TestCase):
         self.assertIn("+45.0", report)
         self.assertIn("65.0%", report)
         self.assertIn("روند روزانه BTC: نزولی | مرحله: انتهای روند", report)
-        self.assertIn("تأیید 4H BTC: صعودی", report)
-        self.assertIn("قدرت: زیاد (72)", report)
+        self.assertNotIn("تأیید 4H BTC", report)
+        self.assertNotIn("قدرت: زیاد", report)
+        self.assertNotIn("ADX", report)
+        self.assertNotIn("RSI", report)
 
 
 if __name__ == "__main__":
