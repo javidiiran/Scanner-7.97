@@ -512,7 +512,19 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         }
     else:
         fresh = True
-        fallback = supplement_missing_engine1_futures_data(context)
+        # Apply the BTC daily market-window gate before any optional Futures
+        # fallback requests. A closed gate must stop Engine 2 immediately.
+        gate_precheck = TrendIntelligenceEngine._btc_gate(context)
+        if gate_precheck.get("active"):
+            fallback = supplement_missing_engine1_futures_data(context)
+        else:
+            fallback = {
+                "checked_at": utc_now().isoformat(),
+                "source": "Kraken Futures",
+                "attempted": 0, "updated": 0, "failed": 0,
+                "symbols": [], "failed_symbols": [],
+                "skipped_reason": "btc_daily_gate_closed",
+            }
         raw_result = TrendIntelligenceEngine().run(context)
         raw_result["futures_fallback"] = fallback
 
