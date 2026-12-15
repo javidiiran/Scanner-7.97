@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from nexus.engine3 import LEVERAGE, _hourly_swing_levels, _plan_one, _sqzmom_series, _smc_order_block
 
 
@@ -78,6 +79,35 @@ class EngineThreeTests(unittest.TestCase):
         self.assertLessEqual(len(target_values), 4)
         self.assertTrue(all(x > result["entry"] for x in target_values))
         self.assertEqual(target_values, sorted(target_values))
+
+    def test_confirmed_smc_order_block_retest_is_an_entry_trigger(self):
+        h1 = [candle(self.now - (100-i)*3600000, 100+i*0.08) for i in range(90)]
+        values = [100 + i*0.08 for i in range(90)]
+        m5 = [candle(self.now - (100-i)*300000, value, 1000) for i, value in enumerate(values)]
+        for j, value in zip(range(84, 89), [106.70, 106.66, 106.62, 106.68, 106.76]):
+            m5[j] = {"time": self.now - (100-j)*300000, "open": value+0.03,
+                     "high": value+0.12, "low": value-0.18,
+                     "close": value, "volume": 900}
+        m5[-1] = {"time": self.now - 300000, "open": 106.76, "high": 106.90,
+                  "low": 106.68, "close": 106.85, "volume": 900}
+        confluence = {
+            "score": 3, "checks": {"macd": True, "sqzmom": True, "rsi_recovery": True,
+                "smc_order_block": True, "volume": False, "bollinger_pullback": False,
+                "dmi_adx": False, "market_structure": False},
+            "macd_confirmation": "momentum_rising", "macd_histogram": 0.1,
+            "macd_histogram_previous": 0.0, "sqzmom_confirmation": "histogram_rising",
+            "sqzmom_value": 1.0, "sqzmom_previous": 0.5, "rsi14": 50.0,
+            "rsi_recovery": True,
+            "smc_order_block": {"status": "valid", "side": "bullish", "low": 106.60, "high": 106.80},
+            "smc_zone_status": "near_or_inside_valid_order_block",
+            "volume_ratio": 0.9, "volume_ok": True, "bollinger": {},
+            "dmi_adx": {}, "structure": {},
+        }
+        with patch("nexus.engine3._entry_confluence", return_value=confluence):
+            result = _plan_one(self.candidate, h1, m5, self.now)
+        self.assertEqual(result["status"], "setup_ready", result.get("reason"))
+        self.assertEqual(result["trigger"], "smc_order_block_retest")
+        self.assertEqual(result["entry_basis"], "smc_order_block_retest")
 
     def test_limit_entry_is_not_current_market_price(self):
         h1 = [candle(self.now - (100-i)*3600000, 100+i*0.5) for i in range(90)]
