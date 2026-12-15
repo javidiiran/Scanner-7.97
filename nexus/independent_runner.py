@@ -699,6 +699,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "active_candidates": active[:MAX_ACTIVE_CANDIDATES],
         # The button and Engine 3 must consume the exact same final twenty-asset handoff.
         "selected_top_20": active[:MAX_ACTIVE_CANDIDATES],
+        "selected_count": len(active[:MAX_ACTIVE_CANDIDATES]),
         "newly_selected_count": sum(1 for x in active if not x.get("retained")),
         "resolved_blocks": blocked,
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
@@ -784,13 +785,11 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"اهداف ساختاری 1H: {target_text}",
         f"ریسک قیمتی تا حد ضرر: {event.get('risk_pct_price', 0):.2f}%",
         f"اهرم محاسباتی: {event.get('recommended_leverage', 10)}x | زیان مارجین برآوردی تا SL: {event.get('margin_loss_pct_at_recommended_leverage', 0):.1f}%",
-        f"محرک ورود: {event.get('trigger', 'نامشخص')} | نسبت حجم 5M: {event.get('volume_ratio_5m') if event.get('volume_ratio_5m') is not None else 'ناموجود'}",
         f"وضعیت تأیید ورود 5M: {'تکمیل شده' if event.get('five_minute_trend_confirmed') and event.get('five_minute_volume_confirmed') else 'در انتظار تکمیل'}",
-        f"فیلتر نهایی BTC روزانه: {event.get('btc_final_check', {}).get('reason', 'N/A')} | جهت: {event.get('btc_final_check', {}).get('btc_daily_direction', 'N/A')} | مرحله: {event.get('btc_final_check', {}).get('btc_daily_stage', 'N/A')} | زمان بررسی: {event.get('btc_final_check', {}).get('checked_at', 'N/A')}",
+        f"مجوز روند روزانه BTC: {'فعال' if event.get('btc_final_check', {}).get('allowed') else 'غیرفعال'} | جهت: {event.get('btc_final_check', {}).get('btc_daily_direction', 'نامشخص')} | مرحله: {event.get('btc_final_check', {}).get('btc_daily_stage', 'نامشخص')} | زمان بررسی: {event.get('btc_final_check', {}).get('checked_at', 'نامشخص')}",
     ]
     lines.extend(_format_market_snapshot("بیت‌کوین", event.get("btc_market") or {}))
     lines.extend(_format_market_snapshot("طلا / XAUT", event.get("gold_market") or {}))
-    lines.extend(_format_market_snapshot("ارز سیگنال", event.get("asset_market") or {}))
     lines.append("این پیام سیگنال تحلیلی است؛ هیچ سفارش معاملاتی به صرافی ارسال نشده است.")
     return "\n".join(lines)
 
