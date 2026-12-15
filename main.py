@@ -295,7 +295,7 @@ def build_entry_report(
         symbol = plan.get("symbol", "نامشخص")
         status = str(plan.get("status") or "unknown")
         status_fa = {
-            "setup_ready": "آماده ورود",
+            "setup_ready": "آمادهٔ بررسی ورود",
             "waiting_confirmation": "در انتظار تأیید",
             "insufficient_data": "داده ناکافی",
             "invalidated": "شرایط فعلی نامعتبر",
@@ -355,6 +355,7 @@ def build_entry_report(
                 "waiting_confirmation": "در انتظار تکمیل شرایط تأیید ورود.",
                 "no_setup": "هنوز ستاپ معتبر ورود تشکیل نشده است.",
                 "signal_issued": "برای این نامزد قبلاً سیگنال صادر شده است.",
+                "setup_ready": "شرایط ستاپ آماده است؛ هنوز لمس محدودهٔ ورود لازم است.",
             }.get(status, "نامزد همچنان پایش می‌شود؛ شرایط ورود کامل نشده است.")
             lines.append("وضعیت: " + reason_fa)
         lines.append("")
