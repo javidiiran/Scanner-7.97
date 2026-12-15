@@ -25,7 +25,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertTrue(any("درخواست اسکن کامل" in value for value in sent))
         confirmation = next(value for value in sent if "درخواست اسکن کامل" in value)
         self.assertIn("ابتدای یا میانه", confirmation)
-        self.assertIn("گذار نامطمئن", confirmation)
+        self.assertIn("روزانه خنثی، رنج، انتهای روند", confirmation)
 
     @patch("telegram_controller.telegram")
     def test_start_command_sends_menu(self, tg):
