@@ -22,7 +22,7 @@ PHASE_FA = {
 
 
 TECHNICAL_TIMEFRAMES = ("5m", "15m", "30m", "1h", "4h", "1d")
-TF_LOOKBACK_HOURS = {"5m": 72, "15m": 120, "30m": 240, "1h": 480, "4h": 1440, "1d": 2880}
+TF_LOOKBACK_HOURS = {"5m": 72, "15m": 120, "30m": 240, "1h": 480, "4h": 1440, "1d": 7200}
 
 
 def refresh_live_ticker_prices(context: dict[str, Any]) -> dict[str, Any]:
@@ -54,68 +54,51 @@ def refresh_live_ticker_prices(context: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]]:
-    """Refresh six timeframe summaries on every scan cycle, retrying missing feeds."""
+    """Calculate full 26-component Technical Ratings from closed candles on six timeframes."""
     from nexus.market_data import KrakenPublicClient
+    from nexus.technical_ratings import calculate_technical_rating
     client = KrakenPublicClient()
     fetchers = {
         "5m": client.get_many_5m, "15m": client.get_many_15m,
         "30m": client.get_many_30m, "1h": client.get_many_1h,
-        "4h": client.get_many_4h, "1d": lambda syms, lookback_hours: client.get_many_1d(syms, lookback_days=max(1, lookback_hours // 24)),
+        "4h": client.get_many_4h,
+        "1d": lambda syms, lookback_hours: client.get_many_1d(
+            syms, lookback_days=max(1, lookback_hours // 24)
+        ),
     }
     now_ms = int(__import__("datetime").datetime.now(__import__("datetime").timezone.utc).timestamp() * 1000)
-    raw_by_tf: dict[str, dict[str, list[dict]]] = {}
-    fetch_failures: dict[str, set[str]] = {}
+    raw_by_tf = {}
+    failed_by_tf = {}
     for tf, fetch in fetchers.items():
         raw, failures = fetch(symbols, lookback_hours=TF_LOOKBACK_HOURS[tf])
         failed = set(failures)
-        # Give partial feeds two more chances. A non-empty response with too few
-        # closed candles is still incomplete and must not be treated as completed.
         for _ in range(2):
-            retry_symbols = sorted(
+            retry = sorted(
                 symbol for symbol in symbols
-                if symbol in failed
-                or len(closed_candles(raw.get(symbol, []), tf, now_ms)) < 50
+                if symbol in failed or len(closed_candles(raw.get(symbol, []), tf, now_ms)) < 210
             )
-            if not retry_symbols:
+            if not retry:
                 break
-            retry_raw, retry_failures = fetch(retry_symbols, lookback_hours=TF_LOOKBACK_HOURS[tf])
+            retry_raw, retry_failures = fetch(retry, lookback_hours=TF_LOOKBACK_HOURS[tf])
             raw.update(retry_raw)
-            failed.difference_update(retry_symbols)
+            failed.difference_update(retry)
             failed.update(retry_failures)
-            failed.update(symbol for symbol in retry_symbols if not retry_raw.get(symbol))
+            failed.update(symbol for symbol in retry if not retry_raw.get(symbol))
         raw_by_tf[tf] = raw
-        fetch_failures[tf] = failed
-    output: dict[str, dict[str, Any]] = {}
+        failed_by_tf[tf] = failed
+
+    output = {}
     for symbol in symbols:
         output[symbol] = {}
         for tf in TECHNICAL_TIMEFRAMES:
             candles = closed_candles(raw_by_tf[tf].get(symbol, []), tf, now_ms)
-            if len(candles) < 50:
-                output[symbol][tf] = {
-                    "status": "fetch_error" if symbol in fetch_failures[tf] else "insufficient_data",
-                    "direction": "نامشخص", "closed_candles": len(candles),
-                    "updated_at": now_ms,
-                }
-                continue
-            closes = [x["close"] for x in candles]
-            macd, signal = macd_lines(closes)
-            line, sig = macd[-1], signal[-1]
-            if line is None or sig is None:
-                output[symbol][tf] = {"status": "insufficient_data", "direction": "نامشخص"}
-                continue
-            macd_direction = "صعودی" if line > sig else "نزولی" if line < sig else "خنثی"
-            rsi_values = rsi_series(closes, 14)
-            rsi = rsi_values[-1]
-            ema20 = sum(closes[-20:]) / 20
-            ema50 = sum(closes[-50:]) / 50
-            direction = "صعودی" if closes[-1] > ema20 > ema50 and line > sig else (
-                "نزولی" if closes[-1] < ema20 < ema50 and line < sig else "ترکیبی")
-            output[symbol][tf] = {
-                "status": "ok", "direction": direction,
-                "closed_candles": len(candles), "updated_at": now_ms,
-            }
+            rating = calculate_technical_rating(candles)
+            if rating.get("status") != "ok":
+                rating["status"] = "fetch_error" if symbol in failed_by_tf[tf] else "insufficient_data"
+                rating["direction"] = "نامشخص"
+                rating["closed_candles"] = len(candles)
+            output[symbol][tf] = rating
     return output
-
 
 def format_six_tf_line(analysis: dict[str, Any]) -> str:
     """Return only six compact rating dots, ordered by TECHNICAL_TIMEFRAMES."""
