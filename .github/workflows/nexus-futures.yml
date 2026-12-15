@@ -27,7 +27,8 @@ jobs:
         run: python -m unittest discover -s tests -v
 
   telegram-listener:
-    if: github.event.schedule == '*/5 * * * *' || github.event_name == 'workflow_dispatch'
+    needs: tests
+    if: always() && (github.event_name == 'push' || github.event.schedule == '*/5 * * * *' || github.event_name == 'workflow_dispatch') && (needs.tests.result == 'success' || needs.tests.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 7
     permissions:
