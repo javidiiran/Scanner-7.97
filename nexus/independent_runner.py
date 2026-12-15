@@ -409,6 +409,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     source_snapshot_at = parse_time(context.get("generated_at"))
     reconsiderable_reasons = {
         "five_hour_engine3_entry_window_expired", "five_hour_entry_window_expired",
+        "thirty_minute_engine3_entry_window_expired", "thirty_minute_entry_window_expired",
         "btc_direction_changed", "engine3_invalidated", "btc_final_direction_mismatch",
     }
 
@@ -508,7 +509,10 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         if fresh and current_gate.get("active") and fresh_item is None:
             continue
         window = candidate_windows.get(cid) if cid else None
-        first_seen = parse_time((window or {}).get("first_seen_at") or old.get("first_seen_at") or old.get("added_at"))
+        first_seen = parse_time(
+            (window or {}).get("first_seen_at") or old.get("first_seen_at")
+            or old.get("added_at") or old.get("selected_at")
+        )
         stored_deadline = (window or {}).get("expires_at") or old.get("expires_at")
         if first_seen is not None:
             # Migrate legacy 30-minute deadlines to a fixed five-hour lifetime
