@@ -360,7 +360,7 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
     if not trend_5m:
         confirmation_reasons.append("5M EMA20/EMA50 trend alignment is not confirmed")
     if trigger is None:
-        confirmation_reasons.append("no 5M breakout or pullback-reclaim trigger")
+        confirmation_reasons.append("no 5M breakout, pullback-reclaim, or confirmed SMC order-block retest trigger")
     if not volume_ok:
         confirmation_reasons.append("5M volume is unavailable or below its confirmation threshold")
 
