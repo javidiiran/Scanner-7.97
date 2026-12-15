@@ -29,7 +29,7 @@ class ActionWatchdogTests(unittest.TestCase):
             "POST",
             "https://api.github.com/repos/owner/repo/actions/workflows/nexus-futures.yml/dispatches",
             "test-token",
-            json={"ref": "main", "inputs": {"run_market_snapshot": "true"}},
+            json={"ref": "main", "inputs": {"run_market_snapshot": "true", "continuous": "true"}},
         )
 
     @patch.dict(os.environ, {
