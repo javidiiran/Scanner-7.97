@@ -188,6 +188,8 @@ def calculate_technical_rating(candles: list[dict[str, Any]]) -> dict[str, Any]:
     rating=_classify(all_score)
     direction="صعودی" if all_score >= 0.1 else "نزولی" if all_score <= -0.1 else "خنثی"
     return {"status":"ok","direction":direction,"rating":rating,
+            "ma_rating":_classify(ma_score),"osc_rating":_classify(osc_score),
+            "all_rating":rating,
             "ma_score":round(ma_score,4),"osc_score":round(osc_score,4),
             "all_score":round(all_score,4),"ma_votes":sum(ma),
             "osc_votes":sum(osc),"ma_components":15,"osc_components":11,
