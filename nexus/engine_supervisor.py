@@ -35,23 +35,26 @@ def _main_sha(repository: str, token: str) -> str:
 
 
 def _same_code_version(repository: str, run_sha: str, current_sha: str, token: str) -> bool:
-    """Treat data-only commits as the same runner version; code changes are stale."""
+    """Treat data-only commits in either direction as the same runner version."""
     if run_sha == current_sha:
         return True
-    response = requests.get(
-        f"{API}/repos/{repository}/compare/{run_sha}...{current_sha}",
-        headers=_headers(token), params={"per_page": 100}, timeout=25,
-    )
-    if response.status_code != 200:
-        return False
-    payload = response.json()
-    if payload.get("status") == "identical":
-        return True
-    files = payload.get("files") or []
-    return bool(files) and all(
-        str(item.get("filename") or "").startswith("data/")
-        for item in files
-    )
+    for base_sha, head_sha in ((run_sha, current_sha), (current_sha, run_sha)):
+        response = requests.get(
+            f"{API}/repos/{repository}/compare/{base_sha}...{head_sha}",
+            headers=_headers(token), params={"per_page": 100}, timeout=25,
+        )
+        if response.status_code != 200:
+            continue
+        payload = response.json()
+        if payload.get("status") == "identical":
+            return True
+        files = payload.get("files") or []
+        if files:
+            return all(
+                str(item.get("filename") or "").startswith("data/")
+                for item in files
+            )
+    return False
 
 
 def ensure_engine_workflow(
