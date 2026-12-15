@@ -26,7 +26,7 @@ PHASE_FA = {
 
 
 
-TECHNICAL_TIMEFRAMES = ("5m", "15m", "1h", "4h", "1d")
+TECHNICAL_TIMEFRAMES = ("5m", "15m", "30m", "1h", "4h", "1d")
 
 
 def refresh_live_ticker_prices(context: dict[str, Any]) -> dict[str, Any]:
@@ -58,7 +58,7 @@ def refresh_live_ticker_prices(context: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]]:
-    """Fetch Scanner 7.6 TradingView Recommend.All for its five source timeframes."""
+    """Fetch only TradingView Recommend.All classifications for all six agreed timeframes."""
     from nexus.technical_ratings import fetch_technical_ratings
     fetched = fetch_technical_ratings(symbols)
     output: dict[str, dict[str, Any]] = {}
@@ -153,7 +153,7 @@ def build_market_context_header(
     state_label = {
         "strong_bullish": "صعودی قدرتمند",
         "strong_bearish": "نزولی قدرتمند",
-        "range": "رنج؛ هر دو جهت مجاز",
+        "range": "رنج بازار؛ مجوز جهت‌دار فقط با روند معتبر BTC",
     }.get(state, "رنج؛ هر دو جهت مجاز")
     h1, h4 = btc_tf.get("1h") or {}, btc_tf.get("4h") or {}
     return [
@@ -164,7 +164,7 @@ def build_market_context_header(
         "━━ وضعیت بیت‌کوین (BTC) ━━",
         *format_btc_regime_report_lines(btc),
         f"روزانه: {daily.get('direction', 'نامشخص')} | مرحله {daily.get('trend_stage', 'نامشخص')}",
-        "تکنیکال ریت پنج‌تایم‌فریمی BTC: "
+        "تکنیکال ریت ALL شش‌تایم‌فریمی BTC: "
         + format_six_tf_line((six_tf or {}).get("PF_XBTUSD", {})),
         "",
     ]
@@ -239,13 +239,13 @@ def build_market_state_change_report(
         "",
         "بیت‌کوین (BTC):",
         *format_btc_regime_report_lines(btc, include_smc=False),
-        f"تکنیکال ریت پنج‌تایم‌فریمی: {format_six_tf_line(six_tf.get('PF_XBTUSD', {}))}",
+        f"تکنیکال ریت ALL شش‌تایم‌فریمی: {format_six_tf_line(six_tf.get('PF_XBTUSD', {}))}",
         "",
         "طلا (XAUT):",
         f"قیمت: {xaut_price if xaut_price is not None else 'ناموجود'}",
         trend_line(xaut_tfs, "1h"),
         trend_line(xaut_tfs, "4h"),
-        f"تکنیکال ریت پنج‌تایم‌فریمی: {format_six_tf_line(six_tf.get('PF_XAUTUSD', {}))}",
+        f"تکنیکال ریت ALL شش‌تایم‌فریمی: {format_six_tf_line(six_tf.get('PF_XAUTUSD', {}))}",
         "",
         "این پیام فقط هنگام تغییر واقعی یکی از سه وضعیت بازار ارسال می‌شود.",
     ])
@@ -275,10 +275,10 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         "━━ بیت‌کوین (BTC) ━━",
         *format_btc_regime_report_lines(btc),
         f"روند روزانه BTC: {btc_daily.get('direction', 'نامشخص')} | مرحله: {btc_daily.get('trend_stage', 'نامشخص')}",
-        "پنج تایم‌فریم BTC: " + format_six_tf_line((six_tf or {}).get("PF_XBTUSD", {})),
+        "شش تایم‌فریم Technical Rating ALL بیت‌کوین: " + format_six_tf_line((six_tf or {}).get("PF_XBTUSD", {})),
         "━━ طلا (XAUT) ━━",
         f"قیمت: {xaut.get('last_price', 'ناموجود')} | روند 1H: {(xaut_tf.get('1h') or {}).get('direction', 'نامشخص')} | روند 4H: {(xaut_tf.get('4h') or {}).get('direction', 'نامشخص')}",
-        "پنج تایم‌فریم XAUT: " + format_six_tf_line((six_tf or {}).get("PF_XAUTUSD", {})),
+        "شش تایم‌فریم Technical Rating ALL طلا: " + format_six_tf_line((six_tf or {}).get("PF_XAUTUSD", {})),
         f"زمان تشکیل فهرست جدید: {ranked.get('generated_at', 'نامشخص')}",
         (
             f"⚠️ فهرست قبلی {selected_list_age_minutes(previous_scan_at):.0f} دقیقه عمر داشت و از حد ۳۰ دقیقه عبور کرده بود؛ در این چرخه از نو اسکن و جایگزین شد."
@@ -289,8 +289,8 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         ),
         "",
         f"ارزیابی کل بازار: {ranked.get('universe_count', 0)} ارز | واجد شرایط: {ranked.get('eligible_count', 0)} | انتخاب نهایی: {len(selected)} از ۱۰",
-        f"پوشش تکنیکال ریت فهرست منتخب: {complete_ratings}/{len(selected)} ارز با هر پنج تایم‌فریم کامل؛ کمبود تاریخچه از خطای دریافت جداگانه نمایش داده می‌شود.",
-        "قاعده اصلی انتخاب: فقط ابتدای روند تازه در 1H با تأیید هم‌جهت 4H؛ در بازار قدرتمند فقط هم‌جهت با بازار، و در رنج هر دو جهت. روند میانی، دیرهنگام یا فرسوده حذف می‌شود. امتیاز و نقدشوندگی فقط پس از عبور از این شروط اثر دارند.",
+        f"پوشش تکنیکال ریت فهرست منتخب: {complete_ratings}/{len(selected)} ارز با هر شش تایم‌فریم کامل؛ کمبود تاریخچه از خطای دریافت جداگانه نمایش داده می‌شود.",
+        "قاعده اصلی انتخاب: فقط وقتی BTC در ابتدای یا میانه روند جهت‌دار معتبر است و 4H همان جهت را تأیید می‌کند، اسکن مجاز است؛ رنج، انتهای روند و گذار نامطمئن مجوز را می‌بندند. تمام ارزهای منتخب باید هم‌جهت با BTC و در ابتدای روند خودشان باشند. امتیاز و نقدشوندگی فقط پس از عبور از این شروط اثر دارند.",
         "توجه: این فهرست نامزد بررسی ورود است، نه دستور معامله.",
         "",
         "📋 فهرست ده ارز منتخب | تحلیل تکنیکال و دلایل انتخاب:",
@@ -685,7 +685,7 @@ def main():
 
     # Deliver the consolidated full-cycle report before optional chart uploads.
     # It already contains market breadth, BTC/XAUT context, each selected asset's
-    # BUY/SELL direction, and five-timeframe Technical Rating. A chart delivery
+    # BUY/SELL direction, and six-timeframe Technical Rating ALL. A chart delivery
     # failure must never leave the user with only a partial technical update.
     send_telegram_report(report, token, chat_id)
 
