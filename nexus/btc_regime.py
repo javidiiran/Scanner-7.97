@@ -364,6 +364,8 @@ def analyze_btc_market_regime(candles_1h: list[dict], candles_4h: list[dict]) ->
     four_hour = _classify_timeframe(candles_4h)
     higher_direction = four_hour.get("direction")
     one_hour = _classify_timeframe(candles_1h, higher_direction)
+    one_hour["last_closed_candle_time"] = candles_1h[-1].get("time") if candles_1h else None
+    four_hour["last_closed_candle_time"] = candles_4h[-1].get("time") if candles_4h else None
     return {
         "status": "ok" if one_hour.get("status") == "ok" else one_hour.get("status"),
         "mode": "directional_scan_gate",
