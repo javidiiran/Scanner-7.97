@@ -25,13 +25,23 @@ class RecommendationArchiveTests(unittest.TestCase):
         })
         self.assertEqual(set(events[0]), {"symbol", "direction", "proposal_price", "proposed_at"})
 
-    def test_every_later_snapshot_is_archived_even_for_same_symbol_and_direction(self):
+    def test_repeated_scans_within_30_minutes_are_one_entry_episode(self):
         first = {"symbol": "PF_XBTUSD", "direction": "bullish", "proposal_price": 90000,
                  "proposed_at": "2026-12-14T10:00:00+00:00"}
         second = dict(first, proposal_price=91000, proposed_at="2026-12-14T10:05:00+00:00")
         archive = merge_archive({"events": [first]}, [second])
-        self.assertEqual(len(archive["events"]), 2)
+        self.assertEqual(len(archive["events"]), 1)
+        self.assertEqual(archive["events"][0]["proposal_price"], 90000)
         self.assertEqual(set(archive["events"][0]), {"symbol", "direction", "proposal_price", "proposed_at"})
+
+    def test_reentry_after_30_minutes_and_direction_reversal_are_new_events(self):
+        first = {"symbol": "PF_XBTUSD", "direction": "bullish", "proposal_price": 90000,
+                 "proposed_at": "2026-12-14T10:00:00+00:00"}
+        reentry = dict(first, proposal_price=91000, proposed_at="2026-12-14T10:31:00+00:00")
+        reversal = dict(first, direction="bearish", proposal_price=90500,
+                        proposed_at="2026-12-14T10:32:00+00:00")
+        archive = merge_archive({"events": [first]}, [reentry, reversal])
+        self.assertEqual(len(archive["events"]), 3)
 
     def test_same_active_symbol_is_not_archived_again_each_scan(self):
         ranked = {"generated_at": "2026-12-14T10:05:00+00:00",
