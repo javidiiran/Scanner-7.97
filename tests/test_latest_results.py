@@ -16,11 +16,12 @@ class LatestResultsTests(unittest.TestCase):
         get.return_value.json.return_value = {"sha": "old-sha"}
         put.return_value.json.return_value = {"content": {"sha": "new-sha"}}
         snapshot = {
-            "schema_version": "nexus.latest-results.v1",
+            "schema_version": "nexus.latest-results.v2",
             "engine2_report": "آخرین ده ارز",
             "engine3_report": "آخرین نقاط ورود",
             "engine2": {"selected_top_10": [{"symbol": "PF_XBTUSD"}]},
             "engine3": {"plans": []},
+            "chart_images": {"PF_XBTUSD": "cG5n"},
         }
         self.assertEqual(save_latest_results(snapshot, "token", "owner/repo"), "new-sha")
         body = put.call_args.kwargs["json"]
