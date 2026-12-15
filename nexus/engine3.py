@@ -248,7 +248,7 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
     hourly_ok = (h1_e20 > h1_e50 and h1_momentum > 0) if side == "long" else (
         h1_e20 < h1_e50 and h1_momentum < 0)
     engine2_h4 = (candidate.get("hourly") or {}).get("four_hour_direction", "unknown")
-    h4_ok = engine2_h4 in (direction, "neutral", "unknown")
+    h4_ok = engine2_h4 == direction
     if not hourly_ok or not h4_ok:
         result["status"] = "invalidated"
         result["reason"] = "1H trend or inherited 4H context no longer supports the Engine 2 direction."
