@@ -137,6 +137,31 @@ def _format_market_snapshot(title: str, snapshot: dict[str, Any]) -> list[str]:
     if price is None:
         price = snapshot.get("last_closed_price")
     lines.append(f"قیمت زنده/آخرین: {price if price is not None else 'ناموجود'}")
+    daily = snapshot.get("daily_trend") or {}
+    frames = snapshot.get("timeframes") or {}
+    h1_context = frames.get("1h") or {}
+    direction = daily.get("direction")
+    if direction not in ("bullish", "bearish"):
+        direction = h1_context.get("direction")
+    circle = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "⚪"
+    direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(direction, "نامشخص")
+    stage = daily.get("trend_stage") or h1_context.get("trend_stage") or "نامشخص"
+    stage_fa = {"developing": "ابتدای روند", "persistent": "میانه روند سالم",
+                "late_or_extended": "انتهای روند/کشیده", "range_or_choppy": "رنج",
+                "neutral": "خنثی"}.get(stage, stage)
+    score = h1_context.get("trend_score")
+    score_text = f"{float(score):+.0f}/100" if isinstance(score, (int, float)) else "ناموجود"
+    hourly_change = ((h1_context.get("momentum_pct") or {}).get("1bar"))
+    daily_change = daily.get("return_24h_pct")
+    pct = lambda value: f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
+    rating = snapshot.get("technical_rating") or {}
+    lines.append(
+        f"{circle} {snapshot.get('symbol', 'N/A')} | جهت روزانه: {direction_fa} | مرحله: {stage_fa} | امتیاز روند 1H: {score_text}"
+    )
+    lines.append(
+        f"شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {_format_technical_rating_all(rating, direction)} | "
+        f"Technical Rating ALL: {_format_technical_rating_detail(rating)} | رشد ۱ساعته: {pct(hourly_change)} | رشد ۲۴ساعته: {pct(daily_change)}"
+    )
     regime_frames = (snapshot.get("regime_analysis") or {}).get("timeframes") or {}
     for tf in ("1h", "4h"):
         raw = _snapshot_tf(snapshot, tf)
