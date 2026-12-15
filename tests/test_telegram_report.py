@@ -82,7 +82,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("روند 1H BTC: صعودی", report)
         self.assertIn("تأیید 4H BTC: صعودی", report)
         self.assertIn("طلا (XAUT)", report)
-        self.assertIn("🟢 PF_BUYUSD | رتبه 1 | امتیاز", report)
+        self.assertIn("🟢 PF_BUYUSD | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", report)
         self.assertNotIn("PF_SELLUSD", report)
         self.assertIn("🟢🟢🟢🟢🟢🟢", report)
         self.assertIn("Technical Rating ALL", report)
@@ -268,7 +268,8 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("pullback_reclaim", entry)
         self.assertIn("not enough closed candles", entry)
         self.assertIn("ورود Limit بهینه", entry)
-        self.assertIn("🟢 PF_WAIT1USD | رتبه 2 | امتیاز 77.0/100", entry)
+        self.assertIn("🟢 PF_WAIT1USD | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", entry)
+        self.assertIn("| رتبه 2 | امتیاز 77.0/100", entry)
         self.assertIn("5m=صعودی | 15m=نزولی | 30m=خنثی | 1h=صعودی | 4h=صعودی | 1d=نزولی", entry)
         self.assertIn("قیمت زنده فعلی: 12.6", entry)
         self.assertIn("فاصله قیمت زنده تا ورود: 0.800%", entry)
@@ -325,11 +326,11 @@ class TelegramReportTests(unittest.TestCase):
             }},
         }
         report = build_engine1_report(context, six_tf)
-        self.assertIn("🟢 PF_XBTUSD | جهت روزانه: صعودی", report)
+        self.assertIn("🟢 PF_XBTUSD | رشد روزانه: +1.50% | رشد ساعتی: +0.40%", report)
         self.assertIn("🔴 PF_XAUTUSD | جهت روزانه: نزولی", report)
         self.assertIn("شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: 🟢🟢🟢🟢🟢🟢", report)
         self.assertIn("Technical Rating ALL: 5m=صعودی", report)
-        self.assertIn("رشد ۱ساعته: +0.40% | رشد ۲۴ساعته: +1.50%", report)
+        self.assertIn("جهت روزانه: صعودی | مرحله: ابتدای روند", report)
         self.assertIn("روند روزانه BTC: صعودی", report)
 
     def test_automatic_report_keyboard_includes_final_signal_archive_action(self):
