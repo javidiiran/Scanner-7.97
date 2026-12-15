@@ -101,24 +101,31 @@ def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]
     return output
 
 def format_six_tf_line(analysis: dict[str, Any]) -> str:
-    """Show six complete ratings and normalized ALL scores in fixed timeframe order."""
+    """Show MA, OSC and combined ALL ratings for all six timeframes."""
     labels = {
-        "STRONG_BUY": ("خرید قوی", "🟢🟢"),
+        "STRONG_BUY": ("خریدقوی", "🟢🟢"),
         "BUY": ("خرید", "🟢"),
         "NEUTRAL": ("خنثی", "🟡"),
         "SELL": ("فروش", "🔴"),
-        "STRONG_SELL": ("فروش قوی", "🔴🔴"),
+        "STRONG_SELL": ("فروش‌قوی", "🔴🔴"),
     }
     parts = []
     for tf in TECHNICAL_TIMEFRAMES:
         item = analysis.get(tf) or {}
         if item.get("status") != "ok":
-            parts.append(f"{tf}: ⚪ ناموجود")
+            parts.append(f"{tf}: ⚪ داده ناموجود")
             continue
-        label, icon = labels.get(item.get("rating"), ("نامشخص", "⚪"))
-        score = item.get("all_score")
-        score_text = f"{float(score):+.2f}" if score is not None else "—"
-        parts.append(f"{tf}: {icon}{label}({score_text})")
+        def rating_part(name: str, score_key: str, rating_key: str) -> str:
+            rating = item.get(rating_key, "UNAVAILABLE")
+            label, icon = labels.get(rating, ("نامشخص", "⚪"))
+            score = item.get(score_key)
+            value = f"{float(score):+.2f}" if score is not None else "—"
+            return f"{name} {icon}{label} {value}"
+        parts.append(
+            f"{tf} [MA: {rating_part('MA', 'ma_score', 'ma_rating')} | "
+            f"OSC: {rating_part('OSC', 'osc_score', 'osc_rating')} | "
+            f"ALL: {rating_part('ALL', 'all_score', 'all_rating')} ]"
+        )
     return " | ".join(parts)
 
 def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None) -> str:
