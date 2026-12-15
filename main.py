@@ -127,7 +127,6 @@ def build_market_context_header(
         f"({market.get('bearish_pct', 0)}%)، خنثی {market.get('neutral_count', 0)}",
         "━━ وضعیت بیت‌کوین (BTC) ━━",
         *format_btc_regime_report_lines(btc),
-        f"روند روزانه BTC: {daily.get('direction', 'نامشخص')} | مرحله {daily.get('trend_stage', 'نامشخص')}",
         "",
     ]
 
@@ -149,9 +148,8 @@ def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, An
         "",
         "BTC:",
         *format_btc_regime_report_lines(btc),
-        f"روند روزانه: {btc_daily.get('direction', 'نامشخص')} | مرحله: {btc_daily.get('trend_stage', 'نامشخص')}",
-        f"BTC | تکنیکال ریت (5m، 15m، 1h، 4h، 1d): {format_six_tf_line((six_tf or {}).get('PF_XBTUSD', {}))}",
-        f"طلا XAUT | تکنیکال ریت (5m، 15m، 1h، 4h، 1d): {format_six_tf_line((six_tf or {}).get('PF_XAUTUSD', {}))}",
+        f"BTC | تکنیکال ریت ALL (5m، 15m، 30m، 1h، 4h، 1d): {format_six_tf_line((six_tf or {}).get('PF_XBTUSD', {}))}",
+        f"طلا XAUT | تکنیکال ریت ALL (5m، 15m، 30m، 1h، 4h، 1d): {format_six_tf_line((six_tf or {}).get('PF_XAUTUSD', {}))}",
         "",
         "رهبران قدرت نسبی در برابر BTC:",
     ]
@@ -236,7 +234,6 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         f"پهنای بازار: صعودی {market.get('bullish_count', 0)} ({market.get('bullish_pct', 0)}%) | نزولی {market.get('bearish_count', 0)} ({market.get('bearish_pct', 0)}%) | خنثی {market.get('neutral_count', 0)}",
         "━━ بیت‌کوین (BTC) ━━",
         *format_btc_regime_report_lines(btc),
-        f"روند روزانه BTC: {btc_daily.get('direction', 'نامشخص')} | مرحله: {btc_daily.get('trend_stage', 'نامشخص')}",
         "━━ طلا (XAUT) ━━",
         f"قیمت: {xaut.get('last_price', 'ناموجود')} | روند 1H: {(xaut_tf.get('1h') or {}).get('direction', 'نامشخص')} | روند 4H: {(xaut_tf.get('4h') or {}).get('direction', 'نامشخص')}",
         "شش تایم‌فریم Technical Rating ALL طلا: " + format_six_tf_line((six_tf or {}).get("PF_XAUTUSD", {})),
