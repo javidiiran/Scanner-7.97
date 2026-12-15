@@ -433,7 +433,8 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"ریسک قیمتی تا حد ضرر: {event.get('risk_pct_price', 0):.2f}%",
         f"اهرم محاسباتی: {event.get('recommended_leverage', 10)}x | زیان مارجین برآوردی تا SL: {event.get('margin_loss_pct_at_recommended_leverage', 0):.1f}%",
         f"محرک ورود: {event.get('trigger', 'نامشخص')} | نسبت حجم 5M: {event.get('volume_ratio_5m') if event.get('volume_ratio_5m') is not None else 'ناموجود'}",
-        f"کیفیت همگرایی نقطه ورود: {event.get('entry_confluence_score', 'N/A')}/5 | MACD: {event.get('macd_confirmation', 'N/A')} | SQZMOM: {event.get('sqzmom_confirmation', 'N/A')} | SMC: {event.get('smc_zone_status', 'N/A')}",
+        f"همگرایی 3 از 8: {event.get('entry_confluence_score', 'N/A')}/8 | MACD: {event.get('macd_confirmation', 'N/A')} | SQZMOM: {event.get('sqzmom_confirmation', 'N/A')} | RSI5m: {event.get('rsi14_5m', 'N/A')} | SMC: {event.get('smc_zone_status', 'N/A')}",
+        f"تأییدهای ورود: {event.get('entry_confluence_checks', {})} | BB%B: {(event.get('bollinger_5m') or {}).get('percent_b', 'N/A')} | ADX5m: {(event.get('dmi_adx_5m') or {}).get('adx', 'N/A')} | ساختار5m: {(event.get('structure_5m') or {}).get('state', 'N/A')}",
         f"فیلتر نهایی BTC: {event.get('btc_final_check', {}).get('reason', 'N/A')} | جهت 1H/4H: {event.get('btc_final_check', {}).get('btc_1h_direction', 'N/A')}/{event.get('btc_final_check', {}).get('btc_4h_direction', 'N/A')}",
     ]
     lines.extend(_format_market_snapshot("بیت‌کوین", event.get("btc_market") or {}))
@@ -643,9 +644,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "gold_market": _market_snapshot(engine1_context, "PF_XAUTUSD", prices),
             "asset_market": _market_snapshot(engine1_context, symbol, prices),
             "entry_confluence_score": plan.get("entry_confluence_score"),
+            "entry_confluence_checks": plan.get("entry_confluence_checks"),
             "macd_confirmation": plan.get("macd_confirmation"),
             "sqzmom_confirmation": plan.get("sqzmom_confirmation"),
+            "rsi14_5m": plan.get("rsi14_5m"),
             "smc_zone_status": plan.get("smc_zone_status"),
+            "bollinger_5m": plan.get("bollinger_5m"),
+            "dmi_adx_5m": plan.get("dmi_adx_5m"),
+            "structure_5m": plan.get("structure_5m"),
             "delivery_status": "pending",
         }
         new_events.append(event)
