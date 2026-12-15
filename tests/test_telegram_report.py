@@ -314,9 +314,11 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn("MACD", report)
         self.assertNotIn("RSI", report)
 
-    def test_automatic_report_keyboard_includes_manual_archive_action(self):
+    def test_automatic_report_keyboard_includes_final_signal_archive_action(self):
         actions = [row[0]["callback_data"] for row in telegram_keyboard()["inline_keyboard"]]
-        self.assertIn("manual_report", actions)
+        self.assertIn("signal_archive", actions)
+        self.assertNotIn("entry_report", actions)
+        self.assertNotIn("manual_report", actions)
 
     @patch("main.time.sleep")
     @patch("main.requests.post")
