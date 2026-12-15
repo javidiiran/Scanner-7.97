@@ -158,7 +158,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             self.assertFalse(result["allowed"], stage)
             self.assertEqual(result["reason"], "btc_late_range_or_unconfirmed_phase")
 
-    def test_btc_final_gate_keeps_minimum_confidence_threshold(self):
+    def test_btc_final_gate_allows_middle_trend_even_when_confidence_is_below_65(self):
         from unittest.mock import Mock
         client = Mock()
         client.get_candles.return_value = [{}]
@@ -168,13 +168,13 @@ class AutomaticSignalGateTests(unittest.TestCase):
             with patch("nexus.independent_runner.analyze_btc_market_regime", return_value={
                 "status": "ok",
                 "timeframes": {
-                    "1h": {"status": "ok", "direction": "bullish", "stage": "middle", "confidence": 64.9},
-                    "4h": {"status": "ok", "direction": "bullish"},
+                    "1h": {"status": "ok", "direction": "bearish", "stage": "middle", "confidence": 58.0},
+                    "4h": {"status": "ok", "direction": "bearish"},
                 },
             }):
-                result = _btc_final_signal_gate(client, "bullish")
-        self.assertFalse(result["allowed"])
-        self.assertEqual(result["reason"], "btc_regime_confidence_below_threshold")
+                result = _btc_final_signal_gate(client, "bearish")
+        self.assertTrue(result["allowed"])
+        self.assertEqual(result["reason"], "btc_direction_and_phase_confirmed")
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
