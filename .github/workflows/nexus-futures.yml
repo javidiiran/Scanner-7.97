@@ -111,7 +111,7 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
       - name: Run one requested market scan
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.continuous) }}
-        run: python main.py --output-dir output --cycle-mode "scan"
+        run: python main.py --output-dir output
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
