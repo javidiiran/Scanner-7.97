@@ -147,11 +147,10 @@ class TelegramReportTests(unittest.TestCase):
             "1d": {"status": "unavailable", "all_rating": "UNAVAILABLE"},
         }
         line = format_six_tf_line(analysis)
-        self.assertIn("5m🟢", line)
-        self.assertIn("15m🔴", line)
-        self.assertIn("30m🟡", line)
-        self.assertIn("1h🟡", line)
-        self.assertIn("1d⚪", line)
+        self.assertEqual(line, "🟢🔴🟡🟡🔴⚪")
+        self.assertEqual(len(line), 6)
+        self.assertNotIn("5m", line)
+        self.assertNotIn("1d", line)
         self.assertNotIn("صعودی", line)
         self.assertNotIn("نزولی", line)
         self.assertNotIn("خنثی", line)
