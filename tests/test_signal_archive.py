@@ -65,6 +65,14 @@ class RecommendationArchiveTests(unittest.TestCase):
         self.assertEqual(events[0]["direction"], "bearish")
         self.assertEqual(events[0]["proposal_price"], 90500.0)
 
+    def test_genuine_reentry_within_30_minutes_is_preserved(self):
+        first = {"symbol": "PF_XBTUSD", "direction": "bullish", "proposal_price": 90000,
+                 "proposed_at": "2026-12-14T10:00:00+00:00"}
+        reentry = dict(first, proposal_price=91000, proposed_at="2026-12-14T10:10:00+00:00")
+        archive = merge_archive({"events": [first]}, [reentry])
+        self.assertEqual(len(archive["events"]), 2)
+        self.assertEqual(archive["events"][1]["proposal_price"], 91000)
+
     def test_exact_retry_is_idempotent(self):
         event = {"symbol": "PF_XBTUSD", "direction": "bullish", "proposal_price": 90000,
                  "proposed_at": "2026-12-14T10:00:00+00:00"}
