@@ -255,15 +255,25 @@ def _format_technical_rating_detail(value: dict[str, Any] | None) -> str:
     )
 
 
-def _format_technical_rating_all(value: dict[str, Any] | None) -> str:
+def _format_technical_rating_all(value: dict[str, Any] | None, direction: str | None = None) -> str:
+    """Six dots encode alignment/conflict relative to the BTC-approved direction."""
     ratings = value or {}
     if isinstance(ratings.get("ratings"), dict):
         ratings = ratings["ratings"]
-    labels = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
-    return "".join(
-        labels.get(str(ratings.get(timeframe) or "").upper(), "⚪")
-        for timeframe in TECHNICAL_RATING_TIMEFRAMES
-    )
+    expected = "BULLISH" if direction == "bullish" else "BEARISH" if direction == "bearish" else None
+    opposite = "BEARISH" if expected == "BULLISH" else "BULLISH" if expected == "BEARISH" else None
+    output = []
+    for timeframe in TECHNICAL_RATING_TIMEFRAMES:
+        rating = str(ratings.get(timeframe) or "").upper()
+        if rating == "NEUTRAL":
+            output.append("🟡")
+        elif expected and rating == expected:
+            output.append("🟢")
+        elif opposite and rating == opposite:
+            output.append("🔴")
+        else:
+            output.append("⚪")
+    return "".join(output)
 
 
 def _rank_active_candidates(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -319,7 +329,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         pct = lambda value: f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
         lines.append(
             f"{arrow} {item.get('symbol')} | رتبه {item.get('rank', '-')} | امتیاز {item.get('score', 0):.1f}/100 | "
-            f"شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {_format_technical_rating_all(item.get('technical_rating'))} | "
+            f"شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {_format_technical_rating_all(item.get('technical_rating'), item.get('direction'))} | "
             f"Technical Rating ALL: {_format_technical_rating_detail(item.get('technical_rating'))} | "
             f"رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)} | {item.get('phase', 'نامشخص')}"
         )
@@ -553,7 +563,7 @@ def _signal_message(event: dict[str, Any]) -> str:
         "🚨 NEXUS FUTURES | سیگنال خودکار نهایی موتور سوم",
         "🌟 نشان طلایی کنار نام ارز = امتیاز نامزد بالاتر از ۸۰.",
         f"{direction_circle} {event.get('symbol')} | امتیاز {event.get('candidate_score', 'ناموجود')} | جهت: {side}",
-        f"شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {_format_technical_rating_all(event.get('technical_rating'))}",
+        f"شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {_format_technical_rating_all(event.get('technical_rating'), event.get('direction'))}",
         f"Technical Rating ALL: {_format_technical_rating_detail(event.get('technical_rating'))} | رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)}",
         f"زمان تحقق شرایط: {event.get('signal_at')}",
         f"قیمت زنده هنگام تأیید: {event.get('live_price', 0):.8g}",
