@@ -432,6 +432,7 @@ def send_top10_candidates() -> None:
         f"اطمینان BTC: {gate.get('confidence') if gate.get('confidence') is not None else 'ناموجود'}",
         f"نامزدهای در حال پایش موتور سوم: {len(candidates)}/10",
         "این فهرست سیگنال نیست؛ فقط نامزدهایی است که موتور سوم تا تعیین تکلیف پایش می‌کند.",
+        "🌟 نشان طلایی = امتیاز ارز بالاتر از ۸۰ از ۱۰۰.",
         "",
     ]
     if not candidates:
@@ -441,7 +442,7 @@ def send_top10_candidates() -> None:
     for item in candidates:
         arrow = "🟢 BUY" if item.get("direction") == "bullish" else "🔴 SELL"
         lines.append(
-            f"{item.get('rank', '-')}. {item.get('symbol', 'نامشخص')} {'🟨' if float(item.get('score') or 0) > 80 else ''} | {arrow} | "
+            f"{item.get('rank', '-')}. {item.get('symbol', 'نامشخص')} {'🌟' if float(item.get('score') or 0) > 80 else ''} | {arrow} | "
             f"امتیاز {item.get('score', 0):.1f}/100 | {item.get('phase', 'نامشخص')}"
             + (" | در حال پایش از چرخه قبل" if item.get("retained") else "")
         )
@@ -462,6 +463,7 @@ def send_signal_archive_report() -> None:
         "📚 NEXUS FUTURES | آرشیو سیگنال‌های نهایی موتور سوم",
         f"تعداد سیگنال‌های ثبت‌شده: {len(events)}",
         "این آرشیو فقط سیگنال‌هایی را نشان می‌دهد که شروط ورود موتور سوم را تکمیل کرده‌اند.",
+        "🌟 نشان طلایی کنار نام ارز = امتیاز نامزد بالاتر از ۸۰.",
         "",
     ]
     if not events:
@@ -475,7 +477,7 @@ def send_signal_archive_report() -> None:
             if isinstance(targets.get(key), (int, float))
         ) or "هدف ساختاری ثبت نشده"
         lines.extend([
-            f"{index}. {event.get('symbol')} {'🟨' if float(event.get('candidate_score') or 0) > 80 else ''} | {direction} | امتیاز {event.get('candidate_score', 'ناموجود')} | {event.get('signal_at', 'زمان نامشخص')}",
+            f"{index}. {event.get('symbol')} {'🌟' if float(event.get('candidate_score') or 0) > 80 else ''} | {direction} | امتیاز {event.get('candidate_score', 'ناموجود')} | {event.get('signal_at', 'زمان نامشخص')}",
             f"   قیمت زنده: {event.get('live_price', 'ناموجود')} | ورود: {event.get('entry_price', 'ناموجود')} | SL: {event.get('stop_loss', 'ناموجود')}",
             f"   {target_text} | وضعیت ارسال: {event.get('delivery_status', 'نامشخص')}",
         ])
