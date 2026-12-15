@@ -11,7 +11,7 @@ class TelegramControllerTests(unittest.TestCase):
     def test_keyboard_exposes_watchlist_scan_and_final_signal_archive_only(self):
         rows = keyboard()["inline_keyboard"]
         self.assertEqual([row[0]["callback_data"] for row in rows],
-                         ["show_top10", "entry_points", "full_scan", "signal_archive"])
+                         ["show_top20", "entry_points", "full_scan", "signal_archive"])
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.trigger_full_scan")
@@ -40,7 +40,7 @@ class TelegramControllerTests(unittest.TestCase):
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.send_top10_candidates")
     def test_top10_button_reads_current_engine2_candidate_handoff(self, latest, tg):
-        update = {"callback_query": {"id": "q-top", "data": "show_top10",
+        update = {"callback_query": {"id": "q-top", "data": "show_top20",
                   "message": {"chat": {"id": 123}}}}
         with patch("telegram_controller.CHAT_ID", "123"):
             self.assertTrue(handle_update(update))
@@ -81,7 +81,7 @@ class TelegramControllerTests(unittest.TestCase):
              "hourly": {"return_1h_pct": 1.25}, "daily_return_24h_pct": 4.5,
              "technical_rating": {"5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
                                   "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"}}
-            for i in range(12)
+            for i in range(22)
         ]
         candidates.append({"symbol": "PF_OPPOSITEUSD", "direction": "bearish", "score": 999})
         stamp = datetime.now(timezone.utc).isoformat()
@@ -96,16 +96,16 @@ class TelegramControllerTests(unittest.TestCase):
                            "technical_rating": {"ratings": {tf: "BEARISH" for tf in ("5m","15m","30m","1h","4h","1d")}}}}}
         engine2 = {"btc_gate": {"active": True, "direction": "bullish", "stage_fa": "ابتدای روند"},
                    "generated_at": stamp, "source_engine1_generated_at": stamp,
-                   "source_engine1_fresh": True, "selected_top_10": candidates}
+                   "source_engine1_fresh": True, "selected_top_20": candidates}
         github_get.side_effect = [
             {"content": base64.b64encode(json.dumps(engine2).encode()).decode()},
             {"content": base64.b64encode(json.dumps(engine1).encode()).decode()},
         ]
         send_top10_candidates()
         report = send.call_args.args[0]
-        self.assertEqual(sum("PF_COIN" in line for line in report.splitlines()), 10)
+        self.assertEqual(sum("PF_COIN" in line for line in report.splitlines()), 20)
         self.assertNotIn("PF_OPPOSITEUSD", report)
-        self.assertIn("🟢 PF_COIN11USD | رتبه 1 | امتیاز 11.0/100", report)
+        self.assertIn("🟢 PF_COIN21USD | رتبه 1 | امتیاز 21.0/100", report)
         self.assertIn("🟢🔴🟡🟢🟢🔴", report)
         self.assertIn("5m=صعودی | 15m=نزولی | 30m=خنثی | 1h=صعودی | 4h=صعودی | 1d=نزولی", report)
         self.assertIn("رشد ۱ساعته: +1.25%", report)
@@ -137,7 +137,7 @@ class TelegramControllerTests(unittest.TestCase):
     @patch("main.build_entry_report", return_value="ENTRY REPORT")
     @patch("nexus.engine3.EntryTradePlanner")
     @patch("telegram_controller.github_get")
-    def test_manual_entry_report_calculates_all_latest_top_ten_not_only_active_watchlist(
+    def test_manual_entry_report_calculates_all_latest_top_twenty_not_only_active_watchlist(
         self, github_get, planner_class, build_report, send
     ):
         import base64
@@ -147,12 +147,12 @@ class TelegramControllerTests(unittest.TestCase):
              "rank": i+1, "technical_rating": {"5m": "BULLISH", "15m": "BULLISH",
                  "30m": "NEUTRAL", "1h": "BULLISH", "4h": "BULLISH", "1d": "BULLISH"},
              "hourly": {"return_1h_pct": 1.0}, "daily_return_24h_pct": 5.0}
-            for i in range(10)
+            for i in range(20)
         ]
         stamp = datetime.now(timezone.utc).isoformat()
         engine2 = {"btc_gate": {"active": True, "direction": "bullish", "stage": "early"},
                    "generated_at": stamp, "source_engine1_generated_at": stamp,
-                   "source_engine1_fresh": True, "selected_top_10": selected,
+                   "source_engine1_fresh": True, "selected_top_20": selected,
                    "active_candidates": selected[:3]}
         engine1 = {"generated_at": stamp,
                    "btc": {"daily_trend": {"direction": "bullish", "trend_stage": "developing"},
@@ -173,7 +173,7 @@ class TelegramControllerTests(unittest.TestCase):
         ]
         send_entry_points_report()
         ranked = planner_class.return_value.run.call_args.args[0]
-        self.assertEqual(len(ranked["selected_top_10"]), 10)
+        self.assertEqual(len(ranked["selected_top_20"]), 20)
         plan = build_report.call_args.args[0]["plans"][0]
         self.assertEqual(plan["score"], 90)
         self.assertEqual(plan["technical_rating"]["1d"], "BULLISH")
