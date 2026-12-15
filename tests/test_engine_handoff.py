@@ -152,6 +152,35 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(document["active_candidates"], [])
         self.assertFalse(document["btc_gate"]["active"])
 
+    def test_signalled_candidate_is_replaced_by_next_best_eligible_asset(self):
+        old = candidate("already-signalled")
+        previous = {"active_candidates": [old], "resolved_blocks": {}}
+        pool = [
+            {"symbol": "PF_TESTUSD", "direction": "bullish", "score": 99.0,
+             "eligible": True, "quote_volume_24h": 100.0},
+        ] + [
+            {"symbol": f"PF_NEXT{i}USD", "direction": "bullish", "score": 90.0-i,
+             "eligible": True, "quote_volume_24h": 100.0-i}
+            for i in range(10)
+        ]
+        document = self._run_engine2(
+            previous,
+            {"resolved_candidates": {"already-signalled": {
+                "symbol": "PF_TESTUSD", "direction": "bullish",
+                "reason": "signal_issued", "resolved_at": datetime.now(timezone.utc).isoformat(),
+            }}},
+            {
+                "btc_gate": {"active": True, "direction": "bullish", "stage": "early",
+                             "stage_fa": "ابتدای روند", "rejection_reasons": []},
+                "selected_top_10": pool[:1], "all_asset_evaluations": pool,
+                "universe_count": 11, "eligible_count": 11,
+            },
+        )
+        self.assertEqual(len(document["selected_top_10"]), 10)
+        self.assertEqual(len(document["active_candidates"]), 10)
+        self.assertNotIn("PF_TESTUSD", [x["symbol"] for x in document["active_candidates"]])
+        self.assertEqual(document["selected_top_10"][0]["symbol"], "PF_NEXT0USD")
+
     def test_candidate_is_removed_from_engine3_when_not_in_latest_top_ten(self):
         now = datetime.now(timezone.utc)
         old = candidate()
