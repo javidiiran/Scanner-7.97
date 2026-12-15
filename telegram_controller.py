@@ -492,7 +492,7 @@ def send_top20_candidates() -> None:
         send_report(f"📊 NEXUS FUTURES | {report_size} ارز برتر\nدادهٔ موتور اول تازه و منطبق با آخرین خروجی موتور دوم در دسترس نیست؛ برای جلوگیری از نمایش فهرست قدیمی، گزارش جهت‌دار متوقف شد.")
         return
     permitted_direction = gate.get("direction") if gate.get("active") else None
-    source_candidates = document.get("selected_top_20") or document.get("selected_top_10") or []
+    source_candidates = document.get("selected_top_20") or []
     candidates = [item for item in source_candidates
                   if permitted_direction in ("bullish", "bearish")
                   and item.get("direction") == permitted_direction]
@@ -758,7 +758,7 @@ def handle_update(update: dict[str, Any]) -> bool:
 
 def keyboard() -> dict[str, Any]:
     return {"inline_keyboard": [
-        [{"text": "📊 نمایش ۲۰ ارز برتر", "callback_data": "show_top20"}],
+        [{"text": "📊 لیست ۲۰ ارز", "callback_data": "show_top20"}],
         [{"text": "🎯 نقطه ورود و تحلیل کامل ۲۰ ارز", "callback_data": "entry_points"}],
         [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
         [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
