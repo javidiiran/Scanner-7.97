@@ -378,7 +378,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             resolved_item = resolved.get(cid) or {}
             blocked[key] = {
                 "candidate_id": cid,
-                "blocked_at": utc_now().isoformat(),
+                "blocked_at": resolved_item.get("resolved_at") or utc_now().isoformat(),
                 "reason": resolved_item.get("reason", "resolved_candidate"),
             }
             continue
@@ -450,7 +450,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             block_reason = block.get("reason")
             block_at = parse_time(block.get("blocked_at") or block.get("expired_at"))
             can_reconsider = (
-                block_reason in ("thirty_minute_engine3_entry_window_expired", "btc_direction_changed")
+                block_reason in ("thirty_minute_engine3_entry_window_expired", "thirty_minute_entry_window_expired", "btc_direction_changed")
                 and source_snapshot_at is not None and block_at is not None
                 and source_snapshot_at > block_at
             )
