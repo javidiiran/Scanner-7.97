@@ -100,8 +100,8 @@ def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool
                 "unknown": "نامشخص"}.get(value, value)
 
     def phase_text(frame: dict[str, Any]) -> str:
-        if frame.get("stage_fa"):
-            return str(frame["stage_fa"])
+        if frame.get("stage_fa") or frame.get("trend_lifecycle_stage_fa"):
+            return str(frame.get("stage_fa") or frame.get("trend_lifecycle_stage_fa"))
         raw = frame.get("stage") or frame.get("trend_lifecycle_stage") or frame.get("trend_stage") or "نامشخص"
         return {"early": "ابتدای روند", "middle": "میانه روند",
                 "late": "انتهای روند", "range": "رنج", "transition": "گذار نامطمئن",
