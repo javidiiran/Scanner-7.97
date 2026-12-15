@@ -352,6 +352,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         window = (engine3_state.get("candidate_windows") or {}).get(cid) if cid else None
         first_seen = parse_time((window or {}).get("first_seen_at") or old.get("first_seen_at") or old.get("added_at"))
         expires_at = (window or {}).get("expires_at") or old.get("expires_at")
+        if first_seen is not None:
+            fixed_deadline = first_seen.timestamp() + CANDIDATE_TTL_SECONDS
+            expires_at = min(float(expires_at), fixed_deadline) if expires_at is not None else fixed_deadline
         if first_seen is not None and (now - first_seen).total_seconds() >= CANDIDATE_TTL_SECONDS:
             blocked[key] = {"candidate_id": cid, "expired_at": now.isoformat(), "reason": "thirty_minute_entry_window_expired"}
             continue
@@ -640,7 +643,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             }
             candidate_windows[cid] = window
         first_seen = parse_time(window.get("first_seen_at")) or now
-        expires_at = float(window.get("expires_at") or (first_seen.timestamp() + CANDIDATE_TTL_SECONDS))
+        fixed_deadline = first_seen.timestamp() + CANDIDATE_TTL_SECONDS
+        expires_at = min(float(window.get("expires_at") or fixed_deadline), fixed_deadline)
+        window["expires_at"] = expires_at
+        candidate_windows[cid] = window
         candidate["first_seen_at"] = first_seen.isoformat()
         candidate["expires_at"] = expires_at
         if expires_at <= now.timestamp():
