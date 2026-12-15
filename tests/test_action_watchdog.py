@@ -2,7 +2,7 @@ import os
 import unittest
 from unittest.mock import Mock, patch
 
-from nexus.action_watchdog import main, newest_run
+from nexus.action_watchdog import main, newest_run, _queued_market_runs
 
 
 class ActionWatchdogTests(unittest.TestCase):
@@ -108,6 +108,22 @@ class ActionWatchdogTests(unittest.TestCase):
             "https://api.github.com/repos/owner/repo/actions/workflows/nexus-futures.yml/dispatches",
             "test-token",
         ))
+
+    @patch("nexus.action_watchdog.request")
+    def test_queued_push_test_run_is_not_mistaken_for_a_market_scan(self, request):
+        runs = [{"id": 31, "event": "push", "run_number": 31}]
+        self.assertEqual(_queued_market_runs("https://api.github.com/repos/owner/repo", "token", runs), [])
+        request.assert_not_called()
+
+    @patch("nexus.action_watchdog.request")
+    def test_pending_dispatched_market_job_counts_as_queued(self, request):
+        response = Mock()
+        response.json.return_value = {"jobs": [
+            {"name": "market-snapshot", "status": "pending"}
+        ]}
+        request.return_value = response
+        run = {"id": 32, "event": "workflow_dispatch", "run_number": 32}
+        self.assertEqual(_queued_market_runs("https://api.github.com/repos/owner/repo", "token", [run]), [run])
 
     def test_empty_queue(self):
         self.assertIsNone(newest_run([]))
