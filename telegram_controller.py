@@ -62,6 +62,17 @@ def github_get(path: str) -> dict[str, Any]:
 TECHNICAL_RATING_TIMEFRAMES = ("5m", "15m", "30m", "1h", "4h", "1d")
 
 
+def format_technical_rating_detail(value: dict[str, Any] | None) -> str:
+    ratings = value or {}
+    if isinstance(ratings.get("ratings"), dict):
+        ratings = ratings["ratings"]
+    labels = {"BULLISH": "صعودی", "BEARISH": "نزولی", "NEUTRAL": "خنثی"}
+    return " | ".join(
+        f"{tf}={labels.get(str(ratings.get(tf) or '').upper(), 'ناموجود')}"
+        for tf in TECHNICAL_RATING_TIMEFRAMES
+    )
+
+
 def format_technical_rating_all(value: dict[str, Any] | None) -> str:
     ratings = value or {}
     if isinstance(ratings.get("ratings"), dict):
@@ -466,7 +477,8 @@ def send_top10_candidates() -> None:
         pct = lambda value: f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
         lines.append(
             f"{direction_circle} {item.get('symbol', 'نامشخص')} | رتبه {index} | امتیاز {score_text} | "
-            f"Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {format_technical_rating_all(item.get('technical_rating'))} | "
+            f"شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: {format_technical_rating_all(item.get('technical_rating'))} | "
+            f"Technical Rating ALL: {format_technical_rating_detail(item.get('technical_rating'))} | "
             f"رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)}"
         )
     send_report("\n".join(lines))
@@ -492,6 +504,12 @@ def send_entry_points_report() -> None:
     from main import build_entry_report
     from nexus.engine3 import EntryTradePlanner
     result = EntryTradePlanner().run({"selected_top_10": candidates})
+    candidate_by_symbol = {str(item.get("symbol")): item for item in candidates}
+    for plan in result.get("plans") or []:
+        candidate = candidate_by_symbol.get(str(plan.get("symbol") or ""), {})
+        for field in ("score", "rank", "technical_rating", "hourly", "daily", "daily_return_24h_pct", "phase"):
+            if candidate.get(field) is not None:
+                plan[field] = candidate[field]
     market_context = {
         "btc": {"daily_trend": {
             "status": "ok", "direction": permitted_direction,
