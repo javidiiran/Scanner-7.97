@@ -165,8 +165,6 @@ def format_market_asset_summary(
     frames = snapshot.get("timeframes") or {}
     h1 = frames.get("1h") or {}
     direction = daily.get("direction")
-    if direction not in ("bullish", "bearish"):
-        direction = h1.get("direction")
     hourly_change = ((h1.get("momentum_pct") or {}).get("1bar"))
     daily_change = daily.get("return_24h_pct")
     item = {
