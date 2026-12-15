@@ -78,23 +78,32 @@ def build_recommendation_events(
 
 def merge_archive(existing: dict[str, Any] | None, current_recommendations: list[dict[str, Any]],
                   now: datetime | None = None) -> dict[str, Any]:
-    """Migrate legacy records, retain history forever, and append every new snapshot."""
+    """Keep one record per entry episode; collapse repeated scans of a still-active asset."""
     del now  # Kept in the signature for compatibility with callers and tests.
-    events: list[dict[str, Any]] = []
-    seen: set[tuple[Any, ...]] = set()
+    cleaned: list[dict[str, Any]] = []
     for raw in ((existing or {}).get("events") or []) + (current_recommendations or []):
         if not isinstance(raw, dict):
             continue
         event = _clean_event(raw)
-        if event is None:
-            continue
+        if event is not None:
+            cleaned.append(event)
+    cleaned.sort(key=lambda item: (item["proposed_at"], item["symbol"]))
+    events: list[dict[str, Any]] = []
+    last_by_symbol: dict[str, dict[str, Any]] = {}
+    seen: set[tuple[Any, ...]] = set()
+    for event in cleaned:
         identity = (event["symbol"], event["direction"], event["proposal_price"], event["proposed_at"])
-        # Exact retry of the same snapshot is idempotent; a later repeat is a new event.
         if identity in seen:
             continue
         seen.add(identity)
+        previous = last_by_symbol.get(event["symbol"])
+        if previous and previous["direction"] == event["direction"]:
+            gap = (_dt(event["proposed_at"]) - _dt(previous["proposed_at"])).total_seconds() / 60.0
+            # Repeated reports within the 30-minute freshness window are one active entry.
+            if 0 <= gap <= 30:
+                continue
         events.append(event)
-    events.sort(key=lambda item: (item["proposed_at"], item["symbol"]))
+        last_by_symbol[event["symbol"]] = event
     return {"events": events}
 
 
