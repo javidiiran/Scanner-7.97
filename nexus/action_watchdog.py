@@ -193,7 +193,7 @@ def main() -> int:
         "POST",
         f"{base}/actions/workflows/{WORKFLOW}/dispatches",
         token,
-        json={"ref": "main", "inputs": {"run_market_snapshot": "true"}},
+        json={"ref": "main", "inputs": {"run_market_snapshot": "true", "continuous": "true"}},
     )
     print(
         f"No queued or in-progress NEXUS run exists. A fresh workflow_dispatch "
