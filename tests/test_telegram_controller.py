@@ -70,6 +70,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertNotIn("PF_OPPOSITEUSD", report)
         self.assertIn("🟢 PF_COIN11USD | رتبه 1 | امتیاز 11.0/100", report)
         self.assertIn("🟢🔴🟡🟢🟢🔴", report)
+        self.assertIn("5m=صعودی | 15m=نزولی | 30m=خنثی | 1h=صعودی | 4h=صعودی | 1d=نزولی", report)
         self.assertIn("رشد ۱ساعته: +1.25%", report)
         self.assertIn("رشد ۲۴ساعته: +4.50%", report)
         coin_line = next(line for line in report.splitlines() if "🟢 PF_COIN11USD" in line)
@@ -84,6 +85,39 @@ class TelegramControllerTests(unittest.TestCase):
         with patch("telegram_controller.CHAT_ID", "123"):
             self.assertTrue(handle_update(update))
         latest.assert_called_once_with()
+
+    @patch("telegram_controller.send_report")
+    @patch("main.build_entry_report", return_value="ENTRY REPORT")
+    @patch("nexus.engine3.EntryTradePlanner")
+    @patch("telegram_controller.github_get")
+    def test_manual_entry_report_calculates_all_latest_top_ten_not_only_active_watchlist(
+        self, github_get, planner_class, build_report, send
+    ):
+        import base64
+        import json
+        selected = [
+            {"symbol": f"PF_COIN{i}USD", "direction": "bullish", "score": 90-i,
+             "rank": i+1, "technical_rating": {"5m": "BULLISH", "15m": "BULLISH",
+                 "30m": "NEUTRAL", "1h": "BULLISH", "4h": "BULLISH", "1d": "BULLISH"},
+             "hourly": {"return_1h_pct": 1.0}, "daily_return_24h_pct": 5.0}
+            for i in range(10)
+        ]
+        github_get.return_value = {"content": base64.b64encode(json.dumps({
+            "btc_gate": {"active": True, "direction": "bullish", "stage": "early"},
+            "generated_at": "2026-12-15T18:00:00Z", "selected_top_10": selected,
+            "active_candidates": selected[:3],
+        }).encode()).decode()}
+        planner_class.return_value.run.return_value = {"plans": [
+            {"symbol": "PF_COIN0USD", "direction": "bullish", "side": "long", "status": "waiting_confirmation"}
+        ]}
+        send_entry_points_report()
+        ranked = planner_class.return_value.run.call_args.args[0]
+        self.assertEqual(len(ranked["selected_top_10"]), 10)
+        plan = build_report.call_args.args[0]["plans"][0]
+        self.assertEqual(plan["score"], 90)
+        self.assertEqual(plan["technical_rating"]["1d"], "BULLISH")
+        self.assertEqual(plan["hourly"]["return_1h_pct"], 1.0)
+        send.assert_called_once()
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.send_signal_archive_report")
