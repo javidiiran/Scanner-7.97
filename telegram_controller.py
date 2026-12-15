@@ -468,7 +468,7 @@ def send_top10_candidates() -> None:
             f"Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {format_technical_rating_all(item.get('technical_rating'))} | "
             f"رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)}"
         )
-    send_report("\\n".join(lines))
+    send_report("\n".join(lines))
 
 
 def send_signal_archive_report() -> None:
