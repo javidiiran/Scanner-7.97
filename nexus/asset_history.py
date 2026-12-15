@@ -109,7 +109,6 @@ def merge_hourly_history(existing: dict[str, Any] | None, snapshot: dict[str, An
     current["selected_count"] = len(assets)
     # Keep the first capture time and first per-symbol snapshot for this hour.
     current.setdefault("first_captured_at", snapshot.get("captured_at"))
-    current["last_observed_at"] = snapshot.get("captured_at")
     return {"snapshots": sorted(by_hour.values(), key=lambda item: item["hour_utc"])}
 
 
@@ -133,6 +132,8 @@ def load_merge_and_persist(snapshot: dict[str, Any], token: str, repository: str
     elif response.status_code != 404:
         response.raise_for_status()
     history = merge_hourly_history(existing, snapshot)
+    if existing is not None and history == existing:
+        return history
     body = {
         "message": "Persist hourly NEXUS selected-asset and technical snapshot",
         "content": base64.b64encode(
