@@ -138,6 +138,28 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(kept["first_seen_at"], first_seen.isoformat())
         self.assertEqual(kept["expires_at"], old["expires_at"])
 
+    def test_legacy_three_hour_expiry_is_clamped_to_thirty_minutes(self):
+        now = datetime.now(timezone.utc)
+        first_seen = now - timedelta(minutes=25)
+        old = candidate()
+        old["first_seen_at"] = first_seen.isoformat()
+        old["expires_at"] = first_seen.timestamp() + 3 * 60 * 60
+        previous = {
+            "generated_at": now.isoformat(),
+            "candidate_set_hash": "old-hash",
+            "active_candidates": [old],
+            "resolved_blocks": {},
+        }
+        document = self._run_engine2(
+            previous, {"resolved_candidates": {}},
+            {"btc_gate": closed_gate(), "selected_top_10": [], "universe_count": 1},
+        )
+        self.assertEqual(len(document["active_candidates"]), 1)
+        self.assertAlmostEqual(
+            document["active_candidates"][0]["expires_at"],
+            first_seen.timestamp() + 30 * 60,
+        )
+
     def test_new_candidate_gets_stable_handoff_identity(self):
         previous = {"candidate_set_hash": None, "active_candidates": [], "resolved_blocks": {}}
         document = self._run_engine2(
