@@ -316,7 +316,7 @@ def send_report_bundle(filename: str, fallback: str, report_label: str) -> None:
         symbol = name.rsplit("/", 1)[-1].rsplit(".", 1)[0]
         response = requests.post(
             f"{API}/bot{BOT_TOKEN}/sendPhoto",
-            data={"chat_id": CHAT_ID, "caption": f"📈 {report_label} | {symbol} | 1H/30M/15M MACD + 1H RSI + 15M SMC"},
+            data={"chat_id": CHAT_ID, "caption": f"📈 {report_label} | {symbol} | نمودار قیمت و سطوح ساختاری"},
             files={"photo": (symbol + ".png", io.BytesIO(image_bytes), "image/png")},
             timeout=45,
         )
