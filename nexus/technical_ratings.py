@@ -51,13 +51,13 @@ def _classify(score: float) -> str:
     return "STRONG_SELL"
 
 def calculate_technical_rating(candles: list[dict[str, Any]]) -> dict[str, Any]:
-    """Calculate all 26 component votes from at least 210 fully closed OHLCV candles."""
+    """Calculate all 26 component votes from at least 201 fully closed OHLCV candles."""
     rows = candles or []
-    if len(rows) < 210:
+    if len(rows) < 201:
         return {"status": "insufficient_data", "direction": "نامشخص",
                 "rating": "UNAVAILABLE", "ma_score": None, "osc_score": None,
                 "all_score": None, "ma_votes": 0, "osc_votes": 0,
-                "required_candles": 210, "closed_candles": len(rows)}
+                "required_candles": 201, "closed_candles": len(rows)}
     close = [float(x["close"]) for x in rows]
     high = [float(x["high"]) for x in rows]
     low = [float(x["low"]) for x in rows]
