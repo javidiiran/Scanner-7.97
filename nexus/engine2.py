@@ -3,6 +3,8 @@ from __future__ import annotations
 from math import log1p
 from typing import Any
 
+from .technical_ratings import TV_INTERVAL_COLUMNS
+
 SCHEMA_VERSION = "nexus.engine2.trend-rank.v1"
 MAX_CANDIDATES = 10
 
@@ -151,7 +153,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
                    "four_hour_direction": h4dir},
         "quote_volume_24h": quote_volume,
         "daily_return_24h_pct": daily_return_24h,
-        "technical_rating": {tf: rating_map.get(tf) for tf in rating_weights},
+        "technical_rating": {tf: rating_map.get(tf) for tf in TV_INTERVAL_COLUMNS},
         "daily_leader": daily_leader,
         "wave2_review": daily_leader and phase == "leader_wave2_early",
     }
@@ -176,7 +178,9 @@ class TrendIntelligenceEngine:
             reasons.append("btc_has_no_directional_regime")
         if stage in ("late", "range"):
             reasons.append("btc_is_late_or_range")
-        elif stage not in ("early", "middle", "transition"):
+        elif stage == "transition":
+            reasons.append("btc_regime_transition_not_confirmed")
+        elif stage not in ("early", "middle"):
             reasons.append("btc_regime_stage_unavailable")
         if h4.get("status") != "ok" or h4.get("direction") != direction:
             reasons.append("btc_4h_does_not_confirm_1h_direction")
