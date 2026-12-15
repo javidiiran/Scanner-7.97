@@ -292,7 +292,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(statuses[-1]["candidate_count"], 1)
         self.assertEqual(statuses[-1]["plans"][0]["status"], "invalidated")
 
-    def test_engine3_does_not_fall_back_to_noncanonical_active_candidates(self):
+    @patch("nexus.independent_runner.save_json")
+    def test_engine3_does_not_fall_back_to_noncanonical_active_candidates(self, save):
         candidate = {"candidate_id": "legacy-only", "symbol": "PF_TESTUSD", "direction": "bullish"}
         with patch("nexus.independent_runner.load_json", side_effect=[
             ({"active_candidates": [candidate], "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
@@ -301,6 +302,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             with patch("nexus.independent_runner.EntryTradePlanner") as planner:
                 run_engine3_cycle("token", "owner/repo")
         planner.assert_not_called()
+        status = [call.args[1] for call in save.call_args_list if call.args[0] == "data/engine3_status.json"]
+        self.assertEqual(status[-1]["candidate_count"], 0)
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
