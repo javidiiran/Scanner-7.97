@@ -1,21 +1,21 @@
 {
   "schema_version": "nexus.technical-cycle.v1",
-  "last_cycle_type": "complete",
-  "last_cycle_at": "2026-12-15T12:02:46.774670+00:00",
-  "last_scan_at": "2026-12-15T11:57:57.671788+00:00",
+  "last_cycle_type": "scan",
+  "last_cycle_at": "2026-12-15T12:08:12.866665+00:00",
+  "last_scan_at": "2026-12-15T12:07:57.671159+00:00",
   "previous_scan_symbols": [
     "PF_XBTUSD",
     "PF_XAUTUSD",
-    "PF_GOOGLXUSD",
-    "PF_NEARUSD",
-    "PF_MANAUSD",
+    "PF_XCUUSD",
     "PF_AAPLXUSD",
-    "PF_AXSUSD",
-    "PF_FETUSD",
-    "PF_BICOUSD",
+    "PF_MANAUSD",
+    "PF_TRXUSD",
+    "PF_ATOMUSD",
+    "PF_GALAUSD",
     "PF_ORDIUSD",
-    "PF_APTUSD",
-    "PF_DASHUSD"
+    "PF_EURUSD",
+    "PF_NATGASUSD",
+    "PF_ZECUSD"
   ],
   "technical_analysis": {
     "PF_XBTUSD": {
@@ -23,37 +23,37 @@
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 863,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "15m": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "30m": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "1h": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "4h": {
         "status": "ok",
         "direction": "نزولی",
         "closed_candles": 359,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "1d": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 119,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       }
     },
     "PF_XAUTUSD": {
@@ -61,151 +61,75 @@
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 863,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "15m": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "30m": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "1h": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "4h": {
         "status": "ok",
         "direction": "نزولی",
         "closed_candles": 359,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "1d": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 119,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       }
     },
-    "PF_GOOGLXUSD": {
+    "PF_XCUUSD": {
       "5m": {
         "status": "ok",
-        "direction": "ترکیبی",
+        "direction": "نزولی",
         "closed_candles": 863,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "15m": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "30m": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "1h": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
-      },
-      "4h": {
-        "status": "ok",
-        "direction": "ترکیبی",
-        "closed_candles": 359,
-        "updated_at": 1797336164027
-      },
-      "1d": {
-        "status": "ok",
-        "direction": "نزولی",
-        "closed_candles": 119,
-        "updated_at": 1797336164027
-      }
-    },
-    "PF_NEARUSD": {
-      "5m": {
-        "status": "ok",
-        "direction": "صعودی",
-        "closed_candles": 863,
-        "updated_at": 1797336164027
-      },
-      "15m": {
-        "status": "ok",
-        "direction": "صعودی",
-        "closed_candles": 479,
-        "updated_at": 1797336164027
-      },
-      "30m": {
-        "status": "ok",
-        "direction": "ترکیبی",
-        "closed_candles": 479,
-        "updated_at": 1797336164027
-      },
-      "1h": {
-        "status": "ok",
-        "direction": "ترکیبی",
-        "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "4h": {
         "status": "ok",
         "direction": "نزولی",
         "closed_candles": 359,
-        "updated_at": 1797336164027
-      },
-      "1d": {
-        "status": "ok",
-        "direction": "نزولی",
-        "closed_candles": 119,
-        "updated_at": 1797336164027
-      }
-    },
-    "PF_MANAUSD": {
-      "5m": {
-        "status": "ok",
-        "direction": "ترکیبی",
-        "closed_candles": 863,
-        "updated_at": 1797336164027
-      },
-      "15m": {
-        "status": "ok",
-        "direction": "نزولی",
-        "closed_candles": 479,
-        "updated_at": 1797336164027
-      },
-      "30m": {
-        "status": "ok",
-        "direction": "ترکیبی",
-        "closed_candles": 479,
-        "updated_at": 1797336164027
-      },
-      "1h": {
-        "status": "ok",
-        "direction": "ترکیبی",
-        "closed_candles": 479,
-        "updated_at": 1797336164027
-      },
-      "4h": {
-        "status": "ok",
-        "direction": "نزولی",
-        "closed_candles": 359,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "1d": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 119,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       }
     },
     "PF_AAPLXUSD": {
@@ -213,151 +137,189 @@
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 863,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "15m": {
         "status": "ok",
         "direction": "نزولی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "30m": {
         "status": "ok",
         "direction": "نزولی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "1h": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "4h": {
         "status": "ok",
         "direction": "نزولی",
         "closed_candles": 359,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "1d": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 119,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       }
     },
-    "PF_AXSUSD": {
+    "PF_MANAUSD": {
       "5m": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 863,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "15m": {
         "status": "ok",
-        "direction": "صعودی",
+        "direction": "نزولی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "30m": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "1h": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "4h": {
         "status": "ok",
         "direction": "نزولی",
         "closed_candles": 359,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "1d": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 119,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       }
     },
-    "PF_FETUSD": {
-      "5m": {
-        "status": "ok",
-        "direction": "ترکیبی",
-        "closed_candles": 863,
-        "updated_at": 1797336164027
-      },
-      "15m": {
-        "status": "ok",
-        "direction": "صعودی",
-        "closed_candles": 479,
-        "updated_at": 1797336164027
-      },
-      "30m": {
-        "status": "ok",
-        "direction": "ترکیبی",
-        "closed_candles": 479,
-        "updated_at": 1797336164027
-      },
-      "1h": {
-        "status": "ok",
-        "direction": "ترکیبی",
-        "closed_candles": 479,
-        "updated_at": 1797336164027
-      },
-      "4h": {
-        "status": "ok",
-        "direction": "نزولی",
-        "closed_candles": 359,
-        "updated_at": 1797336164027
-      },
-      "1d": {
-        "status": "ok",
-        "direction": "نزولی",
-        "closed_candles": 119,
-        "updated_at": 1797336164027
-      }
-    },
-    "PF_BICOUSD": {
+    "PF_TRXUSD": {
       "5m": {
         "status": "ok",
         "direction": "صعودی",
         "closed_candles": 863,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "15m": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "30m": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "1h": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
+      },
+      "4h": {
+        "status": "ok",
+        "direction": "ترکیبی",
+        "closed_candles": 359,
+        "updated_at": 1797336489240
+      },
+      "1d": {
+        "status": "ok",
+        "direction": "ترکیبی",
+        "closed_candles": 119,
+        "updated_at": 1797336489240
+      }
+    },
+    "PF_ATOMUSD": {
+      "5m": {
+        "status": "ok",
+        "direction": "صعودی",
+        "closed_candles": 863,
+        "updated_at": 1797336489240
+      },
+      "15m": {
+        "status": "ok",
+        "direction": "ترکیبی",
+        "closed_candles": 479,
+        "updated_at": 1797336489240
+      },
+      "30m": {
+        "status": "ok",
+        "direction": "ترکیبی",
+        "closed_candles": 479,
+        "updated_at": 1797336489240
+      },
+      "1h": {
+        "status": "ok",
+        "direction": "ترکیبی",
+        "closed_candles": 479,
+        "updated_at": 1797336489240
       },
       "4h": {
         "status": "ok",
         "direction": "نزولی",
         "closed_candles": 359,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "1d": {
         "status": "ok",
         "direction": "نزولی",
         "closed_candles": 119,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
+      }
+    },
+    "PF_GALAUSD": {
+      "5m": {
+        "status": "ok",
+        "direction": "صعودی",
+        "closed_candles": 863,
+        "updated_at": 1797336489240
+      },
+      "15m": {
+        "status": "ok",
+        "direction": "ترکیبی",
+        "closed_candles": 479,
+        "updated_at": 1797336489240
+      },
+      "30m": {
+        "status": "ok",
+        "direction": "ترکیبی",
+        "closed_candles": 479,
+        "updated_at": 1797336489240
+      },
+      "1h": {
+        "status": "ok",
+        "direction": "ترکیبی",
+        "closed_candles": 479,
+        "updated_at": 1797336489240
+      },
+      "4h": {
+        "status": "ok",
+        "direction": "نزولی",
+        "closed_candles": 359,
+        "updated_at": 1797336489240
+      },
+      "1d": {
+        "status": "ok",
+        "direction": "نزولی",
+        "closed_candles": 119,
+        "updated_at": 1797336489240
       }
     },
     "PF_ORDIUSD": {
@@ -365,113 +327,151 @@
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 863,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "15m": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "30m": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "1h": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "4h": {
         "status": "ok",
         "direction": "نزولی",
         "closed_candles": 359,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "1d": {
         "status": "ok",
         "direction": "نزولی",
         "closed_candles": 119,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       }
     },
-    "PF_APTUSD": {
+    "PF_EURUSD": {
+      "5m": {
+        "status": "ok",
+        "direction": "ترکیبی",
+        "closed_candles": 863,
+        "updated_at": 1797336489240
+      },
+      "15m": {
+        "status": "ok",
+        "direction": "ترکیبی",
+        "closed_candles": 479,
+        "updated_at": 1797336489240
+      },
+      "30m": {
+        "status": "ok",
+        "direction": "ترکیبی",
+        "closed_candles": 479,
+        "updated_at": 1797336489240
+      },
+      "1h": {
+        "status": "ok",
+        "direction": "ترکیبی",
+        "closed_candles": 479,
+        "updated_at": 1797336489240
+      },
+      "4h": {
+        "status": "ok",
+        "direction": "نزولی",
+        "closed_candles": 359,
+        "updated_at": 1797336489240
+      },
+      "1d": {
+        "status": "ok",
+        "direction": "ترکیبی",
+        "closed_candles": 119,
+        "updated_at": 1797336489240
+      }
+    },
+    "PF_NATGASUSD": {
+      "5m": {
+        "status": "ok",
+        "direction": "ترکیبی",
+        "closed_candles": 863,
+        "updated_at": 1797336489240
+      },
+      "15m": {
+        "status": "ok",
+        "direction": "نزولی",
+        "closed_candles": 479,
+        "updated_at": 1797336489240
+      },
+      "30m": {
+        "status": "ok",
+        "direction": "نزولی",
+        "closed_candles": 479,
+        "updated_at": 1797336489240
+      },
+      "1h": {
+        "status": "ok",
+        "direction": "نزولی",
+        "closed_candles": 479,
+        "updated_at": 1797336489240
+      },
+      "4h": {
+        "status": "ok",
+        "direction": "نزولی",
+        "closed_candles": 359,
+        "updated_at": 1797336489240
+      },
+      "1d": {
+        "status": "ok",
+        "direction": "ترکیبی",
+        "closed_candles": 119,
+        "updated_at": 1797336489240
+      }
+    },
+    "PF_ZECUSD": {
       "5m": {
         "status": "ok",
         "direction": "صعودی",
         "closed_candles": 863,
-        "updated_at": 1797336164027
-      },
-      "15m": {
-        "status": "ok",
-        "direction": "صعودی",
-        "closed_candles": 479,
-        "updated_at": 1797336164027
-      },
-      "30m": {
-        "status": "ok",
-        "direction": "ترکیبی",
-        "closed_candles": 479,
-        "updated_at": 1797336164027
-      },
-      "1h": {
-        "status": "ok",
-        "direction": "ترکیبی",
-        "closed_candles": 479,
-        "updated_at": 1797336164027
-      },
-      "4h": {
-        "status": "ok",
-        "direction": "نزولی",
-        "closed_candles": 359,
-        "updated_at": 1797336164027
-      },
-      "1d": {
-        "status": "ok",
-        "direction": "ترکیبی",
-        "closed_candles": 119,
-        "updated_at": 1797336164027
-      }
-    },
-    "PF_DASHUSD": {
-      "5m": {
-        "status": "ok",
-        "direction": "صعودی",
-        "closed_candles": 863,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "15m": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "30m": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "1h": {
         "status": "ok",
         "direction": "ترکیبی",
         "closed_candles": 479,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "4h": {
         "status": "ok",
         "direction": "نزولی",
         "closed_candles": 359,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       },
       "1d": {
         "status": "ok",
-        "direction": "ترکیبی",
+        "direction": "نزولی",
         "closed_candles": 119,
-        "updated_at": 1797336164027
+        "updated_at": 1797336489240
       }
     }
   }
