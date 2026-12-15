@@ -25,7 +25,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertTrue(any("درخواست اسکن کامل" in value for value in sent))
         confirmation = next(value for value in sent if "درخواست اسکن کامل" in value)
         self.assertIn("ابتدای یا میانه", confirmation)
-        self.assertIn("روزانه خنثی، رنج، انتهای روند", confirmation)
+        self.assertIn("روند روزانه BTC", confirmation)
 
     @patch("telegram_controller.telegram")
     def test_start_command_sends_menu(self, tg):
@@ -71,7 +71,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("PF_COIN11USD", report)
         self.assertNotIn("PF_COIN0USD", report)
         self.assertEqual(sum(1 for line in report.splitlines() if "PF_COIN" in line), 10)
-        self.assertIn("Technical Rating ALL: 5m 🟢صعودی | 15m 🔴نزولی | 30m 🟡خنثی", report)
+        self.assertIn("Technical Rating ALL: 5m🟢 | 15m🔴 | 30m🟡", report)
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.send_signal_archive_report")
