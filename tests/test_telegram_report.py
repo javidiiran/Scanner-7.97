@@ -307,14 +307,22 @@ class TelegramReportTests(unittest.TestCase):
     def test_engine1_report_shows_market_assets_six_source_ratings(self):
         six_tf = {"PF_XBTUSD": {tf: {"status": "ok", "all_rating": "BULLISH"} for tf in ("5m", "15m", "30m", "1h", "4h", "1d")},
                   "PF_XAUTUSD": {tf: {"status": "ok", "all_rating": "BEARISH"} for tf in ("5m", "15m", "30m", "1h", "4h", "1d")}}
-        report = build_engine1_report({"market": {}, "btc": {}, "leaders": []}, six_tf)
-        self.assertIn("BTC: 🟢🟢🟢🟢🟢🟢", report)
-        self.assertIn("طلا XAUT: 🔴🔴🔴🔴🔴🔴", report)
-        self.assertNotIn("Technical Rating ALL", report)
-        self.assertNotIn("5m", report)
-        self.assertNotIn("30m", report)
-        self.assertNotIn("MACD", report)
-        self.assertNotIn("RSI", report)
+        context = {
+            "market": {}, "leaders": [],
+            "btc": {"daily_trend": {"direction": "bullish", "trend_stage": "developing", "return_24h_pct": 1.5},
+                    "timeframes": {"1h": {"trend_score": 70, "momentum_pct": {"1bar": 0.4}}}},
+            "assets": {"PF_XAUTUSD": {
+                "daily_trend": {"direction": "bearish", "trend_stage": "persistent", "return_24h_pct": -0.8},
+                "timeframes": {"1h": {"trend_score": -65, "momentum_pct": {"1bar": -0.2}}},
+            }},
+        }
+        report = build_engine1_report(context, six_tf)
+        self.assertIn("🟢 PF_XBTUSD | جهت روزانه: صعودی", report)
+        self.assertIn("🔴 PF_XAUTUSD | جهت روزانه: نزولی", report)
+        self.assertIn("شش دایره هم‌سویی [5m,15m,30m,1h,4h,1d]: 🟢🟢🟢🟢🟢🟢", report)
+        self.assertIn("Technical Rating ALL: 5m=صعودی", report)
+        self.assertIn("رشد ۱ساعته: +0.40% | رشد ۲۴ساعته: +1.50%", report)
+        self.assertIn("روند روزانه BTC: صعودی", report)
 
     def test_automatic_report_keyboard_includes_final_signal_archive_action(self):
         actions = [row[0]["callback_data"] for row in telegram_keyboard()["inline_keyboard"]]
