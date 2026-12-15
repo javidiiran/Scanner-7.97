@@ -101,17 +101,25 @@ def build_six_timeframe_analysis(symbols: list[str]) -> dict[str, dict[str, Any]
     return output
 
 def format_six_tf_line(analysis: dict[str, Any]) -> str:
-    """Return only six compact rating dots, ordered by TECHNICAL_TIMEFRAMES."""
-    dots = []
+    """Show six complete ratings and normalized ALL scores in fixed timeframe order."""
+    labels = {
+        "STRONG_BUY": ("خرید قوی", "🟢🟢"),
+        "BUY": ("خرید", "🟢"),
+        "NEUTRAL": ("خنثی", "🟡"),
+        "SELL": ("فروش", "🔴"),
+        "STRONG_SELL": ("فروش قوی", "🔴🔴"),
+    }
+    parts = []
     for tf in TECHNICAL_TIMEFRAMES:
         item = analysis.get(tf) or {}
         if item.get("status") != "ok":
-            dots.append("⚪")
-        else:
-            direction = item.get("direction")
-            dots.append("🟢" if direction == "صعودی" else "🔴" if direction == "نزولی" else "🟡")
-    return " ".join(dots)
-
+            parts.append(f"{tf}: ⚪ ناموجود")
+            continue
+        label, icon = labels.get(item.get("rating"), ("نامشخص", "⚪"))
+        score = item.get("all_score")
+        score_text = f"{float(score):+.2f}" if score is not None else "—"
+        parts.append(f"{tf}: {icon}{label}({score_text})")
+    return " | ".join(parts)
 
 def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None) -> str:
     market = context.get("market") or {}
