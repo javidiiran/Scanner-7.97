@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from nexus import independent_runner as runner
@@ -82,6 +82,61 @@ class EngineHandoffTests(unittest.TestCase):
         )
         self.assertEqual(document["active_candidates"], [])
         self.assertIn("PF_TESTUSD|bullish", document["resolved_blocks"])
+
+    def test_candidate_expires_after_three_hours_and_is_not_recreated_in_same_selection(self):
+        now = datetime.now(timezone.utc)
+        old = candidate()
+        old["first_seen_at"] = (now - timedelta(hours=3, minutes=1)).isoformat()
+        previous = {
+            "generated_at": now.isoformat(),
+            "candidate_set_hash": "old-hash",
+            "active_candidates": [old],
+            "resolved_blocks": {},
+        }
+        document = self._run_engine2(
+            previous, {"resolved_candidates": {}},
+            {
+                "btc_gate": {
+                    "active": True, "direction": "bullish", "stage": "early",
+                    "stage_fa": "ابتدای روند", "confidence": 90, "rejection_reasons": [],
+                },
+                "selected_top_10": [{"symbol": "PF_TESTUSD", "direction": "bullish",
+                                     "score": 55.0, "phase": "early_trend"}],
+                "universe_count": 1, "eligible_count": 1,
+            },
+        )
+        self.assertEqual(document["active_candidates"], [])
+        self.assertEqual(document["resolved_blocks"]["PF_TESTUSD|bullish"]["reason"],
+                         "three_hour_entry_window_expired")
+
+    def test_reselection_does_not_extend_original_three_hour_window(self):
+        now = datetime.now(timezone.utc)
+        first_seen = now - timedelta(hours=2, minutes=50)
+        old = candidate()
+        old["first_seen_at"] = first_seen.isoformat()
+        old["expires_at"] = first_seen.timestamp() + 3 * 60 * 60
+        previous = {
+            "generated_at": now.isoformat(),
+            "candidate_set_hash": "old-hash",
+            "active_candidates": [old],
+            "resolved_blocks": {},
+        }
+        document = self._run_engine2(
+            previous, {"resolved_candidates": {}},
+            {
+                "btc_gate": {
+                    "active": True, "direction": "bullish", "stage": "early",
+                    "stage_fa": "ابتدای روند", "confidence": 90, "rejection_reasons": [],
+                },
+                "selected_top_10": [{"symbol": "PF_TESTUSD", "direction": "bullish",
+                                     "score": 58.0, "phase": "early_trend"}],
+                "universe_count": 1, "eligible_count": 1,
+            },
+        )
+        kept = document["active_candidates"][0]
+        self.assertEqual(kept["candidate_id"], old["candidate_id"])
+        self.assertEqual(kept["first_seen_at"], first_seen.isoformat())
+        self.assertEqual(kept["expires_at"], old["expires_at"])
 
     def test_new_candidate_gets_stable_handoff_identity(self):
         previous = {"candidate_set_hash": None, "active_candidates": [], "resolved_blocks": {}}
