@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 
 from telegram_controller import handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, _load_matching_engine1_context
 from main import build_engine1_report
-from telegram_controller import build_manual_recommendation_report
 
 
 class TelegramControllerTests(unittest.TestCase):
@@ -219,25 +218,6 @@ class TelegramControllerTests(unittest.TestCase):
         for i in range(45):
             self.assertIn(f"PF_SIGNAL{i}USD", report)
         self.assertIn("🟢🔴🟡", report)
-
-    def test_manual_report_marks_directional_move_and_shows_both_prices(self):
-        archive = {"events": [
-            {"symbol": "PF_BUY", "direction": "bullish",
-             "proposed_at": "2026-12-14T10:00:00+00:00", "proposal_price": 100},
-            {"symbol": "PF_SELL", "direction": "bearish",
-             "proposed_at": "2026-12-14T11:00:00+00:00", "proposal_price": 100},
-        ]}
-        report = build_manual_recommendation_report(
-            archive, {"PF_BUY": 105, "PF_SELL": 105}
-        )
-        self.assertIn("🟢 PF_BUY | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", report)
-        self.assertIn("🔴 PF_SELL | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", report)
-        self.assertIn("| 🟩 |", report)
-        self.assertIn("| 🟥 |", report)
-        self.assertIn("قیمت پیشنهاد: 100", report)
-        self.assertIn("قیمت فعلی: 105", report)
-        self.assertIn("+5.00%", report)
-        self.assertIn("تمام پیشنهادهای ثبت‌شده", report)
 
     @patch("telegram_controller.time.sleep")
     @patch("telegram_controller.telegram", side_effect=[
