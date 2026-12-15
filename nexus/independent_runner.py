@@ -316,6 +316,30 @@ def _market_snapshot(context: dict[str, Any], symbol: str, live_prices: dict[str
     return snapshot
 
 
+def _candidate_market_snapshot(candidate: dict[str, Any], live_price: float | None) -> dict[str, Any]:
+    """Build the signal's asset context only from the exact Engine 2 handoff fields."""
+    daily = candidate.get("daily") or {}
+    hourly = candidate.get("hourly") or {}
+    return {
+        "symbol": candidate.get("symbol"),
+        "data_status": "ok",
+        "last_price": live_price,
+        "daily_trend": {
+            "direction": candidate.get("direction"),
+            "trend_stage": daily.get("trend_stage"),
+            "return_24h_pct": candidate.get("daily_return_24h_pct"),
+        },
+        "timeframes": {
+            "1h": {
+                "status": "ok",
+                "direction": hourly.get("direction"),
+                "momentum_pct": {"1bar": hourly.get("return_1h_pct")},
+            },
+        },
+        "technical_rating": candidate.get("technical_rating") or {},
+    }
+
+
 def _format_market_snapshot(title: str, snapshot: dict[str, Any]) -> list[str]:
     """Minimal market block: daily/hourly change, six TR-ALL dots, and BTC/XAUT daily phase."""
     if not snapshot or snapshot.get("data_status") == "unavailable":
@@ -1066,8 +1090,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         "last_engine2_refill_request_at": state.get("last_engine2_refill_request_at"),
     }, token, repository, "Start and persist NEXUS Engine 3 five-hour candidate windows")
 
-    engine1_context, _ = load_json(ENGINE1_PATH, token, repository, default={})
-    engine1_context = engine1_context if isinstance(engine1_context, dict) else {}
     planner = EntryTradePlanner()
     ranked = {"selected_top_20": candidates, "generated_at": document.get("generated_at")}
     result = planner.run(ranked)
@@ -1165,9 +1187,9 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "source_engine1_generated_at": document.get("source_engine1_generated_at"),
             "btc_gate": document.get("btc_gate") or {},
             "btc_final_check": btc_check,
-            "btc_market": _market_snapshot(engine1_context, BTC_SYMBOL, prices),
-            "gold_market": _market_snapshot(engine1_context, "PF_XAUTUSD", prices),
-            "asset_market": _market_snapshot(engine1_context, symbol, prices),
+            "btc_market": _market_snapshot(document.get("market_context") or {}, BTC_SYMBOL, prices),
+            "gold_market": _market_snapshot(document.get("market_context") or {}, "PF_XAUTUSD", prices),
+            "asset_market": _candidate_market_snapshot(candidate, live_price),
             "entry_confluence_score": plan.get("entry_confluence_score"),
             "entry_confluence_checks": plan.get("entry_confluence_checks"),
             "macd_confirmation": plan.get("macd_confirmation"),
@@ -1258,15 +1280,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 published["status"] = "resolved"
             published["resolution_reason"] = resolution_reason
         published_plans.append(published)
-    market_context = {
-        "btc": (engine1_context.get("btc") or (document.get("market_context") or {}).get("btc") or {}),
-        "assets": {
-            "PF_XAUTUSD": (engine1_context.get("assets") or {}).get("PF_XAUTUSD")
-            or ((document.get("market_context") or {}).get("assets") or {}).get("PF_XAUTUSD") or {},
-        },
-        "market": engine1_context.get("market") or {},
-        "generated_at": engine1_context.get("generated_at") or document.get("source_engine1_generated_at"),
-    }
+    # Reports and signal context must remain tied to the exact Engine 1 snapshot
+    # embedded in the Engine 2 handoff; never mix a newer Engine 1 cycle into old plans.
+    market_context = dict(document.get("market_context") or {})
+    market_context.setdefault("generated_at", document.get("source_engine1_generated_at"))
     status = {
         "schema_version": "nexus.engine3.status.v1",
         "checked_at": utc_now().isoformat(),
