@@ -280,14 +280,17 @@ def _candidate_set_hash(items: list[dict[str, Any]], btc_gate: dict[str, Any]) -
 
 def _engine2_watchlist_report(document: dict[str, Any]) -> str:
     gate = document.get("btc_gate") or {}
-    candidates = document.get("active_candidates") or []
+    permitted_direction = gate.get("direction") if gate.get("active") else None
+    candidates = [x for x in (document.get("active_candidates") or [])
+                  if permitted_direction in ("bullish", "bearish")
+                  and x.get("direction") == permitted_direction]
     direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(gate.get("direction"), "نامشخص")
     lines = [
         "🧠 NEXUS FUTURES | موتور دوم — فهرست نامزدهای هم‌جهت با BTC",
         f"وضعیت مجوز BTC: {'فعال' if gate.get('active') else 'غیرفعال'}",
-        f"جهت مجاز BTC در 1H: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))} | تأیید 4H: { {'bullish': 'صعودی', 'bearish': 'نزولی'}.get(gate.get('h4_direction'), 'نامشخص') }",
-        f"نامزدهای فعال در پایش موتور سوم: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}",
-        "این فهرست فقط نامزدهای هم‌جهت با جهت مجاز 1H بیت‌کوین و تأییدشده در 4H است؛ سیگنال نهایی را فقط موتور سوم صادر می‌کند.",
+        f"جهت مجاز BTC بر پایه روند روزانه: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
+        f"نامزدهای هم‌جهت فعال در پایش موتور سوم: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}",
+        "این فهرست فقط نامزدهای هم‌جهت با مجوز روزانه BTC را نشان می‌دهد؛ سیگنال نهایی فقط پس از تأیید 5M و لمس زنده محدوده ورود صادر می‌شود.",
         "🌟 نشان طلایی = امتیاز ارز بالاتر از ۸۰ از ۱۰۰.",
         "",
     ]
@@ -299,14 +302,14 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         lines.append("در حال حاضر نامزد فعالی برای پایش وجود ندارد.")
     for item in candidates:
         arrow = "🟢" if item.get("direction") == "bullish" else "🔴"
+        hourly = item.get("hourly") or {}
+        hour_change = hourly.get("return_1h_pct")
+        day_change = item.get("daily_return_24h_pct")
+        pct = lambda value: f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
         lines.append(
-            f"{item.get('rank', '-')}. {arrow} {item.get('symbol')} {'🌟' if float(item.get('score') or 0) > 80 else ''} | "
-            f"{'خرید' if item.get('direction') == 'bullish' else 'فروش'} | "
-            f"امتیاز {item.get('score', 0):.1f}/100 | {item.get('phase', 'نامشخص')}"
-            + (" | نامزد قبلیِ متوقف تا بازشدن مجوز BTC"
-               if item.get("retained") and not gate.get("active") else
-               " | نامزد قبلیِ در حال پایش" if item.get("retained") else "")
-            + " | " + _format_technical_rating_all(item.get("technical_rating"))
+            f"{item.get('rank', '-')}. {arrow} {item.get('symbol')} | امتیاز {item.get('score', 0):.1f}/100 | "
+            f"Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {_format_technical_rating_all(item.get('technical_rating'))} | "
+            f"رشد ۱ساعته: {pct(hour_change)} | رشد ۲۴ساعته: {pct(day_change)} | {item.get('phase', 'نامشخص')}"
         )
     return "\n".join(lines)
 
@@ -612,7 +615,10 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
 def run_engine3_cycle(token: str, repository: str) -> None:
     document, _ = load_json(ENGINE2_PATH, token, repository, default={})
     document = document if isinstance(document, dict) else {}
-    candidates = list(document.get("active_candidates") or [])
+    btc_gate_for_candidates = document.get("btc_gate") or {}
+    permitted_direction = btc_gate_for_candidates.get("direction") if btc_gate_for_candidates.get("active") else None
+    candidates = [x for x in (document.get("active_candidates") or [])
+                  if permitted_direction in ("bullish", "bearish") and x.get("direction") == permitted_direction]
     archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
     archive = archive if isinstance(archive, dict) else {"events": []}
     events = list(archive.get("events") or [])
