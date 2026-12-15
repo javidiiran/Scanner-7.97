@@ -63,6 +63,22 @@ class EngineSupervisorTests(unittest.TestCase):
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
+    def test_runner_ahead_of_supervisor_snapshot_by_data_commit_is_still_current(self, get, post):
+        get.side_effect = [
+            response({"workflow_runs": [{
+                "id": 23, "run_number": 23, "head_branch": "main",
+                "head_sha": "runner-data-sha", "status": "in_progress",
+                "created_at": "2026-12-15T10:00:00Z",
+            }]}),
+            response(status=404),
+            response({"status": "ahead", "files": [{"filename": "data/engine2_candidates.json"}]}),
+        ]
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine2.yml", "older-code-sha")
+        self.assertIn("current main in_progress run #23", result)
+        post.assert_not_called()
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
     def test_recent_completed_engine1_cycle_survives_data_only_commit(self, get, post):
         completed = datetime.now(timezone.utc).isoformat()
         get.side_effect = [
