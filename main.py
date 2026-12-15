@@ -504,7 +504,9 @@ def build_entry_report(
         direction = "خرید 🟢" if plan.get("side") == "long" else "فروش 🔴" if plan.get("side") == "short" else "بدون جهت"
         symbol = plan.get("symbol", "نامشخص")
         dots = format_six_tf_line((six_tf or {}).get(symbol, {}))
-        lines.append(format_asset_summary(plan, six_tf) + f" | {direction} | وضعیت: {plan.get('status', 'نامشخص')}")
+        phase_value = plan.get("phase") or plan.get("candidate_phase")
+        phase_label = PHASE_FA.get(phase_value, phase_value or "نامشخص")
+        lines.append(format_asset_summary(plan, six_tf) + f" | مرحله: {phase_label} | {direction} | وضعیت: {plan.get('status', 'نامشخص')}")
         if plan.get("entry") is not None and plan.get("stop_loss") is not None:
             targets = plan.get("targets") or {}
             margin = plan.get("estimated_margin_gain_pct_at_10x") or {}
@@ -513,6 +515,7 @@ def build_entry_report(
             lines.extend([
                 f"وضعیت برنامه: {'سطوح محاسبه شده؛ هنوز تأیید ورود صادر نشده' if planned else plan.get('plan_status', 'محاسبه شده')}",
                 f"قیمت مرجع آخرین کندل 5M: {plan.get('current_reference_price', 0):.8g}",
+                f"قیمت زنده فعلی: {plan.get('live_price') if plan.get('live_price') is not None else 'ناموجود'} | فاصله قیمت زنده تا ورود: {f'{plan.get(\"distance_live_to_entry_pct\'):.3f}%' if isinstance(plan.get('distance_live_to_entry_pct'), (int, float)) else 'ناموجود'} | داخل محدوده ورود: {'بله' if plan.get('live_price_inside_entry_zone') else 'خیر/نامشخص'}",
                 f"کف/سقف ۵دقیقه‌ای محاسبه‌شده: کف {plan.get('swing_low_5m', plan.get('swing_reference', 0)):.8g} | سقف {plan.get('swing_high_5m', plan.get('swing_reference', 0)):.8g} | سطح مرجع ورود: {plan.get('swing_reference', 0):.8g} ({plan.get('swing_reference_type', 'ساختار اخیر')})",
                 f"کف/سقف ساختاری ۱ساعته: کف {plan.get('hourly_structural_floor_1h', 0):.8g} | سقف {plan.get('hourly_structural_ceiling_1h', 0):.8g}",
                 f"ورود Limit بهینه: {plan['entry']:.8g} | محدوده: {plan.get('entry_zone', {}).get('low', plan['entry']):.8g} تا {plan.get('entry_zone', {}).get('high', plan['entry']):.8g}",
