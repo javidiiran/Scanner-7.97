@@ -266,8 +266,8 @@ class TrendIntelligenceEngine:
             "btc_gate": btc_gate,
             "market_direction_gate": {
                 "active": gate_active,
-                "market_state": "btc_bullish_early_or_middle" if btc_direction == "bullish" and gate_active else
-                                "btc_bearish_early_or_middle" if btc_direction == "bearish" and gate_active else "btc_gate_closed",
+                "market_state": "btc_bullish_directional" if btc_direction == "bullish" and gate_active else
+                                "btc_bearish_directional" if btc_direction == "bearish" and gate_active else "btc_gate_closed",
                 "dominant_direction": btc_direction if gate_active else None,
                 "excluded_before_scoring_count": len(skipped),
                 "policy": "Engine 2 starts a directional market scan whenever BTC 1H has a valid bullish/bearish direction and is not in RANGE or LATE stage, provided BTC 4H confirms the same direction. BTC confidence score is informational only and never gates the scan. Only assets at the beginning of their own trend and aligned with BTC are scored.",
