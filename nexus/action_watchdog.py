@@ -50,6 +50,18 @@ def _list_runs(base: str, status: str, token: str) -> list[dict[str, Any]]:
     ]
 
 
+def _file_blob_sha(base: str, token: str, path: str, ref: str) -> str | None:
+    try:
+        response = request(
+            "GET", f"{base}/contents/{path}", token,
+            params={"ref": ref},
+        )
+        return response.json().get("sha")
+    except Exception as exc:
+        print(f"Could not compare runner version at {ref}: {type(exc).__name__}: {exc}")
+        return None
+
+
 def _active_market_jobs(base: str, token: str,
                         in_progress_runs: list[dict[str, Any]]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
     """Count only the market job; Telegram polling can outlive a completed scan."""
@@ -168,10 +180,28 @@ def main() -> int:
             active_market_jobs,
             key=lambda item: (item[0].get("run_number", 0), item[0].get("created_at", "")),
         )
-        print(
-            f"NEXUS market scan is active: run #{active_run.get('run_number')} "
-            f"job={active_job.get('status')} (id={active_job.get('id')}); no duplicate scan dispatched."
+        latest_runner_sha = _file_blob_sha(base, token, "nexus/continuous_runner.py", "main")
+        active_runner_sha = _file_blob_sha(
+            base, token, "nexus/continuous_runner.py", active_run.get("head_sha", "")
         )
+        runner_is_outdated = bool(latest_runner_sha and active_runner_sha and latest_runner_sha != active_runner_sha)
+        if runner_is_outdated and guardian_mode and not queued:
+            request(
+                "POST", f"{base}/actions/workflows/{WORKFLOW}/dispatches", token,
+                json={"ref": "main", "inputs": {"run_market_snapshot": "true", "continuous": "true"}},
+            )
+            print(
+                f"A newer NEXUS runner version is available. Successor session queued while "
+                f"current run #{active_run.get('run_number')} finishes without interruption."
+            )
+            return 0
+        if queued:
+            print("A successor scanner run is already queued; current market cycle remains active.")
+        else:
+            print(
+                f"NEXUS market scan is active: run #{active_run.get('run_number')} "
+                f"job={active_job.get('status')} (id={active_job.get('id')}); no duplicate scan dispatched."
+            )
         return 0
     if queued:
         keep = newest_run(queued)
