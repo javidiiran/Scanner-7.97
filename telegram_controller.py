@@ -575,6 +575,33 @@ def send_entry_points_report() -> None:
             "تا تکمیل snapshot، گزارش ناقص نمایش داده نمی‌شود."
         )
         return
+    try:
+        engine2_payload = github_get(f"/repos/{REPO}/contents/data/engine2_candidates.json?ref=main")
+        engine2_document = json.loads(base64.b64decode(engine2_payload.get("content", "")).decode("utf-8"))
+    except Exception:
+        send_report("🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\nآخرین خروجی موتور دوم در دسترس نیست؛ تا تطبیق دو موتور، گزارش ارسال نشد.")
+        return
+    engine2_generated_at = engine2_document.get("generated_at")
+    engine3_source_at = status.get("source_engine2_generated_at")
+    engine2_symbols = [
+        str(item.get("symbol") or "").upper()
+        for item in (engine2_document.get("selected_top_20") or [])
+    ]
+    engine3_symbols = [
+        str(item.get("symbol") or "").upper() for item in plans
+    ]
+    if (
+        not engine2_generated_at
+        or engine3_source_at != engine2_generated_at
+        or sorted(engine2_symbols) != sorted(engine3_symbols)
+    ):
+        send_report(
+            "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\n"
+            "موتور دوم فهرست جدیدی منتشر کرده و موتور سوم هنوز ستاپ همان ۲۰ ارز را کامل به‌روزرسانی نکرده است.\n"
+            "این گزارش پس از همگام‌شدن دو موتور در چرخه بعدی آماده می‌شود."
+        )
+        return
+
     market_context = status.get("market_context") or {}
     btc_daily = ((market_context.get("btc") or {}).get("daily_trend") or {})
     gate = status.get("btc_gate") or {}
