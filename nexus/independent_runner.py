@@ -422,7 +422,7 @@ TECHNICAL_RATING_TIMEFRAMES = ("5m", "15m", "30m", "1h", "4h", "1d")
 
 
 def _format_technical_rating_all(value: dict[str, Any] | None, direction: str | None = None) -> str:
-    """Six dots encode alignment/conflict relative to the BTC-approved direction."""
+    """Six dots encode raw Technical Rating ALL direction, not candidate alignment."""
     ratings = value or {}
     if isinstance(ratings.get("ratings"), dict):
         ratings = ratings["ratings"]
