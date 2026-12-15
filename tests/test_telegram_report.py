@@ -114,12 +114,12 @@ class TelegramReportTests(unittest.TestCase):
             "1d": {"status": "ok", "rating": "BUY", "all_rating": "BUY", "ma_rating": "BUY", "osc_rating": "BUY", "ma_score": 0.2, "osc_score": 0.2, "all_score": 0.2},
         }
         line = format_six_tf_line(analysis)
-        self.assertIn("5m: [MA:", line)
+        self.assertIn("5m [MA:", line)
         self.assertIn("OSC:", line)
         self.assertIn("ALL:", line)
         self.assertIn("30m: ⚪ داده ناموجود", line)
-        self.assertIn("4h: [MA: 🔴فروش -0.20", line)
-        self.assertIn("1d: [MA: 🟢خرید +0.20", line)
+        self.assertIn("4h [MA: 🔴فروش -0.20", line)
+        self.assertIn("1d [MA: 🟢خرید +0.20", line)
 
     def test_engine2_and_engine3_reports_show_dots_not_indicator_breakdown(self):
         six_tf = {"PF_TESTUSD": {
