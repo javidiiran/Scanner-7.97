@@ -303,7 +303,7 @@ class TelegramReportTests(unittest.TestCase):
         report = build_engine1_report({"market": {}, "btc": {}, "leaders": []}, six_tf)
         self.assertIn("BTC: 🟢🟢🟢🟢🟢🟢", report)
         self.assertIn("طلا XAUT: 🔴🔴🔴🔴🔴🔴", report)
-        self.assertIn("Technical Rating ALL", report)
+        self.assertNotIn("Technical Rating ALL", report)
         self.assertNotIn("5m", report)
         self.assertNotIn("30m", report)
         self.assertNotIn("MACD", report)
