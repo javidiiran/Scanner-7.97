@@ -34,7 +34,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("🟢 PF_TESTUSD", report)
         self.assertLess(report.index("جهت غالب بازار:"), report.index("PF_TESTUSD"))
         self.assertIn("شروع موج دوم", report)
-        self.assertIn("تکنیکال ریت:", report)
+        self.assertIn("Technical Rating ALL:", report)
         self.assertNotIn("ER7", report)
         self.assertNotIn("ADX", report)
         self.assertNotIn("RSI", report)
@@ -82,7 +82,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("طلا (XAUT)", report)
         self.assertIn("🟢 PF_BUYUSD | جهت: صعودی", report)
         self.assertIn("🔴 PF_SELLUSD | جهت: نزولی", report)
-        self.assertIn("تکنیکال ریت:", report)
+        self.assertIn("Technical Rating ALL:", report)
 
     def test_btc_report_shows_lifecycle_stage_and_latest_15m_smc_box_color(self):
         context = {"market": {}, "btc": {
@@ -209,7 +209,7 @@ class TelegramReportTests(unittest.TestCase):
             "phase": "early_trend", "score": 80, "daily": {}, "hourly": {}, "evidence": []
         }]}
         engine2 = build_telegram_report(ranked, six_tf)
-        self.assertIn("تکنیکال ریت:", engine2)
+        self.assertIn("Technical Rating ALL:", engine2)
         self.assertLess(engine2.index("جهت غالب بازار:"), engine2.index("PF_TESTUSD"))
         self.assertNotIn("MACD", engine2)
         self.assertNotIn("RSI", engine2)
