@@ -78,19 +78,22 @@ def send_report(text: str) -> None:
 
 
 def _fresh_engine2_handoff(document: dict[str, Any]) -> bool:
-    if not document.get("source_engine1_fresh"):
+    if document.get("source_engine1_fresh") is not True:
         return False
-    value = document.get("source_engine1_generated_at")
-    if not value:
-        return False
-    try:
-        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        if stamp.tzinfo is None:
-            stamp = stamp.replace(tzinfo=timezone.utc)
-        age = (datetime.now(timezone.utc) - stamp).total_seconds()
-        return 0 <= age <= 15 * 60
-    except (TypeError, ValueError):
-        return False
+    for key in ("generated_at", "source_engine1_generated_at"):
+        value = document.get(key)
+        if not value:
+            return False
+        try:
+            stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            age = (datetime.now(timezone.utc) - stamp).total_seconds()
+        except (TypeError, ValueError):
+            return False
+        if not 0 <= age <= 15 * 60:
+            return False
+    return True
 
 
 def _load_matching_engine1_context(document: dict[str, Any]) -> dict[str, Any] | None:
@@ -266,6 +269,8 @@ def send_entry_points_report() -> None:
         not engine2_generated_at
         or engine3_source_at != engine2_generated_at
         or engine2_source_at != engine2_generated_at
+        or status.get("source_engine1_generated_at") != engine2_document.get("source_engine1_generated_at")
+        or engine2_document.get("source_engine1_fresh") is not True
         or engine2_identity != engine3_identity
         or len(engine2_identity) != len(engine3_identity)
         or any(not item[0] for item in engine2_identity)
