@@ -38,13 +38,18 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual(tg.call_args.args[1]["reply_markup"], keyboard())
 
     @patch("telegram_controller.telegram")
+    @patch("telegram_controller.trigger_full_scan")
     @patch("telegram_controller.send_top20_candidates")
-    def test_top20_button_reads_current_engine2_candidate_handoff(self, latest, tg):
+    def test_top20_button_reads_cached_engine2_output_without_scanning_or_wait_message(
+        self, latest, scan, tg
+    ):
         update = {"callback_query": {"id": "q-top", "data": "show_top20",
                   "message": {"chat": {"id": 123}}}}
         with patch("telegram_controller.CHAT_ID", "123"):
             self.assertTrue(handle_update(update))
         latest.assert_called_once_with()
+        scan.assert_not_called()
+        self.assertFalse(any(call.args[0] == "sendMessage" for call in tg.call_args_list))
 
 
 
@@ -122,13 +127,18 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("\n", report)
 
     @patch("telegram_controller.telegram")
+    @patch("telegram_controller.trigger_full_scan")
     @patch("telegram_controller.send_entry_points_report")
-    def test_entry_points_button_reads_latest_engine3_snapshot(self, latest, tg):
+    def test_entry_points_button_reads_cached_engine3_output_without_scanning_or_wait_message(
+        self, latest, scan, tg
+    ):
         update = {"callback_query": {"id": "q-entry", "data": "entry_points",
                   "message": {"chat": {"id": 123}}}}
         with patch("telegram_controller.CHAT_ID", "123"):
             self.assertTrue(handle_update(update))
         latest.assert_called_once_with()
+        scan.assert_not_called()
+        self.assertFalse(any(call.args[0] == "sendMessage" for call in tg.call_args_list))
 
     @patch("telegram_controller.send_report")
     @patch("main.build_entry_report", return_value="ENTRY REPORT")
