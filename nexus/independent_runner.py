@@ -93,6 +93,81 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+
+def _btc_three_state(context: dict[str, Any]) -> str:
+    regime = ((context.get("btc") or {}).get("regime_analysis") or {}).get("timeframes") or {}
+    h1 = (regime.get("1h") or {}).get("direction")
+    h4 = (regime.get("4h") or {}).get("direction")
+    if h1 == h4 == "bullish":
+        return "bullish"
+    if h1 == h4 == "bearish":
+        return "bearish"
+    return "range"
+
+
+def _snapshot_tf(snapshot: dict[str, Any], timeframe: str) -> dict[str, Any]:
+    return (snapshot.get("timeframes") or {}).get(timeframe) or {}
+
+
+def _market_snapshot(context: dict[str, Any], symbol: str, live_prices: dict[str, float]) -> dict[str, Any]:
+    snapshot = dict(context.get("btc") or {}) if symbol == BTC_SYMBOL else dict((context.get("assets") or {}).get(symbol) or {})
+    if not snapshot:
+        return {"symbol": symbol, "data_status": "unavailable"}
+    snapshot["live_price_at_signal"] = live_prices.get(symbol.upper(), snapshot.get("last_price"))
+    return snapshot
+
+
+def _format_market_snapshot(title: str, snapshot: dict[str, Any]) -> list[str]:
+    if not snapshot or snapshot.get("data_status") == "unavailable":
+        return [f"{title}: دادهٔ تحلیلی در دسترس نیست."]
+    lines = [f"— {title} ({snapshot.get('symbol', 'N/A')}) —"]
+    price = snapshot.get("live_price_at_signal", snapshot.get("last_price"))
+    if price is None:
+        price = snapshot.get("last_closed_price")
+    lines.append(f"قیمت زنده/آخرین: {price if price is not None else 'ناموجود'}")
+    regime_frames = (snapshot.get("regime_analysis") or {}).get("timeframes") or {}
+    for tf in ("1h", "4h"):
+        raw = _snapshot_tf(snapshot, tf)
+        regime = regime_frames.get(tf) or {}
+        ema = raw.get("ema") or {}
+        macd = raw.get("macd_12_26_9") or {}
+        dmi = raw.get("dmi_adx14") or {}
+        bb = raw.get("bollinger20_2") or {}
+        volume = raw.get("volume") or {}
+        structure = raw.get("structure") or {}
+        direction = regime.get("direction", raw.get("direction", "unknown"))
+        stage = regime.get("stage_fa", raw.get("trend_stage", "نامشخص"))
+        lines.append(
+            f"{tf}: جهت {direction} | مرحله {stage} | RSI {raw.get('rsi14', 'N/A')} | "
+            f"MACD H {macd.get('histogram', regime.get('macd_histogram', 'N/A'))} | "
+            f"ADX {dmi.get('adx', regime.get('adx14', 'N/A'))} | "
+            f"EMA20/50/200 {ema.get('ema20', regime.get('ema20', 'N/A'))}/"
+            f"{ema.get('ema50', regime.get('ema50', 'N/A'))}/{ema.get('ema200', regime.get('ema200', 'N/A'))} | "
+            f"ATR {raw.get('atr14', 'N/A')} | BB%B {bb.get('percent_b', 'N/A')} | "
+            f"Vol× {volume.get('volume_ratio', 'N/A')} | ساختار {structure.get('state', regime.get('structure_direction', 'N/A'))}"
+        )
+    daily = snapshot.get("daily_trend") or {}
+    derivatives = snapshot.get("derivatives") or {}
+    if daily:
+        lines.append(
+            f"روزانه: {daily.get('direction', 'N/A')} | مرحله {daily.get('trend_stage', 'N/A')} | "
+            f"RSI {daily.get('rsi14', 'N/A')} | ADX {daily.get('adx14', 'N/A')} | "
+            f"بازده 24h {daily.get('return_24h_pct', 'N/A')}%"
+        )
+    if derivatives:
+        lines.append(
+            f"مشتقات: حجم مظنه 24h {derivatives.get('quote_volume_24h', 'N/A')} | "
+            f"OI {derivatives.get('open_interest', 'N/A')} | Funding {derivatives.get('funding_rate', 'N/A')}"
+        )
+    box = snapshot.get("smc_15m_latest_box") or {}
+    if box:
+        lines.append(
+            f"SMC 15m: {box.get('color_fa', box.get('side', 'N/A'))} | "
+            f"باکس {box.get('low', 'N/A')} تا {box.get('high', 'N/A')} | {box.get('status', 'N/A')}"
+        )
+    return lines
+
+
 def run_engine1_cycle(token: str, repository: str) -> None:
     context = MarketIntelligenceEngine().run()
     context["handoff_metadata"] = {
@@ -107,18 +182,20 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     summary = _btc_summary(context)
     state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
-    key = (summary["direction"], summary["stage"], summary["h4_direction"], summary["smc_15m_color"])
+    three_state = _btc_three_state(context)
+    key = (three_state, summary["direction"], summary["stage"], summary["h4_direction"], summary["smc_15m_color"])
     previous = state.get("last_btc_regime_key")
     delivered = previous == list(key)
     if previous != list(key):
-        message = "\n".join([
-            "₿ NEXUS FUTURES | وضعیت بیت‌کوین — موتور اول",
-            f"جهت 1H: {summary['direction']}",
-            f"مرحله 1H: {summary['stage_fa']}",
+        state_labels = {"bullish": "صعودی", "bearish": "نزولی", "range": "رنج"}
+        message = "\\n".join([
+            "₿ NEXUS FUTURES | تغییر وضعیت سه‌حالتهٔ بیت‌کوین",
+            f"وضعیت بازار: {state_labels[three_state]}",
+            f"جهت 1H: {summary['direction']} | مرحله: {summary['stage_fa']}",
             f"قدرت روند: {summary['strength']} | اطمینان: {summary['confidence'] if summary['confidence'] is not None else 'ناموجود'}",
-            f"جهت زمینه 4H: {summary['h4_direction']}",
-            f"آخرین رنگ SMC Box در 15m: {summary['smc_15m_color']}",
-            "این گزارش فقط وضعیت BTC است؛ مجوز اسکن جهت‌دار را موتور دوم اعمال می‌کند.",
+            f"جهت 4H: {summary['h4_direction']}",
+            f"آخرین SMC Box در 15m: {summary['smc_15m_color']}",
+            "تغییر وضعیت بازار در سه حالت صعودی، نزولی یا رنج ثبت شد.",
         ])
         try:
             delivered = send_telegram(message)
@@ -126,6 +203,7 @@ def run_engine1_cycle(token: str, repository: str) -> None:
             print(f"engine1: BTC status notification failed: {type(exc).__name__}: {exc}", flush=True)
     state.update({
         "last_btc_regime_key": list(key) if delivered else previous,
+        "last_btc_three_state": three_state,
         "last_btc_summary": summary,
         "last_notification_delivered": bool(delivered),
         "updated_at": utc_now().isoformat(),
