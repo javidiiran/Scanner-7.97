@@ -76,6 +76,27 @@ def ensure_engine_workflow(
             f" ({current_sha[:8]}){suffix}"
         )
 
+    # Engines 1 and 2 run one scheduled cycle every 30 minutes.
+    # Do not let the guardian turn them into five-minute polling jobs.
+    if workflow in {"nexus-engine1.yml", "nexus-engine2.yml"}:
+        completed = [
+            run for run in runs
+            if run.get("head_branch") == "main"
+            and run.get("head_sha") == current_sha
+            and run.get("status") == "completed"
+            and run.get("completed_at")
+        ]
+        if completed:
+            latest = max(completed, key=lambda x: x.get("completed_at") or "")
+            from datetime import datetime, timezone
+            stamp = datetime.fromisoformat(latest["completed_at"].replace("Z", "+00:00"))
+            age = (datetime.now(timezone.utc) - stamp).total_seconds()
+            if age < 35 * 60:
+                return (
+                    f"{workflow}: last half-hour cycle completed "
+                    f"{int(age)}s ago; waiting for its next scheduled cycle"
+                )
+
     dispatch = requests.post(
         f"{API}/repos/{repository}/actions/workflows/{workflow}/dispatches",
         headers=_headers(token), json={"ref": "main"}, timeout=25,
