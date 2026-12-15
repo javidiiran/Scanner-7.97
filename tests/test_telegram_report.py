@@ -189,6 +189,8 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("PF_HIGHUSD (80.0)", report)
         self.assertIn("PF_OTHERUSD", report)
         self.assertIn("فهرست ده ارز منتخب", report)
+        self.assertNotIn("\\n", report)
+        self.assertGreaterEqual(len(report.splitlines()), 5)
 
     def test_high_score_alert_does_not_trigger_below_80_or_without_selected_assets(self):
         self.assertIsNone(build_high_score_alert_report({
