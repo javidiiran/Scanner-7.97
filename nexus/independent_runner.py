@@ -113,10 +113,23 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
         "btc_daily_trend_is_late": "بیت‌کوین در انتهای روند روزانه است",
         "btc_daily_trend_stage_unavailable": "مرحله روند روزانه بیت‌کوین نامشخص است",
     }
+    frames = btc.get("timeframes") or {}
+    h1 = frames.get("1h") or {}
+    h4 = frames.get("4h") or {}
     return {
         "direction": daily.get("direction", "unknown"), "direction_fa": direction_fa,
         "stage": gate.get("stage", "unknown"), "stage_fa": gate.get("stage_fa", "نامشخص"),
         "daily_stage": daily.get("trend_stage", "unknown"), "timeframe": "1d",
+        "hourly_context": {
+            "1h_direction": h1.get("direction", "unknown"),
+            "1h_stage": h1.get("trend_lifecycle_stage_fa", h1.get("trend_stage", "نامشخص")),
+            "1h_trend_score": h1.get("trend_score"),
+            "1h_adx14": (h1.get("dmi_adx14") or {}).get("adx"),
+            "4h_direction": h4.get("direction", "unknown"),
+            "4h_stage": h4.get("trend_lifecycle_stage_fa", h4.get("trend_stage", "نامشخص")),
+            "4h_trend_score": h4.get("trend_score"),
+            "4h_adx14": (h4.get("dmi_adx14") or {}).get("adx"),
+        },
         "scan_allowed": bool(gate.get("active")),
         "scan_reasons_fa": [reason_labels.get(reason, reason) for reason in gate.get("rejection_reasons") or []],
         "smc_15m_color": smc.get("color_fa", "نامشخص"),
@@ -258,11 +271,13 @@ def run_engine1_cycle(token: str, repository: str) -> None:
         scan_status = "مجاز" if summary["scan_allowed"] else "غیرمجاز"
         scan_reason = "؛ ".join(summary["scan_reasons_fa"]) if summary["scan_reasons_fa"] else "جهت و مرحله روند معتبر است"
         message = "\n".join([
-            "₿ NEXUS FUTURES | گزارش تغییر وضعیت روند 1H بیت‌کوین",
-            f"تغییر وضعیت روند 1H: {state_labels.get(old_state, 'نامشخص')} ← {state_labels.get(three_state, 'نامشخص')}",
-            f"روند 1H BTC: {summary['direction_fa']} | مرحله: {summary['stage_fa']} | اطمینان: {shown(summary.get('confidence'))}",
+            "₿ NEXUS FUTURES | گزارش تغییر وضعیت مجوز روند روزانه بیت‌کوین",
+            f"تغییر وضعیت جهت روزانه BTC: {state_labels.get(old_state, 'نامشخص')} ← {state_labels.get(three_state, 'نامشخص')}",
+            f"روند روزانه BTC: {summary['direction_fa']} | مرحله: {summary['stage_fa']}",
+            f"اطلاعات 1H BTC: جهت {(summary.get('hourly_context') or {}).get('1h_direction', 'نامشخص')} | مرحله {(summary.get('hourly_context') or {}).get('1h_stage', 'نامشخص')} | امتیاز {shown((summary.get('hourly_context') or {}).get('1h_trend_score'))} | ADX {shown((summary.get('hourly_context') or {}).get('1h_adx14'))}",
+            f"تأیید 4H BTC: جهت {(summary.get('hourly_context') or {}).get('4h_direction', 'نامشخص')} | مرحله {(summary.get('hourly_context') or {}).get('4h_stage', 'نامشخص')} | امتیاز {shown((summary.get('hourly_context') or {}).get('4h_trend_score'))} | ADX {shown((summary.get('hourly_context') or {}).get('4h_adx14'))}",
             f"تأیید 4H BTC: {summary.get('h4_direction', 'نامشخص')} | مرحله: {summary.get('h4_stage_fa', 'نامشخص')}",
-            f"وضعیت مجوز موتور دوم و انتخاب ۱۰ ارز: {scan_status}",
+            f"وضعیت مجوز موتور دوم و انتخاب حداکثر ۲۰ ارز: {scan_status}",
             f"دلیل وضعیت مجوز: {scan_reason}",
             f"قدرت 1H: امتیاز {shown((summary.get('h1_evidence') or {}).get('trend_score'))} | ADX {shown((summary.get('h1_evidence') or {}).get('adx14'))} | RSI {shown((summary.get('h1_evidence') or {}).get('rsi14'))}",
             f"قدرت تأیید 4H: امتیاز {shown((summary.get('h4_evidence') or {}).get('trend_score'))} | ADX {shown((summary.get('h4_evidence') or {}).get('adx14'))} | RSI {shown((summary.get('h4_evidence') or {}).get('rsi14'))}",
