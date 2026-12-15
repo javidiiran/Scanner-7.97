@@ -667,9 +667,18 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             }
             candidate_windows[cid] = window
         first_seen = parse_time(window.get("first_seen_at")) or now
-        fixed_deadline = first_seen.timestamp() + CANDIDATE_TTL_SECONDS
-        expires_at = min(float(window.get("expires_at") or fixed_deadline), fixed_deadline)
+        # Engine 2 is authoritative: a fresh 30-minute confirmation refreshes
+        # candidate["expires_at"]; Engine 3 must honor it without resetting it
+        # on every 60-second monitoring cycle.
+        candidate_deadline = candidate.get("expires_at")
+        if candidate_deadline is not None:
+            expires_at = float(candidate_deadline)
+        else:
+            last_selected = parse_time(candidate.get("last_selected_at") or candidate.get("selected_at"))
+            base_time = last_selected or first_seen
+            expires_at = base_time.timestamp() + CANDIDATE_TTL_SECONDS
         window["expires_at"] = expires_at
+        window["last_selected_at"] = candidate.get("last_selected_at") or candidate.get("selected_at")
         candidate_windows[cid] = window
         candidate["first_seen_at"] = first_seen.isoformat()
         candidate["expires_at"] = expires_at
