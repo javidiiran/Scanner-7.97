@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import base64
-import io
 import gzip
 import json
 import os
 import time
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
 from typing import Any
 
 import requests
