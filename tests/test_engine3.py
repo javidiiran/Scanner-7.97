@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch
-from nexus.engine3 import LEVERAGE, _hourly_swing_levels, _plan_one, _sqzmom_series, _smc_order_block, _valid_entry_zone
+from nexus.engine3 import EntryTradePlanner, LEVERAGE, _hourly_swing_levels, _plan_one, _sqzmom_series, _smc_order_block, _valid_entry_zone
 
 
 def candle(ts, value, volume=1000):
@@ -15,6 +15,33 @@ class EngineThreeTests(unittest.TestCase):
             "symbol": "PF_TESTUSD", "direction": "bullish",
             "hourly": {"four_hour_direction": "bullish"},
         }
+
+    def test_planner_builds_a_separate_entry_plan_for_all_ten_engine2_candidates(self):
+        class FakeClient:
+            def get_many_1h(self, symbols, lookback_hours):
+                return ({symbol: [] for symbol in symbols}, set())
+
+            def get_many_5m(self, symbols, lookback_hours):
+                return ({symbol: [] for symbol in symbols}, set())
+
+        candidates = [
+            {"symbol": f"PF_COIN{i}USD", "direction": "bullish",
+             "score": 90-i, "rank": i+1,
+             "hourly": {"four_hour_direction": "bullish"},
+             "technical_rating": {"5m": "BULLISH", "15m": "BULLISH", "30m": "NEUTRAL",
+                                  "1h": "BULLISH", "4h": "BULLISH", "1d": "BULLISH"}}
+            for i in range(10)
+        ]
+        with patch("nexus.engine3._plan_one", side_effect=lambda item, *_: {
+            "symbol": item["symbol"], "direction": item["direction"],
+            "status": "waiting_confirmation", "reason": "simulated provisional plan",
+        }):
+            result = EntryTradePlanner(client=FakeClient()).run({"selected_top_10": candidates})
+        self.assertEqual(result["candidate_count"], 10)
+        self.assertEqual(len(result["plans"]), 10)
+        self.assertEqual([item["symbol"] for item in result["plans"]],
+                         [item["symbol"] for item in candidates])
+        self.assertTrue(all(item["status"] == "waiting_confirmation" for item in result["plans"]))
 
     def test_inverted_or_nonpositive_entry_zone_is_rejected(self):
         self.assertFalse(_valid_entry_zone({"low": 0.933, "high": 0.932}))
