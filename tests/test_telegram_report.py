@@ -40,6 +40,52 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn("RSI", report)
         self.assertNotIn("دلایل:", report)
 
+    def test_full_cycle_report_includes_market_btc_and_signal_direction(self):
+        timeframes = ("5m", "15m", "30m", "1h", "4h", "1d")
+        six_tf = {
+            symbol: {
+                tf: {"status": "ok", "rating": "BUY", "all_rating": "BUY",
+                     "ma_rating": "BUY", "osc_rating": "BUY",
+                     "ma_score": 0.4, "osc_score": 0.3, "all_score": 0.35}
+                for tf in timeframes
+            }
+            for symbol in ("PF_XBTUSD", "PF_XAUTUSD", "PF_BUYUSD", "PF_SELLUSD")
+        }
+        ranked = {
+            "generated_at": "2026-12-15T12:00:00Z",
+            "universe_count": 120, "eligible_count": 2,
+            "selected_top_10": [
+                {"rank": 1, "symbol": "PF_BUYUSD", "direction": "bullish",
+                 "phase": "early_trend", "score": 88.0, "daily": {}, "hourly": {},
+                 "evidence": []},
+                {"rank": 2, "symbol": "PF_SELLUSD", "direction": "bearish",
+                 "phase": "early_trend", "score": 82.0, "daily": {}, "hourly": {},
+                 "evidence": []},
+            ],
+        }
+        context = {
+            "market": {"market_state": "strong_bullish",
+                       "market_phase": "strong_bullish_trend",
+                       "bullish_count": 70, "bullish_pct": 58.3,
+                       "bearish_count": 30, "bearish_pct": 25.0,
+                       "neutral_count": 20},
+            "btc": {"timeframes": {
+                "1h": {"direction": "صعودی", "trend_score": 72, "trend_stage": "ابتدا"},
+                "4h": {"direction": "صعودی", "trend_score": 68},
+            }, "daily_trend": {"direction": "صعودی", "trend_stage": "ابتدا"}},
+            "assets": {"PF_XAUTUSD": {"last_price": 2500, "timeframes": {
+                "1h": {"direction": "صعودی"}, "4h": {"direction": "صعودی"}}}},
+        }
+        report = build_telegram_report(ranked, six_tf, context)
+        self.assertIn("جهت غالب بازار: صعودی قدرتمند", report)
+        self.assertIn("پهنای بازار: صعودی 70", report)
+        self.assertIn("بیت‌کوین (BTC)", report)
+        self.assertIn("روند 1H: صعودی", report)
+        self.assertIn("طلا (XAUT)", report)
+        self.assertIn("🟢 PF_BUYUSD | جهت: صعودی", report)
+        self.assertIn("🔴 PF_SELLUSD | جهت: نزولی", report)
+        self.assertIn("تکنیکال ریت:", report)
+
     def test_six_timeframe_rating_is_only_six_dots_without_indicator_details(self):
         analysis = {
             "5m": {"status": "ok", "rating": "BUY", "all_rating": "BUY", "ma_rating": "BUY", "osc_rating": "NEUTRAL", "ma_score": 0.3, "osc_score": 0.0, "all_score": 0.3},
