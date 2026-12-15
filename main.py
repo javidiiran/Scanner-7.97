@@ -180,7 +180,6 @@ def build_market_context_header(
     context = context or {}
     market = context.get("market") or {}
     btc = context.get("btc") or {}
-    btc_tf = btc.get("timeframes") or {}
     daily = btc.get("daily_trend") or {}
     state = market.get("market_state", market.get("regime", "range"))
     state_label = {
@@ -188,7 +187,6 @@ def build_market_context_header(
         "strong_bearish": "نزولی قدرتمند",
         "range": "رنج بازار؛ مجوز جهت‌دار فقط با روند معتبر BTC",
     }.get(state, "رنج بازار؛ مجوز جهت‌دار فقط با روند معتبر BTC")
-    h1, h4 = btc_tf.get("1h") or {}, btc_tf.get("4h") or {}
     daily_direction = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی"}.get(daily.get("direction"), "نامشخص")
     daily_stage = {"developing": "ابتدای روند", "persistent": "میانه روند",
                    "late_or_extended": "انتهای روند", "range_or_choppy": "رنج",
@@ -210,7 +208,6 @@ def build_market_context_header(
 def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None) -> str:
     market = context.get("market") or {}
     btc = context.get("btc") or {}
-    btc_tf = btc.get("timeframes") or {}
     btc_daily = btc.get("daily_trend") or {}
     lines = [
         "🌐 NEXUS FUTURES | موتور اول: گزارش هوشمندی بازار",
@@ -248,10 +245,7 @@ def build_market_state_change_report(
         "range": "رنج / بدون جهت غالب",
     }
     btc = context.get("btc") or {}
-    btc_tfs = btc.get("timeframes") or {}
     xaut = (context.get("assets") or {}).get("PF_XAUTUSD") or {}
-    xaut_tfs = xaut.get("timeframes") or {}
-    xaut_price = xaut.get("last_price")
     bullish_pct = float(market.get("bullish_pct") or 0.0)
     bearish_pct = float(market.get("bearish_pct") or 0.0)
     net_breadth = bullish_pct - bearish_pct
