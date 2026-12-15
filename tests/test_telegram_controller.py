@@ -270,10 +270,11 @@ class TelegramControllerTests(unittest.TestCase):
                            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")},
         }
         report = build_manual_recommendation_report({"events": []}, {}, context, six_tf)
-        self.assertIn("BTC: 🟢🟢🟢🟢🟢🟢", report)
-        self.assertIn("طلا XAUT: 🔴🔴🔴🔴🔴🔴", report)
-        self.assertNotIn("Technical Rating ALL", report)
-        self.assertNotIn("5m", report)
+        self.assertIn("🟢 PF_XBTUSD", report)
+        self.assertIn("🔴 PF_XAUTUSD", report)
+        self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]:", report)
+        self.assertIn("🟢🟢🟢🟢🟢🟢", report)
+        self.assertNotIn("5m=صعودی", report)
         self.assertLess(report.index("وضعیت بازار و روند غالب"),
                         report.index("تمام پیشنهادهای ثبت‌شده"))
         self.assertLess(report.index("وضعیت بیت‌کوین (BTC)"),
