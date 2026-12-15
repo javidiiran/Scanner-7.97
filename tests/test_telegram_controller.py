@@ -96,8 +96,8 @@ class TelegramControllerTests(unittest.TestCase):
                            "technical_rating": {"ratings": {tf: "BEARISH" for tf in ("5m","15m","30m","1h","4h","1d")}}}}}
         engine2 = {"btc_gate": {"active": True, "direction": "bullish", "stage_fa": "ابتدای روند"},
                    "generated_at": stamp, "source_engine1_generated_at": stamp,
-                   "source_engine1_fresh": True, "selected_top_20": candidates,
-                   "active_candidates": candidates}
+                   "source_engine1_fresh": True, "selected_count": 20,
+                   "selected_top_20": candidates, "active_candidates": candidates}
         github_get.side_effect = [
             {"content": base64.b64encode(json.dumps(engine2).encode()).decode()},
             {"content": base64.b64encode(json.dumps(engine1).encode()).decode()},
