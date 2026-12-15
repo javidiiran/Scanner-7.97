@@ -148,6 +148,54 @@ def format_six_tf_line(analysis: dict[str, Any]) -> str:
     return " | ".join(parts)
 
 
+def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool = True) -> list[str]:
+    """Format the independent BTC regime analysis; never infer a live value when absent."""
+    btc = btc or {}
+    regime = btc.get("regime_analysis") or {}
+    regime_tfs = regime.get("timeframes") or {}
+    legacy_tfs = btc.get("timeframes") or {}
+    h1 = regime_tfs.get("1h") or {}
+    h4 = regime_tfs.get("4h") or {}
+    legacy_h1 = legacy_tfs.get("1h") or {}
+    legacy_h4 = legacy_tfs.get("4h") or {}
+
+    def direction_fa(item: dict[str, Any]) -> str:
+        value = item.get("direction_fa") or item.get("direction") or "نامشخص"
+        return {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی",
+                "unknown": "نامشخص"}.get(value, value)
+
+    def confidence(item: dict[str, Any], fallback: dict[str, Any]) -> str:
+        value = item.get("confidence")
+        if value is None:
+            value = fallback.get("trend_confidence")
+        if value is None:
+            return "اطمینان ناموجود"
+        label = item.get("confidence_label_fa") or "تحلیلی"
+        return f"اطمینان {float(value):.0f}/100 ({label})"
+
+    h1_direction = direction_fa(h1 or legacy_h1)
+    h1_stage = h1.get("stage_fa") or legacy_h1.get("trend_lifecycle_stage_fa") or "نامشخص"
+    h1_strength = h1.get("trend_strength_fa") or legacy_h1.get("trend_strength_fa") or "نامشخص"
+    h1_confidence = confidence(h1, legacy_h1)
+    h4_direction = direction_fa(h4 or legacy_h4)
+    h4_stage = h4.get("stage_fa") or legacy_h4.get("trend_stage") or "نامشخص"
+    h4_strength = h4.get("trend_strength_fa") or "نامشخص"
+    h4_confidence = confidence(h4, legacy_h4)
+    lines = [
+        f"روند کلی بیت‌کوین 1H: {h1_direction} | مرحله: {h1_stage} | قدرت: {h1_strength} | {h1_confidence}",
+        f"زمینه اصلی بیت‌کوین 4H: {h4_direction} | مرحله: {h4_stage} | قدرت: {h4_strength} | {h4_confidence}",
+    ]
+    if include_smc:
+        box = btc.get("smc_15m_latest_box") or {}
+        lines.append(f"SMC Box 15M آخرین رنگ: {box.get('color_fa', 'نامشخص')}")
+    evidence = h1.get("evidence_fa") or []
+    if evidence:
+        lines.append("شواهد تشخیص 1H: " + "، ".join(evidence[:5]))
+    if h1.get("status") not in (None, "ok"):
+        lines.append("کیفیت تشخیص 1H: داده یا تاریخچه کافی نیست؛ جهت/مرحله قطعی اعلام نشود.")
+    return lines
+
+
 def build_market_context_header(
     context: dict[str, Any] | None,
     six_tf: dict[str, dict[str, Any]] | None = None,
@@ -171,9 +219,7 @@ def build_market_context_header(
         f"({market.get('bullish_pct', 0)}%)، نزولی {market.get('bearish_count', 0)} "
         f"({market.get('bearish_pct', 0)}%)، خنثی {market.get('neutral_count', 0)}",
         "━━ وضعیت بیت‌کوین (BTC) ━━",
-        f"1H: {('صعودی' if h1.get('direction') == 'bullish' else 'نزولی' if h1.get('direction') == 'bearish' else h1.get('direction', 'نامشخص'))} | مرحله {h1.get('trend_lifecycle_stage_fa', h1.get('trend_stage', 'نامشخص'))} | قدرت {h1.get('trend_score', 'ناموجود')}",
-        f"SMC Box 15M آخرین رنگ: {(btc.get('smc_15m_latest_box') or {}).get('color_fa', 'نامشخص')}",
-        f"4H: {h4.get('direction', 'نامشخص')} | قدرت {h4.get('trend_score', 'ناموجود')}",
+        *format_btc_regime_report_lines(btc),
         f"روزانه: {daily.get('direction', 'نامشخص')} | مرحله {daily.get('trend_stage', 'نامشخص')}",
         "تکنیکال ریت شش‌تایم‌فریمی BTC: "
         + format_six_tf_line((six_tf or {}).get("PF_XBTUSD", {})),
@@ -197,9 +243,7 @@ def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, An
         f"پهنای بازار: صعودی {market.get('bullish_count', 0)} ({market.get('bullish_pct', 0)}%) | نزولی {market.get('bearish_count', 0)} ({market.get('bearish_pct', 0)}%) | خنثی {market.get('neutral_count', 0)}",
         "",
         "BTC:",
-        f"1H: {('صعودی' if (btc_tf.get('1h') or {}).get('direction') == 'bullish' else 'نزولی' if (btc_tf.get('1h') or {}).get('direction') == 'bearish' else (btc_tf.get('1h') or {}).get('direction', 'نامشخص'))} | مرحله {(btc_tf.get('1h') or {}).get('trend_lifecycle_stage_fa', 'نامشخص')} | قدرت {(btc_tf.get('1h') or {}).get('trend_score', 'ناموجود')}",
-        f"SMC Box 15M آخرین رنگ: {(btc.get('smc_15m_latest_box') or {}).get('color_fa', 'نامشخص')}",
-        f"4H: {(btc_tf.get('4h') or {}).get('direction', 'نامشخص')} | قدرت {(btc_tf.get('4h') or {}).get('trend_score', 'ناموجود')}",
+        *format_btc_regime_report_lines(btc),
         f"روند روزانه: {btc_daily.get('direction', 'نامشخص')} | مرحله: {btc_daily.get('trend_stage', 'نامشخص')}",
         f"BTC | تکنیکال ریت (5m، 15m، 30m، 1h، 4h، 1d): {format_six_tf_line((six_tf or {}).get('PF_XBTUSD', {}))}",
         f"طلا XAUT | تکنیکال ریت (5m، 15m، 30m، 1h، 4h، 1d): {format_six_tf_line((six_tf or {}).get('PF_XAUTUSD', {}))}",
@@ -251,8 +295,7 @@ def build_market_state_change_report(
         f"شاخص خالص پهنای بازار (صعودی منهای نزولی): {net_breadth:+.1f} واحد درصد",
         "",
         "بیت‌کوین (BTC):",
-        trend_line(btc_tfs, "1h"),
-        trend_line(btc_tfs, "4h"),
+        *format_btc_regime_report_lines(btc, include_smc=False),
         f"تکنیکال ریت شش‌تایم‌فریمی: {format_six_tf_line(six_tf.get('PF_XBTUSD', {}))}",
         "",
         "طلا (XAUT):",
@@ -287,8 +330,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         f"مرحله روند بازار: {('روند صعودی قدرتمند' if market.get('market_phase') == 'strong_bullish_trend' else 'روند نزولی قدرتمند' if market.get('market_phase') == 'strong_bearish_trend' else 'رنج یا گذار')}",
         f"پهنای بازار: صعودی {market.get('bullish_count', 0)} ({market.get('bullish_pct', 0)}%) | نزولی {market.get('bearish_count', 0)} ({market.get('bearish_pct', 0)}%) | خنثی {market.get('neutral_count', 0)}",
         "━━ بیت‌کوین (BTC) ━━",
-        f"روند 1H: {('صعودی' if (btc_tf.get('1h') or {}).get('direction') == 'bullish' else 'نزولی' if (btc_tf.get('1h') or {}).get('direction') == 'bearish' else (btc_tf.get('1h') or {}).get('direction', 'نامشخص'))} | مرحله: {(btc_tf.get('1h') or {}).get('trend_lifecycle_stage_fa', (btc_tf.get('1h') or {}).get('trend_stage', 'نامشخص'))} | قدرت: {(btc_tf.get('1h') or {}).get('trend_score', 'ناموجود')}",
-        f"SMC Box 15M آخرین رنگ: {(btc.get('smc_15m_latest_box') or {}).get('color_fa', 'نامشخص')}",
+        *format_btc_regime_report_lines(btc),
         f"روند 4H: {(btc_tf.get('4h') or {}).get('direction', 'نامشخص')} | روزانه: {btc_daily.get('direction', 'نامشخص')} ({btc_daily.get('trend_stage', 'نامشخص')})",
         "شش تایم‌فریم BTC: " + format_six_tf_line((six_tf or {}).get("PF_XBTUSD", {})),
         "━━ طلا (XAUT) ━━",
