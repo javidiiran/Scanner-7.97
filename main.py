@@ -85,7 +85,7 @@ def format_six_tf_line(analysis: dict[str, Any]) -> str:
 def format_six_alignment_line(
     item: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None,
 ) -> str:
-    """Six dots show Technical Rating ALL alignment against the asset's signal direction."""
+    """Six dots show raw Technical Rating ALL direction: bullish green, bearish red."""
     symbol = str(item.get("symbol") or "")
     ratings = item.get("technical_rating") or {}
     if isinstance(ratings.get("ratings"), dict):
@@ -95,20 +95,12 @@ def format_six_alignment_line(
             tf: ((six_tf or {}).get(symbol, {}).get(tf) or {}).get("all_rating")
             for tf in TECHNICAL_TIMEFRAMES
         }
-    direction = item.get("direction")
-    expected = "BULLISH" if direction == "bullish" else "BEARISH" if direction == "bearish" else None
-    opposite = "BEARISH" if expected == "BULLISH" else "BULLISH" if expected == "BEARISH" else None
-    output = []
-    for timeframe in TECHNICAL_TIMEFRAMES:
-        rating = str(ratings.get(timeframe) or "").upper()
-        if rating == "NEUTRAL":
-            output.append("🟡")
-        elif expected and rating == expected:
-            output.append("🟢")
-        elif opposite and rating == opposite:
-            output.append("🔴")
-        else:
-            output.append("⚪")
+    # Raw Technical Rating ALL direction: BUY/BULLISH=green, SELL/BEARISH=red.
+    labels = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
+    output = [
+        labels.get(str(ratings.get(timeframe) or "").upper(), "⚪")
+        for timeframe in TECHNICAL_TIMEFRAMES
+    ]
     return "".join(output)
 
 
