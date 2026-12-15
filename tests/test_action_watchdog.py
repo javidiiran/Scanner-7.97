@@ -21,7 +21,7 @@ class ActionWatchdogTests(unittest.TestCase):
         "NEXUS_GUARDIAN": "1",
     })
     @patch("nexus.action_watchdog.request")
-    @patch("nexus.action_watchdog._list_runs", side_effect=[[], []])
+    @patch("nexus.action_watchdog._list_runs", side_effect=[[], [], []])
     def test_guardian_dispatches_when_no_queued_or_running_action(self, list_runs, request):
         request.return_value.status_code = 204
         self.assertEqual(main(), 0)
@@ -40,7 +40,7 @@ class ActionWatchdogTests(unittest.TestCase):
     @patch("nexus.action_watchdog.check_telegram_connection")
     @patch("nexus.action_watchdog.repair_failed_telegram_listener")
     @patch("nexus.action_watchdog.request")
-    @patch("nexus.action_watchdog._list_runs", side_effect=[[], [
+    @patch("nexus.action_watchdog._list_runs", side_effect=[[], [], [
         {"id": 21, "run_number": 21, "created_at": "2026-12-14T10:00:00Z"}
     ]])
     def test_guardian_does_not_duplicate_a_running_market_snapshot_job(self, list_runs, request, repair_listener, check_telegram):
@@ -62,7 +62,7 @@ class ActionWatchdogTests(unittest.TestCase):
     @patch("nexus.action_watchdog.check_telegram_connection")
     @patch("nexus.action_watchdog.repair_failed_telegram_listener")
     @patch("nexus.action_watchdog.request")
-    @patch("nexus.action_watchdog._list_runs", side_effect=[[], [
+    @patch("nexus.action_watchdog._list_runs", side_effect=[[], [], [
         {"id": 22, "run_number": 22, "created_at": "2026-12-14T10:05:00Z"}
     ]])
     def test_guardian_restarts_when_workflow_is_active_but_scan_job_has_finished(self, list_runs, request, repair_listener, check_telegram):
@@ -89,7 +89,7 @@ class ActionWatchdogTests(unittest.TestCase):
     @patch("nexus.action_watchdog.check_telegram_connection")
     @patch("nexus.action_watchdog.repair_failed_telegram_listener")
     @patch("nexus.action_watchdog.request")
-    @patch("nexus.action_watchdog._list_runs", side_effect=[[], [
+    @patch("nexus.action_watchdog._list_runs", side_effect=[[], [], [
         {"id": 23, "run_number": 23, "head_sha": "old-commit", "created_at": "2026-12-14T10:10:00Z"}
     ]])
     def test_guardian_queues_new_runner_version_without_interrupting_active_job(self, list_runs, request, repair_listener, check_telegram):
