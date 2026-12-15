@@ -94,6 +94,13 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
         "stage": gate.get("stage", "unknown"),
         "stage_fa": gate.get("stage_fa", "نامشخص"),
         "daily_stage": daily.get("trend_stage", "unknown"),
+        "daily_adx14": daily.get("adx14"),
+        "daily_rsi14": daily.get("rsi14"),
+        "daily_efficiency_ratio_7d": daily.get("efficiency_ratio_7d"),
+        "daily_efficiency_ratio_14d": daily.get("efficiency_ratio_14d"),
+        "daily_consistency_7d": daily.get("directional_consistency_7d"),
+        "daily_return_7d_pct": daily.get("return_7d_pct"),
+        "daily_extension_from_ema20_atr": daily.get("extension_from_ema20_atr"),
         "timeframe": "1d",
         "scan_allowed": bool(gate.get("active")),
         "scan_reasons_fa": [
@@ -213,22 +220,14 @@ def run_engine1_cycle(token: str, repository: str) -> None:
         old_state = previous_state or "unknown"
         scan_status = "مجاز" if summary["scan_allowed"] else "غیرمجاز"
         scan_reason = "؛ ".join(summary["scan_reasons_fa"]) if summary["scan_reasons_fa"] else "جهت و مرحله روند معتبر است"
-        confidence = summary["confidence"]
-        confidence_text = f"{confidence}/100" if confidence is not None else "ناموجود"
-        h1e, h4e = summary["h1_evidence"], summary["h4_evidence"]
-        def shown(value):
-            return "N/A" if value is None else f"{value:.2f}" if isinstance(value, (int, float)) else str(value)
         message = "\n".join([
-            "₿ NEXUS FUTURES | گزارش تغییر وضعیت بیت‌کوین",
-            f"تغییر ماهیت روند: {state_labels.get(old_state, 'نامشخص')} ← {state_labels.get(three_state, 'نامشخص')}",
-            f"روند فعلی بیت‌کوین: {summary['direction_fa']} | موقعیت روند: {summary['stage_fa']}",
-            f"وضعیت مجوز اسکن، انتخاب ۱۰ ارز و صدور سیگنال نهایی: {scan_status}",
+            "₿ NEXUS FUTURES | گزارش تغییر وضعیت روند روزانه بیت‌کوین",
+            f"تغییر جهت روزانه: {state_labels.get(old_state, 'نامشخص')} ← {state_labels.get(three_state, 'نامشخص')}",
+            f"روند روزانه BTC: {summary['direction_fa']} | مرحله: {summary['stage_fa']}",
+            f"وضعیت مجوز موتور دوم و انتخاب ۱۰ ارز: {scan_status}",
             f"دلیل وضعیت مجوز: {scan_reason}",
-            f"1H: {summary['direction_fa']} — {summary['stage_fa']} | امتیاز جهت {shown(h1e['trend_score'])} | اطمینان {confidence_text} | قدرت {summary['strength']}",
-            f"1H شاخص‌ها: ADX {shown(h1e['adx14'])} | +DI/-DI {shown(h1e['plus_di14'])}/{shown(h1e['minus_di14'])} | RSI {shown(h1e['rsi14'])}",
-            f"1H روند/شتاب: EMA20/50/200 {shown(h1e['ema20'])}/{shown(h1e['ema50'])}/{shown(h1e['ema200'])} | شیب EMA20/ATR {shown(h1e['ema20_slope_atr_6bars'])} | MACD-H {shown(h1e['macd_histogram'])} | Supertrend {shown(h1e['supertrend_direction'])}",
-            f"1H ساختار/مرحله: ساختار {shown(h1e['structure_direction'])} | شکست {shown(h1e['structure_breakout'])} | کندل از شکست {shown(h1e['bars_since_breakout'])} | ER14 {shown(h1e['efficiency_ratio_14'])} | فاصله EMA20/ATR {shown(h1e['extension_from_ema20_atr'])} | OBV {shown(h1e['obv_slope_20'])} | فرسودگی {shown(h1e['exhaustion_confirmed'])}",
-            f"4H: {summary['h4_direction_fa']} — {summary['h4_stage_fa']} | امتیاز جهت {shown(h4e['trend_score'])} | ADX {shown(h4e['adx14'])} | RSI {shown(h4e['rsi14'])} | EMA20/50/200 {shown(h4e['ema20'])}/{shown(h4e['ema50'])}/{shown(h4e['ema200'])} | MACD-H {shown(h4e['macd_histogram'])} | ساختار {shown(h4e['structure_direction'])}",
+            f"قدرت روزانه: ADX {shown(summary.get('daily_adx14'))} | ER7 {shown(summary.get('daily_efficiency_ratio_7d'))} | ER14 {shown(summary.get('daily_efficiency_ratio_14d'))} | پایداری ۷روزه {shown(summary.get('daily_consistency_7d'))}",
+            f"وضعیت کشیدگی: RSI {shown(summary.get('daily_rsi14'))} | فاصله EMA20/ATR {shown(summary.get('daily_extension_from_ema20_atr'))} | بازده ۷روزه {shown(summary.get('daily_return_7d_pct'))}%",
             f"آخرین SMC Box در 15m: {summary['smc_15m_color']}",
         ])
         try:
