@@ -227,8 +227,10 @@ class TelegramControllerTests(unittest.TestCase):
         report = build_manual_recommendation_report(
             archive, {"PF_BUY": 105, "PF_SELL": 105}
         )
-        self.assertIn("🟢 PF_BUY | 🟩", report)
-        self.assertIn("🔴 PF_SELL | 🟥", report)
+        self.assertIn("🟢 PF_BUY | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", report)
+        self.assertIn("🔴 PF_SELL | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", report)
+        self.assertIn("| 🟩 |", report)
+        self.assertIn("| 🟥 |", report)
         self.assertIn("قیمت پیشنهاد: 100", report)
         self.assertIn("قیمت فعلی: 105", report)
         self.assertIn("+5.00%", report)
@@ -262,6 +264,9 @@ class TelegramControllerTests(unittest.TestCase):
                 "1h": {"direction": "bullish", "trend_score": 75},
                 "4h": {"direction": "bullish", "trend_score": 70},
             }, "daily_trend": {"direction": "bullish", "trend_stage": "persistent"}},
+            "assets": {"PF_XAUTUSD": {"daily_trend": {
+                "direction": "bearish", "trend_stage": "persistent", "return_24h_pct": -0.8
+            }, "timeframes": {"1h": {"momentum_pct": {"1bar": -0.2}}}}},
         }
         six_tf = {
             "PF_XBTUSD": {tf: {"status": "ok", "all_rating": "BULLISH"}
