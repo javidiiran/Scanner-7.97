@@ -842,7 +842,12 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             candidate_windows.pop(candidate_id, None)
             continue
         live_price = prices.get(symbol.upper())
-        if not live_entry_confirmed(plan, live_price):
+        entry_confirmed_live = live_entry_confirmed(plan, live_price)
+        # Publish the live-price gate result in status for transparent diagnosis.
+        # This is observability only; it does not relax or alter signal conditions.
+        plan["live_price"] = live_price
+        plan["live_entry_confirmed"] = entry_confirmed_live
+        if not entry_confirmed_live:
             continue
         direction = str(candidate.get("direction") or "")
         if direction not in btc_final_checks:
@@ -944,6 +949,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "distance_to_entry_pct": x.get("distance_to_entry_pct"),
                 "entry_confluence_score": x.get("entry_confluence_score"),
                 "entry_confluence_checks": x.get("entry_confluence_checks"),
+                "live_price": x.get("live_price"),
+                "live_entry_confirmed": x.get("live_entry_confirmed", False),
                 "macd_confirmation": x.get("macd_confirmation"),
                 "sqzmom_confirmation": x.get("sqzmom_confirmation"),
                 "rsi14_5m": x.get("rsi14_5m"),
