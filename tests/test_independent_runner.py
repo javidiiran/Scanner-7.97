@@ -9,6 +9,7 @@ from nexus.independent_runner import (
     MAX_ENGINE1_AGE_SECONDS,
     INTERVALS,
     _rank_active_candidates,
+    _dispatch_engine2_refill,
     _btc_final_signal_gate,
     _btc_three_state,
     _btc_regime_transition_changed,
@@ -21,6 +22,17 @@ from nexus.independent_runner import (
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
+    @patch("nexus.independent_runner.requests.post")
+    def test_engine3_can_dispatch_engine2_to_refill_invalidated_candidates(self, post):
+        response = post.return_value
+        response.status_code = 204
+        self.assertTrue(_dispatch_engine2_refill("token", "owner/repo"))
+        post.assert_called_once()
+        args, kwargs = post.call_args
+        self.assertEqual(args[0], "https://api.github.com/repos/owner/repo/actions/workflows/nexus-engine2.yml/dispatches")
+        self.assertEqual(kwargs["json"], {"ref": "main"})
+        self.assertEqual(kwargs["timeout"], 30)
+
     def test_engine3_receives_at_most_the_final_twenty_engine2_candidates(self):
         self.assertEqual(MAX_ACTIVE_CANDIDATES, 20)
 
