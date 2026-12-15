@@ -96,6 +96,37 @@ def format_technical_rating_detail(value: dict[str, Any] | None) -> str:
     )
 
 
+def format_six_alignment_line(
+    item: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None,
+) -> str:
+    """Six dots show whether each timeframe rating aligns with the BTC-permitted asset direction."""
+    symbol = str(item.get("symbol") or "")
+    ratings = item.get("technical_rating") or {}
+    if isinstance(ratings.get("ratings"), dict):
+        ratings = ratings["ratings"]
+    if not ratings and (six_tf or {}).get(symbol):
+        ratings = {
+            tf: ((six_tf or {}).get(symbol, {}).get(tf) or {}).get("all_rating")
+            for tf in TECHNICAL_TIMEFRAMES
+        }
+    direction = item.get("direction")
+    expected = "BULLISH" if direction == "bullish" else "BEARISH" if direction == "bearish" else None
+    opposite = "BEARISH" if expected == "BULLISH" else "BULLISH" if expected == "BEARISH" else None
+    dots = {"aligned": "🟢", "conflict": "🔴", "neutral": "🟡", "missing": "⚪"}
+    output = []
+    for tf in TECHNICAL_TIMEFRAMES:
+        value = str(ratings.get(tf) or "").upper()
+        if value == "NEUTRAL":
+            output.append(dots["neutral"])
+        elif expected and value == expected:
+            output.append(dots["aligned"])
+        elif opposite and value == opposite:
+            output.append(dots["conflict"])
+        else:
+            output.append(dots["missing"])
+    return "".join(output)
+
+
 def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None) -> str:
     """One canonical asset identity line shared by every NEXUS list/report."""
     direction = item.get("direction")
@@ -110,15 +141,7 @@ def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]]
     def pct(value: Any) -> str:
         return f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
     rating_source = (six_tf or {}).get(symbol)
-    if rating_source is not None:
-        dots = format_six_tf_line(rating_source)
-    else:
-        raw_ratings = item.get("technical_rating") or {}
-        if isinstance(raw_ratings.get("ratings"), dict):
-            raw_ratings = raw_ratings["ratings"]
-        rating_dots = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}
-        dots = "".join(rating_dots.get(str(raw_ratings.get(tf) or "").upper(), "⚪")
-                       for tf in TECHNICAL_TIMEFRAMES)
+    dots = format_six_alignment_line(item, six_tf)
     rank = item.get("rank")
     rank_text = f" | رتبه {rank}" if rank is not None else ""
     rating_detail = item.get("technical_rating") or {}
