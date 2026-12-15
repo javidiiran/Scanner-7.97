@@ -296,6 +296,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         f"اطمینان BTC: {gate.get('confidence') if gate.get('confidence') is not None else 'ناموجود'}",
         f"نامزدهای فعال در پایش موتور سوم: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}",
         "این فهرست فقط نامزدهای پایش است؛ سیگنال نهایی را فقط موتور سوم صادر می‌کند.",
+        "🌟 نشان طلایی = امتیاز ارز بالاتر از ۸۰ از ۱۰۰.",
         "",
     ]
     if not gate.get("active"):
@@ -307,7 +308,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
     for item in candidates:
         arrow = "🟢" if item.get("direction") == "bullish" else "🔴"
         lines.append(
-            f"{item.get('rank', '-')}. {arrow} {item.get('symbol')} {'🟨' if float(item.get('score') or 0) > 80 else ''} | "
+            f"{item.get('rank', '-')}. {arrow} {item.get('symbol')} {'🌟' if float(item.get('score') or 0) > 80 else ''} | "
             f"{'خرید' if item.get('direction') == 'bullish' else 'فروش'} | "
             f"امتیاز {item.get('score', 0):.1f}/100 | {item.get('phase', 'نامشخص')}"
             + (" | نامزد قبلیِ در حال پایش" if item.get("retained") else "")
@@ -490,7 +491,8 @@ def _signal_message(event: dict[str, Any]) -> str:
     )
     lines = [
         "🚨 NEXUS FUTURES | سیگنال خودکار نهایی موتور سوم",
-        f"ارز: {event.get('symbol')} {'🟨' if float(event.get('candidate_score') or 0) > 80 else ''} | امتیاز نامزد: {event.get('candidate_score', 'ناموجود')} | جهت: {side}",
+        "🌟 نشان طلایی کنار نام ارز = امتیاز نامزد بالاتر از ۸۰.",
+        f"ارز: {event.get('symbol')} {'🌟' if float(event.get('candidate_score') or 0) > 80 else ''} | امتیاز نامزد: {event.get('candidate_score', 'ناموجود')} | جهت: {side}",
         f"زمان تحقق شرایط: {event.get('signal_at')}",
         f"قیمت زنده هنگام تأیید: {event.get('live_price', 0):.8g}",
         f"قیمت ورود محاسبه‌شده: {event.get('entry_price', 0):.8g}",
