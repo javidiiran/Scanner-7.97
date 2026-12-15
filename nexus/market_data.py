@@ -2,6 +2,7 @@
 from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
+import time
 from typing import Any
 import requests
 
@@ -16,14 +17,25 @@ class KrakenPublicClient:
         self.session.headers.update({"Accept":"application/json","User-Agent":"NEXUS-FUTURES/2.0"})
 
     def _get(self,url: str,params: dict | None=None)->dict[str,Any]:
-        response=self.session.get(url,params=params,timeout=self.timeout)
-        response.raise_for_status()
-        payload=response.json()
-        if not isinstance(payload,dict):
-            raise ValueError(f"Unexpected Kraken response from {url}")
-        if payload.get("result")=="error" or payload.get("error"):
-            raise RuntimeError(f"Kraken API error: {payload.get('error',payload)}")
-        return payload
+        """GET Kraken data with bounded retries for rate limits and transient failures."""
+        last_error: Exception | None = None
+        for attempt in range(3):
+            try:
+                response=self.session.get(url,params=params,timeout=self.timeout)
+                if response.status_code == 429 or response.status_code >= 500:
+                    response.raise_for_status()
+                response.raise_for_status()
+                payload=response.json()
+                if not isinstance(payload,dict):
+                    raise ValueError(f"Unexpected Kraken response from {url}")
+                if payload.get("result")=="error" or payload.get("error"):
+                    raise RuntimeError(f"Kraken API error: {payload.get('error',payload)}")
+                return payload
+            except (requests.RequestException, ValueError, TypeError, RuntimeError) as exc:
+                last_error=exc
+                if attempt < 2:
+                    time.sleep(1.5 * (attempt + 1))
+        raise RuntimeError(f"Kraken request failed after 3 attempts: {last_error}") from last_error
 
     def get_perpetual_tickers(self)->list[dict[str,Any]]:
         payload=self._get(f"{REST_BASE}/tickers")
@@ -32,13 +44,42 @@ class KrakenPublicClient:
                 and x.get("tag")=="perpetual" and not x.get("suspended",False)]
 
     def get_candles(self,symbol: str,resolution: str,lookback_hours: int)->list[dict[str,Any]]:
+        """Fetch complete requested history, paging long daily windows into safe chunks."""
         now=int(datetime.now(timezone.utc).timestamp())
-        payload=self._get(f"{CHARTS_BASE}/trade/{symbol}/{resolution}",
-                          {"from":now-lookback_hours*3600,"to":now})
-        candles=payload.get("candles",[])
-        if not isinstance(candles,list):
-            raise ValueError(f"Malformed candles for {symbol} {resolution}")
-        return candles
+        seconds_per_bar={
+            "1m":60,"5m":300,"15m":900,"30m":1800,
+            "1h":3600,"4h":14400,"12h":43200,"1d":86400,"1w":604800,
+        }
+        interval=seconds_per_bar.get(resolution)
+        if interval is None:
+            raise ValueError(f"Unsupported Kraken candle resolution: {resolution}")
+        start=now-max(1,int(lookback_hours))*3600
+        # Kraken Futures chart responses can be truncated on long daily windows.
+        # Keep each daily request below 90 bars and other requests below 600 bars.
+        chunk_bars=90 if resolution=="1d" else 600
+        chunk_seconds=chunk_bars*interval
+        candles=[]
+        cursor=start
+        while cursor < now:
+            end=min(now,cursor+chunk_seconds)
+            payload=self._get(
+                f"{CHARTS_BASE}/trade/{symbol}/{resolution}",
+                {"from":cursor,"to":end},
+            )
+            batch=payload.get("candles",[])
+            if not isinstance(batch,list):
+                raise ValueError(f"Malformed candles for {symbol} {resolution}")
+            candles.extend(batch)
+            cursor=end+1
+        # Deduplicate inclusive chunk boundaries and return chronological candles.
+        unique={}
+        for candle in candles:
+            try:
+                stamp=int(float(candle.get("time")))
+            except (TypeError,ValueError):
+                continue
+            unique[stamp]=candle
+        return [unique[key] for key in sorted(unique)]
 
     def _many(self,symbols:list[str],resolution:str,lookback_hours:int)->tuple[dict[str,list[dict]],list[str]]:
         result,failures={},[]
