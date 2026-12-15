@@ -808,7 +808,7 @@ def handle_update(update: dict[str, Any]) -> bool:
 def keyboard() -> dict[str, Any]:
     return {"inline_keyboard": [
         [{"text": "📊 لیست ۲۰ ارز", "callback_data": "show_top20"}],
-        [{"text": "🎯 نقطه ورود و تحلیل کامل ۲۰ ارز", "callback_data": "entry_points"}],
+        [{"text": "🎯 نقطه ورود ۲۰ ارز", "callback_data": "entry_points"}],
         [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
         [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
     ]}
