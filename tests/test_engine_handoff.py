@@ -111,7 +111,7 @@ class EngineHandoffTests(unittest.TestCase):
             "btc_direction_changed",
         )
 
-    def test_engine3_resolved_candidate_is_removed_and_blocked_while_still_eligible(self):
+    def test_final_signal_candidate_can_reenter_watchlist_without_permanent_block(self):
         old = candidate()
         previous = {
             "candidate_set_hash": "old-hash",
@@ -132,8 +132,9 @@ class EngineHandoffTests(unittest.TestCase):
                 "universe_count": 1, "eligible_count": 1,
             },
         )
-        self.assertEqual(document["active_candidates"], [])
-        self.assertIn("PF_TESTUSD|bullish", document["resolved_blocks"])
+        self.assertEqual(len(document["active_candidates"]), 1)
+        self.assertEqual(document["active_candidates"][0]["symbol"], "PF_TESTUSD")
+        self.assertNotIn("PF_TESTUSD|bullish", document["resolved_blocks"])
 
     def test_retained_candidate_window_is_cleared_when_btc_gate_is_closed(self):
         now = datetime.now(timezone.utc)
@@ -154,7 +155,7 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(document["active_candidates"], [])
         self.assertFalse(document["btc_gate"]["active"])
 
-    def test_signalled_candidate_is_replaced_by_next_best_eligible_asset(self):
+    def test_signalled_candidate_remains_in_unrestricted_candidate_watchlist(self):
         old = candidate("already-signalled")
         previous = {"active_candidates": [old], "resolved_blocks": {}}
         pool = [
@@ -185,8 +186,8 @@ class EngineHandoffTests(unittest.TestCase):
             [x["symbol"] for x in document["selected_top_20"]],
             [x["symbol"] for x in document["active_candidates"]],
         )
-        self.assertNotIn("PF_TESTUSD", [x["symbol"] for x in document["active_candidates"]])
-        self.assertEqual(document["selected_top_20"][0]["symbol"], "PF_NEXT0USD")
+        self.assertIn("PF_TESTUSD", [x["symbol"] for x in document["active_candidates"]])
+        self.assertEqual(document["selected_top_20"][0]["symbol"], "PF_TESTUSD")
 
     def test_engine3_invalidated_candidate_is_replaced_until_a_new_engine1_snapshot_arrives(self):
         old = candidate("invalidated-1")
