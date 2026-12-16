@@ -260,7 +260,7 @@ class EngineTwoTests(unittest.TestCase):
         result = _asset_score(asset, 1_000_000)
         self.assertTrue(result["eligible"], result["rejection_reasons"])
         self.assertEqual(result["entry_setup"]["type"],
-                         "pullback_reversal_from_favourable_hourly_zone")
+                         "confirmed_swing_low_pullback")
         self.assertLess(result["components"]["daily_persistence_points"], 1.0)
 
     def test_daily_adx_er_twenty_five_point_block_is_zero_when_di_opposes_signal(self):
