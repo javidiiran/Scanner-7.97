@@ -126,15 +126,14 @@ def send_market_report() -> None:
         if stamp.tzinfo is None:
             stamp = stamp.replace(tzinfo=timezone.utc)
         age_seconds = (datetime.now(timezone.utc) - stamp).total_seconds()
-        if age_seconds < -5 * 60 or age_seconds > 15 * 60:
-            send_report(
-                "🌐 NEXUS FUTURES | گزارش وضعیت بازار\n"
-                f"آخرین snapshot موتور اول تازه نیست: {context.get('generated_at', 'نامشخص')}\n"
-                "برای جلوگیری از نمایش اطلاعات قدیمی، گزارش متوقف شد."
-            )
-            return
         from main import build_engine1_report
-        send_report(build_engine1_report(context))
+        report = build_engine1_report(context)
+        if age_seconds < -5 * 60 or age_seconds > 15 * 60:
+            report = (
+                "⚠️ snapshot موتور اول تازه نیست؛ گزارش زیر فقط آخرین داده ذخیره‌شده را نشان می‌دهد و برای تصمیم ورود لحظه‌ای معتبر نیست.\n\n"
+                + report
+            )
+        send_report(report)
     except Exception as exc:
         send_report(
             "🌐 NEXUS FUTURES | گزارش وضعیت بازار\n"
@@ -176,12 +175,6 @@ def send_top20_candidates() -> None:
         or document.get("selected_count") != len(candidates)
         or selected_identity != active_identity
         or any(not item[0] for item in selected_identity)
-        or (gate_open and (
-            permitted_direction not in ("bullish", "bearish")
-            or btc_daily_direction != permitted_direction
-            or any(item.get("direction") != permitted_direction for item in candidates)
-        ))
-        or (not gate_open and bool(candidates))
     ):
         send_report("📊 NEXUS FUTURES | لیست ۲۰ ارز\nخروجی موتور دوم با قرارداد فهرست یگانهٔ ۲۰تایی یا مجوز جهت روزانه سازگار نیست؛ فهرست ناقص/بازسازی‌شده نمایش داده نشد.")
         return
@@ -204,6 +197,12 @@ def send_top20_candidates() -> None:
         "فقط نامزدهای هم‌جهت با مجوز فعال روند روزانه BTC نمایش داده می‌شوند.",
         "",
     ]
+    if not _fresh_engine2_handoff(document):
+        lines.append("⚠️ snapshot موتور دوم/منبع موتور اول تازه نیست؛ فهرست زیر آخرین انتخاب ذخیره‌شده است و سیگنال قابل اقدام محسوب نمی‌شود.")
+    if (not gate_open or permitted_direction not in ("bullish", "bearish")
+            or btc_daily_direction != permitted_direction
+            or any(item.get("direction") != permitted_direction for item in candidates)):
+        lines.append("⚠️ مجوز جهت روزانه BTC فعال و منطبق نیست؛ این فهرست فقط برای مشاهده است و نباید سیگنال جهت‌دار صادر کند.")
     if not candidates:
         lines.append("در آخرین بسته موتور دوم نامزد هم‌جهتی وجود ندارد یا مجوز روزانهٔ BTC بسته است.")
     from main import format_asset_summary
