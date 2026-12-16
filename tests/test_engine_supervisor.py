@@ -335,16 +335,42 @@ class EngineSupervisorTests(unittest.TestCase):
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
-    def test_guardian_does_not_start_second_telegram_poller_when_one_is_active(self, get, post):
-        get.return_value = response({"workflow_runs": [{
-            "id": 88, "run_number": 88, "head_branch": "main",
-            "head_sha": "older-sha", "status": "in_progress",
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        }]})
+    def test_guardian_checks_listener_job_not_parent_workflow_status(self, get, post):
+        get.side_effect = [
+            response({"workflow_runs": [{
+                "id": 88, "run_number": 88, "head_branch": "main",
+                "head_sha": "older-sha", "status": "pending",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }]}),
+            response({"jobs": [{
+                "id": 881, "name": "telegram-listener", "status": "in_progress",
+            }]}),
+        ]
         from nexus.engine_supervisor import ensure_telegram_listener
         result = ensure_telegram_listener("owner/repo", "token")
-        self.assertIn("no duplicate poller started", result)
+        self.assertIn("polling job is in progress", result)
         post.assert_not_called()
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
+    def test_guardian_cancels_stale_pending_listener_job_then_recovers(self, get, post):
+        get.side_effect = [
+            response({"workflow_runs": [{
+                "id": 89, "run_number": 89, "head_branch": "main",
+                "head_sha": "stale-sha", "status": "pending",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }]}),
+            response({"jobs": [{
+                "id": 891, "name": "telegram-listener", "status": "pending",
+            }]}),
+        ]
+        post.side_effect = [response(status=202), response(status=204)]
+        from nexus.engine_supervisor import ensure_telegram_listener
+        result = ensure_telegram_listener("owner/repo", "token")
+        self.assertIn("dispatched recovery run", result)
+        self.assertIn("cancelled stale pending runs [89]", result)
+        self.assertIn("/actions/runs/89/cancel", post.call_args_list[0].args[0])
+        self.assertIn("/actions/workflows/nexus-futures.yml/dispatches", post.call_args_list[1].args[0])
 
 
 if __name__ == "__main__":
