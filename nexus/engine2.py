@@ -119,11 +119,11 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         price_position = (live_price - range_low) / (range_high - range_low)
     favourable_zone = (price_position is not None and
                        (price_position <= 0.40 if direction == "bullish" else price_position >= 0.60))
-    pullback_points = 10.0 if favourable_zone else 0.0
+    pullback_points = 7.0 if favourable_zone else 0.0
     rsi_1h = h1.get("rsi14")
     rsi_recovery_zone = (isinstance(rsi_1h, (int, float)) and
                          (35 <= rsi_1h <= 60 if direction == "bullish" else 40 <= rsi_1h <= 65))
-    pullback_points += 5.0 if rsi_recovery_zone else 0.0
+    pullback_points += 3.0 if rsi_recovery_zone else 0.0
     macd = h1.get("macd_12_26_9") or {}
     hist, previous_hist = macd.get("histogram"), macd.get("histogram_previous")
     macd_turning = (isinstance(hist, (int, float)) and isinstance(previous_hist, (int, float))
@@ -133,9 +133,9 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
 
     volume = (asset.get("timeframes") or {}).get("1h", {}).get("volume") or {}
     volume_ratio = volume.get("volume_ratio")
-    volume_score = 5.0 * _clamp(float(volume_ratio or 0.0) / 2.0)
+    volume_score = 3.0 * _clamp(float(volume_ratio or 0.0) / 2.0)
     liquidity_score = (
-        5.0 * log1p(max(0.0, float(quote_volume or 0.0))) / log1p(max_quote_volume)
+        2.0 * log1p(max(0.0, float(quote_volume or 0.0))) / log1p(max_quote_volume)
         if max_quote_volume > 0 else 0.0
     )
     rs = (asset.get("relative_strength_vs_btc") or {}).get("momentum_24h_difference_pct")
@@ -145,7 +145,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     rating_map = ((asset.get("technical_rating") or {}).get("ratings") or {})
     expected_rating = "BULLISH" if direction == "bullish" else "BEARISH"
     opposite_rating = "BEARISH" if direction == "bullish" else "BULLISH"
-    rating_weights = {"1h": 4.0, "4h": 3.0, "1d": 3.0}
+    rating_weights = {"1h": 2.0, "4h": 1.5, "1d": 1.5}
     technical_rating_score = 0.0
     for timeframe, weight in rating_weights.items():
         rating = str(rating_map.get(timeframe) or "").upper()
