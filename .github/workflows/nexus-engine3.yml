@@ -49,7 +49,7 @@ jobs:
               --header "X-GitHub-Api-Version: 2022-11-28" \
               "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/nexus-engine1.yml/dispatches" \
               --data '{"ref":"main"}'
-            echo "Dispatched the next Engine 1 cycle; Engine 1 will hand off to Engine 2, which will start the next Engine 3 monitor."
+            echo "Dispatched the next Engine 1 refresh; Engine 1 hands off to Engine 2, and the already-running Engine 3 keeps consuming fresh handoffs."
           else
             echo "An Engine 1 cycle is already queued or running; no duplicate dispatch."
           fi
