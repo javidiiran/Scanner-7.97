@@ -123,6 +123,11 @@ def verify_once() -> dict:
     if not engine3_runs:
         raise RuntimeError("Engine 3 has no active continuous monitor.")
     engine3_run = max(engine3_runs, key=lambda item: item.get("created_at") or "")
+    engine3_uptime = age_seconds(engine3_run.get("created_at"))
+    if engine3_uptime < 3 * 60:
+        raise RuntimeError("Engine 3 has not yet demonstrated three uninterrupted one-minute monitoring cycles.")
+    if engine3_uptime > 340 * 60:
+        raise RuntimeError("Engine 3 continuous monitor exceeded its configured session window.")
 
     for label, run in (("Engine 1", engine1_run), ("Engine 2", engine2_run)):
         if run.get("status") != "completed" or run.get("conclusion") != "success":
