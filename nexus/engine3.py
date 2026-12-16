@@ -489,9 +489,12 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     m1 = _closed_candles(raw_1m, 60, now_ms)
     result.update({"closed_1h_candles": len(h1), "closed_15m_candles": len(m15),
                    "closed_5m_candles": len(m5), "closed_1m_candles": len(m1)})
-    if len(h1) < 55 or len(m15) < 40 or len(m5) < 40 or len(m1) < 36:
+    # Provisional planning must not wait for the lower-timeframe trigger feeds.
+    # 1H + 15M are sufficient to calculate the initial structure; missing 5M/1M
+    # data keeps those confirmation stages closed instead of erasing the setup.
+    if len(h1) < 55 or len(m15) < 40:
         result.update({"status": "insufficient_data",
-                       "reason": "Closed 1H/15M/5M/1M history is insufficient."})
+                       "reason": "Closed 1H/15M history is insufficient for a structural plan."})
         return result
 
     h1_closes = [x["close"] for x in h1]
@@ -504,7 +507,8 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
 
     m15_atr = _atr(m15, 14)
     h1_atr = _atr(h1, 14)
-    market_reference = float(m1[-1]["close"])
+    reference_candles = m1 if m1 else (m5 if m5 else m15)
+    market_reference = float(reference_candles[-1]["close"])
     if m15_atr is None or h1_atr is None or m15_atr <= 0 or h1_atr <= 0:
         result.update({"status": "insufficient_data", "reason": "15M/1H ATR is unavailable."})
         return result
@@ -560,8 +564,16 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     margin_loss = risk_pct * LEVERAGE if risk_pct is not None else None
 
     trigger15 = _directional_momentum_state(m15, side)
-    align5 = _directional_momentum_state(m5, side)
-    macd1 = _macd_line_aligned(m1, side)
+    align5 = (
+        _directional_momentum_state(m5, side) if len(m5) >= 40 else
+        {"confirmed": False, "score": 0, "checks": {}, "volume_ratio": None,
+         "reason": "Closed 5M history is not yet available."}
+    )
+    macd1 = (
+        _macd_line_aligned(m1, side) if len(m1) >= 36 else
+        {"confirmed": False, "line": None, "signal": None, "histogram": None,
+         "reason": "Closed 1M history is not yet available."}
+    )
     result.update({
         "entry": float(planned_entry), "planned_entry": float(planned_entry),
         "entry_zone": planned_zone, "planned_entry_zone": planned_zone,
