@@ -190,7 +190,7 @@ class EngineSupervisorTests(unittest.TestCase):
             response({"workflow_runs": [{
                 "id": 22, "run_number": 22, "head_branch": "main",
                 "head_sha": "runner-sha", "status": "completed",
-                "updated_at": completed,
+                "conclusion": "success", "updated_at": completed,
             }]}),
             response({"status": "ahead", "files": [{"filename": "data/engine1_latest.json"}]}),
             snapshot_response(datetime.now(timezone.utc).isoformat()),
