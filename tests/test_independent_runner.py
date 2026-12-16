@@ -49,6 +49,19 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         self.assertIsNone(_swing_persistence_setup(asset, "bullish"))
 
+    def test_legacy_15m_box_cannot_be_mislabelled_and_retained_as_1h(self):
+        asset = {
+            "last_price": 101.0,
+            "timeframes": {"15m": {"status": "ok", "atr14": 2.0}},
+        }
+        old_box = {
+            "allowed_price_box_low": 99.0,
+            "allowed_price_box_high": 103.0,
+            "pivot_timeframe": "15m",
+            "price_box_atr_timeframe": "15m",
+        }
+        self.assertIsNone(_swing_persistence_setup(asset, "bullish", old_box))
+
     def test_incumbent_persistence_uses_only_immutable_1h_box(self):
         asset = {
             "last_price": 101.0,
@@ -58,6 +71,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "allowed_price_box_low": 100.0,
             "allowed_price_box_high": 102.0,
             "pivot_timeframe": "1h",
+            "price_box_atr_timeframe": "1h",
         }
         result = _swing_persistence_setup(asset, "bullish", stored)
         self.assertIsNotNone(result)
