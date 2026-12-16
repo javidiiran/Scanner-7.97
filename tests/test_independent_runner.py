@@ -633,17 +633,34 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "entry_zone": {"low": 98.8, "high": 99.2},
             "planned_entry_zone": {"low": 98.8, "high": 99.2},
             "stop_loss": 98.0,
-            "targets": {"tp1": 102.0, "tp2": 105.0},
+            "targets": {"tp1": 103.0, "tp2": 105.0},
         }
         self.assertTrue(live_entry_confirmed(plan, 100.25))
         self.assertEqual(plan["entry"], 100.25)
         self.assertEqual(plan["live_entry_price"], 100.25)
         self.assertAlmostEqual(plan["risk_pct_price"], (100.25-98.0)/100.25*100.0)
-        self.assertAlmostEqual(plan["risk_reward"]["tp1"], (102.0-100.25)/(100.25-98.0))
+        self.assertAlmostEqual(plan["risk_reward"]["tp1"], (103.0-100.25)/(100.25-98.0))
         self.assertAlmostEqual(plan["risk_reward"]["tp2"], (105.0-100.25)/(100.25-98.0))
         self.assertNotIn("entry_zone", plan)
         self.assertEqual(plan["planned_entry"], 99.0)
         self.assertEqual(plan["planned_entry_zone"], {"low": 98.8, "high": 99.2})
+
+    def test_new_engine3_market_entry_rejects_nearest_target_below_one_risk_unit(self):
+        plan = {
+            "status": "setup_ready",
+            "entry_basis": "live_market_price_when_all_conditions_confirmed",
+            "side": "long",
+            "entry": 99.0,
+            "stop_loss": 98.0,
+            "targets": {"tp1": 100.5, "tp2": 104.0},
+        }
+        self.assertFalse(live_entry_confirmed(plan, 100.0))
+        self.assertEqual(
+            plan["live_entry_rejection_reason"],
+            "nearest_structural_target_below_minimum_reward_risk",
+        )
+        self.assertEqual(plan["signal_gate_status"], "rejected_reward_to_risk_below_minimum")
+        self.assertAlmostEqual(plan["nearest_target_reward_risk"], 0.5)
 
     def test_new_engine3_market_entry_rejects_live_price_beyond_structural_target_or_risk_cap(self):
         beyond_target = {
