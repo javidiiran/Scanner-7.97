@@ -179,12 +179,12 @@ def ensure_engine_workflow(
             run for run in engine1_runs
             if run.get("head_branch") == "main"
             and run.get("status") == "completed"
-            and run.get("completed_at")
+            and (run.get("completed_at") or run.get("updated_at"))
             and same_version(run)
         ]
         if not completed_engine1:
             return "nexus-engine2.yml: waiting for the first successful Engine 1 snapshot"
-        latest_engine1 = max(completed_engine1, key=lambda x: x.get("completed_at") or "")
+        latest_engine1 = max(completed_engine1, key=lambda x: x.get("completed_at") or x.get("updated_at") or "")
         if latest_engine1.get("conclusion") != "success":
             return (
                 "nexus-engine2.yml: waiting because the latest Engine 1 cycle "
@@ -198,7 +198,7 @@ def ensure_engine_workflow(
         now = datetime.now(timezone.utc)
         recent_completed = []
         for run in runs:
-            completed_at = run.get("completed_at")
+            completed_at = run.get("completed_at") or run.get("updated_at")
             if run.get("head_branch") != "main" or run.get("status") != "completed" or not completed_at:
                 continue
             stamp = datetime.fromisoformat(completed_at.replace("Z", "+00:00"))
