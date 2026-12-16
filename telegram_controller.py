@@ -159,6 +159,13 @@ def send_top20_candidates() -> None:
     gate = document.get("btc_gate") or {}
     engine1_context = _load_matching_engine1_context(document)
     context_available = engine1_context is not None
+    latest_engine1_at = None
+    try:
+        latest_engine1_at = _load_engine1_snapshot().get("generated_at")
+    except Exception:
+        pass
+    consumed_engine1_at = document.get("source_engine1_generated_at")
+    engine1_handoff_matches = bool(latest_engine1_at and consumed_engine1_at == latest_engine1_at)
     if engine1_context is None:
         # Keep the read-only list button responsive even if the matching Engine 1
         # context is temporarily unavailable; the warning below blocks actionability.
@@ -204,7 +211,10 @@ def send_top20_candidates() -> None:
         f"جهت مجاز نهایی BTC: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
         f"زمان آخرین انتخاب: {document.get('generated_at', document.get('updated_at', 'نامشخص'))}",
         f"تعداد نامزدهای نمایش‌داده‌شده: {len(candidates)} از حداکثر ۲۰",
-        "چکر تازگی: " + ("تازه ✓" if _fresh_engine2_handoff(document) else "قدیمی ✗؛ صرفاً جهت مشاهده"),
+        "چکر تازگی: " + (
+            "تازه ✓" if (_fresh_engine2_handoff(document) and engine1_handoff_matches)
+            else "قدیمی ✗؛ موتور دوم هنوز آخرین snapshot موتور اول را مصرف نکرده است یا داده منقضی است"
+        ),
         "ترتیب ثابت ردیف ارزها: دایره جهت، نام ارز، امتیاز، رشد روزانه، رشد ساعتی، سپس فقط شش دایره جهت‌دار Technical Rating ALL.",
         "فهرست دقیقاً مطابق انتخاب ذخیره‌شده موتور دوم است؛ در صورت مغایرت مجوز BTC، هشدار عدم اعتبار جهت‌دار درج می‌شود.",
         "",
@@ -213,6 +223,12 @@ def send_top20_candidates() -> None:
         lines.append("⚠️ snapshot منطبق موتور اول در دسترس نیست؛ فهرست زیر فقط آخرین انتخاب ذخیره‌شده است و هیچ مجوز سیگنال از آن استنباط نمی‌شود.")
     if not _fresh_engine2_handoff(document):
         lines.append("⚠️ snapshot موتور دوم/منبع موتور اول تازه نیست؛ فهرست زیر آخرین انتخاب ذخیره‌شده است و سیگنال قابل اقدام محسوب نمی‌شود.")
+    if not engine1_handoff_matches:
+        lines.append(
+            "⚠️ موتور دوم هنوز آخرین snapshot موتور اول را مصرف نکرده است؛ "
+            f"منبع انتخاب: {consumed_engine1_at or 'نامشخص'} | "
+            f"آخرین snapshot موتور اول: {latest_engine1_at or 'نامشخص'}."
+        )
     if (not gate_open or permitted_direction not in ("bullish", "bearish")
             or btc_daily_direction != permitted_direction
             or any(item.get("direction") != permitted_direction for item in candidates)):
