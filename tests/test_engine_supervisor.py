@@ -50,12 +50,12 @@ class EngineSupervisorTests(unittest.TestCase):
         completed = datetime.now(timezone.utc).isoformat()
         get.side_effect = [
             response({"workflow_runs": []}),
-            snapshot_response(datetime.now(timezone.utc).isoformat()),
             response({"workflow_runs": [{
                 "id": 31, "run_number": 31, "head_branch": "main",
                 "head_sha": "current-sha", "status": "completed",
                 "conclusion": "success", "completed_at": completed,
             }]}),
+            snapshot_response(datetime.now(timezone.utc).isoformat()),
             response({"content": ""}),
         ]
         post.return_value = response(status=204)
@@ -84,12 +84,12 @@ class EngineSupervisorTests(unittest.TestCase):
         completed = datetime.now(timezone.utc).isoformat()
         get.side_effect = [
             response({"workflow_runs": []}),
-            snapshot_response(datetime.now(timezone.utc).isoformat()),
             response({"workflow_runs": [{
                 "id": 33, "run_number": 33, "head_branch": "main",
                 "head_sha": "current-sha", "status": "completed",
                 "conclusion": "failure", "completed_at": completed,
             }]}),
+            snapshot_response(datetime.now(timezone.utc).isoformat()),
         ]
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine2.yml", "current-sha")
         self.assertIn("latest Engine 1 cycle #33 did not succeed", result)
@@ -159,7 +159,7 @@ class EngineSupervisorTests(unittest.TestCase):
             snapshot_response(datetime.now(timezone.utc).isoformat()),
         ]
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine1.yml", "new-data-sha")
-        self.assertIn("last 15-minute cycle completed", result)
+        self.assertIn("latest cycle and published snapshot are fresh", result)
         post.assert_not_called()
 
     @patch("nexus.engine_supervisor.requests.post")
@@ -199,6 +199,7 @@ class EngineSupervisorTests(unittest.TestCase):
     @patch("nexus.engine_supervisor.requests.get")
     def test_engine2_waits_for_fresh_engine1_snapshot(self, get, post):
         get.side_effect = [
+            response({"workflow_runs": []}),
             response({"workflow_runs": []}),
             response({"content": ""}),
         ]
