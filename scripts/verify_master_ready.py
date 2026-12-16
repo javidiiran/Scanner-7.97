@@ -133,7 +133,7 @@ def verify_once() -> dict:
     engine1_started_at = parse_time(engine1_run.get("created_at"))
     if (engine1_started_at - engine3_started_at).total_seconds() < 15 * 60:
         raise RuntimeError("Engine 1 has not completed a refresh cycle after 15 minutes of the active Engine 3 session.")
-    engine1_completed_at = parse_time(engine1_run.get("completed_at"))
+    engine1_completed_at = parse_time(engine1_run.get("completed_at") or engine1_run.get("updated_at"))
     engine2_started_at = parse_time(engine2_run.get("created_at"))
     if engine2_started_at < engine1_completed_at:
         raise RuntimeError("Engine 2 did not start after the verified Engine 1 refresh cycle.")
