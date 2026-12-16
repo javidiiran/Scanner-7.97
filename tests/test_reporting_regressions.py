@@ -59,6 +59,9 @@ class ReportingRegressionTests(unittest.TestCase):
             "candidate_count": 1,
             "setup_ready_count": 0,
             "waiting_confirmation_count": 1,
+            "planned_level_count": 1,
+            "structural_target_count": 1,
+            "fully_planned_count": 1,
             "plans": [{
                 "symbol": "PF_TESTUSD", "direction": "bullish", "side": "long",
                 "status": "waiting_confirmation",
@@ -71,6 +74,7 @@ class ReportingRegressionTests(unittest.TestCase):
         }, market_context={"btc": {"daily_trend": {"direction": "bullish"}}})
         self.assertIn("سیگنال مشابه همین ارز و جهت در یک ساعت اخیر صادر شده", report)
         self.assertIn("نامزد و برنامه ورود حفظ شده", report)
+        self.assertIn("برنامه کامل: 1/1", report)
 
     def test_market_transition_includes_numeric_breadth_and_btc_daily_context(self):
         context = {
