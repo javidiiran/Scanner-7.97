@@ -709,15 +709,11 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         triggered_basket_active = _pending_trigger_basket_is_active(
             window, str(old.get("direction") or ""), now.timestamp()
         )
-        # Ordinary candidates must remain in the current top-twenty eligible pool.
-        # Once a 15M trigger starts, however, its one-hour confirmation basket
-        # owns a protected slot even if the Engine 2 ranking moves it below #20.
-        if fresh and current_gate.get("active") and fresh_item is None and not triggered_basket_active:
+        # Engine 2's latest ranked handoff is authoritative for every candidate.
+        # Even an active one-hour trigger basket loses its slot when the asset
+        # falls outside the newly selected top twenty.
+        if fresh and current_gate.get("active") and fresh_item is None:
             continue
-        if triggered_basket_active and fresh_item is None:
-            latest_h4 = ((asset_snapshot.get("timeframes") or {}).get("4h") or {}).get("direction")
-            if latest_h4 in ("bullish", "bearish", "neutral"):
-                kept.setdefault("hourly", {})["four_hour_direction"] = latest_h4
         first_seen = parse_time(
             (window or {}).get("first_seen_at") or old.get("first_seen_at")
             or old.get("added_at") or old.get("selected_at")
