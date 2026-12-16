@@ -300,6 +300,7 @@ def send_entry_points_report() -> None:
     report = build_entry_report(result, six_tf=None, market_context=market_context)
     prefix = (
         f"آخرین چرخه موتور سوم: {checked_at or 'نامشخص'}\n"
+        f"منبع نامزدها: همان خروجی ۲۰تایی موتور دوم | زمان انتخاب: {status.get('source_engine2_generated_at', 'نامشخص')}\n"
         f"تعداد برنامه‌های ذخیره‌شده: {len(plans)} از {expected_count if expected_count is not None else 'نامشخص'}\n"
     )
     if warnings:
