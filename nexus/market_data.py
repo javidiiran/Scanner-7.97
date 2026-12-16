@@ -91,6 +91,24 @@ class KrakenPublicClient:
                 except Exception: failures.append(symbol)
         return result,sorted(failures)
 
+    def get_many_sequential(
+        self, symbols: list[str], lookbacks: dict[str, int], spacing_seconds: float = 5.0,
+    ) -> tuple[dict[str, dict[str, list[dict]]], dict[str, list[str]]]:
+        """Fetch each unique asset's timeframes serially with spaced asset starts."""
+        results: dict[str, dict[str, list[dict]]] = {tf: {} for tf in lookbacks}
+        failures: dict[str, set[str]] = {tf: set() for tf in lookbacks}
+        unique_symbols = list(dict.fromkeys(str(symbol) for symbol in symbols if symbol))
+        for index, symbol in enumerate(unique_symbols):
+            if index and spacing_seconds > 0:
+                time.sleep(float(spacing_seconds))
+            for resolution, lookback_hours in lookbacks.items():
+                try:
+                    results[resolution][symbol] = self.get_candles(
+                        symbol, resolution, int(lookback_hours)
+                    )
+                except Exception:
+                    failures[resolution].add(symbol)
+        return results, {tf: sorted(values) for tf, values in failures.items()}
     def get_many_1h(self,symbols:list[str],lookback_hours:int=240):
         return self._many(symbols,"1h",lookback_hours)
 
