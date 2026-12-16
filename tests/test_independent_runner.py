@@ -170,12 +170,21 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(kwargs["json"], {"ref": "main"})
         self.assertEqual(kwargs["timeout"], 30)
 
+    @patch("nexus.independent_runner.requests.post")
+    def test_engine1_package_dispatches_engine2_with_force_reselect_only_when_requested(self, post):
+        post.return_value.status_code = 204
+        self.assertTrue(_dispatch_engine2_refill("token", "owner/repo", force_reselect=True))
+        self.assertEqual(
+            post.call_args.kwargs["json"],
+            {"ref": "main", "inputs": {"force_reselect": "true"}},
+        )
+
     def test_engine3_receives_at_most_the_final_twenty_engine2_candidates(self):
         self.assertEqual(MAX_ACTIVE_CANDIDATES, 20)
 
     def test_engine2_snapshot_freshness_matches_fifteen_minute_agreement(self):
         self.assertEqual(MAX_ENGINE1_AGE_SECONDS, 15 * 60)
-        self.assertEqual(INTERVALS["engine1"], 60)
+        self.assertEqual(INTERVALS["engine1"], 10 * 60)
 
     def test_engine1_snapshot_freshness_allows_small_clock_skew_only(self):
         now = datetime.now(timezone.utc)
@@ -372,6 +381,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(_btc_regime_transition_changed(None, "bearish"))
         self.assertFalse(_btc_regime_transition_changed("bullish", "unknown"))
 
+    @patch("nexus.independent_runner._dispatch_engine2_refill", return_value=True)
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.load_json", return_value=({"last_btc_regime_key": "bullish"}, "state-sha"))
@@ -382,7 +392,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner._btc_three_state", return_value="bearish")
     @patch("nexus.independent_runner.MarketIntelligenceEngine")
     def test_engine1_notifies_actual_daily_direction_change_without_touching_filters(
-        self, engine_class, direction, summary, load, save, send
+        self, engine_class, direction, summary, load, save, send, dispatch
     ):
         engine_class.return_value.run.return_value = {"generated_at": "2026-12-16T00:00:00+00:00"}
         run_engine1_cycle("token", "owner/repo")
@@ -393,6 +403,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         state_writes = [call.args[1] for call in save.call_args_list
                         if call.args[0].endswith("engine1_state.json")]
         self.assertEqual(state_writes[-1]["last_btc_regime_key"], "bearish")
+        dispatch.assert_called_once_with("token", "owner/repo", force_reselect=False)
 
     @patch("nexus.independent_runner.requests.post")
     def test_automatic_telegram_alerts_include_all_scanner_buttons(self, post):
