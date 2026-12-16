@@ -1028,20 +1028,13 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
             return {"allowed": False, "reason": "btc_daily_data_stale", "checked_at": checked_at}
         from .engine1 import _daily_trend_profile
         daily = _daily_trend_profile(closed_1d)
-        raw_stage = daily.get("trend_stage")
-        stage_map = {"developing": "early", "persistent": "middle",
-                     "late_or_extended": "late", "range_or_choppy": "range", "neutral": "range"}
-        stage = stage_map.get(raw_stage, "unknown")
         btc_direction = daily.get("direction", "unknown")
-        allowed = (daily.get("status") == "ok" and btc_direction == direction
-                   and stage in ("early", "middle") and not daily.get("range_like")
-                   and not daily.get("late_or_extended"))
-        reason = ("btc_daily_direction_and_phase_confirmed" if allowed else
-                  "btc_daily_trend_is_late_or_range" if stage in ("late", "range") else
-                  "btc_daily_stage_unavailable" if stage not in ("early", "middle") else
+        # BTC daily direction is the sole final market gate; trend phase is informational.
+        allowed = daily.get("status") == "ok" and btc_direction == direction
+        reason = ("btc_daily_direction_confirmed" if allowed else
                   "btc_daily_direction_changed_or_unconfirmed")
         return {"allowed": allowed, "reason": reason, "btc_daily_direction": btc_direction,
-                "btc_daily_stage": stage, "btc_daily_raw_stage": raw_stage, "checked_at": checked_at}
+                "btc_daily_stage": daily.get("trend_stage"), "checked_at": checked_at}
     except Exception as exc:
         return {"allowed": False, "reason": f"btc_final_check_failed:{type(exc).__name__}", "checked_at": checked_at}
 
@@ -1422,19 +1415,23 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             plan["reason"] = "در انتظار: " + "، ".join(missing)
             continue
         direction = str(candidate.get("direction") or "")
-        # BTC, live price, entry-zone touch, stop/target geometry, reward/risk,
-        # risk ceiling and duplicate cooldown are informational only. They do
-        # not delay a signal after the three explicitly required confirmations.
-        btc_check = {
-            "allowed": None,
-            "reason": "informational_only_three_technical_confirmations_are_the_signal_gate",
-            "checked_at": utc_now().isoformat(),
-        }
-        # A setup becomes READY only after the BTC daily direction/phase gate
-        # also passes; before this point it remains a technical-ready wait state.
+        # The three technical confirmations are complete. BTC daily direction
+        # is the sole final gate. A mismatch waits within the one-hour basket.
+        btc_check = _btc_final_signal_gate(planner.client, direction)
+        plan["btc_final_check"] = btc_check
+        if not btc_check.get("allowed"):
+            plan["status"] = "waiting_confirmation"
+            plan["signal_gate_status"] = "waiting_for_btc_daily_direction"
+            plan["plan_status"] = "technical_conditions_confirmed_waiting_btc_daily_alignment"
+            plan["entry_setup_confirmed"] = True
+            plan["reason"] = (
+                "سه تأیید تکنیکال کامل است؛ منتظر هم‌جهتی روند روزانه BTC هستیم: "
+                + str(btc_check.get("reason") or "داده روزانه تأیید نشد")
+            )
+            continue
         plan["status"] = "setup_ready"
-        plan["signal_gate_status"] = "three_technical_confirmations_complete"
-        plan["plan_status"] = "three_technical_confirmations_complete"
+        plan["signal_gate_status"] = "three_technical_confirmations_and_btc_daily_alignment"
+        plan["plan_status"] = "three_technical_confirmations_and_btc_daily_alignment"
         plan["entry_setup_confirmed"] = True
         signal_id = hashlib.sha256(candidate_id.encode()).hexdigest()[:24]
         event = {
