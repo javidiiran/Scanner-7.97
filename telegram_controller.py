@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import gzip
 import json
+from io import BytesIO
 import os
 import time
 from datetime import datetime, timezone
@@ -69,6 +70,32 @@ def github_get(path: str) -> dict[str, Any]:
     )
     response.raise_for_status()
     return response.json()
+
+
+def send_asset_chart_photos(symbols: list[str], title: str = "گزارش نموداری") -> None:
+    """Send one combined multi-timeframe chart image for each reported asset."""
+    if not BOT_TOKEN or not CHAT_ID:
+        return
+    from nexus.telegram_charts import fetch_asset_charts
+    unique = list(dict.fromkeys(str(symbol).upper() for symbol in symbols if symbol))
+    images, failures = fetch_asset_charts(unique)
+    for symbol in unique:
+        payload = images.get(symbol)
+        if not payload:
+            continue
+        response = requests.post(
+            f"{API}/bot{BOT_TOKEN}/sendPhoto",
+            data={"chat_id": CHAT_ID, "caption": f"{title} | {symbol}"},
+            files={"photo": (f"{symbol}.png", BytesIO(payload), "image/png")},
+            timeout=90,
+        )
+        response.raise_for_status()
+        result = response.json()
+        if not result.get("ok"):
+            raise RuntimeError(f"Telegram sendPhoto failed for {symbol}: {result}")
+    if failures:
+        failed_text = " | ".join(f"{symbol}: {reason}" for symbol, reason in failures.items())
+        send_report("⚠️ برای بعضی ارزها تصویر ساخته نشد؛ داده کندل معتبر دریافت نشد:\n" + failed_text)
 
 
 def send_report(text: str) -> None:
@@ -295,6 +322,9 @@ def send_top20_candidates() -> None:
         lines.append(format_asset_summary(item))
     lines.extend(["", f"جهت مجاز نهایی برای کل فهرست: {direction_fa} | مجوز روزانه BTC: {'فعال' if gate.get('active') else 'بسته'}"])
     send_report("\n".join(lines))
+    # The report remains a read-only snapshot; charts are fetched separately from Kraken.
+    send_asset_chart_photos(["PF_XBTUSD", "PF_XAUTUSD"] + [item.get("symbol") for item in candidates],
+                            "لیست ۲۰ ارز | ۵۰ کندل ۱ساعته و اندیکاتورها")
 
 
 def _tehran_report_time(value: Any) -> str:
