@@ -86,15 +86,17 @@ def _momentum_turn(values: list[float], side: str, lookback: int = 8) -> bool:
     """Detect counter-momentum followed by two closed bars turning toward the trade."""
     if len(values) < 5:
         return False
-    a, b, c = values[-1], values[-2], values[-3]
+    a, b = values[-1], values[-2]
     if side == "long":
-        turned = a > b and b > c
+        # One closed bar in the signal direction is enough once a recent
+        # counter-move has been observed; waiting for a second bar is too late.
+        turned = a > b
         counter_move = any(values[i] < values[i - 1]
-                           for i in range(max(1, len(values) - lookback - 1), len(values) - 3))
+                           for i in range(max(1, len(values) - lookback - 1), len(values) - 1))
     else:
-        turned = a < b and b < c
+        turned = a < b
         counter_move = any(values[i] > values[i - 1]
-                           for i in range(max(1, len(values) - lookback - 1), len(values) - 3))
+                           for i in range(max(1, len(values) - lookback - 1), len(values) - 1))
     return turned and counter_move
 
 
