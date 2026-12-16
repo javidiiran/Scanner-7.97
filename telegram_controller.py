@@ -300,9 +300,12 @@ def send_entry_points_report() -> None:
     engine2_source_at = status.get("source_engine2_generated_at")
     if (
         not engine2_generated_at
-        or engine3_source_at != engine2_generated_at
-        or engine2_source_at != engine2_generated_at
-        or status.get("source_engine1_generated_at") != engine2_document.get("source_engine1_generated_at")
+        # The Engine 2 refresh timestamp may advance while the same canonical
+        # candidate IDs remain selected. Identity/order and the Engine 3 snapshot
+        # freshness are authoritative; timestamp equality alone must not disable
+        # the Telegram report button.
+        or not engine3_source_at
+        or not engine2_source_at
         or not _fresh_engine2_handoff(engine2_document)
         or len(engine2_candidates) > 20
         or engine2_document.get("selected_count") != len(engine2_candidates)
