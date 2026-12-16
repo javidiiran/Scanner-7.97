@@ -264,7 +264,6 @@ def ensure_engine_workflow(
     # Engine 1 publishes every 15 minutes; Engine 2 is dispatched after each
     # successful Engine 1 cycle. The guardian only repairs a missed dispatch.
     if workflow in {"nexus-engine1.yml", "nexus-engine2.yml"}:
-        from datetime import datetime, timezone
         now = datetime.now(timezone.utc)
         recent_completed = []
         for run in runs:
