@@ -216,6 +216,23 @@ class EngineSupervisorTests(unittest.TestCase):
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
+    def test_recent_failed_engine_cycle_is_retried_even_with_fresh_old_snapshot(self, get, post):
+        recent = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        get.side_effect = [
+            response({"workflow_runs": [{
+                "id": 42, "run_number": 42, "head_branch": "main",
+                "head_sha": "current-sha", "status": "completed",
+                "conclusion": "failure", "updated_at": recent,
+            }]}),
+            snapshot_response(datetime.now(timezone.utc).isoformat()),
+        ]
+        post.return_value = response(status=204)
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine1.yml", "current-sha")
+        self.assertIn("dispatched current main", result)
+        self.assertIn("/actions/workflows/nexus-engine1.yml/dispatches", post.call_args.args[0])
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
     def test_future_snapshot_and_completion_with_small_clock_skew_are_fresh(self, get, post):
         future = datetime.now(timezone.utc) + timedelta(seconds=90)
         get.side_effect = [
