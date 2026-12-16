@@ -112,7 +112,7 @@ class EngineSupervisorTests(unittest.TestCase):
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
-    def test_test_and_supervisor_only_commits_do_not_restart_engine3(self, get, post):
+    def test_supervisor_runtime_change_restarts_engine3_runner(self, get, post):
         get.side_effect = [
             response({"workflow_runs": [{
                 "id": 24, "run_number": 24, "head_branch": "main",
@@ -125,9 +125,12 @@ class EngineSupervisorTests(unittest.TestCase):
                 {"filename": "data/engine3_status.json"},
             ]}),
         ]
+        post.side_effect = [response(status=202), response(status=204)]
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine3.yml", "latest-main-sha")
-        self.assertIn("current main in_progress run #24", result)
-        post.assert_not_called()
+        self.assertIn("dispatched current main", result)
+        self.assertEqual(post.call_count, 2)
+        self.assertIn("/actions/runs/24/cancel", post.call_args_list[0].args[0])
+        self.assertIn("/actions/workflows/nexus-engine3.yml/dispatches", post.call_args_list[1].args[0])
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
