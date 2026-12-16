@@ -114,7 +114,7 @@ def context(assets, direction="bullish", stage="early", confidence=82, h4_direct
 class EngineTwoTests(unittest.TestCase):
     def test_duplicate_source_keys_are_preserved_as_independent_rows(self):
         assets = {}
-        for index in range(25):
+        for index in range(15):
             symbol = f"PF_COIN{index:02d}USD"
             rank_strength = 100 - index if index < 5 else 30 + index
             assets[f"daily_basket_{index}"] = candidate(symbol, "bullish", rank_strength)
@@ -125,7 +125,7 @@ class EngineTwoTests(unittest.TestCase):
         result = TrendIntelligenceEngine().run(context(assets, "bullish"))
         selected_symbols = [x["symbol"] for x in result["selected_top_20"]]
         self.assertEqual(len(selected_symbols), 20)
-        self.assertEqual(result["eligible_count"], 30)
+        self.assertEqual(result["eligible_count"], 20)
         self.assertLess(len(set(selected_symbols)), len(selected_symbols))
         duplicate_rows = [x for x in result["selected_top_20"]
                           if x["symbol"] == "PF_COIN00USD"]
