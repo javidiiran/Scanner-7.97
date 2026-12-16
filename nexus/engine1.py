@@ -211,7 +211,7 @@ def _structure(c: list[dict], n: int = 20) -> dict[str, Any]:
     swing_state = ("higher_highs_higher_lows" if higher_highs and higher_lows else
                    "lower_highs_lower_lows" if lower_highs and lower_lows else "mixed_or_range")
     buy_swing = bool(swing_state == "higher_highs_higher_lows" and latest_low
-                     and high_age is not None and low_age <= 12
+                     and low_age is not None and low_age <= 12
                      and low_distance_atr is not None and low_distance_atr <= 1.5)
     sell_swing = bool(swing_state == "lower_highs_lower_lows" and latest_high
                       and high_age is not None and high_age <= 12
