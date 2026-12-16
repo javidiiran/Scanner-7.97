@@ -353,4 +353,6 @@ def build_entry_report(
             lines.append("داده کندل از Kraken دریافت نشد؛ در این چرخه ستاپ محاسبه نشده است.")
         if plan.get("reason"):
             lines.append(f"توضیح: {plan['reason']}")
+        if plan.get("signal_gate_reason") and plan.get("signal_gate_reason") != plan.get("reason"):
+            lines.append(f"توضیح وضعیت دروازه: {plan['signal_gate_reason']}")
     return "\n".join(lines)
