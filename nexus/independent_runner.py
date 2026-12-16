@@ -535,16 +535,21 @@ def _format_technical_rating_all(value: dict[str, Any] | None, direction: str | 
     )
 
 
-def _rank_active_candidates(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Re-rank retained and newly selected candidates using their latest scores."""
-    ranked = sorted(
-        items,
-        key=lambda item: (
-            float(item.get("score") or 0.0),
-            float(item.get("quote_volume_24h") or 0.0),
-        ),
-        reverse=True,
+def _engine2_candidate_rank_key(item: dict[str, Any]) -> tuple[float, ...]:
+    """Match Engine 2's ADX/ER-first ranking for every candidate-list surface."""
+    components = item.get("components") or {}
+    return (
+        float(components.get("multi_timeframe_adx_er_smoothness") or 0.0),
+        float(item.get("score") or 0.0),
+        float(components.get("zone_quality") or 0.0),
+        float(components.get("zone_freshness") or 0.0),
+        float(item.get("quote_volume_24h") or 0.0),
     )
+
+
+def _rank_active_candidates(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Re-rank retained and newly selected candidates with Engine 2's exact priority."""
+    ranked = sorted(items, key=_engine2_candidate_rank_key, reverse=True)
     for index, item in enumerate(ranked, 1):
         item["rank"] = index
     return ranked
@@ -658,7 +663,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         }
     else:
         fresh = True
-        # Apply the BTC daily market-window gate before any optional Futures
+        # Apply the BTC 1h/4h directional market gate before any optional Futures
         # fallback requests. A closed gate must stop Engine 2 immediately.
         gate_precheck = TrendIntelligenceEngine._btc_gate(context)
         if gate_precheck.get("active"):
@@ -669,7 +674,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 "source": "Kraken Futures",
                 "attempted": 0, "updated": 0, "failed": 0,
                 "symbols": [], "failed_symbols": [],
-                "skipped_reason": "btc_daily_gate_closed",
+                "skipped_reason": "btc_1h_4h_directional_gate_closed",
             }
         raw_result = TrendIntelligenceEngine().run(context)
         raw_result["futures_fallback"] = fallback
@@ -727,13 +732,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 if item.get("eligible") and item.get("direction") == current_gate.get("direction")
                 and str(item.get("symbol") or "").strip()
             ]
-            raw_selected.sort(
-                key=lambda item: (
-                    float(item.get("score") or 0.0),
-                    float(item.get("quote_volume_24h") or 0.0),
-                ),
-                reverse=True,
-            )
+            raw_selected.sort(key=_engine2_candidate_rank_key, reverse=True)
         for index, item in enumerate(raw_selected, 1):
             item["rank"] = index
             item["btc_direction"] = current_gate.get("direction")
@@ -742,7 +741,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         blocked = {k: v for k, v in blocked.items() if k in current_keys}
 
     gate_open = bool((raw_result.get("btc_gate") or {}).get("active"))
-    # A closed daily BTC gate clears directional candidates so Engine 3 cannot
+    # A closed BTC 1h/4h directional gate clears directional candidates so Engine 3 cannot
     # continue monitoring assets under a permission that no longer exists.
     previous_active = list(previous.get("active_candidates") or []) if gate_open and fresh and not force_reselect else []
     if force_reselect:
