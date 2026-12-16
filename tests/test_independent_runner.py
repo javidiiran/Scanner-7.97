@@ -696,8 +696,13 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         old_id = "removed-from-latest-list"
         old_window = {
+            "symbol": "PF_OLDUSD", "direction": "bearish",
             "first_seen_at": (now - timedelta(minutes=30)).isoformat(),
             "expires_at": now.timestamp() + 4 * 60 * 60,
+            "candidate_snapshot": {
+                "candidate_id": old_id, "symbol": "PF_OLDUSD", "direction": "bearish",
+                "score": 71.0,
+            },
             "pending_15m_trigger": {
                 "started_at": (now - timedelta(minutes=5)).isoformat(),
                 "expires_at": now.timestamp() + 55 * 60,
@@ -727,10 +732,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 run_engine3_cycle("token", "owner/repo")
 
         planned = planner_class.return_value.run.call_args.args[0]["selected_top_20"]
-        self.assertEqual([item["candidate_id"] for item in planned], ["still-selected"])
+        self.assertEqual({item["candidate_id"] for item in planned}, {"still-selected", old_id})
+        retained_old = next(item for item in planned if item["candidate_id"] == old_id)
+        self.assertTrue(retained_old["retained_in_engine3_five_hour_window"])
         state_docs = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
         self.assertTrue(state_docs)
-        self.assertNotIn(old_id, state_docs[-1]["candidate_windows"])
+        self.assertIn(old_id, state_docs[-1]["candidate_windows"])
         self.assertIn("still-selected", state_docs[-1]["candidate_windows"])
 
     @patch("nexus.independent_runner._load_ticker_prices", return_value={})
