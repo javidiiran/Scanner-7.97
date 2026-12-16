@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 
-from telegram_controller import handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, send_market_report, _load_matching_engine1_context, _fresh_engine2_handoff
+from telegram_controller import TelegramAPIError, dispatch_listener_restart, handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, send_market_report, _load_matching_engine1_context, _fresh_engine2_handoff
 from main import build_engine1_report
 
 
@@ -257,6 +257,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("حجم 5M: 1.40x میانگین | حداقل 0.75x | تأیید بله", report)
         self.assertIn("وضعیت ستاپ: تکمیل شده", report)
 
+    @patch("telegram_controller.dispatch_listener_restart")
     @patch("telegram_controller.time.sleep")
     @patch("telegram_controller.telegram", side_effect=[
         True,
@@ -264,16 +265,18 @@ class TelegramControllerTests(unittest.TestCase):
         [],
         [],
     ])
-    def test_poller_retries_transient_telegram_network_error(self, tg, sleep):
+    def test_poller_retries_transient_telegram_network_error(self, tg, sleep, dispatch):
         with patch("telegram_controller.BOT_TOKEN", "token"), \
              patch("telegram_controller.CHAT_ID", "123"), \
              patch("telegram_controller.GITHUB_TOKEN", "gh"), \
+             patch("telegram_controller.POLL_WINDOW_SECONDS", 270), \
              patch("telegram_controller.time.monotonic", side_effect=[0, 0, 1, 351]):
             poller_main()
         self.assertEqual(tg.call_count, 4)
         self.assertEqual(tg.call_args_list[0].args[0], "deleteWebhook")
         self.assertEqual(tg.call_args_list[-1].args[1]["timeout"], 0)
         sleep.assert_called_once()
+        dispatch.assert_called_once()
 
     def test_engine1_report_is_readable_multiline_summary(self):
         report = build_engine1_report({
@@ -299,6 +302,7 @@ class TelegramControllerTests(unittest.TestCase):
                 if call.args[0] == "sendMessage"]
         self.assertTrue(any("فرمان ناشناخته" in value for value in sent))
 
+    @patch("telegram_controller.dispatch_listener_restart")
     @patch("telegram_controller.telegram", side_effect=[
         True,
         [{"update_id": 10, "message": {"text": "/menu", "chat": {"id": 123}}}],
@@ -307,10 +311,11 @@ class TelegramControllerTests(unittest.TestCase):
         [],
     ])
     @patch("telegram_controller.handle_update", return_value=True)
-    def test_poller_drains_new_batches_without_discarding_updates(self, handle, tg):
+    def test_poller_drains_new_batches_without_discarding_updates(self, handle, tg, dispatch):
         with patch("telegram_controller.BOT_TOKEN", "token"), \
              patch("telegram_controller.CHAT_ID", "123"), \
              patch("telegram_controller.GITHUB_TOKEN", "gh"), \
+             patch("telegram_controller.POLL_WINDOW_SECONDS", 270), \
              patch("telegram_controller.time.monotonic", side_effect=[0, 0, 1, 2, 351]):
             poller_main()
         self.assertEqual(handle.call_count, 2)
@@ -318,6 +323,54 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual([call.args[1]["offset"] for call in update_calls], [0, 11, 12, 12])
         self.assertEqual([call.args[1]["timeout"] for call in update_calls], [15, 15, 15, 0])
         self.assertEqual(tg.call_args_list[0].args[0], "deleteWebhook")
+        dispatch.assert_called_once()
+
+
+    @patch("telegram_controller.dispatch_listener_restart")
+    @patch("telegram_controller.time.sleep")
+    @patch("telegram_controller.telegram", side_effect=[
+        True,
+        TelegramAPIError("getUpdates", 409, "Conflict: terminated by other getUpdates request"),
+        [],
+        [],
+    ])
+    def test_poller_recovers_from_telegram_duplicate_polling_conflict(self, tg, sleep, dispatch):
+        with patch("telegram_controller.BOT_TOKEN", "token"), \
+             patch("telegram_controller.CHAT_ID", "123"), \
+             patch("telegram_controller.GITHUB_TOKEN", "gh"), \
+             patch("telegram_controller.POLL_WINDOW_SECONDS", 270), \
+             patch("telegram_controller.time.monotonic", side_effect=[0, 0, 351]):
+            poller_main()
+        self.assertEqual(tg.call_count, 4)
+        self.assertEqual(tg.call_args_list[1].args[0], "getUpdates")
+        sleep.assert_called_once_with(5)
+        dispatch.assert_called_once()
+
+    @patch("telegram_controller.requests.post")
+    def test_telegram_api_200_conflict_is_preserved_as_typed_error(self, post):
+        response = __import__("unittest").mock.Mock()
+        response.status_code = 200
+        response.json.return_value = {
+            "ok": False, "error_code": 409,
+            "description": "Conflict: terminated by other getUpdates request",
+        }
+        response.raise_for_status.return_value = None
+        post.return_value = response
+        with patch("telegram_controller.BOT_TOKEN", "token"):
+            with self.assertRaises(TelegramAPIError) as caught:
+                from telegram_controller import telegram
+                telegram("getUpdates", {"offset": 0, "timeout": 15})
+        self.assertEqual(caught.exception.error_code, 409)
+        self.assertEqual(caught.exception.method, "getUpdates")
+
+    @patch("telegram_controller.requests.post")
+    def test_listener_successor_dispatches_with_actions_api(self, post):
+        post.return_value = __import__("unittest").mock.Mock(status_code=204)
+        with patch("telegram_controller.GITHUB_TOKEN", "gh"), \
+             patch("telegram_controller.REPO", "owner/repo"):
+            dispatch_listener_restart()
+        self.assertIn("/actions/workflows/nexus-futures.yml/dispatches", post.call_args.args[0])
+        self.assertEqual(post.call_args.kwargs["json"], {"ref": "main"})
 
 
 if __name__ == "__main__":
