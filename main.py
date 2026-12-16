@@ -343,9 +343,18 @@ def build_entry_report(
             lines.append("نسبت سود به ریسک: " + " | ".join(f"{key.upper()} {value:.2f}R" for key, value in rr.items()))
         lines.append(f"وضعیت تریگر: {gate_labels.get(str(plan.get('signal_gate_status')), str(plan.get('signal_gate_status') or plan.get('reason') or 'در انتظار بررسی'))}")
         checks = plan.get("condition_status") or {}
-        trigger_ok = bool((plan.get("15m_trigger") or {}).get("confirmed"))
-        align5_ok = bool((plan.get("5m_alignment") or {}).get("confirmed"))
-        macd1_ok = bool((plan.get("1m_macd_alignment") or {}).get("confirmed"))
+        signal_is_final = status == "signal_issued" or plan.get("signal_gate_status") == "signal_issued"
+        trigger_data = plan.get("15m_trigger") or {}
+        align5_data = plan.get("5m_alignment") or {}
+        macd1_data = plan.get("1m_macd_alignment") or {}
+        trigger_ok = bool(trigger_data.get("confirmed", signal_is_final))
+        align5_ok = bool(align5_data.get("confirmed", signal_is_final))
+        macd1_ok = bool(macd1_data.get("confirmed", signal_is_final))
+        lines.append(
+            "تأییدهای مرحله‌ای: ۱۵M " + ("✓" if trigger_ok else "…")
+            + " | ۵M " + ("✓" if align5_ok else "…")
+            + " | هم‌جهتی ۱ دقیقه " + ("✓" if macd1_ok else "…")
+        )
         lines.append(
             "آخرین وضعیت تحقق: "
             + ("تریگر ۱۵M ✓" if trigger_ok else "عدم تریگر ۱۵M ✗")
@@ -354,7 +363,7 @@ def build_entry_report(
         )
         lines.append(
             "مجوز نهایی BTC: "
-            + ("فعال و هم‌جهت ✓" if checks.get("btc_direction_matches") else
+            + ("فعال و هم‌جهت ✓" if checks.get("btc_direction_matches", signal_is_final) else
                "بسته/ناهم‌جهت ✗")
         )
         if checks.get("candidate_seconds_remaining") is not None:
