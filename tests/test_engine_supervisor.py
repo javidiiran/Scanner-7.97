@@ -372,7 +372,7 @@ class EngineSupervisorTests(unittest.TestCase):
         get.return_value = response({"workflow_runs": []})
         post.return_value = response(status=204)
         from nexus.engine_supervisor import ensure_telegram_listener
-        result = ensure_telegram_listener("owner/repo", "token")
+        result = ensure_telegram_listener("owner/repo", "token", "current-sha")
         self.assertIn("dispatched recovery run", result)
         self.assertIn("/actions/workflows/nexus-futures.yml/dispatches", post.call_args.args[0])
         self.assertEqual(post.call_args.kwargs["json"], {"ref": "main"})
@@ -383,7 +383,7 @@ class EngineSupervisorTests(unittest.TestCase):
         get.side_effect = [
             response({"workflow_runs": [{
                 "id": 88, "run_number": 88, "head_branch": "main",
-                "head_sha": "older-sha", "status": "pending",
+                "head_sha": "current-sha", "status": "pending",
                 "created_at": datetime.now(timezone.utc).isoformat(),
             }]}),
             response({"jobs": [{
@@ -401,7 +401,7 @@ class EngineSupervisorTests(unittest.TestCase):
         get.side_effect = [
             response({"workflow_runs": [{
                 "id": 89, "run_number": 89, "head_branch": "main",
-                "head_sha": "stale-sha", "status": "pending",
+                "head_sha": "current-sha", "status": "pending",
                 "created_at": (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat(),
             }]}),
             response({"jobs": [{
@@ -416,6 +416,36 @@ class EngineSupervisorTests(unittest.TestCase):
         self.assertIn("/actions/runs/89/cancel", post.call_args_list[0].args[0])
         self.assertIn("/actions/workflows/nexus-futures.yml/dispatches", post.call_args_list[1].args[0])
 
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
+    def test_guardian_cancels_stale_and_duplicate_telegram_pollers(self, get, post):
+        now = datetime.now(timezone.utc)
+        get.side_effect = [
+            response({"workflow_runs": [
+                {"id": 100, "run_number": 100, "head_branch": "main",
+                 "head_sha": "old-sha", "status": "in_progress",
+                 "created_at": (now - timedelta(minutes=5)).isoformat()},
+                {"id": 101, "run_number": 101, "head_branch": "main",
+                 "head_sha": "current-sha", "status": "in_progress",
+                 "created_at": (now - timedelta(minutes=2)).isoformat()},
+                {"id": 102, "run_number": 102, "head_branch": "main",
+                 "head_sha": "current-sha", "status": "pending",
+                 "created_at": (now - timedelta(minutes=1)).isoformat()},
+            ]}),
+            response({"jobs": [{"id": 1001, "name": "telegram-listener", "status": "in_progress"}]}),
+            response({"jobs": [{"id": 1011, "name": "telegram-listener", "status": "in_progress"}]}),
+            response({"jobs": [{"id": 1021, "name": "telegram-listener", "status": "pending"}]}),
+            response({"status": "ahead", "files": [{"filename": "telegram_controller.py"}]}),
+        ]
+        post.side_effect = [response(status=202), response(status=202)]
+        from nexus.engine_supervisor import ensure_telegram_listener
+        result = ensure_telegram_listener("owner/repo", "token", "current-sha")
+        self.assertIn("one current-main poller is active in run #101", result)
+        self.assertIn("cancelled duplicate/stale listener runs [100, 102]", result)
+        self.assertEqual(post.call_count, 2)
+        self.assertIn("/actions/runs/100/cancel", post.call_args_list[0].args[0])
+        self.assertIn("/actions/runs/102/cancel", post.call_args_list[1].args[0])
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
