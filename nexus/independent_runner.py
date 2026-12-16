@@ -1092,39 +1092,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     # Keep calculating and publishing provisional plans for every Engine 2
     # candidate even while BTC is neutral/opposite; only final signal issuance
     # is blocked later by _btc_final_signal_gate().
-    if not candidates:
-        # A fresh empty Engine 2 handoff is authoritative: immediately discard
-        # every five-hour opportunity window and any pending 15M confirmation
-        # basket left from an older candidate list.
-        state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
-        state = state if isinstance(state, dict) else {}
-        resolved = state.get("resolved_candidates") or {}
-        save_json(ENGINE3_STATE_PATH, {
-            "schema_version": "nexus.engine3.state.v1",
-            "updated_at": utc_now().isoformat(),
-            "resolved_candidates": resolved,
-            "candidate_windows": {},
-            "last_engine2_refill_request_at": state.get("last_engine2_refill_request_at"),
-        }, token, repository, "Clear NEXUS Engine 3 windows after an empty Engine 2 handoff")
-        empty_status = {
-            "schema_version": "nexus.engine3.status.v1",
-            "checked_at": utc_now().isoformat(),
-            "candidate_count": 0,
-            "signal_count": 0,
-            "pending_delivery_count": sum(
-                1 for event in events if event.get("delivery_status") == "pending"
-            ),
-            "plans": [],
-            "btc_gate": btc_gate,
-            "market_context": document.get("market_context") or {},
-            "source_engine2_generated_at": document.get("generated_at"),
-            "source_engine1_generated_at": document.get("source_engine1_generated_at"),
-            "reason": "no_active_engine2_candidates",
-        }
-        save_json(ENGINE3_STATUS_PATH, empty_status, token, repository,
-                  "Publish empty NEXUS Engine 3 monitoring status")
-        print("engine3: no active Engine 2 candidates to monitor.", flush=True)
-        return
     handoff_candidate_count = len(candidates)
     signalled_ids = {str(x.get("candidate_id")) for x in events if x.get("candidate_id")}
     state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
@@ -1136,34 +1103,82 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     candidate_windows = dict(state.get("candidate_windows") or {})
     now = utc_now()
     now_ts = now.timestamp()
-    current_candidate_symbols = {
-        str(candidate.get("symbol") or "").strip().upper()
-        for candidate in candidates if candidate.get("symbol")
-    }
-    current_candidate_symbols_by_id = {
-        str(candidate.get("candidate_id")): str(candidate.get("symbol") or "").strip().upper()
-        for candidate in candidates if candidate.get("candidate_id")
-    }
-    current_candidate_ids = set(current_candidate_symbols_by_id)
-    # The latest fresh Engine 2 handoff is the sole Engine 3 monitoring
-    # universe. Neither a five-hour window nor a pending 15M basket may keep
-    # an asset alive after it leaves the list. Check both ID and symbol so a
-    # reused/stale candidate ID cannot carry an old asset's trigger state.
-    removed_candidate_ids = set()
-    for window_id, window in list(candidate_windows.items()):
-        selected_symbol = current_candidate_symbols_by_id.get(str(window_id))
-        stored_symbol = str((window or {}).get("symbol") or "").strip().upper()
-        if selected_symbol is None or (
-            stored_symbol and stored_symbol != selected_symbol
-        ):
-            removed_candidate_ids.add(str(window_id))
-            candidate_windows.pop(window_id, None)
-    if removed_candidate_ids:
-        print(
-            "engine3: removed candidates absent from latest Engine 2 handoff: "
-            + ", ".join(sorted(removed_candidate_ids)),
-            flush=True,
+    # Recover the previous published plan for legacy windows created before
+    # candidate snapshots were persisted in Engine 3 state.
+    previous_status, _ = load_json(ENGINE3_STATUS_PATH, token, repository, default={})
+    previous_plans_by_id = {
+        str(plan.get("candidate_id")): plan
+        for plan in (previous_status.get("plans") or [])
+        if isinstance(plan, dict) and plan.get("candidate_id")
+    } if isinstance(previous_status, dict) else {}
+    # A five-hour window belongs to Engine 3, not to the latest Engine 2 list.
+    # Preserve each existing symbol+direction window and its original deadline;
+    # every newly observed candidate gets its own independent five-hour clock.
+    existing_by_symbol_direction = {}
+    for window_id, window in candidate_windows.items():
+        if not isinstance(window, dict):
+            continue
+        key = (
+            str(window.get("symbol") or "").strip().upper(),
+            str(window.get("direction") or "").strip().lower(),
         )
+        if all(key):
+            existing_by_symbol_direction.setdefault(key, str(window_id))
+    merged_candidates = []
+    represented_ids = set()
+    for incoming in candidates:
+        candidate = dict(incoming)
+        cid = str(candidate.get("candidate_id") or "")
+        symbol = str(candidate.get("symbol") or "").strip().upper()
+        direction = str(candidate.get("direction") or "").strip().lower()
+        if not cid or not symbol or direction not in ("bullish", "bearish"):
+            continue
+        matching_id = existing_by_symbol_direction.get((symbol, direction))
+        if matching_id and matching_id != cid and matching_id not in resolved:
+            # Engine 2 may assign a new ID when a symbol re-enters its ranked
+            # list. Keep the existing Engine 3 identity and timer for this asset.
+            cid = matching_id
+            candidate["candidate_id"] = cid
+        window = candidate_windows.get(cid) or {}
+        if cid in resolved:
+            continue
+        window["symbol"] = symbol
+        window["direction"] = direction
+        window["candidate_snapshot"] = dict(candidate)
+        candidate_windows[cid] = window
+        merged_candidates.append(candidate)
+        represented_ids.add(cid)
+        existing_by_symbol_direction[(symbol, direction)] = cid
+    # Keep assets already admitted to Engine 3 even when a later Engine 2
+    # handoff omits them. Their original five-hour timer continues unchanged.
+    for cid, window in list(candidate_windows.items()):
+        if cid in represented_ids or cid in resolved or not isinstance(window, dict):
+            continue
+        symbol = str(window.get("symbol") or "").strip().upper()
+        direction = str(window.get("direction") or "").strip().lower()
+        first_seen = parse_time(window.get("first_seen_at"))
+        expires_at = window.get("expires_at")
+        try:
+            expired = expires_at is not None and float(expires_at) <= now_ts
+        except (TypeError, ValueError):
+            expired = True
+        if not symbol or direction not in ("bullish", "bearish") or expired:
+            continue
+        snapshot = window.get("candidate_snapshot") or previous_plans_by_id.get(str(cid))
+        if not isinstance(snapshot, dict):
+            snapshot = {
+                "candidate_id": str(cid), "symbol": symbol, "direction": direction,
+                "selected_at": first_seen.isoformat() if first_seen else now.isoformat(),
+            }
+        retained = dict(snapshot)
+        retained["candidate_id"] = str(cid)
+        retained["symbol"] = symbol
+        retained["direction"] = direction
+        retained["retained_in_engine3_five_hour_window"] = True
+        merged_candidates.append(retained)
+        represented_ids.add(str(cid))
+    candidates = merged_candidates
+    current_candidate_ids = {str(item.get("candidate_id")) for item in candidates if item.get("candidate_id")}
     # Keep duplicate-signal protection for a week, but do not let old
     # invalidated/expired candidate windows grow the persistent state forever.
     resolved_cutoff = now_ts - 7 * 24 * 60 * 60
@@ -1196,18 +1211,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             candidate_windows[cid] = window
         first_seen = parse_time(window.get("first_seen_at")) or now
         window.setdefault("first_seen_at", first_seen.isoformat())
-        # Engine 2 is authoritative for the fixed five-hour candidate deadline;
-        # Engine 3 refreshes setup evidence without resetting that deadline.
-        candidate_deadline = candidate.get("expires_at")
-        if candidate_deadline is not None:
-            expires_at = float(candidate_deadline)
-        else:
-            # Engine 2 selection time does not start the first entry-search window.
-            expires_at = first_seen.timestamp() + CANDIDATE_TTL_SECONDS
+        # The fixed five-hour clock starts at the first Engine 3 observation.
+        # Engine 2 refreshes never reset or shorten this per-asset deadline.
+        expires_at = first_seen.timestamp() + CANDIDATE_TTL_SECONDS
         window["symbol"] = str(candidate.get("symbol") or "").strip().upper()
         window["direction"] = str(candidate.get("direction") or "").lower()
         window["expires_at"] = expires_at
         window["last_selected_at"] = candidate.get("last_selected_at") or candidate.get("selected_at")
+        window["candidate_snapshot"] = dict(candidate)
         candidate_windows[cid] = window
         candidate["first_seen_at"] = first_seen.isoformat()
         candidate["expires_at"] = expires_at
