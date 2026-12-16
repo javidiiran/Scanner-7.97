@@ -1046,7 +1046,7 @@ class EntryTradePlanner:
             # reuse the same candles but are still planned independently below.
             market_data, failed = self.client.get_many_sequential(
                 symbols,
-                {"1h": 480, "15m": 72, "5m": 24, "1m": 12},
+                {"1h": 600, "15m": 72, "5m": 24, "1m": 12},
                 spacing_seconds=5.0,
             )
             raw_1h, raw_15m = market_data["1h"], market_data["15m"]
@@ -1055,7 +1055,7 @@ class EntryTradePlanner:
             fail_5m, fail_1m = set(failed["5m"]), set(failed["1m"])
         else:
             # Compatibility for injected test clients and older integrations.
-            raw_1h, fail_1h = self.client.get_many_1h(symbols, lookback_hours=480)
+            raw_1h, fail_1h = self.client.get_many_1h(symbols, lookback_hours=600)
             raw_15m, fail_15m = self.client.get_many_15m(symbols, lookback_hours=72)
             raw_5m, fail_5m = self.client.get_many_5m(symbols, lookback_hours=24)
             raw_1m, fail_1m = self.client.get_many_1m(symbols, lookback_hours=12)
