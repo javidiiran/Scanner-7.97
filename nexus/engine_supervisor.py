@@ -168,6 +168,8 @@ def ensure_engine_workflow(
                 "nexus-engine2.yml: waiting for current Engine 1 cycle "
                 f"#{newest.get('run_number')} to publish its snapshot"
             )
+        if not _snapshot_is_fresh(repository, token, "data/engine1_latest.json"):
+            return "nexus-engine2.yml: waiting for a fresh Engine 1 market snapshot"
         completed_engine1 = [
             run for run in engine1_runs
             if run.get("head_branch") == "main"
