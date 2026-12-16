@@ -21,6 +21,16 @@ def snapshot_response(generated_at, timestamp_key="generated_at"):
     return response({"content": base64.b64encode(raw).decode("ascii")})
 
 
+LISTENER_STATUSES = ("in_progress", "pending", "queued", "requested", "waiting")
+
+
+def listener_run_responses(*runs):
+    grouped = {status: [] for status in LISTENER_STATUSES}
+    for run in runs:
+        grouped[str(run.get("status") or "")].append(run)
+    return [response({"workflow_runs": grouped[status]}) for status in LISTENER_STATUSES]
+
+
 class EngineSupervisorTests(unittest.TestCase):
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
@@ -398,16 +408,13 @@ class EngineSupervisorTests(unittest.TestCase):
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
     def test_guardian_checks_listener_job_not_parent_workflow_status(self, get, post):
-        get.side_effect = [
-            response({"workflow_runs": [{
-                "id": 88, "run_number": 88, "head_branch": "main",
-                "head_sha": "current-sha", "status": "pending",
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            }]}),
-            response({"jobs": [{
-                "id": 881, "name": "telegram-listener", "status": "in_progress",
-            }]}),
-        ]
+        get.side_effect = listener_run_responses({
+            "id": 88, "run_number": 88, "head_branch": "main",
+            "head_sha": "current-sha", "status": "pending",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }) + [response({"jobs": [{
+            "id": 881, "name": "telegram-listener", "status": "in_progress",
+        }]})]
         from nexus.engine_supervisor import ensure_telegram_listener
         result = ensure_telegram_listener("owner/repo", "token", "current-sha")
         self.assertIn("one current-main poller is active", result)
@@ -416,16 +423,13 @@ class EngineSupervisorTests(unittest.TestCase):
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
     def test_guardian_cancels_stale_pending_listener_job_then_recovers(self, get, post):
-        get.side_effect = [
-            response({"workflow_runs": [{
-                "id": 89, "run_number": 89, "head_branch": "main",
-                "head_sha": "current-sha", "status": "pending",
-                "created_at": (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat(),
-            }]}),
-            response({"jobs": [{
-                "id": 891, "name": "telegram-listener", "status": "pending",
-            }]}),
-        ]
+        get.side_effect = listener_run_responses({
+            "id": 89, "run_number": 89, "head_branch": "main",
+            "head_sha": "current-sha", "status": "pending",
+            "created_at": (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat(),
+        }) + [response({"jobs": [{
+            "id": 891, "name": "telegram-listener", "status": "pending",
+        }]})]
         post.side_effect = [response(status=202), response(status=204)]
         from nexus.engine_supervisor import ensure_telegram_listener
         result = ensure_telegram_listener("owner/repo", "token", "current-sha")
@@ -439,18 +443,17 @@ class EngineSupervisorTests(unittest.TestCase):
     @patch("nexus.engine_supervisor.requests.get")
     def test_guardian_cancels_stale_and_duplicate_telegram_pollers(self, get, post):
         now = datetime.now(timezone.utc)
-        get.side_effect = [
-            response({"workflow_runs": [
-                {"id": 100, "run_number": 100, "head_branch": "main",
-                 "head_sha": "old-sha", "status": "in_progress",
-                 "created_at": (now - timedelta(minutes=5)).isoformat()},
-                {"id": 101, "run_number": 101, "head_branch": "main",
-                 "head_sha": "current-sha", "status": "in_progress",
-                 "created_at": (now - timedelta(minutes=2)).isoformat()},
-                {"id": 102, "run_number": 102, "head_branch": "main",
-                 "head_sha": "current-sha", "status": "pending",
-                 "created_at": (now - timedelta(minutes=1)).isoformat()},
-            ]}),
+        get.side_effect = listener_run_responses(
+            {"id": 100, "run_number": 100, "head_branch": "main",
+             "head_sha": "old-sha", "status": "in_progress",
+             "created_at": (now - timedelta(minutes=5)).isoformat()},
+            {"id": 101, "run_number": 101, "head_branch": "main",
+             "head_sha": "current-sha", "status": "in_progress",
+             "created_at": (now - timedelta(minutes=2)).isoformat()},
+            {"id": 102, "run_number": 102, "head_branch": "main",
+             "head_sha": "current-sha", "status": "pending",
+             "created_at": (now - timedelta(minutes=1)).isoformat()},
+        ) + [
             response({"jobs": [{"id": 1001, "name": "telegram-listener", "status": "in_progress"}]}),
             response({"jobs": [{"id": 1011, "name": "telegram-listener", "status": "in_progress"}]}),
             response({"jobs": [{"id": 1021, "name": "telegram-listener", "status": "pending"}]}),
@@ -468,16 +471,13 @@ class EngineSupervisorTests(unittest.TestCase):
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
     def test_guardian_waits_for_recent_pending_listener_job_instead_of_churning(self, get, post):
-        get.side_effect = [
-            response({"workflow_runs": [{
-                "id": 90, "run_number": 90, "head_branch": "main",
-                "head_sha": "current-sha", "status": "pending",
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            }]}),
-            response({"jobs": [{
-                "id": 901, "name": "telegram-listener", "status": "pending",
-            }]}),
-        ]
+        get.side_effect = listener_run_responses({
+            "id": 90, "run_number": 90, "head_branch": "main",
+            "head_sha": "current-sha", "status": "pending",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }) + [response({"jobs": [{
+            "id": 901, "name": "telegram-listener", "status": "pending",
+        }]})]
         from nexus.engine_supervisor import ensure_telegram_listener
         result = ensure_telegram_listener("owner/repo", "token", "current-sha")
         self.assertIn("waiting for GitHub concurrency slot", result)
@@ -487,22 +487,17 @@ class EngineSupervisorTests(unittest.TestCase):
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
     def test_guardian_skips_job_lookup_for_completed_workflow_runs(self, get, post):
-        get.side_effect = [
-            response({"workflow_runs": [
-                {"id": 80, "run_number": 80, "head_branch": "main",
-                 "status": "completed", "created_at": "2026-12-15T10:00:00Z"},
-                {"id": 81, "run_number": 81, "head_branch": "main",
-                 "head_sha": "current-sha", "status": "in_progress",
-                 "created_at": datetime.now(timezone.utc).isoformat()},
-            ]}),
-            response({"jobs": [{
-                "id": 811, "name": "telegram-listener", "status": "in_progress",
-            }]}),
-        ]
+        get.side_effect = listener_run_responses({
+            "id": 81, "run_number": 81, "head_branch": "main",
+            "head_sha": "current-sha", "status": "in_progress",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }) + [response({"jobs": [{
+            "id": 811, "name": "telegram-listener", "status": "in_progress",
+        }]})]
         from nexus.engine_supervisor import ensure_telegram_listener
         result = ensure_telegram_listener("owner/repo", "token", "current-sha")
         self.assertIn("one current-main poller is active", result)
-        self.assertEqual(get.call_count, 2)
+        self.assertEqual(get.call_count, len(LISTENER_STATUSES) + 1)
         post.assert_not_called()
 
 
