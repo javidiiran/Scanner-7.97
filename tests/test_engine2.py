@@ -1,7 +1,8 @@
 import time
 import unittest
 
-from nexus.engine2 import (TrendIntelligenceEngine, _asset_score, _e2_atr, _e2_dmi_adx,\n                           _e2_efficiency_ratio, _e2_macd, _e2_rsi)
+from nexus.engine2 import (TrendIntelligenceEngine, _asset_score, _e2_atr, _e2_dmi_adx,
+                           _e2_efficiency_ratio, _e2_macd, _e2_rsi)
 
 
 def raw_hourly(direction):
