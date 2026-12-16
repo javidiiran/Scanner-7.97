@@ -174,7 +174,8 @@ def _volume_stats(c: list[dict], n: int = 20) -> dict[str, float | None]:
 def _structure(c: list[dict], n: int = 20) -> dict[str, Any]:
     s = c[-n:]
     if len(s) < n:
-        return {"state": "insufficient_data", "range_high": None, "range_low": None, "breakout": "unknown"}
+        return {"state": "insufficient_data", "range_high": None, "range_low": None,
+                "breakout": "unknown", "swing": {"status": "insufficient_data"}}
     mid = len(s) // 2
     h1, h2 = max(x["high"] for x in s[:mid]), max(x["high"] for x in s[mid:])
     l1, l2 = min(x["low"] for x in s[:mid]), min(x["low"] for x in s[mid:])
@@ -184,8 +185,52 @@ def _structure(c: list[dict], n: int = 20) -> dict[str, Any]:
     close = s[-1]["close"]
     breakout = "up" if close > max(x["high"] for x in prior) else (
         "down" if close < min(x["low"] for x in prior) else "none")
-    return {"state": state, "range_high": max(x["high"] for x in s),
-            "range_low": min(x["low"] for x in s), "breakout": breakout}
+
+    # Confirmed 1H swing pivots: two candles on each side avoid using an
+    # unfinished pivot. Use a longer lookback than the display range.
+    window = c[-min(len(c), 80):]
+    highs, lows = [], []
+    for i in range(2, len(window) - 2):
+        bar = window[i]
+        if bar["high"] > max(window[j]["high"] for j in (i-2, i-1, i+1, i+2)):
+            highs.append({"price": bar["high"], "index": i})
+        if bar["low"] < min(window[j]["low"] for j in (i-2, i-1, i+1, i+2)):
+            lows.append({"price": bar["low"], "index": i})
+    last_price = c[-1]["close"]
+    atr = _atr(c, 14)
+    latest_high = highs[-1] if highs else None
+    latest_low = lows[-1] if lows else None
+    high_age = len(window) - 1 - latest_high["index"] if latest_high else None
+    low_age = len(window) - 1 - latest_low["index"] if latest_low else None
+    high_distance_atr = abs(last_price - latest_high["price"]) / atr if atr and latest_high else None
+    low_distance_atr = abs(last_price - latest_low["price"]) / atr if atr and latest_low else None
+    higher_lows = len(lows) >= 2 and lows[-1]["price"] > lows[-2]["price"]
+    higher_highs = len(highs) >= 2 and highs[-1]["price"] > highs[-2]["price"]
+    lower_lows = len(lows) >= 2 and lows[-1]["price"] < lows[-2]["price"]
+    lower_highs = len(highs) >= 2 and highs[-1]["price"] < highs[-2]["price"]
+    swing_state = ("higher_highs_higher_lows" if higher_highs and higher_lows else
+                   "lower_highs_lower_lows" if lower_highs and lower_lows else "mixed_or_range")
+    buy_swing = bool(swing_state == "higher_highs_higher_lows" and latest_low
+                     and high_age is not None and low_age <= 12
+                     and low_distance_atr is not None and low_distance_atr <= 1.5)
+    sell_swing = bool(swing_state == "lower_highs_lower_lows" and latest_high
+                      and high_age is not None and high_age <= 12
+                      and high_distance_atr is not None and high_distance_atr <= 1.5)
+    return {
+        "state": state, "range_high": max(x["high"] for x in s),
+        "range_low": min(x["low"] for x in s), "breakout": breakout,
+        "swing": {
+            "status": "ok" if highs and lows else "insufficient_pivots",
+            "trend_state": swing_state,
+            "latest_swing_high": latest_high["price"] if latest_high else None,
+            "latest_swing_low": latest_low["price"] if latest_low else None,
+            "swing_high_age_bars": high_age, "swing_low_age_bars": low_age,
+            "distance_to_swing_high_atr": round(high_distance_atr, 4) if high_distance_atr is not None else None,
+            "distance_to_swing_low_atr": round(low_distance_atr, 4) if low_distance_atr is not None else None,
+            "buy_swing_valid": buy_swing, "sell_swing_valid": sell_swing,
+            "pivot_confirmation_bars": 2, "lookback_bars": len(window),
+        },
+    }
 
 
 def _correlation(a: list[float], b: list[float], limit: int = 48) -> float | None:
