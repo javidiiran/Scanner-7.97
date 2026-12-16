@@ -574,9 +574,9 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_1m_macd_alignment",
                        "reason": "۱۵ و ۵ دقیقه هم‌جهت‌اند؛ منتظر هم‌جهتی MACD یک‌دقیقه هستیم."})
     else:
-        result.update({"status": "setup_ready", "signal_gate_status": "all_technical_conditions_confirmed",
-                       "plan_status": "all_entry_conditions_confirmed",
-                       "reason": "تریگر ۱۵ دقیقه، هم‌جهتی ۵ دقیقه و MACD یک‌دقیقه کامل شده‌اند؛ ورود با قیمت زنده و پس از کنترل نهایی BTC."})
+        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_final_btc_gate",
+                       "plan_status": "technical_conditions_confirmed_waiting_btc",
+                       "reason": "تریگر ۱۵ دقیقه، هم‌جهتی ۵ دقیقه و MACD یک‌دقیقه کامل شده‌اند؛ در انتظار تأیید نهایی روند روزانه BTC."})
     return result
 
 def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
