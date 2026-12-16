@@ -623,6 +623,10 @@ def _swing_persistence_setup(
     trigger = m15.get("swing_trigger") or {}
     pivot = trigger.get("pivot_price")
     age_minutes = trigger.get("pivot_age_minutes")
+    if age_minutes is None:
+        age_bars_legacy = trigger.get("pivot_age_bars")
+        if isinstance(age_bars_legacy, (int, float)) and not isinstance(age_bars_legacy, bool):
+            age_minutes = float(age_bars_legacy) * (30 if preferred_tf == "30m" else 15)
     atr, price = m15.get("atr14"), asset.get("last_price")
     if (m15.get("status") != "ok" or trigger.get("qualified") is not True
             or not isinstance(pivot, (int, float)) or isinstance(pivot, bool)
