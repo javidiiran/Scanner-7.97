@@ -37,7 +37,6 @@ SESSION_SECONDS = {"engine1": 1, "engine2": 1, "engine3": 340 * 60}
 INTERVALS = {"engine1": 10 * 60, "engine2": 10 * 60, "engine3": 30}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ACTIVE_CANDIDATES = 20
-CANDIDATE_TTL_SECONDS = 5 * 60 * 60
 MINIMUM_SIGNAL_REWARD_RISK = 1.0
 TRIGGERED_BASKET_TTL_SECONDS = 60 * 60
 BTC_SYMBOL = "PF_XBTUSD"
@@ -574,6 +573,39 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _swing_persistence_setup(asset: dict[str, Any] | None, direction: str) -> dict[str, Any] | None:
+    """Validate an admitted asset using only its confirmed 1H swing box."""
+    if not isinstance(asset, dict) or direction not in ("bullish", "bearish"):
+        return None
+    h1 = (asset.get("timeframes") or {}).get("1h") or {}
+    swing = ((h1.get("structure") or {}).get("swing") or {})
+    expected = "higher_highs_higher_lows" if direction == "bullish" else "lower_highs_lower_lows"
+    pivot = swing.get("latest_swing_low" if direction == "bullish" else "latest_swing_high")
+    age = swing.get("swing_low_age_bars" if direction == "bullish" else "swing_high_age_bars")
+    atr, price = h1.get("atr14"), asset.get("last_price")
+    if (swing.get("trend_state") != expected
+            or not isinstance(pivot, (int, float)) or isinstance(pivot, bool)
+            or not isinstance(age, (int, float)) or isinstance(age, bool) or not 0 <= age <= 12
+            or not isinstance(atr, (int, float)) or isinstance(atr, bool) or atr <= 0
+            or not isinstance(price, (int, float)) or isinstance(price, bool) or price <= 0):
+        return None
+    low, high = ((float(pivot), float(pivot) + 1.5 * float(atr)) if direction == "bullish"
+                 else (float(pivot) - 1.5 * float(atr), float(pivot)))
+    if not low <= float(price) <= high:
+        return None
+    return {
+        "qualified": True, "required_location": "confirmed_swing_low" if direction == "bullish" else "confirmed_swing_high",
+        "price_box_rule": "inclusive_1_5_hourly_ATR_from_pivot_in_trend_direction",
+        "allowed_price_box_low": round(low, 10), "allowed_price_box_high": round(high, 10),
+        "current_price": float(price), "trend_state": swing.get("trend_state"),
+        "swing_high": swing.get("latest_swing_high"), "swing_low": swing.get("latest_swing_low"),
+        "swing_high_age_bars": swing.get("swing_high_age_bars"), "swing_low_age_bars": swing.get("swing_low_age_bars"),
+        "live_distance_to_relevant_swing_atr": round(
+            (float(price)-float(pivot))/float(atr) if direction == "bullish"
+            else (float(pivot)-float(price))/float(atr), 4),
+    }
+
+
 def run_engine2_cycle(token: str, repository: str) -> None:
     context, _ = load_json(ENGINE1_PATH, token, repository, default=None)
     if not isinstance(context, dict):
@@ -687,11 +719,13 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     gate_open = bool((raw_result.get("btc_gate") or {}).get("active"))
     # A closed daily BTC gate clears directional candidates so Engine 3 cannot
     # continue monitoring assets under a permission that no longer exists.
-    previous_active = list(previous.get("active_candidates") or []) if gate_open else []
+    previous_active = list(previous.get("active_candidates") or []) if gate_open and fresh else []
     active: list[dict[str, Any]] = []
     active_keys: set[str] = set()
     now = utc_now()
     raw_by_key = {_candidate_key(x): x for x in raw_selected}
+    context_assets = context.get("assets") or {}
+    btc_daily = (context.get("btc") or {}).get("daily_trend") or {}
     candidate_windows = engine3_state.get("candidate_windows") or {}
     for old in previous_active:
         cid = str(old.get("candidate_id") or "")
@@ -711,64 +745,35 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             timeframe: source_ratings.get(timeframe)
             for timeframe in TECHNICAL_RATING_TIMEFRAMES
         }
-        if current_gate.get("active") and old.get("direction") != current_gate.get("direction"):
+        old_direction = str(old.get("direction") or "")
+        if current_gate.get("active") and old_direction != current_gate.get("direction"):
             blocked[key] = {
                 "candidate_id": cid, "blocked_at": now.isoformat(),
                 "reason": "btc_direction_changed",
             }
             continue
-        fresh_item = raw_by_key.get(key) if fresh and current_gate.get("active") else None
-        window = candidate_windows.get(cid) if cid else None
-        triggered_basket_active = _pending_trigger_basket_is_active(
-            window, str(old.get("direction") or ""), now.timestamp()
-        )
-        # Swing-persistence rule: an incumbent keeps its slot only while it
-        # remains in the freshly recomputed eligible pool. That pool already
-        # enforces the confirmed 1H swing-low/high zone and its ATR distance.
-        # Leaving that zone removes it on this cycle; a new ranked candidate
-        # fills the vacancy below. This is independent of its former rank.
-        if fresh and current_gate.get("active") and fresh_item is None:
+        if not fresh:
             continue
-        first_seen = parse_time(
-            (window or {}).get("first_seen_at") or old.get("first_seen_at")
-            or old.get("added_at") or old.get("selected_at")
-        )
-        stored_deadline = (window or {}).get("expires_at") or old.get("expires_at")
-        if first_seen is not None:
-            # Migrate legacy 30-minute deadlines to a fixed five-hour lifetime
-            # measured from first observation; do not extend it on each refresh.
-            five_hour_deadline = first_seen.timestamp() + CANDIDATE_TTL_SECONDS
-            if stored_deadline is None or float(stored_deadline) < five_hour_deadline:
-                stored_deadline = five_hour_deadline
-        effective_deadline = float(stored_deadline) if stored_deadline is not None else None
-        # The five-hour candidate window and the one-hour post-15M basket
-        # are independent clocks. If the five-hour window ends after a 15M
-        # trigger, preserve this candidate only until its separate basket ends.
-        # Ordinary expired candidates are not revived by retention.
-        if (effective_deadline is not None and effective_deadline <= now.timestamp()
-                and not triggered_basket_active):
-            blocked[key] = {
-                "candidate_id": cid, "expired_at": now.isoformat(),
-                "reason": "five_hour_engine3_entry_window_expired",
-            }
+        asset = context_assets.get(str(old.get("symbol") or "").strip().upper())
+        if asset is None:
+            asset = next((value for source_key, value in context_assets.items()
+                          if str((value or {}).get("symbol") or source_key).strip().upper()
+                          == str(old.get("symbol") or "").strip().upper()), None)
+        live_swing = _swing_persistence_setup(asset, old_direction)
+        if live_swing is None:
             continue
-
-        if fresh and effective_deadline is not None:
-            # Refresh candidate evidence every Engine 2 cycle without extending
-            # the fixed five-hour entry-search lifetime.
-            kept["last_selected_at"] = now.isoformat()
-            kept["expires_at"] = effective_deadline
-
+        fresh_item = raw_by_key.get(key)
         if fresh_item:
             for field in (
                 "source_key", "score", "phase", "daily", "hourly", "entry_setup",
-                "evidence", "components", "technical_rating", "swing_setup", "quote_volume_24h", "daily_return_24h_pct",
-                "daily_leader", "wave2_review",
+                "evidence", "components", "technical_rating", "quote_volume_24h",
+                "daily_return_24h_pct", "daily_leader", "wave2_review",
             ):
                 if field in fresh_item:
                     kept[field] = fresh_item[field]
-        if first_seen is not None:
-            kept["first_seen_at"] = first_seen.isoformat()
+        kept["swing_setup"] = live_swing
+        kept["last_selected_at"] = now.isoformat()
+        kept.pop("expires_at", None)
         kept["retained"] = True
         kept["rank"] = len(active) + 1
         active.append(kept)
@@ -792,7 +797,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         candidate["retained"] = False
         candidate["selected_at"] = now.isoformat()
         candidate["last_selected_at"] = now.isoformat()
-        # The first TTL begins when Engine 3 first observes this candidate.
+        candidate.pop("expires_at", None)
         candidate["rank"] = len(active) + 1
         candidate["source_engine1_generated_at"] = context.get("generated_at")
         candidate["btc_direction"] = (raw_result.get("btc_gate") or {}).get("direction")
@@ -814,6 +819,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "source_engine1_generated_at": context.get("generated_at"),
         "source_engine1_fresh": fresh,
         "btc_gate": gate,
+        "btc_daily_direction": (context.get("btc") or {}).get("daily_trend", {}).get("direction"),
         "market_context": {
             "btc": context.get("btc") or {},
             "assets": {
@@ -830,7 +836,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "raw_eligible_count": raw_result.get("eligible_count", 0),
         "futures_fallback": raw_result.get("futures_fallback") or context.get("futures_fallback") or {},
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "Only BTC daily_trend bullish/bearish direction in developing (early) or persistent (middle) stage opens Engine 2. Daily neutral/range, late, stale or unknown data closes the gate. BTC 1H/4H are context only. Engine 2 sends at most twenty aligned assets in early or exceptionally healthy persistent mid-trend phases; an asset with an active closed-15M trigger keeps a protected slot for one hour even if it drops below the current raw top twenty. Engine 3 monitors this latest handoff. A closed daily gate clears directional candidates and pauses Engine 3.",
+        "policy": "Initial selection uses the full Engine 2 ranking and quality filters. After admission, an incumbent remains while its live 1H price stays inside its directional swing box and BTC daily direction remains aligned; quality/ranking filters are not re-applied to incumbents. Engine 3 monitors only this current handoff without a five-hour candidate expiry.",
     }
     old_hash = previous.get("candidate_set_hash")
     changed = document["candidate_set_hash"] != old_hash
@@ -1113,38 +1119,12 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     candidate_windows = dict(state.get("candidate_windows") or {})
     now = utc_now()
     now_ts = now.timestamp()
-    # Recover the previous published plan for legacy windows created before
-    # candidate snapshots were persisted in Engine 3 state.
-    incoming_ids = {str(item.get("candidate_id")) for item in candidates if item.get("candidate_id")}
-    legacy_retained_ids = {
-        str(cid) for cid, window in candidate_windows.items()
-        if str(cid) not in incoming_ids and isinstance(window, dict)
-        and not isinstance(window.get("candidate_snapshot"), dict)
-        and window.get("symbol") and window.get("direction") in ("bullish", "bearish")
-    }
-    previous_status = {}
-    if legacy_retained_ids:
-        previous_status, _ = load_json(ENGINE3_STATUS_PATH, token, repository, default={})
-    previous_plans_by_id = {
-        str(plan.get("candidate_id")): plan
-        for plan in (previous_status.get("plans") or [])
-        if isinstance(plan, dict) and plan.get("candidate_id")
-    } if isinstance(previous_status, dict) else {}
-    # A five-hour window belongs to Engine 3, not to the latest Engine 2 list.
-    # Preserve each existing symbol+direction window and its original deadline;
-    # every newly observed candidate gets its own independent five-hour clock.
-    existing_by_symbol_direction = {}
-    for window_id, window in candidate_windows.items():
-        if not isinstance(window, dict):
-            continue
-        key = (
-            str(window.get("symbol") or "").strip().upper(),
-            str(window.get("direction") or "").strip().lower(),
-        )
-        if all(key):
-            existing_by_symbol_direction.setdefault(key, str(window_id))
+    # Engine 3 is strictly scoped to the current Engine 2 handoff.
+    # An asset removed from that list is removed here immediately; no legacy
+    # five-hour basket can keep it alive.
     merged_candidates = []
     represented_ids = set()
+    candidate_windows = {}
     for incoming in candidates:
         candidate = dict(incoming)
         cid = str(candidate.get("candidate_id") or "")
@@ -1152,59 +1132,16 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         direction = str(candidate.get("direction") or "").strip().lower()
         if not cid or not symbol or direction not in ("bullish", "bearish"):
             continue
-        matching_id = existing_by_symbol_direction.get((symbol, direction))
-        if matching_id and matching_id != cid and matching_id not in resolved:
-            # Engine 2 may assign a new ID when a symbol re-enters its ranked
-            # list. Keep the existing Engine 3 identity and timer for this asset.
-            cid = matching_id
-            candidate["candidate_id"] = cid
         if cid in resolved:
-            # Keep resolved candidates in the planning/report list for archived
-            # signal facts, but never recreate their five-hour monitoring window.
-            merged_candidates.append(candidate)
-            represented_ids.add(cid)
             continue
-        window = candidate_windows.get(cid) or {}
-        stored_symbol = str(window.get("symbol") or "").strip().upper()
-        if stored_symbol and stored_symbol != symbol:
-            # A reused Engine 2 ID for another symbol must start a clean timer
-            # and must never inherit the previous symbol's trigger basket.
-            window = {}
-        window["symbol"] = symbol
-        window["direction"] = direction
-        window["candidate_snapshot"] = dict(candidate)
-        candidate_windows[cid] = window
+        candidate.pop("expires_at", None)
+        candidate_windows[cid] = {
+            "symbol": symbol, "direction": direction,
+            "last_selected_at": candidate.get("last_selected_at") or candidate.get("selected_at"),
+            "candidate_snapshot": dict(candidate),
+        }
         merged_candidates.append(candidate)
         represented_ids.add(cid)
-        existing_by_symbol_direction[(symbol, direction)] = cid
-    # Keep assets already admitted to Engine 3 even when a later Engine 2
-    # handoff omits them. Their original five-hour timer continues unchanged.
-    for cid, window in list(candidate_windows.items()):
-        if cid in represented_ids or cid in resolved or not isinstance(window, dict):
-            continue
-        symbol = str(window.get("symbol") or "").strip().upper()
-        direction = str(window.get("direction") or "").strip().lower()
-        first_seen = parse_time(window.get("first_seen_at"))
-        expires_at = window.get("expires_at")
-        try:
-            expired = expires_at is not None and float(expires_at) <= now_ts
-        except (TypeError, ValueError):
-            expired = True
-        if not symbol or direction not in ("bullish", "bearish") or expired:
-            continue
-        snapshot = window.get("candidate_snapshot") or previous_plans_by_id.get(str(cid))
-        if not isinstance(snapshot, dict):
-            snapshot = {
-                "candidate_id": str(cid), "symbol": symbol, "direction": direction,
-                "selected_at": first_seen.isoformat() if first_seen else now.isoformat(),
-            }
-        retained = dict(snapshot)
-        retained["candidate_id"] = str(cid)
-        retained["symbol"] = symbol
-        retained["direction"] = direction
-        retained["retained_in_engine3_five_hour_window"] = True
-        merged_candidates.append(retained)
-        represented_ids.add(str(cid))
     candidates = merged_candidates
     current_candidate_ids = {str(item.get("candidate_id")) for item in candidates if item.get("candidate_id")}
     # Keep duplicate-signal protection for a week, but do not let old
@@ -1222,46 +1159,9 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     active_for_entry: list[dict[str, Any]] = []
     for candidate in candidates:
         cid = str(candidate.get("candidate_id") or "")
-        if not cid:
+        if not cid or cid in resolved:
             continue
-        if cid in resolved:
-            candidate_windows.pop(cid, None)
-            continue
-        window = candidate_windows.get(cid)
-        if not window:
-            first_seen = now
-            window = {
-                "symbol": str(candidate.get("symbol") or "").strip().upper(),
-                "direction": str(candidate.get("direction") or "").lower(),
-                "first_seen_at": first_seen.isoformat(),
-                "expires_at": first_seen.timestamp() + CANDIDATE_TTL_SECONDS,
-            }
-            candidate_windows[cid] = window
-        first_seen = parse_time(window.get("first_seen_at")) or now
-        window.setdefault("first_seen_at", first_seen.isoformat())
-        # The fixed five-hour clock starts at the first Engine 3 observation.
-        # Engine 2 refreshes never reset or shorten this per-asset deadline.
-        expires_at = first_seen.timestamp() + CANDIDATE_TTL_SECONDS
-        window["symbol"] = str(candidate.get("symbol") or "").strip().upper()
-        window["direction"] = str(candidate.get("direction") or "").lower()
-        window["expires_at"] = expires_at
-        window["last_selected_at"] = candidate.get("last_selected_at") or candidate.get("selected_at")
-        window["candidate_snapshot"] = dict(candidate)
-        candidate_windows[cid] = window
-        candidate["first_seen_at"] = first_seen.isoformat()
-        candidate["expires_at"] = expires_at
-        triggered_basket_active = _pending_trigger_basket_is_active(
-            window, str(candidate.get("direction") or ""), now_ts
-        )
-        if expires_at <= now.timestamp() and not triggered_basket_active:
-            resolved[cid] = {
-                "symbol": candidate.get("symbol"), "direction": candidate.get("direction"),
-                "reason": "five_hour_entry_window_expired", "resolved_at": now.isoformat(),
-            }
-            candidate_windows.pop(cid, None)
-            continue
-        # The independent one-hour confirmation basket may outlive the five-hour
-        # discovery window, but it never resets or extends its original deadline.
+        candidate.pop("expires_at", None)
         active_for_entry.append(candidate)
     # Keep the complete Engine 2 handoff for planning/reporting. The active
     # subset controls only whether a candidate may emit a new automatic signal.
