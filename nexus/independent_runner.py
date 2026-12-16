@@ -1123,15 +1123,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     if isinstance(resolved, list):
         resolved = {str(x): {"reason": "legacy_resolved"} for x in resolved}
     resolved = dict(resolved)
-    candidate_windows = dict(state.get("candidate_windows") or {})
+    previous_candidate_windows = dict(state.get("candidate_windows") or {})
+    candidate_windows = {}
     now = utc_now()
     now_ts = now.timestamp()
     # Engine 3 is strictly scoped to the current Engine 2 handoff.
-    # An asset removed from that list is removed here immediately; no legacy
-    # five-hour basket can keep it alive.
+    # Removed assets are pruned immediately, while a still-listed candidate
+    # keeps only its one-hour 15M confirmation state (never a five-hour TTL).
     merged_candidates = []
-    represented_ids = set()
-    candidate_windows = {}
     for incoming in candidates:
         candidate = dict(incoming)
         cid = str(candidate.get("candidate_id") or "")
@@ -1139,16 +1138,22 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         direction = str(candidate.get("direction") or "").strip().lower()
         if not cid or not symbol or direction not in ("bullish", "bearish"):
             continue
-        if cid in resolved:
-            continue
         candidate.pop("expires_at", None)
-        candidate_windows[cid] = {
+        previous_window = previous_candidate_windows.get(cid) or {}
+        same_identity = (
+            str(previous_window.get("symbol") or "").strip().upper() == symbol
+            and str(previous_window.get("direction") or "").strip().lower() == direction
+        )
+        window = dict(previous_window) if same_identity else {}
+        window.update({
             "symbol": symbol, "direction": direction,
             "last_selected_at": candidate.get("last_selected_at") or candidate.get("selected_at"),
             "candidate_snapshot": dict(candidate),
-        }
+        })
+        window.pop("expires_at", None)
+        window.pop("first_seen_at", None)
+        candidate_windows[cid] = window
         merged_candidates.append(candidate)
-        represented_ids.add(cid)
     candidates = merged_candidates
     current_candidate_ids = {str(item.get("candidate_id")) for item in candidates if item.get("candidate_id")}
     # Keep duplicate-signal protection for a week, but do not let old
@@ -1194,7 +1199,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         "updated_at": utc_now().isoformat(),
         "resolved_candidates": resolved,
         "candidate_windows": candidate_windows,
-        "last_engine2_refill_request_at": state.get("last_engine2_refill_request_at"),
     }, token, repository, "Persist current NEXUS Engine 3 watchlist")
 
     planner = EntryTradePlanner()
