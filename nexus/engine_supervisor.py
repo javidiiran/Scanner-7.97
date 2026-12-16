@@ -257,9 +257,9 @@ def ensure_engine_workflow(
         ):
             return "nexus-engine2.yml: latest Engine 1 package is already consumed"
 
-    # Engine 1 publishes every ten minutes; each successful package starts
-    # one Engine 2 pass. The guardian only repairs a missed handoff.
-    if workflow in {"nexus-engine1.yml", "nexus-engine2.yml"}:
+    # Engine 1 is recovered from its own published market snapshot. Engine 2
+    # is recovered above by comparing the source timestamp it actually consumed.
+    if workflow == "nexus-engine1.yml":
         now = datetime.now(timezone.utc)
         recent_completed = []
         for run in runs:
@@ -276,14 +276,9 @@ def ensure_engine_workflow(
             if -5 * 60 <= age < 15 * 60:
                 recent_completed.append((run, age))
         recent_completed = [(run, age) for run, age in recent_completed if same_version(run)]
-        if workflow == "nexus-engine1.yml":
-            snapshot_fresh = _snapshot_is_fresh(
-                repository, token, "data/engine1_latest.json"
-            )
-        else:
-            snapshot_fresh = _snapshot_is_fresh(
-                repository, token, "data/engine2_candidates.json"
-            )
+        snapshot_fresh = _snapshot_is_fresh(
+            repository, token, "data/engine1_latest.json"
+        )
         if recent_completed and snapshot_fresh:
             latest, age = min(recent_completed, key=lambda item: item[1])
             return (
