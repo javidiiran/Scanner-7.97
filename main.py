@@ -352,7 +352,13 @@ def build_entry_report(
         elif status == "data_fetch_failed":
             lines.append("داده کندل از Kraken دریافت نشد؛ در این چرخه ستاپ محاسبه نشده است.")
         if plan.get("reason"):
-            lines.append(f"توضیح: {plan['reason']}")
+            reason_fa = {
+                "The provisional entry is not safely beyond the 15M protective stop.": "ورود برنامه‌ریزی‌شده در سمت امن حد ضرر ساختاری ۱۵ دقیقه قرار ندارد؛ ستاپ رد شد.",
+                "No intact 1H structural target exists beyond the provisional entry.": "هدف ساختاری معتبر ۱ ساعته در سمت معامله پیدا نشد؛ تا تعیین هدف، سیگنال صادر نمی‌شود.",
+                "15M structural stop exceeds the 30% margin-risk ceiling at 10x.": "فاصله حد ضرر ۱۵ دقیقه‌ای از سقف ریسک ۳۰٪ مارجین در اهرم ۱۰ بیشتر است؛ ستاپ رد شد.",
+                "1H trend or inherited 4H context no longer supports this direction.": "روند ۱ ساعته یا تأیید ۴ ساعته دیگر از جهت نامزد پشتیبانی نمی‌کند؛ ستاپ رد شد.",
+            }.get(str(plan["reason"]), str(plan["reason"]))
+            lines.append(f"توضیح: {reason_fa}")
         if plan.get("signal_gate_reason") and plan.get("signal_gate_reason") != plan.get("reason"):
             lines.append(f"توضیح وضعیت دروازه: {plan['signal_gate_reason']}")
     return "\n".join(lines)
