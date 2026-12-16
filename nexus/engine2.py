@@ -295,18 +295,36 @@ def _hourly_reversal(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         if (correction_closes[i] > correction_closes[i - 1] if direction == "bearish"
             else correction_closes[i] < correction_closes[i - 1])
     )
+    # A correction is multi-hour when at least three of the seven hourly
+    # steps move against the main trend and the net retracement is meaningful.
     correction_qualified = (
-        net_counter_move >= 0.50 * atr and counter_steps >= 4
+        net_counter_move >= 0.35 * atr and counter_steps >= 3
         if direction == "bearish"
-        else net_counter_move <= -0.50 * atr and counter_steps >= 4
+        else net_counter_move <= -0.35 * atr and counter_steps >= 3
     )
 
     last, previous = candles[-1], candles[-2]
     prior_three = candles[-4:-1]
+    body = abs(last["close"] - last["open"])
+    upper_wick = last["high"] - max(last["open"], last["close"])
+    lower_wick = min(last["open"], last["close"]) - last["low"]
+    # Do not wait for a full three-candle structure break after the turn has
+    # already begun. Accept either that stronger break or a closed directional
+    # rejection candle with a real body / wick and a close beyond the prior close.
+    bearish_rejection = (
+        last["close"] < last["open"] and last["close"] < previous["close"]
+        and (body >= 0.12 * atr or upper_wick >= 0.18 * atr)
+    )
+    bullish_rejection = (
+        last["close"] > last["open"] and last["close"] > previous["close"]
+        and (body >= 0.12 * atr or lower_wick >= 0.18 * atr)
+    )
     candle_break = (
-        last["close"] < last["open"] and last["close"] < min(row["low"] for row in prior_three)
+        (last["close"] < last["open"] and last["close"] < min(row["low"] for row in prior_three))
+        or bearish_rejection
         if direction == "bearish"
-        else last["close"] > last["open"] and last["close"] > max(row["high"] for row in prior_three)
+        else (last["close"] > last["open"] and last["close"] > max(row["high"] for row in prior_three))
+        or bullish_rejection
     )
 
     rsi = _e2_rsi(closes, 14)
