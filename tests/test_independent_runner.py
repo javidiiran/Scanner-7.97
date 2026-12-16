@@ -1187,7 +1187,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "symbol": "PF_TESTUSD", "direction": "bullish",
             "status": "waiting_confirmation",
             "signal_gate_status": "waiting_for_5m_alignment",
-            "15m_trigger": {"confirmed": True},
+            "15m_trigger": {"confirmed": True, "opposite_momentum_count": 3},
             "5m_alignment": {"confirmed": False},
             "1m_macd_alignment": {"confirmed": False},
             "entry": 100.0, "stop_loss": 98.0, "targets": {"tp1": 104.0},
