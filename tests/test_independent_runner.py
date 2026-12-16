@@ -665,7 +665,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(plan["condition_status"]["5m_alignment"])
         self.assertTrue(plan["condition_status"]["1m_macd_alignment"])
         self.assertTrue(plan["condition_status"]["btc_direction_matches"])
-        self.assertTrue(plan["condition_status"]["live_market_entry_validated"])
+        self.assertFalse(plan["condition_status"]["live_market_entry_validated"])
+        self.assertTrue(plan["condition_status"]["technical_confirmations_complete"])
         self.assertEqual(plan["signal_delivery_status"], "delivered")
         self.assertEqual(status_docs[-1]["signal_count"], 1)
         self.assertEqual(status_docs[-1]["new_signal_count"], 0)
@@ -916,13 +917,14 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner.EntryTradePlanner")
     def test_new_signal_is_sent_in_the_same_engine3_cycle(self, planner_class, confirmed, send, save):
+        now = datetime.now(timezone.utc)
         candidate = {
             "candidate_id": "candidate-1",
             "symbol": "PF_TESTUSD",
             "direction": "bullish",
             "technical_rating": {"5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
                                  "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"},
-            "last_selected_at": (datetime.now(timezone.utc) - timedelta(minutes=25)).isoformat(),
+            "last_selected_at": (now - timedelta(minutes=25)).isoformat(),
         }
         planner = planner_class.return_value
         planner.run.return_value = {"plans": [{
@@ -957,7 +959,15 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "source_engine1_fresh": True, "selected_top_20": [candidate],
                       "btc_gate": {"active": True, "direction": "bullish", "stage": "middle"}}, "engine2-sha"),
                     ({"events": []}, "archive-sha"),
-                    ({"resolved_candidates": {}}, "state-sha"),
+                    ({"resolved_candidates": {}, "candidate_windows": {
+                        "candidate-1": {
+                            "pending_15m_trigger": {
+                                "started_at": (now - timedelta(minutes=5)).isoformat(),
+                                "expires_at": (now + timedelta(minutes=55)).timestamp(),
+                                "direction": "bullish",
+                            }
+                        }
+                    }}, "state-sha"),
                 ],
             ):
                 snapshots = []
