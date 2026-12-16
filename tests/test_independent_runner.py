@@ -292,76 +292,32 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
     def plan(self, **updates):
         value = {
-            "status": "setup_ready",
-            "entry_status": "entry_zone_reached_waiting_live_confirmation",
-            "side": "long",
-            "entry": 100.0,
-            "entry_zone": {"low": 99.5, "high": 100.5},
-            "stop_loss": 98.0,
-            "targets": {"tp1": 102.0, "tp2": 104.0},
+            "status": "waiting_confirmation",
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
+            "entry_setup_confirmed": True,
         }
         value.update(updates)
         return value
 
-    def test_long_signal_requires_live_price_inside_zone(self):
-        self.assertTrue(live_entry_confirmed(self.plan(), 100.1))
-        self.assertFalse(live_entry_confirmed(self.plan(), 101.0))
-        self.assertFalse(live_entry_confirmed(self.plan(), 99.0))
+    def test_signal_issues_when_exactly_three_technical_confirmations_are_true(self):
+        self.assertTrue(live_entry_confirmed(self.plan(), None))
 
-    def test_short_signal_requires_live_price_inside_zone_and_correct_risk_order(self):
-        plan = self.plan(
-            side="short", entry=100.0,
-            entry_zone={"low": 99.5, "high": 100.5},
-            stop_loss=102.0, targets={"tp1": 98.0, "tp2": 96.0},
-        )
-        self.assertTrue(live_entry_confirmed(plan, 100.2))
-        self.assertFalse(live_entry_confirmed(plan, 101.0))
+    def test_no_signal_when_any_one_of_three_technical_confirmations_is_missing(self):
+        for key in ("15m_trigger", "5m_alignment", "1m_macd_alignment"):
+            plan = self.plan()
+            plan[key] = {"confirmed": False}
+            self.assertFalse(live_entry_confirmed(plan, 100.0), key)
 
-    def test_live_entry_uses_farther_qualified_target_when_nearest_target_is_below_rr_floor(self):
+    def test_live_price_stop_target_reward_risk_and_btc_are_not_additional_signal_gates(self):
         plan = self.plan(
-            status="waiting_confirmation",
+            stop_loss=None, targets={}, side="short",
             signal_gate_status="waiting_for_final_btc_gate",
-            entry_setup_confirmed=True,
-            entry_basis="live_market_price_when_all_conditions_confirmed",
-            side="short",
-            entry=100.0,
-            stop_loss=102.0,
-            targets={"tp1": 99.9, "tp2": 96.0},
+            btc_final_check={"allowed": False},
+            entry_zone={"low": 500.0, "high": 501.0},
         )
-        self.assertTrue(live_entry_confirmed(plan, 100.1))
-        self.assertEqual(plan["targets"], {"tp2": 96.0})
-        self.assertIn("tp1", plan["excluded_targets_below_minimum_reward_risk"])
-        self.assertGreaterEqual(plan["nearest_target_reward_risk"], 1.0)
-
-    def test_live_entry_still_rejects_when_no_target_meets_rr_floor(self):
-        plan = self.plan(
-            status="waiting_confirmation",
-            signal_gate_status="waiting_for_final_btc_gate",
-            entry_setup_confirmed=True,
-            entry_basis="live_market_price_when_all_conditions_confirmed",
-            side="short",
-            entry=100.0,
-            stop_loss=102.0,
-            targets={"tp1": 99.9, "tp2": 99.5},
-        )
-        self.assertFalse(live_entry_confirmed(plan, 100.1))
-        self.assertEqual(plan["signal_gate_status"], "rejected_reward_to_risk_below_minimum")
-
-    def test_no_signal_without_trigger_targets_or_live_confirmation(self):
-        self.assertFalse(live_entry_confirmed(self.plan(status="waiting_confirmation"), 100.0))
-        self.assertFalse(live_entry_confirmed(self.plan(targets={}), 100.0))
-        self.assertFalse(live_entry_confirmed(self.plan(), None))
-        self.assertFalse(live_entry_confirmed(
-            self.plan(entry_status="waiting_for_limit_entry"), 101.0
-        ))
-
-    def test_live_price_touch_triggers_signal_even_if_last_closed_candle_did_not_close_in_zone(self):
-        plan = self.plan(entry_status="waiting_for_limit_entry")
-        self.assertTrue(live_entry_confirmed(plan, 100.0))
-
-    def test_no_signal_when_structural_stop_or_target_is_invalid(self):
-        self.assertFalse(live_entry_confirmed(self.plan(stop_loss=101.0), 100.0))
-        self.assertFalse(live_entry_confirmed(self.plan(targets={"tp1": 99.0}), 100.0))
+        self.assertTrue(live_entry_confirmed(plan, None))
 
 
     def test_btc_market_state_uses_daily_direction_and_lifecycle_only(self):
