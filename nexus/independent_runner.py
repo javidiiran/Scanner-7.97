@@ -838,6 +838,10 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None) -> bool
             key: abs(float(value) / entry - 1.0) * 100.0
             for key, value in targets.items()
         }
+        plan["risk_reward"] = {
+            key: abs(float(value) - entry) / abs(entry - float(stop))
+            for key, value in targets.items()
+        }
         plan["entry_status"] = "live_market_entry_confirmed"
         return True
 
