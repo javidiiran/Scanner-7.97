@@ -53,7 +53,7 @@ class EngineSupervisorTests(unittest.TestCase):
             response({"workflow_runs": [{
                 "id": 31, "run_number": 31, "head_branch": "main",
                 "head_sha": "current-sha", "status": "completed",
-                "conclusion": "success", "completed_at": completed,
+                "conclusion": "success", "updated_at": completed,
             }]}),
             snapshot_response(datetime.now(timezone.utc).isoformat()),
             response({"content": ""}),
@@ -87,7 +87,7 @@ class EngineSupervisorTests(unittest.TestCase):
             response({"workflow_runs": [{
                 "id": 33, "run_number": 33, "head_branch": "main",
                 "head_sha": "current-sha", "status": "completed",
-                "conclusion": "failure", "completed_at": completed,
+                "conclusion": "failure", "updated_at": completed,
             }]}),
             snapshot_response(datetime.now(timezone.utc).isoformat()),
         ]
@@ -190,7 +190,7 @@ class EngineSupervisorTests(unittest.TestCase):
             response({"workflow_runs": [{
                 "id": 22, "run_number": 22, "head_branch": "main",
                 "head_sha": "runner-sha", "status": "completed",
-                "completed_at": completed,
+                "updated_at": completed,
             }]}),
             response({"status": "ahead", "files": [{"filename": "data/engine1_latest.json"}]}),
             snapshot_response(datetime.now(timezone.utc).isoformat()),
@@ -222,7 +222,7 @@ class EngineSupervisorTests(unittest.TestCase):
             response({"workflow_runs": [{
                 "id": 41, "run_number": 41, "head_branch": "main",
                 "head_sha": "runner-sha", "status": "completed",
-                "conclusion": "success", "completed_at": future.isoformat(),
+                "conclusion": "success", "updated_at": future.isoformat(),
             }]}),
             response({"status": "ahead", "files": [{"filename": "data/engine1_latest.json"}]}),
             snapshot_response(future.isoformat()),
@@ -239,7 +239,7 @@ class EngineSupervisorTests(unittest.TestCase):
             response({"workflow_runs": [{
                 "id": 40, "run_number": 40, "head_branch": "main",
                 "head_sha": "current-sha", "status": "completed",
-                "conclusion": "success", "completed_at": completed,
+                "conclusion": "success", "updated_at": completed,
             }]}),
             snapshot_response(datetime.now(timezone.utc).isoformat()),
         ]
@@ -256,7 +256,7 @@ class EngineSupervisorTests(unittest.TestCase):
             response({"workflow_runs": [{
                 "id": 41, "run_number": 41, "head_branch": "main",
                 "head_sha": "runner-sha", "status": "completed",
-                "completed_at": completed,
+                "updated_at": completed,
             }]}),
             response({"status": "ahead", "files": [{"filename": "data/engine1_latest.json"}]}),
             snapshot_response("2026-12-15T00:00:00+00:00"),
