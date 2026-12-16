@@ -523,7 +523,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         f"وضعیت مجوز BTC: {'فعال' if gate.get('active') else 'غیرفعال'}",
         f"جهت مجاز BTC بر پایه روند روزانه: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
         f"نامزدهای هم‌جهت فعال در پایش موتور سوم: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}",
-        "این فهرست فقط نامزدهای هم‌جهت با مجوز روزانه BTC را نشان می‌دهد؛ سیگنال نهایی فقط پس از تأیید 5M و لمس زنده محدوده ورود صادر می‌شود.",
+        "پس از تریگر بسته‌شده ۱۵M، ارز تا یک ساعت در سبد تأیید محافظت می‌شود و با افت رتبه از فهرست حذف نمی‌شود؛ سیگنال فقط پس از هم‌جهتی ۵M و MACD یک‌دقیقه و کنترل نهایی BTC صادر می‌شود.",
         "",
     ]
     if not gate.get("active"):
@@ -799,7 +799,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "raw_eligible_count": raw_result.get("eligible_count", 0),
         "futures_fallback": raw_result.get("futures_fallback") or context.get("futures_fallback") or {},
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "Only BTC daily_trend bullish/bearish direction in developing (early) or persistent (middle) stage opens Engine 2. Daily neutral/range, late, stale or unknown data closes the gate. BTC 1H/4H are context only. Engine 2 sends at most twenty aligned assets in early or exceptionally healthy persistent mid-trend phases; Engine 3 monitors all twenty from this latest handoff. A closed daily gate clears active candidates and pauses Engine 3.",
+        "policy": "Only BTC daily_trend bullish/bearish direction in developing (early) or persistent (middle) stage opens Engine 2. Daily neutral/range, late, stale or unknown data closes the gate. BTC 1H/4H are context only. Engine 2 sends at most twenty aligned assets in early or exceptionally healthy persistent mid-trend phases; an asset with an active closed-15M trigger keeps a protected slot for one hour even if it drops below the current raw top twenty. Engine 3 monitors this latest handoff. A closed daily gate clears directional candidates and pauses Engine 3.",
     }
     old_hash = previous.get("candidate_set_hash")
     changed = document["candidate_set_hash"] != old_hash
