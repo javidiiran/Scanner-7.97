@@ -38,6 +38,7 @@ ENGINE3_STATUS_PATH = "data/engine3_status.json"
 SESSION_SECONDS = {"engine1": 5 * 60, "engine2": 5 * 60, "engine3": 340 * 60}
 INTERVALS = {"engine1": 60, "engine2": 60, "engine3": 30}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
+MAX_ENGINE2_HANDOFF_AGE_SECONDS = 30 * 60
 MAX_ACTIVE_CANDIDATES = 20
 MINIMUM_SIGNAL_REWARD_RISK = 1.0
 TRIGGERED_BASKET_TTL_SECONDS = 60 * 60
@@ -222,7 +223,7 @@ def engine1_snapshot_is_fresh(context: dict[str, Any], now: datetime | None = No
 
 
 def engine2_handoff_is_fresh(document: dict[str, Any], now: datetime | None = None) -> bool:
-    """Engine 3 may plan or signal only from a fresh Engine 2 handoff built from fresh Engine 1 data."""
+    """Engine 3 accepts an Engine 2 handoff up to 30 minutes old, if its source was marked fresh."""
     if document.get("source_engine1_fresh") is not True:
         return False
     current = now or utc_now()
@@ -231,7 +232,7 @@ def engine2_handoff_is_fresh(document: dict[str, Any], now: datetime | None = No
         if stamp is None:
             return False
         age_seconds = (current - stamp).total_seconds()
-        if not -5 * 60 <= age_seconds <= MAX_ENGINE1_AGE_SECONDS:
+        if not -5 * 60 <= age_seconds <= MAX_ENGINE2_HANDOFF_AGE_SECONDS:
             return False
     return True
 
