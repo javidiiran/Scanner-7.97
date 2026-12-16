@@ -392,5 +392,26 @@ class EngineSupervisorTests(unittest.TestCase):
         post.assert_not_called()
 
 
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
+    def test_guardian_skips_job_lookup_for_completed_workflow_runs(self, get, post):
+        get.side_effect = [
+            response({"workflow_runs": [
+                {"id": 80, "run_number": 80, "head_branch": "main",
+                 "status": "completed", "created_at": "2026-12-15T10:00:00Z"},
+                {"id": 81, "run_number": 81, "head_branch": "main",
+                 "status": "in_progress", "created_at": datetime.now(timezone.utc).isoformat()},
+            ]}),
+            response({"jobs": [{
+                "id": 811, "name": "telegram-listener", "status": "in_progress",
+            }]}),
+        ]
+        from nexus.engine_supervisor import ensure_telegram_listener
+        result = ensure_telegram_listener("owner/repo", "token")
+        self.assertIn("polling job is in progress", result)
+        self.assertEqual(get.call_count, 2)
+        post.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
