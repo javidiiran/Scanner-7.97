@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch
-from nexus.engine3 import (EntryTradePlanner, LEVERAGE, _directional_momentum_state, _hourly_swing_levels, _limit_entry_zone, _plan_one, _recent_volume_ratio, _sqzmom_series, _smc_order_block, _valid_entry_zone)
+from nexus.engine3 import (EntryTradePlanner, LEVERAGE, _directional_momentum_state, _hourly_swing_levels, _limit_entry_zone, _plan_one, _plan_one_triggered, _recent_volume_ratio, _sqzmom_series, _smc_order_block, _valid_entry_zone)
 
 
 def candle(ts, value, volume=1000):
@@ -382,6 +382,31 @@ class EngineThreeTests(unittest.TestCase):
         self.assertEqual(result["signal_gate_status"], "waiting_for_5m_alignment")
 
 
+
+    def test_three_confirmations_are_not_blocked_by_missing_stop_target_or_hourly_trend(self):
+        candles = [candle(self.now - (70-i)*60000, 100+i*0.1) for i in range(70)]
+        confirmed = {"confirmed": True, "score": 1, "checks": {}, "volume_ratio": None}
+        with patch("nexus.engine3._closed_candles", return_value=candles), \
+             patch("nexus.engine3._ema", side_effect=lambda values, period: 110.0 if period == 20 else 100.0), \
+             patch("nexus.engine3._ema_series", return_value=[100.0] * 70), \
+             patch("nexus.engine3._atr", return_value=1.0), \
+             patch("nexus.engine3._recent_15m_protective_stop", return_value=(None, None)), \
+             patch("nexus.engine3._smc_order_block", return_value={"status": "none"}), \
+             patch("nexus.engine3._limit_entry_zone", return_value=None), \
+             patch("nexus.engine3._hourly_swing_levels", return_value=(None, {})), \
+             patch("nexus.engine3._directional_momentum_state", return_value=confirmed), \
+             patch("nexus.engine3._macd_line_aligned", return_value=confirmed):
+            result = _plan_one_triggered(
+                {**self.candidate, "direction": "bearish"},
+                candles, candles, candles, candles, self.now
+            )
+        self.assertEqual(result["signal_gate_status"], "waiting_for_final_btc_gate")
+        self.assertTrue(result["15m_trigger"]["confirmed"])
+        self.assertTrue(result["5m_alignment"]["confirmed"])
+        self.assertTrue(result["1m_macd_alignment"]["confirmed"])
+        self.assertFalse(result["structural_diagnostics"]["protective_stop_available"])
+        self.assertFalse(result["structural_diagnostics"]["hourly_target_available"])
+        self.assertFalse(result["structural_diagnostics"]["one_hour_trend_supports_direction"])
 
     def test_planner_keeps_provisional_plan_when_5m_and_1m_fetches_fail(self):
         now_ms = int(__import__("time").time() * 1000)
