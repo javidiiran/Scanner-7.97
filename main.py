@@ -353,7 +353,7 @@ def build_entry_report(
                 lines.append(f"حجم 5M: {volume_ratio:.2f}x میانگین | حداقل لازم: {floor_text} | وضعیت: {volume_status}")
             else:
                 lines.append("حجم 5M: ناموجود | وضعیت: تأیید نشده")
-            setup_status = "تکمیل شده" if status == "setup_ready" else "در انتظار تکمیل"
+            setup_status = "تکمیل شده" if status in ("setup_ready", "signal_issued") else "در انتظار تکمیل"
             lines.append(f"وضعیت تأیید ستاپ موتور سوم: {setup_status}")
             signal_gate_labels = {
                 "signal_issued": "سیگنال نهایی صادر شده",
