@@ -34,7 +34,7 @@ ENGINE3_ARCHIVE_PATH = "data/engine3_signal_archive.json"
 ENGINE3_STATUS_PATH = "data/engine3_status.json"
 
 SESSION_SECONDS = {"engine1": 1, "engine2": 1, "engine3": 340 * 60}
-INTERVALS = {"engine1": 15 * 60, "engine2": 1, "engine3": 30}
+INTERVALS = {"engine1": 10 * 60, "engine2": 10 * 60, "engine3": 30}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ACTIVE_CANDIDATES = 20
 CANDIDATE_TTL_SECONDS = 5 * 60 * 60
