@@ -216,9 +216,10 @@ class EngineSupervisorTests(unittest.TestCase):
             }]}),
             response({"status": "ahead", "files": [
                 {"filename": "tests/test_engine_supervisor.py"},
-                {"filename": "nexus/engine_supervisor.py"},
+                {"filename": "nexus/independent_runner.py"},
                 {"filename": "data/engine3_status.json"},
             ]}),
+            snapshot_response(datetime.now(timezone.utc).isoformat(), "checked_at"),
         ]
         post.side_effect = [response(status=202), response(status=204)]
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine3.yml", "latest-main-sha")
