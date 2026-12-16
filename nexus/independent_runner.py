@@ -1173,7 +1173,7 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
         )
         detail = failed_text or f"{signal_symbol}: تصویر ارز سیگنال دریافت نشد"
         send_telegram(
-            "⚠️ تصاویر نموداری سیگنال کامل ارسال نشدند؛ ارسال در چرخه بعدی ادامه می‌یابد.\\n" + detail
+            "⚠️ تصاویر نموداری سیگنال کامل ارسال نشدند؛ ارسال در چرخه بعدی ادامه می‌یابد.\n" + detail
         )
         return False
     if not available and remaining:
