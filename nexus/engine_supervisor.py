@@ -257,38 +257,14 @@ def ensure_engine_workflow(
         ):
             return "nexus-engine2.yml: latest Engine 1 package is already consumed"
 
-    # Engine 1 is recovered from its own published market snapshot. Engine 2
-    # is recovered above by comparing the source timestamp it actually consumed.
+    # Engine 1 is a continuous producer. If no current runner exists, start
+    # it immediately; a recently completed session is not a reason to wait.
+    # Engine 2 is recovered above by comparing the source timestamp it consumed.
     if workflow == "nexus-engine1.yml":
-        now = datetime.now(timezone.utc)
-        recent_completed = []
-        for run in runs:
-            completed_at = run.get("completed_at") or run.get("updated_at")
-            if (
-                run.get("head_branch") != "main"
-                or run.get("status") != "completed"
-                or run.get("conclusion") != "success"
-                or not completed_at
-            ):
-                continue
-            stamp = datetime.fromisoformat(completed_at.replace("Z", "+00:00"))
-            age = (now - stamp).total_seconds()
-            if -5 * 60 <= age < 15 * 60:
-                recent_completed.append((run, age))
-        recent_completed = [(run, age) for run, age in recent_completed if same_version(run)]
-        snapshot_fresh = _snapshot_is_fresh(
-            repository, token, "data/engine1_latest.json"
-        )
-        if recent_completed and snapshot_fresh:
-            latest, age = min(recent_completed, key=lambda item: item[1])
-            return (
-                f"{workflow}: latest cycle and published snapshot are fresh; "
-                f"last cycle completed {int(age)}s ago"
-            )
-        if not snapshot_fresh:
+        if not _snapshot_is_fresh(repository, token, "data/engine1_latest.json"):
             print(
                 f"{workflow}: published snapshot is stale or missing; "
-                "bypassing the recent-run grace period and repairing the pipeline.",
+                "starting a replacement continuous producer.",
                 flush=True,
             )
 
