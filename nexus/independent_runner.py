@@ -1179,6 +1179,60 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     planner = EntryTradePlanner()
     ranked = {"selected_top_20": candidates, "generated_at": document.get("generated_at")}
     result = planner.run(ranked)
+    # Persist a 15M trigger once it starts, so the 5M and 1M confirmations
+    # have time to align. It expires after two hours or when two momentum
+    # components turn decisively against the candidate direction.
+    candidate_by_id = {str(x.get("candidate_id")): x for x in candidates if x.get("candidate_id")}
+    for plan in result.get("plans") or []:
+        cid = next((str(x.get("candidate_id")) for x in candidates
+                    if str(x.get("symbol")) == str(plan.get("symbol"))), "")
+        if not cid or cid not in candidate_windows:
+            continue
+        window = candidate_windows[cid]
+        trigger = plan.get("15m_trigger") or {}
+        pending = window.get("pending_15m_trigger")
+        if plan.get("status") == "invalidated":
+            window.pop("pending_15m_trigger", None)
+            continue
+        if trigger.get("confirmed"):
+            if not isinstance(pending, dict):
+                pending = {
+                    "started_at": now.isoformat(),
+                    "expires_at": now.timestamp() + 2 * 60 * 60,
+                    "direction": plan.get("direction"),
+                }
+            window["pending_15m_trigger"] = pending
+            plan["15m_trigger_started_at"] = pending.get("started_at")
+        elif isinstance(pending, dict):
+            expires_at = float(pending.get("expires_at") or 0)
+            opposite_count = int(trigger.get("opposite_momentum_count") or 0)
+            if (expires_at <= now.timestamp()
+                    or pending.get("direction") != plan.get("direction")
+                    or opposite_count >= 2):
+                window.pop("pending_15m_trigger", None)
+            else:
+                trigger["confirmed"] = True
+                trigger["restored_from_pending_state"] = True
+                plan["15m_trigger"] = trigger
+                plan["15m_trigger_started_at"] = pending.get("started_at")
+                align5 = plan.get("5m_alignment") or {}
+                macd1 = plan.get("1m_macd_alignment") or {}
+                if align5.get("confirmed") and macd1.get("confirmed"):
+                    plan.update({
+                        "status": "setup_ready",
+                        "signal_gate_status": "all_technical_conditions_confirmed",
+                        "plan_status": "all_entry_conditions_confirmed",
+                        "entry_setup_confirmed": True,
+                        "reason": "تریگر ۱۵ دقیقه قبلاً آغاز شده و هنوز باطل نشده؛ هم‌جهتی ۵ دقیقه و MACD یک‌دقیقه نیز کامل است.",
+                    })
+                elif not align5.get("confirmed"):
+                    plan.update({"status": "waiting_confirmation",
+                                 "signal_gate_status": "waiting_for_5m_alignment",
+                                 "reason": "تریگر ۱۵ دقیقه حفظ شده؛ منتظر هم‌جهتی ۵ دقیقه هستیم."})
+                else:
+                    plan.update({"status": "waiting_confirmation",
+                                 "signal_gate_status": "waiting_for_1m_macd_alignment",
+                                 "reason": "تریگر ۱۵ دقیقه حفظ شده و ۵ دقیقه هم‌جهت است؛ منتظر MACD یک‌دقیقه هستیم."})
     symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
     prices = _load_ticker_prices(planner.client, symbols + [BTC_SYMBOL, "PF_XAUTUSD"])
     candidate_by_symbol = {str(x.get("symbol")): x for x in candidates}
