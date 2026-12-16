@@ -287,7 +287,7 @@ def _hourly_reversal(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     if atr is None or atr <= 0:
         return {"qualified": False, "reason": "hourly_atr_unavailable"}
 
-    correction = candles[-13:-1]
+    correction = candles[-9:-1]
     correction_closes = [row["close"] for row in correction]
     net_counter_move = correction_closes[-1] - correction_closes[0]
     counter_steps = sum(
@@ -300,7 +300,7 @@ def _hourly_reversal(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     correction_qualified = (
         net_counter_move >= 0.35 * atr and counter_steps >= 3
         if direction == "bearish"
-        else net_counter_move <= -0.35 * atr and counter_steps >= 4
+        else net_counter_move <= -0.35 * atr and counter_steps >= 3
     )
 
     last, previous = candles[-1], candles[-2]
