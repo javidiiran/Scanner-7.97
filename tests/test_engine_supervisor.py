@@ -437,7 +437,7 @@ class EngineSupervisorTests(unittest.TestCase):
         result = ensure_telegram_listener("owner/repo", "token", "current-sha")
         self.assertIn("dispatched recovery run", result)
         self.assertIn("cancelled duplicate/stale listener runs [89]", result)
-        self.assertIn("/actions/runs/89/cancel", post.call_args_list[0].args[0])
+        self.assertIn("/actions/runs/89/force-cancel", post.call_args_list[0].args[0])
         self.assertIn("/actions/workflows/nexus-futures.yml/dispatches", post.call_args_list[1].args[0])
 
 
@@ -467,8 +467,8 @@ class EngineSupervisorTests(unittest.TestCase):
         self.assertIn("one current-main poller is active in run #101", result)
         self.assertIn("cancelled duplicate/stale listener runs [100, 102]", result)
         self.assertEqual(post.call_count, 2)
-        self.assertIn("/actions/runs/100/cancel", post.call_args_list[0].args[0])
-        self.assertIn("/actions/runs/102/cancel", post.call_args_list[1].args[0])
+        self.assertIn("/actions/runs/100/force-cancel", post.call_args_list[0].args[0])
+        self.assertIn("/actions/runs/102/force-cancel", post.call_args_list[1].args[0])
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
