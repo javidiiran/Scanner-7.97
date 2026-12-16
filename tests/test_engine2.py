@@ -273,6 +273,7 @@ class EngineTwoTests(unittest.TestCase):
             "confirmed": True, "side": "bullish", "break_level": 110.0,
             "displacement_atr": 0.6,
         }
+        with_smc["timeframes"]["15m"]["swing_trigger"]["trigger_confirmation_count"] = 4
         plain_result = _asset_score(plain, 1_000_000)
         smc_result = _asset_score(with_smc, 1_000_000)
         self.assertTrue(plain_result["eligible"])
