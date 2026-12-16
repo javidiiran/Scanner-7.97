@@ -1,7 +1,7 @@
 import base64
 import json
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
 
 from nexus.engine_supervisor import ensure_engine_workflow
@@ -180,7 +180,7 @@ class EngineSupervisorTests(unittest.TestCase):
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
     def test_engine1_is_dispatched_after_the_15_minute_refresh_interval(self, get, post):
-        completed = (datetime.now(timezone.utc) - __import__("datetime").timedelta(minutes=16)).isoformat()
+        completed = (datetime.now(timezone.utc) - timedelta(minutes=16)).isoformat()
         get.side_effect = [
             response({"workflow_runs": [{
                 "id": 40, "run_number": 40, "head_branch": "main",
