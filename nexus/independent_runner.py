@@ -21,7 +21,7 @@ from typing import Any
 import requests
 
 from .engine1 import MarketIntelligenceEngine
-from .engine2 import TrendIntelligenceEngine
+from .engine2 import TrendIntelligenceEngine, _hourly_zone
 from .engine3 import EntryTradePlanner, _valid_entry_zone
 from .pipeline_store import load_json, save_json
 from .market_data import KrakenPublicClient
@@ -605,87 +605,42 @@ def _swing_persistence_setup(
     direction: str,
     stored_setup: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Keep an admitted candidate until live price exits its original fixed swing box."""
-    if direction not in ("bullish", "bearish"):
+    """Retain an admitted candidate only while price stays in its immutable 1h zone box."""
+    if direction not in ("bullish", "bearish") or not isinstance(asset, dict):
         return None
     stored = dict(stored_setup) if isinstance(stored_setup, dict) else {}
-    stored_low = stored.get("allowed_price_box_low")
-    stored_high = stored.get("allowed_price_box_high")
-    has_stored_box = (
-        isinstance(stored_low, (int, float)) and not isinstance(stored_low, bool)
-        and isinstance(stored_high, (int, float)) and not isinstance(stored_high, bool)
-        and float(stored_high) >= float(stored_low)
-    )
-    if has_stored_box:
-        # The admission-time box is immutable. New pivots, ATR changes, swing age,
-        # score/rank changes, or a fresh selection pass must not move this box.
-        # Missing live price is not proof of an exit, so preserve the incumbent.
-        price = asset.get("last_price") if isinstance(asset, dict) else None
-        if not isinstance(price, (int, float)) or isinstance(price, bool) or price <= 0:
-            stored["price_check_status"] = "unavailable_preserved"
-            return stored
-        if not float(stored_low) <= float(price) <= float(stored_high):
+    stored_low, stored_high = stored.get("allowed_price_box_low"), stored.get("allowed_price_box_high")
+    has_box = (isinstance(stored_low, (int, float)) and not isinstance(stored_low, bool)
+               and isinstance(stored_high, (int, float)) and not isinstance(stored_high, bool)
+               and float(stored_high) > float(stored_low))
+    price = asset.get("last_price") or asset.get("last_closed_price")
+    if not isinstance(price, (int, float)) or isinstance(price, bool) or price <= 0:
+        if has_box: stored["price_check_status"] = "unavailable_preserved"; return stored
+        return None
+    if not has_box:
+        zone = _hourly_zone(asset, direction)
+        if not zone.get("qualified"): return None
+        atr, zone_low, zone_high = zone.get("atr"), zone.get("zone_low"), zone.get("zone_high")
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (atr, zone_low, zone_high)):
             return None
+        stored_low = float(zone_low) - 0.60 * float(atr)
+        stored_high = float(zone_high) + 0.60 * float(atr)
         stored.update({
-            "qualified": True,
-            "current_price": float(price),
-            "price_box_rule": "fixed_admission_swing_box_until_live_price_exit",
-            "price_check_status": "inside_original_box",
+            "required_location": zone.get("location"), "pivot_timeframe": "1h",
+            "price_box_atr_timeframe": "1h",
+            "price_box_rule": "fixed_admission_1h_supply_demand_box_until_live_price_exit",
+            "allowed_price_box_low": round(stored_low, 10),
+            "allowed_price_box_high": round(stored_high, 10),
+            "supply_demand_zone_low": zone_low, "supply_demand_zone_high": zone_high,
+            "zone_age_bars": zone.get("age_bars"), "zone_displacement_atr": zone.get("displacement_atr"),
         })
-        return stored
-
-    # Legacy candidates without stored box boundaries receive one valid box
-    # from the current confirmed 15m swing; subsequent cycles keep it fixed.
-    if not isinstance(asset, dict):
-        return None
-    timeframes = asset.get("timeframes") or {}
-    preferred_tf = str(stored.get("pivot_timeframe") or stored.get("swing_timeframe") or "15m")
-    if preferred_tf not in ("15m", "30m"):
-        preferred_tf = "15m"
-    m15 = timeframes.get(preferred_tf) or {}
-    trigger = m15.get("swing_trigger") or {}
-    pivot = trigger.get("pivot_price")
-    age = trigger.get("pivot_age_bars")
-    age_minutes = trigger.get("pivot_age_minutes")
-    if age_minutes is None:
-        age_bars_legacy = trigger.get("pivot_age_bars")
-        if isinstance(age_bars_legacy, (int, float)) and not isinstance(age_bars_legacy, bool):
-            age_minutes = float(age_bars_legacy) * (30 if preferred_tf == "30m" else 15)
-    age = (
-        int(round(float(age_minutes) / (30 if preferred_tf == "30m" else 15)))
-        if isinstance(age_minutes, (int, float)) and not isinstance(age_minutes, bool)
-        else None
-    )
-    atr, price = m15.get("atr14"), asset.get("last_price")
-    if (m15.get("status") != "ok" or trigger.get("qualified") is not True
-            or not isinstance(pivot, (int, float)) or isinstance(pivot, bool)
-            or not isinstance(age_minutes, (int, float)) or isinstance(age_minutes, bool)
-            or not 30 <= age_minutes <= 180
-            or not isinstance(atr, (int, float)) or isinstance(atr, bool) or atr <= 0
-            or not isinstance(price, (int, float)) or isinstance(price, bool) or price <= 0):
-        return None
-    low, high = ((float(pivot), float(pivot) + 1.5 * float(atr)) if direction == "bullish"
-                 else (float(pivot) - 1.5 * float(atr), float(pivot)))
-    if not low <= float(price) <= high:
-        return None
-    return {
-        "qualified": True,
-        "required_location": f"confirmed_{preferred_tf}_swing_low" if direction == "bullish" else f"confirmed_{preferred_tf}_swing_high",
-        "pivot_timeframe": preferred_tf,
-        "price_box_atr_timeframe": preferred_tf,
-        "price_box_rule": "fixed_admission_swing_box_until_live_price_exit",
-        "allowed_price_box_low": round(low, 10), "allowed_price_box_high": round(high, 10),
-        "current_price": float(price), "pivot_shape": trigger.get("pivot_shape"),
-        "intraday_pivot_price": float(pivot), "intraday_pivot_age_bars": int(age),
-        "intraday_pivot_distance_atr": round(
-            (float(price)-float(pivot))/float(atr) if direction == "bullish"
-            else (float(pivot)-float(price))/float(atr), 4),
-        "15m_pivot_price": float(pivot), "15m_pivot_age_bars": int(age),
-        "15m_pivot_distance_atr": round(
-            (float(price)-float(pivot))/float(atr) if direction == "bullish"
-            else (float(pivot)-float(price))/float(atr), 4),
-    }
-
+    if not float(stored_low) <= float(price) <= float(stored_high): return None
+    stored.update({
+        "qualified": True, "current_price": float(price),
+        "price_box_rule": "fixed_admission_1h_supply_demand_box_until_live_price_exit",
+        "price_check_status": "inside_original_1h_box",
+    })
+    return stored
 
 def run_engine2_cycle(token: str, repository: str) -> None:
     context, _ = load_json(ENGINE1_PATH, token, repository, default=None)
@@ -761,44 +716,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
 
     # Candidate lists have no duplicate-symbol filter and are not blocked by
     # prior signal history. The one-hour guard runs only at final signal issuance.
+    # Engine 2 owns discovery and ranking; do not re-rank using Engine 3 entry data.
     raw_selected = list(raw_result.get("selected_top_20") or [])
     if fresh and current_gate.get("active"):
-        eligible_pool = raw_result.get("all_asset_evaluations")
-        if isinstance(eligible_pool, list):
-            all_evaluations = eligible_pool
-            eligible_pool = []
-            for item in all_evaluations:
-                symbol = str(item.get("symbol") or "").strip().upper()
-                if (not symbol or not item.get("eligible")
-                        or item.get("direction") != current_gate.get("direction")):
-                    continue
-                item["symbol"] = symbol
-                eligible_pool.append(item)
-            eligible_pool.sort(
-                key=lambda item: (
-                    1 if (item.get("entry_setup") or {}).get("ready") else 0,
-                    int((item.get("entry_setup") or {}).get("trigger_confirmation_count") or 0),
-                    1 if (item.get("entry_setup") or {}).get("smc_break_confirmed") else 0,
-                    float((item.get("components") or {}).get(
-                        "swing_quality_25pct",
-                        (item.get("components") or {}).get("swing_quality_30pct", 0.0)
-                    ) or 0.0),
-                    float((item.get("components") or {}).get(
-                        "daily_adx_er_and_directional_movement_35pct",
-                        (item.get("components") or {}).get("daily_adx_er_and_directional_movement_25pct", 0.0)
-                    ) or 0.0),
-                    float((item.get("components") or {}).get("1h_4h_trend_alignment_5pct", 0.0) or 0.0),
-                    float(item.get("score") or 0.0),
-                    float(item.get("quote_volume_24h") or 0.0),
-                ),
-                reverse=True,
-            )
-            # Keep the full eligible pool here. The persistence pass below
-            # reserves slots for incumbents still inside their live swing zone,
-            # then fills vacancies from this ranked pool.
-            raw_selected = eligible_pool
-        # No duplicate-symbol restriction in either candidate list. Only a
-        # previously issued final signal for the same symbol+direction is blocked.
         for index, item in enumerate(raw_selected, 1):
             item["rank"] = index
             item["btc_direction"] = current_gate.get("direction")
@@ -817,7 +737,6 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     now = utc_now()
     raw_by_key = {_candidate_key(x): x for x in raw_selected}
     context_assets = context.get("assets") or {}
-    btc_daily = (context.get("btc") or {}).get("daily_trend") or {}
     candidate_windows = engine3_state.get("candidate_windows") or {}
     for old in previous_active:
         cid = str(old.get("candidate_id") or "")
@@ -930,7 +849,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "selection_diagnostics": raw_result.get("selection_diagnostics") or {},
         "futures_fallback": raw_result.get("futures_fallback") or context.get("futures_fallback") or {},
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "Initial selection uses the full Engine 2 ranking and 15m confirmed swing-pivot qualification. After admission, an incumbent remains while live price stays inside its immutable admission-time 15m swing box and BTC daily direction remains aligned; quality/ranking filters are not re-applied to incumbents. Engine 3 monitors only this current handoff without a five-hour candidate expiry.",
+        "policy": "Initial selection and ranking are owned by Engine 2: BTC 1h direction confirmed by 4h, asset 1h direction confirmed by 4h, 1h supply/demand zone, and multi-hour correction-end reversal. Daily/6h/1h ADX-ER are ranking-only among eligible assets. Incumbents persist only while price remains inside their immutable admission-time 1h supply/demand box and BTC direction remains aligned. 15m/5m/1m are reserved for Engine 3 entry timing.",
     }
     old_hash = previous.get("candidate_set_hash")
     changed = document["candidate_set_hash"] != old_hash
