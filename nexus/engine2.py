@@ -61,8 +61,8 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     consistency = daily.get("directional_consistency_7d") or 0.0
     if adx < 16 and er14 < 0.22 and er7 < 0.28:
         rejects.append("daily_trend_strength_and_efficiency_too_low")
-    if consistency < 0.50:
-        rejects.append("weak_7d_directional_persistence")
+    # Low 7D persistence reduces the 25-point daily score, but is not a
+    # hard veto: a fresh 1H/4H reversal after a pullback can restart a trend.
     if quote_volume is None or quote_volume <= 0:
         rejects.append("quote_volume_unavailable_or_zero")
     if not isinstance(live_price, (int, float)) or isinstance(live_price, bool) or live_price <= 0:
