@@ -258,7 +258,8 @@ class TrendIntelligenceEngine:
             if sym in scoring_assets:
                 continue
             skipped.append({
-                "symbol": sym, "direction": preliminary_direction(asset),
+                "symbol": asset.get("symbol", sym), "source_key": str(sym),
+                "direction": preliminary_direction(asset),
                 "phase": "skipped_by_btc_regime_gate" if not gate_active or preliminary_direction(asset) != btc_direction else "not_scored",
                 "score": None, "eligible": False, "evaluation_status": "not_scored",
                 "rejection_reasons": (
@@ -282,33 +283,25 @@ class TrendIntelligenceEngine:
 
         evaluations = []
         if gate_active:
-            evaluations = [
-                _asset_score(asset, max_volume, sym in daily_leader_symbols)
-                for sym, asset in scoring_assets.items()
-            ]
+            evaluations = []
+            for source_key, asset in scoring_assets.items():
+                item = _asset_score(asset, max_volume, source_key in daily_leader_symbols)
+                item["source_key"] = str(source_key)
+                evaluations.append(item)
             for item in evaluations:
                 item["evaluation_status"] = "scored"
                 item["btc_direction"] = btc_direction
         evaluations.extend(skipped)
 
-        # Engine 1 may expose the same market symbol under multiple basket keys.
-        # Deduplicate before eligible_count and ranking so aliases never consume slots.
-        unique_by_symbol: dict[str, dict[str, Any]] = {}
+        # Source keys represent independent basket entries. Identical market
+        # symbols intentionally remain separate rows and may occupy separate slots.
         for item in evaluations:
             symbol = str(item.get("symbol") or "").strip().upper()
             if not symbol or symbol == "UNKNOWN":
+                item["eligible"] = False
+                item.setdefault("rejection_reasons", []).append("invalid_or_unknown_symbol")
                 continue
             item["symbol"] = symbol
-            previous_item = unique_by_symbol.get(symbol)
-            rank = (1 if item.get("eligible") else 0,
-                    float(item.get("score") or 0.0),
-                    float(item.get("quote_volume_24h") or 0.0))
-            previous_rank = (1 if previous_item and previous_item.get("eligible") else 0,
-                            float((previous_item or {}).get("score") or 0.0),
-                            float((previous_item or {}).get("quote_volume_24h") or 0.0))
-            if previous_item is None or rank > previous_rank:
-                unique_by_symbol[symbol] = item
-        evaluations = list(unique_by_symbol.values())
         eligible = [x for x in evaluations if x["eligible"]]
         eligible.sort(key=lambda x: (x["score"], x["quote_volume_24h"] or 0), reverse=True)
         selected = eligible[:MAX_CANDIDATES]
