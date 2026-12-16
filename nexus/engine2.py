@@ -706,9 +706,29 @@ class TrendIntelligenceEngine:
             item.get("quote_volume_24h") or 0.0,
         ), reverse=True)
         rejection_counts: dict[str, int] = {}
+        zone_rejection_counts: dict[str, int] = {}
+        trigger_checks = {
+            "correction_qualified": 0,
+            "closed_1h_reversal_candle": 0,
+            "rsi_signal_cross": 0,
+            "rsi_signal_turn": 0,
+            "macd_histogram_turn": 0,
+            "rsi_in_correction_zone": 0,
+            "qualified": 0,
+        }
         for item in evaluations:
             for reason in item.get("rejection_reasons") or []:
                 rejection_counts[reason] = rejection_counts.get(reason, 0) + 1
+            if item.get("evaluation_status") != "scored":
+                continue
+            zone = ((item.get("discovery_setup") or {}).get("zone") or {})
+            if not zone.get("qualified"):
+                reason = str(zone.get("reason") or "unknown_zone_failure")
+                zone_rejection_counts[reason] = zone_rejection_counts.get(reason, 0) + 1
+            trigger = ((item.get("discovery_setup") or {}).get("correction_end_trigger") or {})
+            for key in trigger_checks:
+                if trigger.get(key):
+                    trigger_checks[key] += 1
 
         selected = eligible[:MAX_CANDIDATES]
         for rank, item in enumerate(selected, 1):
@@ -767,6 +787,8 @@ class TrendIntelligenceEngine:
                 "scored_count": len(scoring_assets),
                 "eligible_count": len(eligible),
                 "rejection_counts": rejection_counts,
+                "zone_rejection_counts": zone_rejection_counts,
+                "correction_end_trigger_checks": trigger_checks,
                 "selection_cap": MAX_CANDIDATES,
                 "selection_note": "Fewer than 20 means fewer assets passed all directional, 1h zone and 1h correction-end conditions. ADX/ER and smoothness only rank eligible assets.",
             },
