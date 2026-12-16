@@ -214,12 +214,13 @@ class EngineSupervisorTests(unittest.TestCase):
                 "head_sha": "runner-sha", "status": "in_progress",
                 "created_at": "2026-12-15T10:00:00Z",
             }]}),
-            response({"status": "ahead", "files": [
-                {"filename": "tests/test_engine_supervisor.py"},
-                {"filename": "nexus/independent_runner.py"},
-                {"filename": "data/engine3_status.json"},
+            response({"status": "ahead", "total_commits": 300, "files": []}),
+            response({"truncated": False, "tree": [
+                {"path": "nexus/independent_runner.py", "type": "blob", "sha": "runtime-old"},
             ]}),
-            snapshot_response(datetime.now(timezone.utc).isoformat(), "checked_at"),
+            response({"truncated": False, "tree": [
+                {"path": "nexus/independent_runner.py", "type": "blob", "sha": "runtime-new"},
+            ]}),
         ]
         post.side_effect = [response(status=202), response(status=204)]
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine3.yml", "latest-main-sha")
