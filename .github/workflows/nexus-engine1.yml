@@ -3,8 +3,8 @@ name: NEXUS Engine 1 - Market Intelligence
 on:
   workflow_dispatch:
   schedule:
-    # Independent backup cadence: refresh the market universe every 15 minutes (UTC).
-    - cron: '*/15 * * * *'
+    # Independent backup cadence: refresh the market universe every 10 minutes (UTC).
+    - cron: '*/10 * * * *'
 
 permissions:
   actions: write
