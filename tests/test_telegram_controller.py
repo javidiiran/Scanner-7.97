@@ -339,7 +339,7 @@ class TelegramControllerTests(unittest.TestCase):
              patch("telegram_controller.CHAT_ID", "123"), \
              patch("telegram_controller.GITHUB_TOKEN", "gh"), \
              patch("telegram_controller.POLL_WINDOW_SECONDS", 270), \
-             patch("telegram_controller.time.monotonic", side_effect=[0, 0, 351]):
+             patch("telegram_controller.time.monotonic", side_effect=[0, 0, 0, 351]):
             poller_main()
         self.assertEqual(tg.call_count, 4)
         self.assertEqual(tg.call_args_list[1].args[0], "getUpdates")
