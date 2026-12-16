@@ -1133,7 +1133,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "waiting_for_btc_daily_direction")
 
-    @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.requests.post")
     @patch("nexus.telegram_charts.fetch_asset_charts")
     def test_signal_chart_retry_skips_photos_already_delivered(self, fetch_charts, post):
@@ -1150,6 +1149,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(event["chart_delivered_symbols"], ["PF_XBTUSD", "PF_XAUTUSD", "PF_TESTUSD"])
         self.assertEqual(post.call_count, 2)
 
+    @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     def test_pending_signal_helper_persists_delivery_confirmation(self, send, save):
         events = [{
