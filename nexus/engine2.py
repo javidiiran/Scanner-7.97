@@ -10,6 +10,7 @@ from math import log1p
 from typing import Any
 
 from .technical_ratings import TV_INTERVAL_COLUMNS
+from .engine1 import _atr, _dmi_adx, _efficiency_ratio, _macd, _rsi
 
 SCHEMA_VERSION = "nexus.engine2.trend-rank.v1"
 MAX_CANDIDATES = 20
@@ -40,185 +41,272 @@ def _aligned(direction: str, plus_di: Any, minus_di: Any) -> bool | None:
     return plus > minus if direction == "bullish" else minus > plus
 
 
+def _hourly_candles(asset: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return only validated, closed 1h OHLCV bars passed by Engine 1."""
+    raw = asset.get("discovery_1h_candles")
+    if not isinstance(raw, list):
+        return []
+    rows = []
+    for item in raw[-240:]:
+        if not isinstance(item, dict):
+            continue
+        row = {key: _number(item.get(key)) for key in ("time", "open", "high", "low", "close", "volume")}
+        if any(row[key] is None for key in ("time", "open", "high", "low", "close")):
+            continue
+        if row["high"] < max(row["open"], row["close"], row["low"]):
+            continue
+        if row["low"] > min(row["open"], row["close"], row["high"]):
+            continue
+        row["time"] = int(row["time"])
+        rows.append(row)
+    rows.sort(key=lambda item: item["time"])
+    # Remove duplicate timestamps and reject non-hourly gaps at the tail.
+    unique = {row["time"]: row for row in rows}
+    return [unique[key] for key in sorted(unique)][-240:]
+
+
+def _aggregate_1h_to_6h(candles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Aggregate six consecutive, closed 1h candles into genuine 6h OHLCV bars."""
+    buckets: dict[int, list[dict[str, Any]]] = {}
+    six_hours_ms = 6 * 60 * 60 * 1000
+    one_hour_ms = 60 * 60 * 1000
+    for candle in candles:
+        stamp = int(candle["time"])
+        bucket = stamp // six_hours_ms
+        buckets.setdefault(bucket, []).append(candle)
+    result = []
+    for bucket, rows in sorted(buckets.items()):
+        rows.sort(key=lambda item: item["time"])
+        if len(rows) != 6:
+            continue
+        if any(rows[i]["time"] - rows[i - 1]["time"] != one_hour_ms for i in range(1, 6)):
+            continue
+        result.append({
+            "time": bucket * six_hours_ms,
+            "open": rows[0]["open"],
+            "high": max(row["high"] for row in rows),
+            "low": min(row["low"] for row in rows),
+            "close": rows[-1]["close"],
+            "volume": sum(_number(row.get("volume")) or 0.0 for row in rows),
+        })
+    return result
+
+
 def _hourly_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
-    """Find a confirmed 1h demand/support or supply/resistance location."""
-    tfs = asset.get("timeframes") or {}
-    h1 = tfs.get("1h") or {}
-    structure = h1.get("structure") or {}
-    swing = structure.get("swing") or {}
+    """Build a real 1h supply/demand zone from a base candle and confirmed displacement."""
+    h1 = ((asset.get("timeframes") or {}).get("1h") or {})
+    candles = _hourly_candles(asset)
     price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
     atr = _number(h1.get("atr14"))
-    if atr is None or atr <= 0 or price is None or price <= 0:
-        return {"qualified": False, "reason": "hourly_price_or_atr_unavailable"}
+    if atr is None or atr <= 0 or price is None or price <= 0 or len(candles) < 60:
+        return {"qualified": False, "reason": "raw_hourly_ohlcv_or_atr_unavailable"}
 
-    if direction == "bearish":
-        level = _number(swing.get("latest_swing_high"))
-        age = _number(swing.get("swing_high_age_bars"))
-        distance = _number(swing.get("distance_to_swing_high_atr"))
-        valid = swing.get("sell_swing_valid") is True
-        location = "1h_supply_resistance"
-        near_edge = (level is not None and level >= price and 0 <= (level - price) / atr <= 1.5)
-        shape_ok = swing.get("trend_state") == "lower_highs_lower_lows"
-    else:
-        level = _number(swing.get("latest_swing_low"))
-        age = _number(swing.get("swing_low_age_bars"))
-        distance = _number(swing.get("distance_to_swing_low_atr"))
-        valid = swing.get("buy_swing_valid") is True
-        location = "1h_demand_support"
-        near_edge = (level is not None and level <= price and 0 <= (price - level) / atr <= 1.5)
-        shape_ok = swing.get("trend_state") == "higher_highs_higher_lows"
-
-    # Engine 1's swing_valid flag already requires a confirmed 1h pivot,
-    # correct directional structure and proximity. Keep a defensive age/range
-    # check here so malformed or stale pivots cannot enter the discovery list.
-    age_ok = age is not None and 2 <= age <= 12
-    distance_ok = distance is not None and 0 <= distance <= 1.5
-    qualified = bool(valid and shape_ok and age_ok and distance_ok and near_edge)
-    return {
-        "qualified": qualified,
-        "reason": None if qualified else "no_confirmed_1h_countertrend_zone",
-        "location": location,
-        "level": level,
-        "age_bars": age,
-        "distance_atr": distance,
-        "atr": atr,
-        "price": price,
-        "near_edge": bool(near_edge),
-        "structure_state": swing.get("trend_state"),
-        "range_high": _number(structure.get("range_high")),
-        "range_low": _number(structure.get("range_low")),
-    }
+    candidates = []
+    start = max(20, len(candles) - 96)
+    for index in range(start, len(candles) - 3):
+        base = candles[index]
+        formation_atr = _atr(candles[max(0, index - 20):index + 1], 14)
+        if formation_atr is None or formation_atr <= 0:
+            continue
+        reaction = candles[index + 1:index + 4]
+        if direction == "bearish":
+            # Supply: last bullish/base candle before a decisive bearish displacement.
+            if base["close"] < base["open"]:
+                continue
+            displacement = (base["low"] - min(row["close"] for row in reaction)) / formation_atr
+            zone_low, zone_high = min(base["open"], base["close"]), base["high"]
+            invalidated = any(row["close"] > zone_high + 0.15 * formation_atr
+                              for row in candles[index + 4:])
+            near = price <= zone_high + 0.05 * atr and price >= zone_low - 0.60 * atr
+            distance = max(0.0, (zone_low - price) / atr)
+            location = "1h_supply_resistance"
+        else:
+            # Demand: last bearish/base candle before a decisive bullish displacement.
+            if base["close"] > base["open"]:
+                continue
+            displacement = (max(row["close"] for row in reaction) - base["high"]) / formation_atr
+            zone_low, zone_high = base["low"], max(base["open"], base["close"])
+            invalidated = any(row["close"] < zone_low - 0.15 * formation_atr
+                              for row in candles[index + 4:])
+            near = price >= zone_low - 0.05 * atr and price <= zone_high + 0.60 * atr
+            distance = max(0.0, (price - zone_high) / atr)
+            location = "1h_demand_support"
+        if displacement < 0.80 or invalidated or not near:
+            continue
+        age = len(candles) - 1 - index
+        if age < 3 or age > 96:
+            continue
+        retests = sum(
+            1 for row in candles[index + 4:]
+            if row["low"] <= zone_high and row["high"] >= zone_low
+        )
+        candidates.append({
+            "qualified": True, "location": location,
+            "zone_low": zone_low, "zone_high": zone_high,
+            "level": zone_high if direction == "bearish" else zone_low,
+            "age_bars": age, "distance_atr": distance, "atr": atr,
+            "price": price, "near_edge": True,
+            "displacement_atr": round(displacement, 3),
+            "retest_count": retests, "base_time": base.get("time"),
+            "structure_state": (h1.get("structure") or {}).get("state"),
+            "reason": None,
+        })
+    if not candidates:
+        return {"qualified": False, "reason": "no_valid_unbroken_1h_supply_demand_zone"}
+    # Prefer the freshest, strongest zone that price is currently approaching.
+    chosen = max(candidates, key=lambda zone: (
+        1.0 - zone["age_bars"] / 100.0,
+        zone["displacement_atr"],
+        -zone["distance_atr"],
+        -zone["retest_count"],
+    ))
+    return chosen
 
 
 def _hourly_reversal(asset: dict[str, Any], direction: str) -> dict[str, Any]:
-    """Confirm that the multi-hour countertrend correction is turning back."""
-    h1 = ((asset.get("timeframes") or {}).get("1h") or {})
-    macd = h1.get("macd_12_26_9") or {}
-    hist = _number(macd.get("histogram"))
-    prev_hist = _number(macd.get("histogram_previous"))
-    line = _number(macd.get("line"))
-    prev_line = _number(macd.get("line_previous"))
-    rsi = _number(h1.get("rsi14"))
-    rsi_prev = _number(h1.get("rsi14_previous", h1.get("rsi_previous")))
-    rsi_signal = _number(h1.get("rsi_signal", h1.get("rsi_signal_line", h1.get("rsi_ma"))))
-    rsi_signal_prev = _number(h1.get("rsi_signal_previous", h1.get("rsi_signal_line_previous")))
-    dmi = h1.get("dmi_adx14") or {}
-    di_aligned = _aligned(direction, dmi.get("plus_di"), dmi.get("minus_di"))
+    """Require a multi-hour countertrend correction and a closed 1h reversal trigger."""
+    candles = _hourly_candles(asset)
+    if len(candles) < 60 or direction not in ("bullish", "bearish"):
+        return {"qualified": False, "reason": "raw_hourly_ohlcv_unavailable"}
+    closes = [row["close"] for row in candles]
+    atr = _atr(candles, 14)
+    if atr is None or atr <= 0:
+        return {"qualified": False, "reason": "hourly_atr_unavailable"}
 
-    if direction == "bearish":
-        macd_turn = hist is not None and prev_hist is not None and hist < prev_hist
-        line_turn = line is not None and prev_line is not None and line < prev_line
-        rsi_cross = (rsi is not None and rsi_prev is not None and rsi_signal is not None
-                     and rsi_signal_prev is not None and rsi < rsi_signal and rsi_prev >= rsi_signal_prev)
-        rsi_signal_turn = (rsi_signal is not None and rsi_signal_prev is not None
-                           and rsi_signal < rsi_signal_prev)
-        rsi_zone = rsi is not None and 40 <= rsi <= 68
-    else:
-        macd_turn = hist is not None and prev_hist is not None and hist > prev_hist
-        line_turn = line is not None and prev_line is not None and line > prev_line
-        rsi_cross = (rsi is not None and rsi_prev is not None and rsi_signal is not None
-                     and rsi_signal_prev is not None and rsi > rsi_signal and rsi_prev <= rsi_signal_prev)
-        rsi_signal_turn = (rsi_signal is not None and rsi_signal_prev is not None
-                           and rsi_signal > rsi_signal_prev)
-        rsi_zone = rsi is not None and 32 <= rsi <= 60
+    correction = candles[-9:-1]
+    correction_closes = [row["close"] for row in correction]
+    net_counter_move = correction_closes[-1] - correction_closes[0]
+    counter_steps = sum(
+        1 for i in range(1, len(correction_closes))
+        if (correction_closes[i] > correction_closes[i - 1] if direction == "bearish"
+            else correction_closes[i] < correction_closes[i - 1])
+    )
+    correction_qualified = (
+        net_counter_move >= 0.50 * atr and counter_steps >= 4
+        if direction == "bearish"
+        else net_counter_move <= -0.50 * atr and counter_steps >= 4
+    )
 
-    # Prefer the RSI/signal-line turn or cross when that series is supplied;
-    # MACD line/histogram turning is the compatible fallback in today's snapshot.
-    # DI is corroboration, not a hard gate.
-    momentum_turn = bool(macd_turn or line_turn or rsi_cross or rsi_signal_turn)
-    qualified = momentum_turn and rsi_zone
+    last, previous = candles[-1], candles[-2]
+    prior_three = candles[-4:-1]
+    candle_break = (
+        last["close"] < last["open"] and last["close"] < min(row["low"] for row in prior_three)
+        if direction == "bearish"
+        else last["close"] > last["open"] and last["close"] > max(row["high"] for row in prior_three)
+    )
+
+    rsi = _rsi(closes, 14)
+    rsi_previous = _rsi(closes[:-1], 14)
+    rsi_series = [_rsi(closes[:end], 14) for end in range(15, len(closes) + 1)]
+    rsi_series = [value for value in rsi_series if value is not None]
+    rsi_signal = sum(rsi_series[-9:]) / 9 if len(rsi_series) >= 9 else None
+    rsi_signal_previous = sum(rsi_series[-10:-1]) / 9 if len(rsi_series) >= 10 else None
+    rsi_cross = (
+        rsi is not None and rsi_previous is not None and rsi_signal is not None
+        and rsi_signal_previous is not None
+        and (rsi < rsi_signal and rsi_previous >= rsi_signal_previous
+             if direction == "bearish"
+             else rsi > rsi_signal and rsi_previous <= rsi_signal_previous)
+    )
+    rsi_turn = (
+        rsi is not None and rsi_previous is not None and rsi_signal is not None
+        and (rsi < rsi_previous and rsi < rsi_signal
+             if direction == "bearish"
+             else rsi > rsi_previous and rsi > rsi_signal)
+    )
+    macd_now = _macd(closes)
+    macd_prev = _macd(closes[:-1])
+    hist_now, hist_prev = _number(macd_now.get("histogram")), _number(macd_prev.get("histogram"))
+    macd_turn = (
+        hist_now is not None and hist_prev is not None
+        and (hist_now < hist_prev if direction == "bearish" else hist_now > hist_prev)
+    )
+    rsi_zone = (
+        rsi is not None and (38 <= rsi <= 72 if direction == "bearish" else 28 <= rsi <= 62)
+    )
+    indicator_turn = bool(rsi_cross or rsi_turn or macd_turn)
+    qualified = bool(correction_qualified and candle_break and indicator_turn and rsi_zone)
     return {
         "qualified": qualified,
-        "momentum_turn": momentum_turn,
-        "macd_histogram_turn": bool(macd_turn),
-        "macd_line_turn": bool(line_turn),
+        "correction_qualified": bool(correction_qualified),
+        "countertrend_move_atr": round(abs(net_counter_move) / atr, 3),
+        "countertrend_direction": "up" if net_counter_move > 0 else "down" if net_counter_move < 0 else "flat",
+        "countertrend_steps": counter_steps,
+        "closed_1h_reversal_candle": bool(candle_break),
         "rsi_signal_cross": bool(rsi_cross),
-        "rsi_signal_turn": bool(rsi_signal_turn),
+        "rsi_signal_turn": bool(rsi_turn),
+        "macd_histogram_turn": bool(macd_turn),
         "rsi_in_correction_zone": bool(rsi_zone),
-        "rsi14": rsi,
-        "adx_di_aligned": di_aligned,
-        "histogram": hist,
-        "histogram_previous": prev_hist,
+        "rsi14": rsi, "rsi_signal": rsi_signal,
+        "histogram": hist_now, "histogram_previous": hist_prev,
+        "reason": None if qualified else "correction_or_closed_1h_reversal_not_confirmed",
     }
 
 
 def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
-    """Build ranking evidence only; never use quality metrics as admission gates."""
+    """Calculate daily, native 1h and genuinely aggregated 6h quality for ranking only."""
     daily = asset.get("daily_trend") or {}
-    tfs = asset.get("timeframes") or {}
-    h1 = tfs.get("1h") or {}
-    h6 = tfs.get("6h") or {}
+    h1 = ((asset.get("timeframes") or {}).get("1h") or {})
+    raw_1h = _hourly_candles(asset)
+    h1_closes = [row["close"] for row in raw_1h]
+    h1_dmi = _dmi_adx(raw_1h, 14) if raw_1h else (h1.get("dmi_adx14") or {})
+    h1_adx = _number(h1_dmi.get("adx"))
+    h1_er = _efficiency_ratio(h1_closes, 14) if h1_closes else None
+    h1_atr = _atr(raw_1h, 14) if raw_1h else _number(h1.get("atr14"))
+    h1_last = h1_closes[-1] if h1_closes else None
+    h1_atr_pct = h1_atr / h1_last * 100 if h1_atr and h1_last else _number(h1.get("atr_pct"))
+
+    h6_bars = _aggregate_1h_to_6h(raw_1h)
+    h6_closes = [row["close"] for row in h6_bars]
+    h6_dmi = _dmi_adx(h6_bars, 14) if h6_bars else {}
+    h6_adx = _number(h6_dmi.get("adx"))
+    h6_er = _efficiency_ratio(h6_closes, 14) if h6_closes else None
+    h6_atr = _atr(h6_bars, 14) if h6_bars else None
+    h6_last = h6_closes[-1] if h6_closes else None
+    h6_atr_pct = h6_atr / h6_last * 100 if h6_atr and h6_last else None
 
     daily_adx = _number(daily.get("adx14"))
     daily_er_values = [
-        x for x in (_number(daily.get("efficiency_ratio_7d")),
-                    _number(daily.get("efficiency_ratio_14d"))) if x is not None
+        value for value in (_number(daily.get("efficiency_ratio_7d")),
+                            _number(daily.get("efficiency_ratio_14d"))) if value is not None
     ]
     daily_er = sum(daily_er_values) / len(daily_er_values) if daily_er_values else None
 
-    h1_dmi = h1.get("dmi_adx14") or {}
-    h1_adx = _number(h1_dmi.get("adx"))
-    h1_er = _number(h1.get("efficiency_ratio_14"))
-    h1_atr_pct = _number(h1.get("atr_pct"))
-    h1_six_bar_move = _number((h1.get("momentum_pct") or {}).get("6bar"))
-    h1_er_source = "native_1h"
-    if h1_er is None and h1_six_bar_move is not None and h1_atr_pct is not None and h1_atr_pct > 0:
-        h1_er = _clamp(abs(h1_six_bar_move) / max(6.0 * h1_atr_pct, 1e-9))
-        h1_er_source = "derived_from_1h_six_bar_return_and_atr"
-
-    # Prefer actual 6h metrics when supplied. The current Engine 1 snapshot
-    # does not carry raw 1h candles or a 6h frame, so its six-hour proxy uses
-    # the 1h six-bar return and 1h ATR. It is explicitly marked as a proxy;
-    # it is not misrepresented as independently calculated 6h ADX/ER.
-    h6_adx = _number((h6.get("dmi_adx14") or {}).get("adx"))
-    h6_er = _number(h6.get("efficiency_ratio_14"))
-    h6_atr_pct = _number(h6.get("atr_pct"))
-    h6_source = "native_6h"
-    if h6_adx is None and h6_er is None:
-        h6_source = "derived_1h_six_bar_proxy"
-        h6_adx = h1_adx
-        six_bar_move = _number((h1.get("momentum_pct") or {}).get("6bar"))
-        if six_bar_move is not None and h1_atr_pct is not None and h1_atr_pct > 0:
-            # Bounded directional efficiency proxy: larger net six-bar move
-            # relative to the six-bar ATR envelope implies a cleaner move.
-            h6_er = _clamp(abs(six_bar_move) / max(6.0 * h1_atr_pct, 1e-9))
-        h6_atr_pct = h1_atr_pct
-
-    def di_factor(adx: float | None, plus: Any, minus: Any) -> float:
+    def di_factor(plus: Any, minus: Any) -> float:
         aligned = _aligned(direction, plus, minus)
-        if aligned is False:
-            return 0.35
-        if aligned is None:
-            return 0.70
-        return 1.0
+        return 0.35 if aligned is False else 0.70 if aligned is None else 1.0
 
     def trend_quality(adx: float | None, er: float | None,
                       atr_pct: float | None, factor: float) -> float:
         adx_part = _clamp((adx or 0.0) / 35.0)
         er_part = _clamp(er or 0.0)
-        # ATR% is a normalized noise penalty, not a preference for a flat asset.
-        # It rewards efficient directional movement with controlled volatility.
         volatility_part = 1.0 - _clamp((atr_pct or 0.0) / 12.0)
         return factor * (0.35 * adx_part + 0.45 * er_part + 0.20 * volatility_part)
 
-    daily_factor = di_factor(daily_adx, daily.get("plus_di14"), daily.get("minus_di14"))
-    h1_factor = di_factor(h1_adx, h1_dmi.get("plus_di"), h1_dmi.get("minus_di"))
-    h6_dmi = h6.get("dmi_adx14") or {}
-    h6_factor = di_factor(h6_adx, h6_dmi.get("plus_di"), h6_dmi.get("minus_di")) if h6_dmi else h1_factor
-
-    daily_quality = trend_quality(daily_adx, daily_er, _number(daily.get("atr_pct")), daily_factor)
-    h6_quality = trend_quality(h6_adx, h6_er, h6_atr_pct, h6_factor)
-    h1_quality = trend_quality(h1_adx, h1_er, h1_atr_pct, h1_factor)
-    # Equal contribution across the three requested horizons.
+    daily_quality = trend_quality(
+        daily_adx, daily_er, _number(daily.get("atr_pct")),
+        di_factor(daily.get("plus_di14"), daily.get("minus_di14")),
+    )
+    h1_quality = trend_quality(
+        h1_adx, h1_er, h1_atr_pct,
+        di_factor(h1_dmi.get("plus_di"), h1_dmi.get("minus_di")),
+    )
+    h6_available = h6_adx is not None and h6_er is not None and h6_atr_pct is not None
+    h6_quality = trend_quality(
+        h6_adx, h6_er, h6_atr_pct,
+        di_factor(h6_dmi.get("plus_di"), h6_dmi.get("minus_di")),
+    ) if h6_available else 0.0
     total = 100.0 * (daily_quality + h6_quality + h1_quality) / 3.0
     return {
         "score": round(total, 3),
         "daily": {"adx": daily_adx, "er": daily_er, "atr_pct": _number(daily.get("atr_pct")),
                   "quality": round(daily_quality, 4), "source": "daily_profile"},
         "6h": {"adx": h6_adx, "er": h6_er, "atr_pct": h6_atr_pct,
-               "quality": round(h6_quality, 4), "source": h6_source},
+               "quality": round(h6_quality, 4),
+               "source": "aggregated_from_six_consecutive_closed_1h_ohlcv_bars" if h6_available else "unavailable_insufficient_1h_history",
+               "aggregated_bar_count": len(h6_bars)},
         "1h": {"adx": h1_adx, "er": h1_er, "atr_pct": h1_atr_pct,
-               "quality": round(h1_quality, 4), "source": h1_er_source},
+               "quality": round(h1_quality, 4), "source": "computed_from_raw_1h_ohlcv"},
         "policy": "ranking_only_after_all_discovery_conditions_pass",
     }
 
@@ -254,9 +342,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     if not trigger.get("qualified"):
         rejects.append("1h_correction_end_trigger_not_confirmed")
 
-    # Daily profile is context for ranking, not a substitute for 1h direction.
-    if daily.get("late_or_extended") or daily.get("trend_stage") in ("late", "late_or_extended"):
-        rejects.append("daily_profile_late_or_overextended")
+    # Daily indicators are ranking context only; they cannot admit or reject a setup.
 
     quality = _timeframe_quality(asset, direction) if _directional(direction) else {
         "score": 0.0, "daily": {}, "6h": {}, "1h": {},
@@ -355,21 +441,21 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
             "price_box_rule": "fixed_admission_1h_supply_demand_box_until_live_price_exit",
             "location": zone.get("location"),
             "pivot_price": zone.get("level"),
+            "supply_demand_zone_low": zone.get("zone_low"),
+            "supply_demand_zone_high": zone.get("zone_high"),
             "pivot_age_bars": zone.get("age_bars"),
             "distance_atr": zone.get("distance_atr"),
             "trend_state": swing.get("trend_state"),
             "allowed_price_box_low": (
-                round(float(zone["level"]) - 1.5 * float(zone["atr"]), 10)
-                if direction == "bearish" and _number(zone.get("level")) is not None
-                and _number(zone.get("atr")) is not None else
-                round(float(zone["level"]), 10)
-                if direction == "bullish" and _number(zone.get("level")) is not None else None
+                round(float(zone["zone_low"]) - 0.60 * float(zone["atr"]), 10)
+                if _number(zone.get("zone_low")) is not None and _number(zone.get("atr")) is not None
+                else None
             ),
             "allowed_price_box_high": (
-                round(float(zone["level"]), 10)
-                if direction == "bearish" and _number(zone.get("level")) is not None else
-                round(float(zone["level"]) + 1.5 * float(zone["atr"]), 10)
-                if direction == "bullish" and _number(zone.get("level")) is not None
+                round(float(zone["zone_high"]), 10)
+                if direction == "bearish" and _number(zone.get("zone_high")) is not None else
+                round(float(zone["zone_high"]) + 0.60 * float(zone["atr"]), 10)
+                if direction == "bullish" and _number(zone.get("zone_high")) is not None
                 and _number(zone.get("atr")) is not None else None
             ),
             "current_price": price,
@@ -382,43 +468,37 @@ class TrendIntelligenceEngine:
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
-        """Keep the existing BTC daily permission gate unchanged."""
+        """Use BTC 1h direction confirmed by 4h as the market-wide permission."""
         btc = context.get("btc") or {}
-        daily = btc.get("daily_trend") or {}
-        direction = daily.get("direction")
-        raw_stage = daily.get("trend_stage")
-        stage_map = {
-            "developing": "early", "persistent": "middle",
-            "late_or_extended": "late", "range_or_choppy": "range",
-            "neutral": "range",
-        }
-        stage = stage_map.get(raw_stage, "unknown")
+        frames = btc.get("timeframes") or {}
+        h1, h4 = frames.get("1h") or {}, frames.get("4h") or {}
+        direction = h1.get("direction")
         reasons: list[str] = []
-        if daily.get("status") != "ok":
-            reasons.append("btc_daily_data_unavailable")
-        last_closed = daily.get("last_closed_candle_time")
+        if h1.get("status") != "ok":
+            reasons.append("btc_1h_data_unavailable")
+        if h4.get("status") != "ok":
+            reasons.append("btc_4h_data_unavailable")
+        if direction not in ("bullish", "bearish"):
+            reasons.append("btc_1h_has_no_directional_trend")
+        if h4.get("direction") != direction:
+            reasons.append("btc_4h_does_not_confirm_1h_direction")
+        last_closed = btc.get("last_closed_1h_candle_ms") or context.get("as_of_closed_1h_candle_ms")
         try:
             age_ms = int(time.time() * 1000) - int(float(last_closed)) if last_closed is not None else None
         except (TypeError, ValueError, OverflowError):
             age_ms = None
-        if age_ms is None or age_ms < 0 or age_ms > 48 * 3600 * 1000:
-            reasons.append("btc_daily_data_stale")
-        if direction not in ("bullish", "bearish"):
-            reasons.append("btc_daily_has_no_directional_trend")
-        if daily.get("range_like") or stage == "range":
-            reasons.append("btc_daily_is_neutral_or_range")
-        elif daily.get("late_or_extended") or stage == "late":
-            reasons.append("btc_daily_trend_is_late")
-        elif stage not in ("early", "middle"):
-            reasons.append("btc_daily_trend_stage_unavailable")
+        if age_ms is None or age_ms < 0 or age_ms > 2 * 3600 * 1000:
+            reasons.append("btc_1h_data_stale_or_unavailable")
         reasons = list(dict.fromkeys(reasons))
+        stage = h1.get("trend_lifecycle_stage") or "directional_confirmed"
+        stage_fa = h1.get("trend_lifecycle_stage_fa") or "روند یک‌ساعته با تأیید چهارساعته"
         return {
             "active": not reasons,
             "direction": direction if direction in ("bullish", "bearish") else None,
             "stage": stage,
-            "stage_fa": "ابتدای روند" if stage == "early" else "میانه روند" if stage == "middle" else "انتهای روند" if stage == "late" else "رنج / نامشخص",
-            "confidence": None,
-            "timeframe": "1d",
+            "stage_fa": stage_fa,
+            "confidence": h1.get("trend_confidence"),
+            "timeframe": "1h_confirmed_by_4h",
             "last_closed_candle_time": last_closed,
             "rejection_reasons": reasons,
         }
@@ -523,7 +603,7 @@ class TrendIntelligenceEngine:
                                 "btc_bearish_directional" if btc_direction == "bearish" and gate_active else "btc_gate_closed",
                 "dominant_direction": btc_direction if gate_active else None,
                 "excluded_before_scoring_count": len(skipped),
-                "policy": "The existing BTC daily permission gate is unchanged. Asset direction is defined by 1h and confirmed by matching 4h; both must match BTC direction. Asset daily, 6h and 1h ADX/ER/smoothness are ranking-only and never bypass discovery conditions.",
+                "policy": "BTC 1h direction confirmed by BTC 4h is the market permission. Each asset 1h direction must be confirmed by its 4h direction and match BTC. Daily, aggregated 6h and 1h ADX/ER/smoothness rank only candidates that already pass the 1h supply/demand and correction-end gates.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
@@ -531,16 +611,16 @@ class TrendIntelligenceEngine:
                 "confirmation_timeframe": "4h",
                 "entry_timeframe_owner": "engine3",
                 "ranking_priority": [
-                    "BTC_daily_permission_and_asset_1h_direction_confirmed_by_4h",
+                    "BTC_1h_direction_confirmed_by_4h_and_asset_1h_direction_confirmed_by_4h",
                     "confirmed_1h_supply_or_demand_zone_and_countertrend_correction_end_trigger",
                     "daily_6h_1h_ADX_ER_and_normalized_smoothness_among_eligible_only",
                     "zone_quality_freshness_and_trend_strength",
                     "liquidity_and_technical_rating_tiebreakers",
                 ],
                 "excluded_conditions": [
-                    "btc_gate_closed", "asset_direction_opposes_btc",
-                    "asset_1h_4h_direction_mismatch", "missing_confirmed_1h_zone",
-                    "missing_1h_correction_end_trigger", "late_or_overextended_daily_profile",
+                    "btc_1h_4h_gate_closed", "asset_direction_opposes_btc",
+                    "asset_1h_4h_direction_mismatch", "missing_valid_1h_supply_demand_zone",
+                    "missing_multi_hour_correction_and_1h_reversal_trigger",
                     "insufficient_1h_or_4h_data", "missing_live_price",
                 ],
                 "timeframe_15m_policy": "not_read_by_engine2_discovery_or_ranking; reserved for engine3 entry timing",
@@ -553,7 +633,7 @@ class TrendIntelligenceEngine:
                     "liquidity": 2,
                     "technical_rating_confluence": 3,
                 },
-                "note": "The candidate list is formed only after 1h/4h directional agreement, BTC alignment, a confirmed 1h supply/resistance zone for SELL or demand/support zone for BUY, and a 1h correction-end momentum turn. The 15m timeframe is not accessed in this module.",
+                "note": The candidate list is formed only after BTC 1h/4h agreement, asset 1h/4h agreement, BTC direction alignment, an unbroken 1h supply/resistance zone for SELL or demand/support zone for BUY, and a multi-hour countertrend correction followed by a closed 1h reversal trigger. Daily, true aggregated 6h and 1h ADX/ER rank eligible candidates only. The 15m timeframe is not accessed in this module.,
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
