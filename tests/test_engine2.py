@@ -224,6 +224,34 @@ class EngineTwoTests(unittest.TestCase):
         self.assertFalse(weak["eligible"])
         self.assertIn("1h_trend_has_not_reached_directional_start_threshold", weak["rejection_reasons"])
 
+    def test_hourly_pullback_reversal_near_favourable_range_edge_is_eligible(self):
+        asset = candidate(score=45)
+        asset["last_price"] = 92.0
+        asset["timeframes"]["1h"]["structure"]["breakout"] = "none"
+        result = _asset_score(asset, 1_000_000)
+        self.assertTrue(result["eligible"], result["rejection_reasons"])
+        self.assertEqual(result["entry_setup"]["type"],
+                         "pullback_reversal_from_favourable_hourly_zone")
+        self.assertTrue(result["components"]["hourly_pullback_reversal_ready"])
+
+    def test_daily_adx_er_twenty_five_point_block_is_zero_when_di_opposes_signal(self):
+        asset = candidate(direction="bullish")
+        asset["daily_trend"]["plus_di14"] = 10
+        asset["daily_trend"]["minus_di14"] = 30
+        result = _asset_score(asset, 1_000_000)
+        self.assertEqual(result["components"]["daily_adx_er_and_directional_movement_25pct"], 0)
+        self.assertEqual(result["components"]["daily_direction_factor"], 0)
+
+    def test_daily_directional_momentum_is_capped_at_twenty_five_points(self):
+        asset = candidate()
+        asset["daily_trend"].update({
+            "adx14": 100, "efficiency_ratio_7d": 1.0, "efficiency_ratio_14d": 1.0,
+            "directional_consistency_7d": 1.0,
+            "return_3d_pct": 100, "return_5d_pct": 100, "return_7d_pct": 100,
+        })
+        result = _asset_score(asset, 1_000_000)
+        self.assertEqual(result["components"]["daily_adx_er_and_directional_movement_25pct"], 25.0)
+
     def test_mid_trend_fails_when_persistence_or_extension_quality_is_weak(self):
         weak_persistence = candidate(score=75)
         weak_persistence["daily_trend"]["directional_consistency_7d"] = 0.50
