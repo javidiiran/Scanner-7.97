@@ -21,6 +21,9 @@ class EngineThreeTests(unittest.TestCase):
             def get_many_1h(self, symbols, lookback_hours):
                 return ({symbol: [] for symbol in symbols}, set())
 
+            def get_many_15m(self, symbols, lookback_hours):
+                return ({symbol: [] for symbol in symbols}, set())
+
             def get_many_5m(self, symbols, lookback_hours):
                 return ({symbol: [] for symbol in symbols}, set())
 
@@ -231,6 +234,19 @@ class EngineThreeTests(unittest.TestCase):
         self.assertGreaterEqual(len(sqz), 2)
         box = _smc_order_block(candles, "long", 0.5)
         self.assertIn(box["status"], ("valid", "no_recent_displacement"))
+
+
+    def test_momentum_turn_requires_counter_move_then_directional_pivot(self):
+        from nexus.engine3 import _momentum_turn
+        self.assertTrue(_momentum_turn([-1.0, -1.5, -2.0, -1.8, -1.7], "long"))
+        self.assertFalse(_momentum_turn([-1.0, -1.5, -2.0, -2.2, -2.3], "long"))
+        self.assertTrue(_momentum_turn([1.0, 1.5, 2.0, 1.8, 1.7], "short"))
+        self.assertFalse(_momentum_turn([1.0, 1.5, 2.0, 2.2, 2.3], "short"))
+
+    def test_macd_cross_fails_safe_without_enough_closed_candles(self):
+        from nexus.engine3 import _macd_directional_cross
+        self.assertFalse(_macd_directional_cross([], "long"))
+        self.assertFalse(_macd_directional_cross([], "short"))
 
     def test_insufficient_data_is_reported(self):
         result = _plan_one(self.candidate, [], [], self.now)
