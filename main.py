@@ -285,7 +285,7 @@ def build_entry_report(
 
     lines.append("📋 برنامه معاملاتی اولیه و وضعیت تأیید هر ارز")
     status_labels = {
-        "setup_ready": "تمام شروط فنی تکمیل؛ منتظر مجوز نهایی BTC",
+        "setup_ready": "تمام شروط فنی و مجوز نهایی BTC تکمیل؛ آماده صدور سیگنال",
         "waiting_confirmation": "در انتظار مرحله بعدی تأیید",
         "insufficient_data": "داده ناکافی",
         "data_fetch_failed": "خطای دریافت داده از Kraken",
