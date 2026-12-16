@@ -1380,7 +1380,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 self.assertTrue(_send_signal_chart_images(event))
         self.assertEqual(event["chart_delivered_symbols"], ["PF_XBTUSD", "PF_XAUTUSD", "PF_TESTUSD"])
         self.assertEqual(post.call_count, 1)
-        self.assertEqual(post.call_args.kwargs["data"]["reply_markup"], _telegram_inline_keyboard())
+        self.assertEqual(json.loads(post.call_args.kwargs["data"]["reply_markup"]), _telegram_inline_keyboard())
         send.assert_not_called()
 
 
