@@ -16,8 +16,9 @@ def response(payload=None, status=200, text=""):
     return value
 
 
-def snapshot_response(generated_at, timestamp_key="generated_at"):
-    raw = json.dumps({timestamp_key: generated_at}).encode("utf-8")
+def snapshot_response(generated_at, timestamp_key="generated_at", **extra):
+    document = {timestamp_key: generated_at, **extra}
+    raw = json.dumps(document).encode("utf-8")
     return response({"content": base64.b64encode(raw).decode("ascii")})
 
 
@@ -60,17 +61,17 @@ class EngineSupervisorTests(unittest.TestCase):
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
-    def test_engine2_dispatches_only_after_successful_engine1_cycle(self, get, post):
-        completed = datetime.now(timezone.utc).isoformat()
+    def test_engine2_dispatches_for_a_fresh_unconsumed_engine1_package(self, get, post):
+        source_stamp = datetime.now(timezone.utc).isoformat()
+        old_source_stamp = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
         get.side_effect = [
             response({"workflow_runs": []}),
-            response({"workflow_runs": [{
-                "id": 31, "run_number": 31, "head_branch": "main",
-                "head_sha": "current-sha", "status": "completed",
-                "conclusion": "success", "updated_at": completed,
-            }]}),
-            snapshot_response(datetime.now(timezone.utc).isoformat()),
-            response({"content": ""}),
+            snapshot_response(source_stamp),
+            snapshot_response(
+                datetime.now(timezone.utc).isoformat(),
+                source_engine1_generated_at=old_source_stamp,
+                source_engine1_fresh=True,
+            ),
         ]
         post.return_value = response(status=204)
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine2.yml", "current-sha")
@@ -79,34 +80,38 @@ class EngineSupervisorTests(unittest.TestCase):
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
-    def test_engine2_waits_while_engine1_is_still_running(self, get, post):
+    def test_engine2_starts_even_while_continuous_engine1_runner_is_active(self, get, post):
+        source_stamp = datetime.now(timezone.utc).isoformat()
+        old_source_stamp = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
         get.side_effect = [
             response({"workflow_runs": []}),
-            response({"workflow_runs": [{
-                "id": 32, "run_number": 32, "head_branch": "main",
-                "head_sha": "current-sha", "status": "in_progress",
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            }]}),
+            snapshot_response(source_stamp),
+            snapshot_response(
+                old_source_stamp,
+                source_engine1_generated_at=old_source_stamp,
+                source_engine1_fresh=True,
+            ),
         ]
+        post.return_value = response(status=204)
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine2.yml", "current-sha")
-        self.assertIn("waiting for current Engine 1 cycle #32", result)
-        post.assert_not_called()
+        self.assertIn("dispatched current main current-", result)
+        self.assertIn("/actions/workflows/nexus-engine2.yml/dispatches", post.call_args.args[0])
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
-    def test_engine2_waits_after_unsuccessful_engine1_cycle(self, get, post):
-        completed = datetime.now(timezone.utc).isoformat()
+    def test_engine2_does_not_repeat_a_package_already_consumed(self, get, post):
+        source_stamp = datetime.now(timezone.utc).isoformat()
         get.side_effect = [
             response({"workflow_runs": []}),
-            response({"workflow_runs": [{
-                "id": 33, "run_number": 33, "head_branch": "main",
-                "head_sha": "current-sha", "status": "completed",
-                "conclusion": "failure", "updated_at": completed,
-            }]}),
-            snapshot_response(datetime.now(timezone.utc).isoformat()),
+            snapshot_response(source_stamp),
+            snapshot_response(
+                datetime.now(timezone.utc).isoformat(),
+                source_engine1_generated_at=source_stamp,
+                source_engine1_fresh=True,
+            ),
         ]
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine2.yml", "current-sha")
-        self.assertIn("latest Engine 1 cycle #33 did not succeed", result)
+        self.assertIn("latest Engine 1 package is already consumed", result)
         post.assert_not_called()
 
     @patch("nexus.engine_supervisor.requests.post")
@@ -388,11 +393,10 @@ class EngineSupervisorTests(unittest.TestCase):
     def test_engine2_waits_for_fresh_engine1_snapshot(self, get, post):
         get.side_effect = [
             response({"workflow_runs": []}),
-            response({"workflow_runs": []}),
             response({"content": ""}),
         ]
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine2.yml", "current-sha")
-        self.assertIn("waiting for a fresh Engine 1 market snapshot", result)
+        self.assertIn("waiting for an Engine 1 package no older than 15 minutes", result)
         post.assert_not_called()
 
 
