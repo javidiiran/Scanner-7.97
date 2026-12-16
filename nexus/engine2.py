@@ -48,12 +48,12 @@ def _e2_true_ranges(candles: list[dict[str, Any]]) -> list[float]:
     return ranges
 
 
-def _e2_e2_atr(candles: list[dict[str, Any]], period: int = 14) -> float | None:
+def _e2_atr(candles: list[dict[str, Any]], period: int = 14) -> float | None:
     ranges = _e2_true_ranges(candles)
     return sum(ranges[-period:]) / period if len(ranges) >= period else None
 
 
-def _e2_e2_dmi_adx(candles: list[dict[str, Any]], period: int = 14) -> dict[str, float | None]:
+def _e2_dmi_adx(candles: list[dict[str, Any]], period: int = 14) -> dict[str, float | None]:
     if len(candles) < period * 2 + 1:
         return {"plus_di": None, "minus_di": None, "adx": None}
     plus_dm, minus_dm, true_ranges = [], [], []
@@ -90,7 +90,7 @@ def _e2_e2_dmi_adx(candles: list[dict[str, Any]], period: int = 14) -> dict[str,
     return {"plus_di": final_plus, "minus_di": final_minus, "adx": adx}
 
 
-def _e2_e2_efficiency_ratio(closes: list[float], period: int = 14) -> float | None:
+def _e2_efficiency_ratio(closes: list[float], period: int = 14) -> float | None:
     if len(closes) < period + 1:
         return None
     window = closes[-period - 1:]
@@ -98,7 +98,7 @@ def _e2_e2_efficiency_ratio(closes: list[float], period: int = 14) -> float | No
     return abs(window[-1] - window[0]) / path if path > 0 else 0.0
 
 
-def _e2_e2_rsi(closes: list[float], period: int = 14) -> float | None:
+def _e2_rsi(closes: list[float], period: int = 14) -> float | None:
     if len(closes) <= period:
         return None
     changes = [closes[index] - closes[index - 1] for index in range(1, len(closes))]
@@ -127,7 +127,7 @@ def _e2_ema_series(values: list[float], period: int) -> list[float]:
     return output
 
 
-def _e2_e2_macd(closes: list[float]) -> dict[str, float | None]:
+def _e2_macd(closes: list[float]) -> dict[str, float | None]:
     if len(closes) < 35:
         return {"line": None, "signal": None, "histogram": None, "histogram_previous": None}
     fast = _e2_ema_series(closes, 12)
