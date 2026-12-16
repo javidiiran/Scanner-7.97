@@ -110,30 +110,27 @@ def _fresh_engine2_handoff(document: dict[str, Any]) -> bool:
     return True
 
 
+def _load_engine1_snapshot() -> dict[str, Any]:
+    payload = github_get(f"/repos/{REPO}/contents/data/engine1_latest.json?ref=main")
+    stored = json.loads(base64.b64decode(payload.get("content", "")).decode("utf-8"))
+    if stored.get("_nexus_storage_encoding") == "gzip+base64":
+        return json.loads(gzip.decompress(
+            base64.b64decode(stored.get("data", ""))
+        ).decode("utf-8"))
+    return stored
+
+
 def _load_matching_engine1_context(document: dict[str, Any]) -> dict[str, Any] | None:
     embedded = document.get("market_context")
     if isinstance(embedded, dict) and isinstance(embedded.get("btc"), dict):
         return embedded
-    payload = github_get(f"/repos/{REPO}/contents/data/engine1_latest.json?ref=main")
-    stored = json.loads(base64.b64decode(payload.get("content", "")).decode("utf-8"))
-    if stored.get("_nexus_storage_encoding") == "gzip+base64":
-        context = json.loads(gzip.decompress(base64.b64decode(stored.get("data", ""))).decode("utf-8"))
-    else:
-        context = stored
-    return context
+    return _load_engine1_snapshot()
 
 
 def send_market_report() -> None:
     """Show the latest Engine 1 market/BTC snapshot without triggering a new scan."""
     try:
-        payload = github_get(f"/repos/{REPO}/contents/data/engine1_latest.json?ref=main")
-        stored = json.loads(base64.b64decode(payload.get("content", "")).decode("utf-8"))
-        if stored.get("_nexus_storage_encoding") == "gzip+base64":
-            context = json.loads(gzip.decompress(
-                base64.b64decode(stored.get("data", ""))
-            ).decode("utf-8"))
-        else:
-            context = stored
+        context = _load_engine1_snapshot()
         stamp = datetime.fromisoformat(str(context.get("generated_at") or "").replace("Z", "+00:00"))
         if stamp.tzinfo is None:
             stamp = stamp.replace(tzinfo=timezone.utc)
