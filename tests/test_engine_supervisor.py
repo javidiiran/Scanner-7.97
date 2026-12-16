@@ -179,6 +179,23 @@ class EngineSupervisorTests(unittest.TestCase):
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
+    def test_engine1_is_dispatched_after_the_15_minute_refresh_interval(self, get, post):
+        completed = (datetime.now(timezone.utc) - __import__("datetime").timedelta(minutes=16)).isoformat()
+        get.side_effect = [
+            response({"workflow_runs": [{
+                "id": 40, "run_number": 40, "head_branch": "main",
+                "head_sha": "current-sha", "status": "completed",
+                "conclusion": "success", "completed_at": completed,
+            }]}),
+            snapshot_response(datetime.now(timezone.utc).isoformat()),
+        ]
+        post.return_value = response(status=204)
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine1.yml", "current-sha")
+        self.assertIn("dispatched current main", result)
+        self.assertIn("/actions/workflows/nexus-engine1.yml/dispatches", post.call_args.args[0])
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
     def test_stale_engine1_snapshot_forces_recovery_even_after_recent_success(self, get, post):
         completed = datetime.now(timezone.utc).isoformat()
         get.side_effect = [
