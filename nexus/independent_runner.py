@@ -35,8 +35,8 @@ ENGINE3_STATE_PATH = "data/engine3_state.json"
 ENGINE3_ARCHIVE_PATH = "data/engine3_signal_archive.json"
 ENGINE3_STATUS_PATH = "data/engine3_status.json"
 
-SESSION_SECONDS = {"engine1": 5 * 60, "engine2": 5 * 60, "engine3": 340 * 60}
-INTERVALS = {"engine1": 60, "engine2": 60, "engine3": 30}
+SESSION_SECONDS = {"engine1": 340 * 60, "engine2": 5 * 60, "engine3": 340 * 60}
+INTERVALS = {"engine1": 10 * 60, "engine2": 60, "engine3": 30}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ENGINE2_HANDOFF_AGE_SECONDS = 30 * 60
 MAX_ACTIVE_CANDIDATES = 20
@@ -268,22 +268,39 @@ def send_telegram(text: str, include_menu: bool = True) -> bool:
         raise RuntimeError(f"Telegram rejected NEXUS message: {payload}")
     return True
 
-def _dispatch_engine2_refill(token: str, repository: str) -> bool:
-    """Request a fresh Engine 2 ranking when Engine 3 invalidates handoff members."""
+def _dispatch_engine2_refill(
+    token: str, repository: str, force_reselect: bool = False
+) -> bool:
+    """Start one Engine 2 pass after a new Engine 1 package or an Engine 3 refill request."""
     if not token or not repository:
         return False
-    response = requests.post(
-        f"https://api.github.com/repos/{repository}/actions/workflows/nexus-engine2.yml/dispatches",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-        },
-        json={"ref": "main"},
-        timeout=30,
-    )
-    response.raise_for_status()
-    return response.status_code == 204
+    payload = {"ref": "main"}
+    if force_reselect:
+        payload["inputs"] = {"force_reselect": "true"}
+    last_error = None
+    for attempt in range(3):
+        try:
+            response = requests.post(
+                f"https://api.github.com/repos/{repository}/actions/workflows/nexus-engine2.yml/dispatches",
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/vnd.github+json",
+                    "X-GitHub-Api-Version": "2022-11-28",
+                },
+                json=payload,
+                timeout=30,
+            )
+            response.raise_for_status()
+            if response.status_code == 204:
+                return True
+            last_error = RuntimeError(
+                f"Engine 2 dispatch returned HTTP {response.status_code}"
+            )
+        except requests.RequestException as exc:
+            last_error = exc
+        if attempt < 2:
+            time.sleep(3)
+    raise RuntimeError(f"Could not start Engine 2 after Engine 1 publication: {last_error}")
 
 
 def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
@@ -456,6 +473,11 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     })
     save_json(ENGINE1_STATE_PATH, state, token, repository,
               "Persist NEXUS Engine 1 BTC regime transition state")
+    force_reselect = os.environ.get("NEXUS_FORCE_RESELECT", "").strip().lower() in ("1", "true", "yes")
+    if _dispatch_engine2_refill(token, repository, force_reselect=force_reselect):
+        if force_reselect:
+            os.environ["NEXUS_FORCE_RESELECT"] = "false"
+        print("engine1: published fresh market package and dispatched Engine 2.", flush=True)
     print(json.dumps({
         "engine": "engine1", "status": "ok",
         "generated_at": context.get("generated_at"),
@@ -2013,9 +2035,9 @@ def main() -> int:
                 flush=True,
             )
 
-        # Engine 1's ten-minute scheduled supervisor starts a five-minute
-        # refresh session; Engine 1 hands off to Engine 2 for its own five-minute
-        # session. Engine 3 consumes each published handoff on its 30-second loop.
+        # Engine 1 stays alive and publishes a new package every ten minutes.
+        # Each successful publication dispatches one Engine 2 pass; Engine 3
+        # continuously consumes the latest accepted handoff every 30 seconds.
         if args.once or time.monotonic() - session_started >= session_limit:
             break
         elapsed = time.monotonic() - started
