@@ -330,12 +330,20 @@ def ensure_telegram_listener(
     workflow = "nexus-futures.yml"
     current_sha = current_sha or _main_sha(repository, token)
     url = f"{API}/repos/{repository}/actions/workflows/{workflow}/runs"
-    response = requests.get(
-        url, headers=_headers(token),
-        params={"branch": "main", "per_page": 100}, timeout=25,
-    )
-    response.raise_for_status()
-    runs = response.json().get("workflow_runs", [])
+    # Do not page through every completed workflow run: a busy repository can
+    # create hundreds of commits while an old long-poll listener remains active.
+    # Query each active run status directly so old pollers cannot hide past page 1.
+    runs_by_id: dict[int, dict[str, Any]] = {}
+    for status in sorted(ACTIVE_STATUSES):
+        response = requests.get(
+            url, headers=_headers(token),
+            params={"branch": "main", "status": status, "per_page": 100}, timeout=25,
+        )
+        response.raise_for_status()
+        for run in response.json().get("workflow_runs", []):
+            if run.get("id") is not None:
+                runs_by_id[int(run["id"])] = run
+    runs = list(runs_by_id.values())
     active_listener_runs: list[dict[str, Any]] = []
     pending_listener_runs: list[dict[str, Any]] = []
     preparing_listener_runs: list[dict[str, Any]] = []
