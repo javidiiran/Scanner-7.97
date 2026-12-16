@@ -716,9 +716,24 @@ def run_engine2_cycle(token: str, repository: str) -> None:
 
     # Candidate lists have no duplicate-symbol filter and are not blocked by
     # prior signal history. The one-hour guard runs only at final signal issuance.
-    # Engine 2 owns discovery and ranking; do not re-rank using Engine 3 entry data.
+    # Engine 2 owns the score and ranking. Keep its full eligible pool only for
+    # persistence/refill; never sort by Engine 3 entry triggers or 15m/30m data.
     raw_selected = list(raw_result.get("selected_top_20") or [])
     if fresh and current_gate.get("active"):
+        eligible_pool = raw_result.get("all_asset_evaluations")
+        if isinstance(eligible_pool, list):
+            raw_selected = [
+                item for item in eligible_pool
+                if item.get("eligible") and item.get("direction") == current_gate.get("direction")
+                and str(item.get("symbol") or "").strip()
+            ]
+            raw_selected.sort(
+                key=lambda item: (
+                    float(item.get("score") or 0.0),
+                    float(item.get("quote_volume_24h") or 0.0),
+                ),
+                reverse=True,
+            )
         for index, item in enumerate(raw_selected, 1):
             item["rank"] = index
             item["btc_direction"] = current_gate.get("direction")
