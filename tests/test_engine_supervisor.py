@@ -392,7 +392,7 @@ class EngineSupervisorTests(unittest.TestCase):
         ]
         from nexus.engine_supervisor import ensure_telegram_listener
         result = ensure_telegram_listener("owner/repo", "token")
-        self.assertIn("polling job is in progress", result)
+        self.assertIn("one current-main poller is active", result)
         post.assert_not_called()
 
     @patch("nexus.engine_supervisor.requests.post")
@@ -412,7 +412,7 @@ class EngineSupervisorTests(unittest.TestCase):
         from nexus.engine_supervisor import ensure_telegram_listener
         result = ensure_telegram_listener("owner/repo", "token")
         self.assertIn("dispatched recovery run", result)
-        self.assertIn("cancelled stale pending runs [89]", result)
+        self.assertIn("cancelled duplicate/stale listener runs [89]", result)
         self.assertIn("/actions/runs/89/cancel", post.call_args_list[0].args[0])
         self.assertIn("/actions/workflows/nexus-futures.yml/dispatches", post.call_args_list[1].args[0])
 
@@ -482,7 +482,7 @@ class EngineSupervisorTests(unittest.TestCase):
         ]
         from nexus.engine_supervisor import ensure_telegram_listener
         result = ensure_telegram_listener("owner/repo", "token")
-        self.assertIn("polling job is in progress", result)
+        self.assertIn("one current-main poller is active", result)
         self.assertEqual(get.call_count, 2)
         post.assert_not_called()
 
