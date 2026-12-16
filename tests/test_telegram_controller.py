@@ -215,7 +215,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual(result["plans"][0]["symbol"], "PF_COIN0USD")
         self.assertEqual(build_report.call_args.kwargs["market_context"]["btc"]["daily_trend"]["direction"], "bullish")
         self.assertIn("همان خروجی ۲۰تایی موتور دوم", send.call_args.args[0])
-        self.assertIn("snapshot موتور سوم", send.call_args.args[0])
+        self.assertIn("منبع موتور اول/دوم قدیمی است", send.call_args.args[0])
         self.assertEqual(github_get.call_count, 2)
 
     @patch("telegram_controller.telegram")
