@@ -39,8 +39,38 @@ def _main_sha(repository: str, token: str) -> str:
 
 
 
+def _runtime_tree(repository: str, commit_sha: str, token: str) -> dict[str, str] | None:
+    response = requests.get(
+        f"{API}/repos/{repository}/git/trees/{commit_sha}",
+        headers=_headers(token),
+        params={"recursive": "1"},
+        timeout=30,
+    )
+    if response.status_code != 200:
+        return None
+    payload = response.json()
+    if payload.get("truncated"):
+        return None
+
+    non_runtime_prefixes = ("data/", "tests/", "docs/", "README")
+    non_runtime_files = {
+        "scripts/verify_master_ready.py",
+        ".github/workflows/nexus-guardian.yml",
+        ".github/workflows/nexus-master-package.yml",
+        ".github/workflows/nexus-futures.yml",
+    }
+    return {
+        str(item.get("path")): str(item.get("sha"))
+        for item in payload.get("tree", [])
+        if item.get("type") == "blob"
+        and item.get("path")
+        and not str(item.get("path")).startswith(non_runtime_prefixes)
+        and str(item.get("path")) not in non_runtime_files
+    }
+
+
 def _same_code_version(repository: str, run_sha: str, current_sha: str, token: str) -> bool:
-    """Treat data-only commits in either direction as the same runner version."""
+    """Compare runtime file trees, even when GitHub's commit comparison is truncated."""
     if run_sha == current_sha:
         return True
     for base_sha, head_sha in ((run_sha, current_sha), (current_sha, run_sha)):
@@ -54,21 +84,28 @@ def _same_code_version(repository: str, run_sha: str, current_sha: str, token: s
         if payload.get("status") == "identical":
             return True
         files = payload.get("files") or []
-        if files:
-            non_runtime_prefixes = ("data/", "tests/", "docs/")
+        total_commits = int(payload.get("total_commits") or 0)
+        if files and total_commits <= 250:
+            non_runtime_prefixes = ("data/", "tests/", "docs/", "README")
             non_runtime_files = {
-        "scripts/verify_master_ready.py",
-        ".github/workflows/nexus-guardian.yml",
-        ".github/workflows/nexus-master-package.yml",
-        ".github/workflows/nexus-futures.yml",
-    }
+                "scripts/verify_master_ready.py",
+                ".github/workflows/nexus-guardian.yml",
+                ".github/workflows/nexus-master-package.yml",
+                ".github/workflows/nexus-futures.yml",
+            }
             return all(
                 str(item.get("filename") or "").startswith(non_runtime_prefixes)
                 or str(item.get("filename") or "") in non_runtime_files
-                or str(item.get("filename") or "").startswith("README")
                 for item in files
             )
-    return False
+        # The compare endpoint only returns a bounded file list. For long
+        # data-commit histories, compare the actual runtime trees instead.
+        if total_commits > 250 or not files:
+            break
+
+    run_tree = _runtime_tree(repository, run_sha, token)
+    current_tree = _runtime_tree(repository, current_sha, token)
+    return run_tree is not None and current_tree is not None and run_tree == current_tree
 
 
 def _snapshot_is_fresh(
