@@ -307,6 +307,7 @@ def build_entry_report(
         "live_ticker_unavailable": "قیمت زنده از Kraken در دسترس نیست",
         "invalidated": "شرط ساختاری یا جهت بازار نقض شده",
         "signal_issued": "سیگنال نهایی صادر شده",
+        "one_hour_duplicate_signal_cooldown": "سیگنال مشابه همین ارز و جهت در یک ساعت اخیر صادر شده؛ نامزد و برنامه ورود حفظ شده و فقط صدور مجدد موقتاً متوقف است",
     }
     for index, plan in enumerate(plans, 1):
         status = str(plan.get("status") or "unknown")
