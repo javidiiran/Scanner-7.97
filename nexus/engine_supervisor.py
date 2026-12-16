@@ -282,6 +282,41 @@ def ensure_engine_workflow(
     return f"{workflow}: dispatched current main {current_sha[:8]}{suffix}"
 
 
+
+def ensure_telegram_listener(repository: str, token: str) -> str:
+    """Recover the Telegram listener without restarting or racing the market engines."""
+    workflow = "nexus-futures.yml"
+    url = f"{API}/repos/{repository}/actions/workflows/{workflow}/runs"
+    response = requests.get(
+        url, headers=_headers(token),
+        params={"branch": "main", "per_page": 50}, timeout=25,
+    )
+    response.raise_for_status()
+    runs = response.json().get("workflow_runs", [])
+    active = [
+        run for run in runs
+        if run.get("head_branch") == "main"
+        and run.get("status") in ACTIVE_STATUSES
+    ]
+    if active:
+        newest = max(active, key=lambda run: run.get("created_at") or "")
+        return (
+            f"telegram-listener: {newest.get('status')} run "
+            f"#{newest.get('run_number')} is active; no duplicate poller started"
+        )
+
+    dispatch = requests.post(
+        f"{API}/repos/{repository}/actions/workflows/{workflow}/dispatches",
+        headers=_headers(token), json={"ref": "main"}, timeout=25,
+    )
+    if dispatch.status_code not in (201, 204):
+        raise RuntimeError(
+            f"Could not recover Telegram listener: "
+            f"HTTP {dispatch.status_code} {dispatch.text[:400]}"
+        )
+    return "telegram-listener: no active runner found; dispatched recovery run"
+
+
 def main() -> int:
     token = os.environ.get("GITHUB_TOKEN", "")
     repository = os.environ.get("GITHUB_REPOSITORY", "")
@@ -294,6 +329,10 @@ def main() -> int:
             results.append(ensure_engine_workflow(repository, token, workflow, current_sha))
         except Exception as exc:
             results.append(f"{workflow}: supervisor error {type(exc).__name__}: {exc}")
+    try:
+        results.append(ensure_telegram_listener(repository, token))
+    except Exception as exc:
+        results.append(f"telegram-listener supervisor error {type(exc).__name__}: {exc}")
     for line in results:
         print(line, flush=True)
     return 0 if all("supervisor error" not in line for line in results) else 1
