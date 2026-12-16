@@ -391,7 +391,7 @@ class EngineSupervisorTests(unittest.TestCase):
             }]}),
         ]
         from nexus.engine_supervisor import ensure_telegram_listener
-        result = ensure_telegram_listener("owner/repo", "token")
+        result = ensure_telegram_listener("owner/repo", "token", "current-sha")
         self.assertIn("one current-main poller is active", result)
         post.assert_not_called()
 
@@ -410,7 +410,7 @@ class EngineSupervisorTests(unittest.TestCase):
         ]
         post.side_effect = [response(status=202), response(status=204)]
         from nexus.engine_supervisor import ensure_telegram_listener
-        result = ensure_telegram_listener("owner/repo", "token")
+        result = ensure_telegram_listener("owner/repo", "token", "current-sha")
         self.assertIn("dispatched recovery run", result)
         self.assertIn("cancelled duplicate/stale listener runs [89]", result)
         self.assertIn("/actions/runs/89/cancel", post.call_args_list[0].args[0])
@@ -461,7 +461,7 @@ class EngineSupervisorTests(unittest.TestCase):
             }]}),
         ]
         from nexus.engine_supervisor import ensure_telegram_listener
-        result = ensure_telegram_listener("owner/repo", "token")
+        result = ensure_telegram_listener("owner/repo", "token", "current-sha")
         self.assertIn("waiting for GitHub concurrency slot", result)
         post.assert_not_called()
 
@@ -481,7 +481,7 @@ class EngineSupervisorTests(unittest.TestCase):
             }]}),
         ]
         from nexus.engine_supervisor import ensure_telegram_listener
-        result = ensure_telegram_listener("owner/repo", "token")
+        result = ensure_telegram_listener("owner/repo", "token", "current-sha")
         self.assertIn("one current-main poller is active", result)
         self.assertEqual(get.call_count, 2)
         post.assert_not_called()
