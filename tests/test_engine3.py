@@ -345,5 +345,40 @@ class EngineThreeTests(unittest.TestCase):
 
 
 
+    def test_planner_keeps_provisional_plan_when_5m_and_1m_fetches_fail(self):
+        h1 = [candle(self.now - (100-i)*3600000, 100+i*0.1) for i in range(90)]
+        m15 = [candle(self.now - (90-i)*900000, 100+i*0.12, 1200) for i in range(80)]
+
+        class FakeClient:
+            def get_many_1h(self, symbols, lookback_hours):
+                return ({symbol: h1 for symbol in symbols}, [])
+
+            def get_many_15m(self, symbols, lookback_hours):
+                return ({symbol: m15 for symbol in symbols}, [])
+
+            def get_many_5m(self, symbols, lookback_hours):
+                return ({}, list(symbols))
+
+            def get_many_1m(self, symbols, lookback_hours):
+                return ({}, list(symbols))
+
+        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(98.0, 99.0)), \\
+             patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})):
+            result = EntryTradePlanner(client=FakeClient()).run({
+                "selected_top_20": [self.candidate],
+            })
+
+        self.assertEqual(result["candidate_count"], 1)
+        self.assertEqual(len(result["plans"]), 1)
+        plan = result["plans"][0]
+        self.assertEqual(plan["status"], "waiting_confirmation")
+        self.assertGreater(plan["planned_entry"], 0)
+        self.assertEqual(plan["stop_loss"], 98.0)
+        self.assertIn("tp1", plan["targets"])
+        self.assertEqual(plan["lower_timeframe_data_fetch_failed"], {"5m": True, "1m": True})
+        self.assertFalse(plan["5m_alignment"]["confirmed"])
+        self.assertFalse(plan["1m_macd_alignment"]["confirmed"])
+
+
 if __name__ == "__main__":
     unittest.main()
