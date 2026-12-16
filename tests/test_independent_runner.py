@@ -10,6 +10,7 @@ from nexus.independent_runner import (
     MAX_ENGINE1_AGE_SECONDS,
     INTERVALS,
     _rank_active_candidates,
+    _is_final_signal_resolution,
     _pending_trigger_basket_is_active,
     _dispatch_engine2_refill,
     _btc_final_signal_gate,
@@ -31,6 +32,21 @@ from nexus.independent_runner import (
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
+    def test_only_final_signal_resolution_blocks_same_symbol_and_direction(self):
+        self.assertTrue(_is_final_signal_resolution({
+            "symbol": "PF_TESTUSD", "direction": "bullish", "reason": "signal_issued",
+        }))
+        self.assertTrue(_is_final_signal_resolution({
+            "symbol": "PF_TESTUSD", "direction": "bullish", "reason": "signal_already_archived",
+        }))
+        for reason in (
+            "engine3_invalidated", "five_hour_engine3_entry_window_expired",
+            "btc_final_direction_mismatch", "insufficient_data", "no_setup",
+        ):
+            self.assertFalse(_is_final_signal_resolution({
+                "symbol": "PF_TESTUSD", "direction": "bullish", "reason": reason,
+            }), reason)
+
     def test_engine2_fetches_missing_engine1_fields_from_kraken_futures(self):
         complete = {
             "data_status": "ok", "last_price": 100.0,
