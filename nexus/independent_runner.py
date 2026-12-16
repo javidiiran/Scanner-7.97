@@ -615,9 +615,13 @@ def _swing_persistence_setup(
         return None
     stored = dict(stored_setup) if isinstance(stored_setup, dict) else {}
     stored_low, stored_high = stored.get("allowed_price_box_low"), stored.get("allowed_price_box_high")
-    has_box = (isinstance(stored_low, (int, float)) and not isinstance(stored_low, bool)
-               and isinstance(stored_high, (int, float)) and not isinstance(stored_high, bool)
-               and float(stored_high) > float(stored_low))
+    has_box = (
+        stored.get("pivot_timeframe") == "1h"
+        and stored.get("price_box_atr_timeframe") == "1h"
+        and isinstance(stored_low, (int, float)) and not isinstance(stored_low, bool)
+        and isinstance(stored_high, (int, float)) and not isinstance(stored_high, bool)
+        and float(stored_high) > float(stored_low)
+    )
     price = asset.get("last_price") or asset.get("last_closed_price")
     if not isinstance(price, (int, float)) or isinstance(price, bool) or price <= 0:
         if has_box: stored["price_check_status"] = "unavailable_preserved"; return stored
