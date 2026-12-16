@@ -56,6 +56,26 @@ def parse_time(value: str | None) -> datetime | None:
     except (TypeError, ValueError):
         return None
 
+def _pending_trigger_basket_is_active(window: dict[str, Any] | None,
+                                      direction: str, now_ts: float) -> bool:
+    """Keep a triggered candidate in Engine 2's handoff for its fixed one-hour basket."""
+    if not isinstance(window, dict):
+        return False
+    pending = window.get("pending_15m_trigger")
+    if not isinstance(pending, dict) or pending.get("direction") != direction:
+        return False
+    started = parse_time(pending.get("started_at"))
+    if started is None:
+        return False
+    deadline = started.timestamp() + TRIGGERED_BASKET_TTL_SECONDS
+    stored = pending.get("expires_at")
+    try:
+        pending["expires_at"] = min(float(stored), deadline) if stored is not None else deadline
+    except (TypeError, ValueError):
+        pending["expires_at"] = deadline
+    pending.setdefault("basket", "triggered_15m_confirmation_basket")
+    return float(pending["expires_at"]) > now_ts
+
 def _market_data_is_incomplete(asset: dict[str, Any]) -> bool:
     """Identify missing Engine 1 market fields that can be recovered from Kraken Futures."""
     if not isinstance(asset, dict) or asset.get("data_status") != "ok":
@@ -668,11 +688,19 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             }
             continue
         fresh_item = raw_by_key.get(key) if fresh and current_gate.get("active") else None
-        # Engine 3 receives exactly the latest Engine 2 top-twenty handoff.
-        # Do not keep a dropped symbol alive merely because its old TTL remains.
-        if fresh and current_gate.get("active") and fresh_item is None:
-            continue
         window = candidate_windows.get(cid) if cid else None
+        triggered_basket_active = _pending_trigger_basket_is_active(
+            window, str(old.get("direction") or ""), now.timestamp()
+        )
+        # Ordinary candidates must remain in the current top-twenty eligible pool.
+        # Once a 15M trigger starts, however, its one-hour confirmation basket
+        # owns a protected slot even if the Engine 2 ranking moves it below #20.
+        if fresh and current_gate.get("active") and fresh_item is None and not triggered_basket_active:
+            continue
+        if triggered_basket_active and fresh_item is None:
+            latest_h4 = ((asset_snapshot.get("timeframes") or {}).get("4h") or {}).get("direction")
+            if latest_h4 in ("bullish", "bearish", "neutral"):
+                kept.setdefault("hourly", {})["four_hour_direction"] = latest_h4
         first_seen = parse_time(
             (window or {}).get("first_seen_at") or old.get("first_seen_at")
             or old.get("added_at") or old.get("selected_at")
