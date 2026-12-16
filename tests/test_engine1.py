@@ -97,6 +97,28 @@ class EngineOneTests(unittest.TestCase):
         self.assertEqual(trigger["smc_break"]["side"], "bullish")
         self.assertGreaterEqual(trigger["trigger_confirmation_count"], 1)
 
+    def test_15m_smc_break_confirms_bearish_after_counter_swing_high(self):
+        rows = []
+        values = [100.0 for _ in range(50)]
+        values += [95, 93, 91, 92, 94, 96, 98, 100, 99, 98, 89]
+        for i, close in enumerate(values):
+            open_price = close + 0.2
+            if i == len(values) - 2:
+                open_price = close - 0.4
+            if i == len(values) - 1:
+                open_price = 92.0
+            rows.append({
+                "time": i * 900000, "open": open_price,
+                "high": max(open_price, close) + 0.1,
+                "low": min(open_price, close) - 0.1,
+                "close": close, "volume": 200.0 if i == len(values)-1 else 100.0,
+            })
+        result = _swing_trigger_15m(rows, "bearish", 89.0)
+        trigger = result["swing_trigger"]
+        self.assertTrue(trigger["smc_break"]["confirmed"], trigger["smc_break"])
+        self.assertEqual(trigger["smc_break"]["side"], "bearish")
+        self.assertIsNotNone(trigger["smc_break"]["order_block"])
+
     def test_15m_swing_trigger_uses_confirmed_counter_swing_and_momentum(self):
         closes = [100, 99, 98, 99, 101, 100, 99, 100, 102, 101, 100, 101,
                   103, 102, 101, 102, 104, 103, 102, 103, 105, 104, 103, 104,
