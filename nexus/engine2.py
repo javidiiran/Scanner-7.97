@@ -132,6 +132,22 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     rs = (asset.get("relative_strength_vs_btc") or {}).get("momentum_24h_difference_pct")
     rs_score = 5 * _clamp(0.5 + (rs or 0.0) / 4.0)
 
+    # Reward multi-day movement only when it agrees with the candidate signal.
+    # Returns are signed by the proposed direction: bearish declines become
+    # positive evidence, while any counter-direction move earns zero credit.
+    direction_sign = 1.0 if direction == "bullish" else -1.0
+    return_3d = daily.get("return_3d_pct")
+    return_5d = daily.get("return_5d_pct")
+    return_7d = daily.get("return_7d_pct")
+    aligned_3d = direction_sign * float(return_3d) if isinstance(return_3d, (int, float)) else 0.0
+    aligned_5d = direction_sign * float(return_5d) if isinstance(return_5d, (int, float)) else 0.0
+    aligned_7d = direction_sign * float(return_7d) if isinstance(return_7d, (int, float)) else 0.0
+    daily_directional_momentum_score = (
+        2.0 * _clamp(aligned_3d / 6.0)
+        + 2.5 * _clamp(aligned_5d / 10.0)
+        + 3.5 * _clamp(aligned_7d / 15.0)
+    )
+
     # Scanner 7.6 / TradingView Recommend.All is an additional multi-timeframe
     # ranking input, not a hard gate. Missing or neutral ratings receive neutral
     # midpoint credit so an external-source outage cannot reject a valid setup.
@@ -151,7 +167,8 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
 
     wave2_bonus = 5.0 if daily_leader and phase == "leader_wave2_early" else 0.0
     total = max(0.0, min(100.0, daily_quality + timing + smoothness + liquidity + rs_score
-                         + technical_rating_score + wave2_bonus - volatility_penalty - extension_penalty))
+                         + technical_rating_score + daily_directional_momentum_score
+                         + wave2_bonus - volatility_penalty - extension_penalty))
     if direction in ("bullish", "bearish") and not rejects:
         reasons.insert(0, "daily_directional_trend_is_eligible")
         if daily.get("trend_stage") == "persistent":
@@ -164,6 +181,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             "early_wave_timing": round(timing, 2), "weekly_smoothness": round(smoothness, 2),
             "liquidity": round(liquidity, 2), "relative_strength": round(rs_score, 2),
             "technical_rating_confluence": round(technical_rating_score, 2),
+            "daily_directional_momentum": round(daily_directional_momentum_score, 2),
             "volatility_penalty": round(volatility_penalty, 2),
             "extension_penalty": round(extension_penalty, 2),
             "daily_leader_next_wave_bonus": round(wave2_bonus, 2),
