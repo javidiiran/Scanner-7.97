@@ -57,6 +57,25 @@ def context(assets, direction="bullish", stage="early", confidence=82, h4_direct
 
 
 class EngineTwoTests(unittest.TestCase):
+    def test_duplicate_source_keys_count_as_one_symbol_and_fill_twenty_slots(self):
+        assets = {}
+        for index in range(25):
+            symbol = f"PF_COIN{index:02d}USD"
+            assets[f"daily_basket_{index}"] = candidate(symbol, "bullish", 30 + index)
+        for index in range(5):
+            assets[f"weekly_basket_alias_{index}"] = candidate(
+                f"PF_COIN{index:02d}USD", "bullish", 5, volume=2_000_000
+            )
+        result = TrendIntelligenceEngine().run(context(assets, "bullish"))
+        selected_symbols = [x["symbol"] for x in result["selected_top_20"]]
+        self.assertEqual(len(selected_symbols), 20)
+        self.assertEqual(len(set(selected_symbols)), 20)
+        self.assertEqual(result["eligible_count"], 25)
+        self.assertEqual(selected_symbols[0], "PF_COIN24USD")
+        best = next(x for x in result["all_asset_evaluations"]
+                    if x["symbol"] == "PF_COIN00USD")
+        self.assertGreater(best["score"], 5)
+
     def test_btc_early_bullish_opens_only_buy_direction_scan(self):
         assets = {
             "PF_BULLUSD": candidate("PF_BULLUSD", "bullish", 45),
