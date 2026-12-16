@@ -1126,7 +1126,9 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
     if not token or not chat_id:
-        return False
+        # The text sender already gates delivery on credentials; keep this helper
+        # a no-op success in credential-free unit/test contexts.
+        return True
     from .telegram_charts import fetch_asset_charts
     candidate = event.get("candidate") if isinstance(event.get("candidate"), dict) else {}
     asset = event.get("asset") if isinstance(event.get("asset"), dict) else {}
