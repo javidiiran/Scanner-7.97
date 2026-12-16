@@ -300,6 +300,7 @@ def ensure_telegram_listener(repository: str, token: str) -> str:
     runs = response.json().get("workflow_runs", [])
     active_listener_runs: list[dict[str, Any]] = []
     pending_listener_runs: list[dict[str, Any]] = []
+    preparing_listener_runs: list[dict[str, Any]] = []
 
     for run in runs:
         if run.get("head_branch") != "main":
@@ -325,6 +326,14 @@ def ensure_telegram_listener(repository: str, token: str) -> str:
                     **run, "listener_job_id": job.get("id"),
                     "listener_job_status": job.get("status"),
                 })
+        if not listener_jobs:
+            test_jobs = [job for job in jobs if job.get("name") == "tests"]
+            if any(
+                job.get("status") == "in_progress"
+                or (job.get("status") == "completed" and job.get("conclusion") == "success")
+                for job in test_jobs
+            ):
+                preparing_listener_runs.append(run)
 
     if active_listener_runs:
         newest = max(
@@ -336,10 +345,37 @@ def ensure_telegram_listener(repository: str, token: str) -> str:
             f"#{newest.get('run_number')}; no duplicate poller started"
         )
 
-    # A pending job is not proof of a live listener. Cancel stale queued
-    # workflow runs first so a replacement can acquire the concurrency slot.
+    # Pending jobs and workflows between the test and listener jobs are
+    # transitional, not healthy polling. Give GitHub ten minutes to schedule
+    # them before cancelling/re-dispatching; this avoids guardian churn.
+    now = datetime.now(timezone.utc)
+    def age_seconds(run: dict[str, Any]) -> float:
+        try:
+            created = datetime.fromisoformat(str(run.get("created_at")).replace("Z", "+00:00"))
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            return max(0.0, (now - created).total_seconds())
+        except (TypeError, ValueError):
+            return 10 * 60 + 1
+
+    recent_pending = [run for run in pending_listener_runs if age_seconds(run) < 10 * 60]
+    if recent_pending:
+        newest = max(recent_pending, key=lambda run: run.get("created_at") or "")
+        return (
+            f"telegram-listener: job is queued in run #{newest.get('run_number')}; "
+            f"waiting for GitHub concurrency slot ({int(age_seconds(newest))}s)"
+        )
+    recent_preparing = [run for run in preparing_listener_runs if age_seconds(run) < 10 * 60]
+    if recent_preparing:
+        newest = max(recent_preparing, key=lambda run: run.get("created_at") or "")
+        return (
+            f"telegram-listener: workflow #{newest.get('run_number')} is preparing "
+            "the listener job after tests"
+        )
+
     cancelled: list[int] = []
-    for run in pending_listener_runs:
+    stale_runs = pending_listener_runs + preparing_listener_runs
+    for run in stale_runs:
         run_id = run.get("id")
         if not run_id:
             continue
