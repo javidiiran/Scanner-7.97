@@ -113,6 +113,37 @@ def _load_matching_engine1_context(document: dict[str, Any]) -> dict[str, Any] |
     return context
 
 
+def send_market_report() -> None:
+    """Show the latest Engine 1 market/BTC snapshot without triggering a new scan."""
+    try:
+        payload = github_get(f"/repos/{REPO}/contents/data/engine1_latest.json?ref=main")
+        stored = json.loads(base64.b64decode(payload.get("content", "")).decode("utf-8"))
+        if stored.get("_nexus_storage_encoding") == "gzip+base64":
+            context = json.loads(gzip.decompress(
+                base64.b64decode(stored.get("data", ""))
+            ).decode("utf-8"))
+        else:
+            context = stored
+        stamp = datetime.fromisoformat(str(context.get("generated_at") or "").replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        age_seconds = (datetime.now(timezone.utc) - stamp).total_seconds()
+        if age_seconds < -5 * 60 or age_seconds > 15 * 60:
+            send_report(
+                "🌐 NEXUS FUTURES | گزارش وضعیت بازار\n"
+                f"آخرین snapshot موتور اول تازه نیست: {context.get('generated_at', 'نامشخص')}\n"
+                "برای جلوگیری از نمایش اطلاعات قدیمی، گزارش متوقف شد."
+            )
+            return
+        from main import build_engine1_report
+        send_report(build_engine1_report(context))
+    except Exception as exc:
+        send_report(
+            "🌐 NEXUS FUTURES | گزارش وضعیت بازار\n"
+            f"دریافت گزارش موتور اول ناموفق بود: {type(exc).__name__}: {str(exc)[:300]}"
+        )
+
+
 def send_top20_candidates() -> None:
     """Render the single twenty-candidate Engine 2 ranking."""
     report_size = "۲۰"
@@ -415,7 +446,7 @@ def handle_update(update: dict[str, Any]) -> bool:
     action = callback.get("data")
     # Report buttons only read the latest persisted engine snapshots. They never
     # start a scan or emit a misleading "processing" chat message.
-    report_actions = {"show_top20", "entry_points", "signal_archive"}
+    report_actions = {"show_top20", "entry_points", "signal_archive", "market_report"}
     _answer_callback(
         callback,
         "گزارش ذخیره‌شده در حال ارسال است." if action in report_actions
@@ -455,6 +486,7 @@ def handle_update(update: dict[str, Any]) -> bool:
 
 def keyboard() -> dict[str, Any]:
     return {"inline_keyboard": [
+        [{"text": "🌐 گزارش وضعیت بازار", "callback_data": "market_report"}],
         [{"text": "📊 لیست ۲۰ ارز", "callback_data": "show_top20"}],
         [{"text": "🎯 نقطه ورود ۲۰ ارز", "callback_data": "entry_points"}],
         [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
