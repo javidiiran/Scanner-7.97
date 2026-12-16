@@ -16,6 +16,7 @@ from nexus.independent_runner import (
     _btc_three_state,
     _btc_regime_transition_changed,
     run_engine1_cycle,
+    run_engine2_cycle,
     send_telegram,
     _telegram_inline_keyboard,
     _deliver_pending_signal_events,
@@ -143,6 +144,61 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
     def test_15m_triggered_confirmation_basket_lifetime_is_one_hour(self):
         self.assertEqual(TRIGGERED_BASKET_TTL_SECONDS, 60 * 60)
+
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.TrendIntelligenceEngine")
+    @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
+    @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
+    def test_engine2_keeps_triggered_candidate_even_when_it_falls_below_top20(
+        self, fresh_check, supplement, engine_class, save, send
+    ):
+        now = datetime.now(timezone.utc)
+        candidate = {
+            "candidate_id": "triggered-outside-top20",
+            "symbol": "PF_TRIGGERUSD", "direction": "bearish",
+            "score": 55.0, "hourly": {"four_hour_direction": "bearish"},
+            "first_seen_at": (now - timedelta(minutes=20)).isoformat(),
+            "expires_at": now.timestamp() + 4 * 60 * 60,
+        }
+        pending = {
+            "started_at": (now - timedelta(minutes=10)).isoformat(),
+            "expires_at": now.timestamp() + 50 * 60,
+            "direction": "bearish",
+        }
+        context = {
+            "generated_at": now.isoformat(),
+            "assets": {"PF_TRIGGERUSD": {
+                "technical_rating": {"ratings": {}},
+                "timeframes": {"4h": {"direction": "bearish"}},
+            }},
+            "btc": {},
+        }
+        raw_result = {
+            "btc_gate": {"active": True, "direction": "bearish", "stage": "early"},
+            "selected_top_20": [],
+            "all_asset_evaluations": [],
+            "eligible_count": 0, "universe_count": 1,
+        }
+        engine_class._btc_gate.return_value = raw_result["btc_gate"]
+        engine_class.return_value.run.return_value = raw_result
+        previous = {"active_candidates": [candidate], "resolved_blocks": {}}
+        engine3_state = {"resolved_candidates": {}, "candidate_windows": {
+            candidate["candidate_id"]: {"first_seen_at": candidate["first_seen_at"],
+                "expires_at": candidate["expires_at"], "pending_15m_trigger": pending}
+        }}
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            (context, "engine1-sha"), (previous, "engine2-sha"),
+            (engine3_state, "engine3-state-sha"),
+        ]):
+            run_engine2_cycle("token", "owner/repo")
+        documents = [call.args[1] for call in save.call_args_list
+                     if call.args[0] == "data/engine2_candidates.json"]
+        self.assertTrue(documents)
+        self.assertEqual(documents[-1]["selected_count"], 1)
+        self.assertEqual(documents[-1]["selected_top_20"][0]["candidate_id"],
+                         "triggered-outside-top20")
+        self.assertEqual(documents[-1]["selected_top_20"][0]["symbol"], "PF_TRIGGERUSD")
 
     def test_triggered_candidate_stays_active_outside_top20_only_for_one_hour(self):
         started = datetime.now(timezone.utc) - timedelta(minutes=20)
