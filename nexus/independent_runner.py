@@ -1416,14 +1416,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                     plan["signal_gate_status"] = "waiting_for_valid_live_entry_price"
                     plan["reason"] = "قیمت زنده از محدوده معتبر بین هدف ساختاری و حد ضرر فروش عبور کرده است؛ ورود بازار فعلاً معتبر نیست."
             continue
-        # Cooldown is the final issuance-only guard. Evaluate the live entry
-        # and BTC gate first so a recent signal never hides the candidate's
-        # actual setup/entry readiness in the reports or suppresses planning.
-        if _signal_cooldown_active(events + new_events, symbol,
-                                   str(candidate.get("direction") or ""), utc_now()):
-            plan["signal_gate_status"] = "one_hour_duplicate_signal_cooldown"
-            plan["reason"] = "در یک ساعت اخیر برای همین ارز و جهت سیگنال صادر شده؛ بررسی ورود پس از پایان محدودیت ادامه می‌یابد."
-            continue
         direction = str(candidate.get("direction") or "")
         if direction not in btc_final_checks:
             btc_final_checks[direction] = _btc_final_signal_gate(planner.client, direction)
@@ -1437,6 +1429,12 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             }
             candidate_windows.pop(candidate_id, None)
             print(f"engine3: BTC final gate cancelled {symbol}: {btc_check.get('reason')}", flush=True)
+            continue
+        # The one-hour same-symbol+direction cooldown is the last gate before
+        # emitting a final signal; it never blocks planning or readiness checks.
+        if _signal_cooldown_active(events + new_events, symbol, direction, utc_now()):
+            plan["signal_gate_status"] = "one_hour_duplicate_signal_cooldown"
+            plan["reason"] = "در یک ساعت اخیر برای همین ارز و جهت سیگنال صادر شده؛ بررسی ورود پس از پایان محدودیت ادامه می‌یابد."
             continue
         # A setup becomes READY only after the BTC daily direction/phase gate
         # also passes; before this point it remains a technical-ready wait state.
