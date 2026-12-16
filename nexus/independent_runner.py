@@ -553,7 +553,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         f"وضعیت مجوز BTC: {'فعال' if gate.get('active') else 'غیرفعال'}",
         f"جهت مجاز BTC بر پایه روند روزانه: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
         f"نامزدهای هم‌جهت فعال در پایش موتور سوم: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}",
-        "پس از تریگر بسته‌شده ۱۵M، ارز تا یک ساعت در سبد تأیید محافظت می‌شود و با افت رتبه از فهرست حذف نمی‌شود؛ سیگنال فقط پس از هم‌جهتی ۵M و MACD یک‌دقیقه و کنترل نهایی BTC صادر می‌شود.",
+        "پس از تریگر بسته‌شده ۱۵M، ارز تا یک ساعت در سبد تأیید محافظت می‌شود و با افت رتبه از فهرست حذف نمی‌شود؛ سیگنال بلافاصله پس از تأیید تریگر ۱۵M، هم‌جهتی ۵M و MACD یک‌دقیقه صادر می‌شود؛ BTC فقط اطلاعات زمینه‌ای است.",
         "",
     ]
     if not gate.get("active"):
@@ -961,7 +961,7 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"حجم تریگر 15M: {volume_15m_text}",
         f"حجم 5M: {volume_5m_text}",
         f"وضعیت تأیید ستاپ موتور سوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
-        f"مجوز روند روزانه BTC: {'فعال' if event.get('btc_final_check', {}).get('allowed') else 'غیرفعال'} | جهت: {event.get('btc_final_check', {}).get('btc_daily_direction', 'نامشخص')} | مرحله: {event.get('btc_final_check', {}).get('btc_daily_stage', 'نامشخص')} | زمان بررسی: {event.get('btc_final_check', {}).get('checked_at', 'نامشخص')}",
+        f"وضعیت BTC (اطلاعاتی و غیرمسدودکننده): {event.get('btc_final_check', {}).get('reason', 'صرفاً زمینه بازار')}",
     ]
     lines.extend(_format_market_snapshot("بیت‌کوین", event.get("btc_market") or {}))
     lines.extend(_format_market_snapshot("طلا / XAUT", event.get("gold_market") or {}))
@@ -1377,7 +1377,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
     prices = _load_ticker_prices(planner.client, symbols + [BTC_SYMBOL, "PF_XAUTUSD"])
     new_events = []
-    btc_final_checks: dict[str, dict[str, Any]] = {}
     for candidate, plan in zip(candidates, result.get("plans") or []):
         symbol = str(plan.get("symbol") or "")
         candidate_id = str(candidate.get("candidate_id") or "")
