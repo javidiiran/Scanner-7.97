@@ -463,6 +463,13 @@ def _candidate_key(item: dict[str, Any]) -> str:
     return f"{item.get('symbol', '')}|{item.get('direction', '')}"
 
 
+def _is_final_signal_resolution(item: dict[str, Any] | None) -> bool:
+    """Only a successfully issued/archived final signal blocks the same symbol+side."""
+    return isinstance(item, dict) and item.get("reason") in (
+        "signal_issued", "signal_already_archived",
+    )
+
+
 TECHNICAL_RATING_TIMEFRAMES = ("5m", "15m", "30m", "1h", "4h", "1d")
 
 
@@ -581,14 +588,22 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     signalled_keys = {
         f"{item.get('symbol')}|{item.get('direction')}"
         for item in resolved.values()
-        if isinstance(item, dict)
-        and item.get("reason") in ("signal_issued", "signal_already_archived")
+        if _is_final_signal_resolution(item)
         and item.get("symbol") and item.get("direction")
     }
 
+    # Only final signals are permanent duplicate guards. Non-signal resolutions
+    # (invalidated, expired, BTC mismatch, missing data, etc.) must be eligible again.
     blocked = previous.get("resolved_blocks") or {}
     if not isinstance(blocked, dict):
         blocked = {}
+    blocked = {
+        key: value for key, value in blocked.items()
+        if key in signalled_keys or (
+            isinstance(value, dict)
+            and value.get("reason") in ("signal_issued", "signal_already_archived")
+        )
+    }
     current_gate = raw_result.get("btc_gate") or {}
     source_snapshot_at = parse_time(context.get("generated_at"))
     reconsiderable_reasons = {
@@ -612,20 +627,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
 
     # Exclude resolved/blocked symbols before taking the twenty slots, so a failed
     # or already-signalled candidate is replaced by the next best eligible asset.
+    # Candidate resolution is not a duplicate signal. Only an actual final
+    # signal blocks the same symbol and direction from a future Engine 2 selection.
     blocked_keys = set(signalled_keys)
-    for key, block in blocked.items():
-        if not block_can_reconsider(block):
-            blocked_keys.add(key)
-    for item in resolved.values():
-        if not isinstance(item, dict) or not item.get("symbol") or not item.get("direction"):
-            continue
-        key = f"{item.get('symbol')}|{item.get('direction')}"
-        if item.get("reason") in ("signal_issued", "signal_already_archived"):
-            blocked_keys.add(key)
-        elif not block_can_reconsider({
-            "reason": item.get("reason"), "blocked_at": item.get("resolved_at"),
-        }):
-            blocked_keys.add(key)
 
     raw_selected = list(raw_result.get("selected_top_20") or [])
     if fresh and current_gate.get("active"):
@@ -664,11 +668,14 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         key = _candidate_key(old)
         if cid and cid in resolved_ids:
             resolved_item = resolved.get(cid) or {}
-            blocked[key] = {
-                "candidate_id": cid,
-                "blocked_at": resolved_item.get("resolved_at") or utc_now().isoformat(),
-                "reason": resolved_item.get("reason", "resolved_candidate"),
-            }
+            if _is_final_signal_resolution(resolved_item):
+                blocked[key] = {
+                    "candidate_id": cid,
+                    "blocked_at": resolved_item.get("resolved_at") or utc_now().isoformat(),
+                    "reason": resolved_item.get("reason", "signal_issued"),
+                }
+            # Resolved non-signal candidates are not retained under the old ID;
+            # the current eligible ranking may add them back with a fresh ID.
             continue
         if key in active_keys or not old.get("symbol") or old.get("direction") not in ("bullish", "bearish"):
             continue
