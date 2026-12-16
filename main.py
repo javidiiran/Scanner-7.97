@@ -59,7 +59,9 @@ def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]]
     def pct(value: Any) -> str:
         return f"{float(value):+.2f}%" if isinstance(value, (int, float)) else "ناموجود"
     dots = format_six_alignment_line(item, six_tf)
-    return (f"{circle} {symbol} | رشد روزانه: {pct(day_change)} | "
+    score = item.get("score")
+    score_text = f" | امتیاز: {float(score):.1f}" if isinstance(score, (int, float)) else ""
+    return (f"{circle} {symbol}{score_text} | رشد روزانه: {pct(day_change)} | "
             f"رشد ساعتی: {pct(hour_change)} | Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {dots}")
 
 
