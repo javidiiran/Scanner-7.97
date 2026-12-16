@@ -1157,7 +1157,7 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
         # The keyboard stays on the last report part; if any upload fails, the
         # final warning message below carries it instead.
         if not failures and not upload_failures and index == len(available) - 1:
-            data["reply_markup"] = _telegram_inline_keyboard()
+            data["reply_markup"] = json.dumps(_telegram_inline_keyboard(), ensure_ascii=False)
         try:
             response = requests.post(
                 f"{API}/bot{token}/sendPhoto",
