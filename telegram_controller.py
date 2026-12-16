@@ -207,6 +207,7 @@ def send_top20_candidates() -> None:
         f"جهت مجاز نهایی BTC: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
         f"زمان آخرین انتخاب: {document.get('generated_at', document.get('updated_at', 'نامشخص'))}",
         f"تعداد نامزدهای نمایش‌داده‌شده: {len(candidates)} از حداکثر ۲۰",
+        "چکر تازگی: " + ("تازه ✓" if _fresh_engine2_handoff(document) else "قدیمی ✗؛ صرفاً جهت مشاهده"),
         "ترتیب ثابت ردیف ارزها: دایره جهت، نام ارز، امتیاز، رشد روزانه، رشد ساعتی، سپس فقط شش دایره جهت‌دار Technical Rating ALL.",
         "فهرست دقیقاً مطابق انتخاب ذخیره‌شده موتور دوم است؛ در صورت مغایرت مجوز BTC، هشدار عدم اعتبار جهت‌دار درج می‌شود.",
         "",
@@ -250,7 +251,7 @@ def send_entry_points_report() -> None:
     except (TypeError, ValueError):
         pass
 
-    if status.get("reason") in ("btc_gate_closed_monitoring_paused", "engine2_handoff_stale"):
+    if status.get("reason") == "engine2_handoff_stale":
         gate = status.get("btc_gate") or {}
         direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(gate.get("direction"), "نامشخص")
         stage = gate.get("stage_fa", gate.get("stage", "نامشخص"))
@@ -274,8 +275,20 @@ def send_entry_points_report() -> None:
         return
 
     warnings = []
-    if age_seconds > 15 * 60 or age_seconds < -5 * 60:
-        warnings.append("⚠️ snapshot موتور سوم از نظر زمانی تازه نیست؛ اطلاعات زیر فقط برای مشاهده است و مبنای ورود لحظه‌ای نیست.")
+    freshness = status.get("report_freshness") or {}
+    freshness_limit = int(freshness.get("max_age_seconds") or 300)
+    if age_seconds > freshness_limit or age_seconds < -60:
+        warnings.append(
+            f"⚠️ چکر تازگی: گزارش موتور سوم قدیمی است (سن {int(age_seconds)} ثانیه؛ حد مجاز {freshness_limit} ثانیه). "
+            "اطلاعات فقط برای مشاهده است و مبنای ورود لحظه‌ای نیست."
+        )
+    else:
+        warnings.append(f"چکر تازگی گزارش نقطه ورود: تازه ✓ | سن گزارش {max(0, int(age_seconds))} ثانیه")
+    if freshness and freshness.get("complete") is False:
+        warnings.append(
+            f"⚠️ چکر تکمیل: فقط {freshness.get('published_plan_count', len(plans))} برنامه از "
+            f"{freshness.get('expected_candidate_count', expected_count)} نامزد در snapshot ذخیره شده است."
+        )
     if not isinstance(expected_count, int) or expected_count != len(plans):
         warnings.append(
             f"⚠️ snapshot ناقص است: {len(plans)} برنامه ذخیره شده از {expected_count if expected_count is not None else 'تعداد نامشخص'} نامزد."
@@ -322,6 +335,8 @@ def send_entry_points_report() -> None:
         f"آخرین چرخه موتور سوم: {checked_at or 'نامشخص'}\n"
         f"منبع نامزدها: همان خروجی ۲۰تایی موتور دوم | زمان انتخاب: {status.get('source_engine2_generated_at', 'نامشخص')}\n"
         f"تعداد برنامه‌های ذخیره‌شده: {len(plans)} از {expected_count if expected_count is not None else 'نامشخص'}\n"
+        f"چکر تازگی: {'تازه ✓' if age_seconds <= freshness_limit and age_seconds >= -60 else 'قدیمی ✗'} | "
+        f"وضعیت تکمیل: {'کامل ✓' if len(plans) == expected_count else 'ناقص ✗'}\n"
     )
     if warnings:
         prefix += "\n".join(warnings) + "\n"
