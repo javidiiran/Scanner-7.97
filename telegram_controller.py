@@ -297,6 +297,16 @@ def send_top20_candidates() -> None:
     send_report("\n".join(lines))
 
 
+def _tehran_report_time(value: Any) -> str:
+    try:
+        stamp = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        return stamp.astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError):
+        return "نامشخص"
+
+
 def send_entry_points_report() -> None:
     """Render the latest complete Engine 3 plan snapshot; never start a scan from a report button."""
     try:
@@ -451,9 +461,9 @@ def send_entry_points_report() -> None:
     }
     report = build_entry_report(result, six_tf=None, market_context=market_context)
     prefix = (
-        f"آخرین چرخه موتور سوم: {checked_at or 'نامشخص'}\n"
-        f"منبع نامزدها: همان خروجی ۲۰تایی موتور دوم | زمان انتخاب: {status.get('source_engine2_generated_at', 'نامشخص')}\n"
-        f"آخرین snapshot موتور اول: {latest_engine1_at or 'نامشخص'}\n"
+        f"زمان تهیه اطلاعات ستاپ و آخرین محاسبه موتور سوم: {_tehran_report_time(checked_at)} (وقت تهران)\n"
+        f"زمان انتخاب فهرست موتور دوم: {_tehran_report_time(status.get('source_engine2_generated_at'))} (وقت تهران)\n"
+        f"آخرین snapshot موتور اول: {_tehran_report_time(latest_engine1_at)} (وقت تهران)\n"
         f"تعداد ردیف‌های ذخیره‌شده: {len(plans)} از {expected_count if expected_count is not None else 'نامشخص'}\n"
         f"ورود+حدضرر: {planned_level_count} از {len(plans)} | هدف ساختاری: {structural_target_count} از {len(plans)} | برنامه کامل: {fully_planned_count} از {len(plans)}\n"
         f"چکر تازگی: {'تازه ✓' if age_seconds <= freshness_limit and age_seconds >= -60 else 'قدیمی ✗'} | "
