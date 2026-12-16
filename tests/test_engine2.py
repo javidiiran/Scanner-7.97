@@ -252,6 +252,23 @@ class EngineTwoTests(unittest.TestCase):
                          "confirmed_swing_low_pullback")
         self.assertTrue(result["components"]["hourly_pullback_reversal_ready"])
 
+    def test_swing_setup_exposes_directional_1_5_atr_price_box(self):
+        buy = candidate(direction="bullish")
+        buy["last_price"] = 92.0
+        buy["timeframes"]["1h"]["atr14"] = 2.0
+        buy_result = _asset_score(buy, 1_000_000)
+        self.assertTrue(buy_result["eligible"], buy_result["rejection_reasons"])
+        self.assertEqual(buy_result["swing_setup"]["allowed_price_box_low"], 90.0)
+        self.assertEqual(buy_result["swing_setup"]["allowed_price_box_high"], 93.0)
+
+        sell = candidate(direction="bearish")
+        sell["last_price"] = 108.0
+        sell["timeframes"]["1h"]["atr14"] = 2.0
+        sell_result = _asset_score(sell, 1_000_000)
+        self.assertTrue(sell_result["eligible"], sell_result["rejection_reasons"])
+        self.assertEqual(sell_result["swing_setup"]["allowed_price_box_low"], 107.0)
+        self.assertEqual(sell_result["swing_setup"]["allowed_price_box_high"], 110.0)
+
     def test_early_fresh_reversal_can_qualify_with_low_seven_day_persistence(self):
         asset = candidate(score=45)
         asset["last_price"] = 92.0
