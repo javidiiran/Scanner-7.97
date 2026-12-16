@@ -431,6 +431,20 @@ def send_signal_archive_report() -> None:
             if isinstance(volume_ratio_15m, (int, float)) else "ناموجود"
         )
         rr = event.get("risk_reward") or {}
+        if not rr:
+            entry_price = event.get("entry_price")
+            stop_price = event.get("stop_loss")
+            risk_distance = (
+                abs(float(entry_price) - float(stop_price))
+                if isinstance(entry_price, (int, float)) and isinstance(stop_price, (int, float))
+                else 0.0
+            )
+            if risk_distance > 0:
+                rr = {
+                    key: abs(float(target) - float(entry_price)) / risk_distance
+                    for key, target in (event.get("targets") or {}).items()
+                    if isinstance(target, (int, float))
+                }
         rr_text = " | ".join(
             f"{key.upper()} {float(value):.2f}R"
             for key, value in rr.items() if isinstance(value, (int, float))
