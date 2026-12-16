@@ -261,7 +261,8 @@ def send_entry_points_report() -> None:
             "🎯 NEXUS FUTURES | وضعیت موتور سوم\n"
             f"{reason} | جهت BTC: {direction} | مرحله: {stage}\n"
             f"آخرین بررسی: {checked_at or 'نامشخص'}\n"
-            "هیچ سیگنال جدیدی صادر نمی‌شود؛ پس از بازشدن مجوز و handoff تازه، برنامه‌ها دوباره محاسبه می‌شوند."
+            "چکر تازگی منبع: قدیمی ✗ | گزارش ورود تا دریافت handoff تازه قابل اقدام نیست.\n"
+            "هیچ سیگنال جدیدی صادر نمی‌شود؛ پس از دریافت داده تازه، برنامه‌ها دوباره محاسبه می‌شوند."
         )
         return
 
@@ -270,7 +271,8 @@ def send_entry_points_report() -> None:
     if not plans:
         send_report(
             "🎯 NEXUS FUTURES | گزارش نقطه ورود ۲۰ ارز\n"
-            f"در آخرین snapshot موتور سوم برنامه‌ای ذخیره نشده است. تعداد اعلام‌شده: {expected_count or 0} | زمان بررسی: {checked_at or 'نامشخص'}"
+            f"در آخرین snapshot موتور سوم برنامه‌ای ذخیره نشده است. تعداد اعلام‌شده: {expected_count or 0} | زمان بررسی: {checked_at or 'نامشخص'}\n"
+            + ("چکر تازگی: تازه ✓" if age_seconds <= 300 and age_seconds >= -60 else "چکر تازگی: قدیمی ✗")
         )
         return
 
