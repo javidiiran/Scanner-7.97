@@ -483,7 +483,8 @@ class TrendIntelligenceEngine:
             reasons.append("btc_1h_has_no_directional_trend")
         if h4.get("direction") != direction:
             reasons.append("btc_4h_does_not_confirm_1h_direction")
-        last_closed = btc.get("last_closed_1h_candle_ms") or context.get("as_of_closed_1h_candle_ms")
+        last_closed = (btc.get("last_closed_1h_candle_ms") or btc.get("last_closed_candle_ms")
+                       or h1.get("last_closed_candle_time") or context.get("as_of_closed_1h_candle_ms"))
         try:
             age_ms = int(time.time() * 1000) - int(float(last_closed)) if last_closed is not None else None
         except (TypeError, ValueError, OverflowError):
