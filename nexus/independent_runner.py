@@ -828,7 +828,7 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None) -> bool
         plan["live_entry_price"] = entry
         # The provisional limit zone is reference information only. The final
         # signal is an immediate market entry and must not imply a limit fill.
-        plan["entry_zone"] = None
+        plan.pop("entry_zone", None)
         plan["targets"] = targets
         plan["risk_distance"] = abs(entry - float(stop))
         plan["risk_pct_price"] = risk_pct
