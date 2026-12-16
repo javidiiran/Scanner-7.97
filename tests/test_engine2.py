@@ -266,6 +266,21 @@ class EngineTwoTests(unittest.TestCase):
         self.assertTrue(weak["eligible"])
         self.assertTrue(weak["swing_setup"]["qualified"])
 
+    def test_clear_1h_4h_alignment_improves_rank_without_hard_rejecting_neutral(self):
+        aligned = candidate()
+        neutral = candidate()
+        neutral["timeframes"]["1h"]["direction"] = "neutral"
+        neutral["timeframes"]["1h"]["trend_score"] = 0
+        neutral["timeframes"]["4h"]["direction"] = "neutral"
+        neutral["timeframes"]["4h"]["trend_score"] = 0
+        aligned_result = _asset_score(aligned, 1_000_000)
+        neutral_result = _asset_score(neutral, 1_000_000)
+        self.assertTrue(aligned_result["eligible"])
+        self.assertTrue(neutral_result["eligible"])
+        self.assertEqual(aligned_result["components"]["1h_4h_trend_alignment_5pct"], 5.0)
+        self.assertEqual(neutral_result["components"]["1h_4h_trend_alignment_5pct"], 0.0)
+        self.assertGreater(aligned_result["score"], neutral_result["score"])
+
     def test_smc_break_adds_trigger_score_without_becoming_a_hard_gate(self):
         plain = candidate()
         with_smc = candidate()
