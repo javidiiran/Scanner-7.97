@@ -566,6 +566,8 @@ def send_signal_archive_report() -> None:
 
 
 def trigger_full_scan() -> None:
+    # The existing market-scan button now performs a complete fresh selection:
+    # refresh Engine 1 data first; Engine 1 then hands off to Engine 2.
     response = requests.post(
         f"{GITHUB_API}/repos/{REPO}/actions/workflows/nexus-engine1.yml/dispatches",
         headers={
@@ -578,6 +580,8 @@ def trigger_full_scan() -> None:
     )
     if response.status_code not in (201, 204):
         raise RuntimeError(f"GitHub workflow dispatch failed: {response.status_code} {response.text[:500]}")
+    # Clear the prior watchlist only after the new market snapshot has completed;
+    # engine2 receives the force-reselect flag from the chained workflow.
 
 
 def _answer_callback(callback: dict[str, Any], message: str = "درخواست دریافت شد.") -> None:
@@ -633,7 +637,7 @@ def handle_update(update: dict[str, Any]) -> bool:
             trigger_full_scan()
             telegram("sendMessage", {
                 "chat_id": CHAT_ID,
-                "text": "🔄 درخواست اسکن کامل به موتور اول ارسال شد. تنها مجوز موتور دوم، روند روزانه BTC است: فقط جهت صعودی یا نزولی در ابتدای یا میانه روند اجازه انتخاب می‌دهد. روند روزانه خنثی، رنج، انتهای روند، داده قدیمی یا نامعتبر یعنی توقف کامل انتخاب ارز. در هر چرخه فقط همان یک جهت BTC انتخاب می‌شود و هر ۲۰ ارز باید هم‌جهت با آن باشند. موتور سوم برای همه نامزدها پیش از تریگر، برنامه اولیه ورود/حدضرر/اهداف را محاسبه می‌کند؛ سپس با تریگر بسته‌شده ۱۵ دقیقه، تأیید ۵ دقیقه، هم‌جهتی MACD یک‌دقیقه و تأیید نهایی روند روزانه BTC، سیگنال را با قیمت لحظه‌ای بازار همان زمان صادر می‌کند و منتظر لمس محدوده Limit نمی‌ماند.",
+                "text": "🔄 درخواست اسکن بازار و انتخاب مجدد فهرست ۲۰ ارز ارسال شد. پس از تازه‌سازی داده‌های بازار، فهرست از ابتدا امتیازدهی و ساخته می‌شود. تنها مجوز موتور دوم، روند روزانه BTC است: فقط جهت صعودی یا نزولی در ابتدای یا میانه روند اجازه انتخاب می‌دهد. روند روزانه خنثی، رنج، انتهای روند، داده قدیمی یا نامعتبر یعنی توقف کامل انتخاب ارز. در هر چرخه فقط همان یک جهت BTC انتخاب می‌شود و هر ۲۰ ارز باید هم‌جهت با آن باشند. موتور سوم برای همه نامزدها پیش از تریگر، برنامه اولیه ورود/حدضرر/اهداف را محاسبه می‌کند؛ سپس با تریگر بسته‌شده ۱۵ دقیقه، تأیید ۵ دقیقه، هم‌جهتی MACD یک‌دقیقه و تأیید نهایی روند روزانه BTC، سیگنال را با قیمت لحظه‌ای بازار همان زمان صادر می‌کند و منتظر لمس محدوده Limit نمی‌ماند.",
                 "reply_markup": keyboard(),
             })
         elif action == "entry_points":
@@ -661,7 +665,7 @@ def keyboard() -> dict[str, Any]:
         [{"text": "🌐 گزارش وضعیت بازار", "callback_data": "market_report"}],
         [{"text": "📊 لیست ۲۰ ارز", "callback_data": "show_top20"}],
         [{"text": "🎯 نقطه ورود ۲۰ ارز", "callback_data": "entry_points"}],
-        [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
+        [{"text": "🔄 اسکن بازار / انتخاب مجدد ۲۰ ارز", "callback_data": "full_scan"}],
         [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
     ]}
 
