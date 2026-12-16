@@ -46,7 +46,7 @@ class EngineThreeTests(unittest.TestCase):
         }):
             result = EntryTradePlanner(client=FakeClient()).run({"selected_top_20": candidates})
         self.assertEqual(result["candidate_count"], 20)
-        self.assertEqual(lookbacks["1h"], 480)
+        self.assertEqual(lookbacks["1h"], 600)
         self.assertEqual(len(result["plans"]), 20)
         self.assertEqual([item["symbol"] for item in result["plans"]],
                          [item["symbol"] for item in candidates])
@@ -68,7 +68,7 @@ class EngineThreeTests(unittest.TestCase):
             "status": "waiting_confirmation", "reason": "provisional",
         }):
             EntryTradePlanner(client=FakeClient()).run({"selected_top_20": [candidate]})
-        self.assertEqual(captured["lookbacks"]["1h"], 480)
+        self.assertEqual(captured["lookbacks"]["1h"], 600)
         self.assertEqual(captured["lookbacks"]["15m"], 72)
         self.assertEqual(captured["lookbacks"]["5m"], 24)
         self.assertEqual(captured["lookbacks"]["1m"], 12)
