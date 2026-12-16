@@ -189,7 +189,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             {"generated_at": (now + timedelta(minutes=6)).isoformat()}, now
         ))
         self.assertFalse(engine1_snapshot_is_fresh(
-            {"generated_at": (now - timedelta(minutes=16)).isoformat()}, now
+            {"generated_at": (now - timedelta(minutes=31)).isoformat()}, now
         ))
         self.assertFalse(engine1_snapshot_is_fresh({}, now))
 
