@@ -1,7 +1,12 @@
 """Keep all independent NEXUS engines running the current main-branch version."""
 from __future__ import annotations
 
+import base64
+import gzip
+import json
 import os
+from datetime import datetime, timezone
+
 import requests
 
 API = "https://api.github.com"
@@ -59,6 +64,35 @@ def _same_code_version(repository: str, run_sha: str, current_sha: str, token: s
                 for item in files
             )
     return False
+
+
+def _snapshot_is_fresh(
+    repository: str, token: str, path: str, timestamp_key: str = "generated_at",
+    max_age_seconds: int = 15 * 60,
+) -> bool:
+    """Check the published data, not merely whether a workflow run once succeeded."""
+    response = requests.get(
+        f"{API}/repos/{repository}/contents/{path}",
+        headers=_headers(token), params={"ref": "main"}, timeout=25,
+    )
+    if response.status_code == 404:
+        return False
+    response.raise_for_status()
+    payload = response.json()
+    encoded = "".join(str(payload.get("content") or "").split())
+    if not encoded:
+        return False
+    value = json.loads(base64.b64decode(encoded).decode("utf-8"))
+    if isinstance(value, dict) and value.get("_nexus_storage_encoding") == "gzip+base64":
+        packed = base64.b64decode(value.get("data") or "", validate=True)
+        value = json.loads(gzip.decompress(packed).decode("utf-8"))
+    if not isinstance(value, dict) or not value.get(timestamp_key):
+        return False
+    stamp = datetime.fromisoformat(str(value[timestamp_key]).replace("Z", "+00:00"))
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    age = (datetime.now(timezone.utc) - stamp).total_seconds()
+    return 0 <= age <= max_age_seconds
 
 
 def ensure_engine_workflow(
@@ -165,11 +199,25 @@ def ensure_engine_workflow(
             if 0 <= age < 20 * 60:
                 recent_completed.append((run, age))
         recent_completed = [(run, age) for run, age in recent_completed if same_version(run)]
-        if recent_completed:
+        if workflow == "nexus-engine1.yml":
+            snapshot_fresh = _snapshot_is_fresh(
+                repository, token, "data/engine1_latest.json"
+            )
+        else:
+            snapshot_fresh = _snapshot_is_fresh(
+                repository, token, "data/engine2_candidates.json"
+            )
+        if recent_completed and snapshot_fresh:
             latest, age = min(recent_completed, key=lambda item: item[1])
             return (
-                f"{workflow}: last 15-minute cycle completed "
-                f"{int(age)}s ago; waiting for its next scheduled cycle"
+                f"{workflow}: latest cycle and published snapshot are fresh; "
+                f"last cycle completed {int(age)}s ago"
+            )
+        if not snapshot_fresh:
+            print(
+                f"{workflow}: published snapshot is stale or missing; "
+                "bypassing the recent-run grace period and repairing the pipeline.",
+                flush=True,
             )
 
     dispatch = requests.post(
