@@ -297,7 +297,7 @@ class EngineThreeTests(unittest.TestCase):
         h1 = [candle(self.now - (100-i)*3600000, 100+i*0.1) for i in range(90)]
         m15 = [candle(self.now - (90-i)*900000, 100+i*0.12, 1200) for i in range(80)]
         m5 = [candle(self.now - (90-i)*300000, 100+i*0.05, 1200) for i in range(80)]
-        m1 = [candle(self.now - (90-i)*60000, 100+i*0.01, 1200) for i in range(80)]
+        m1 = [candle(self.now - (90-i)*60000, 109+i*0.01, 1200) for i in range(80)]
         with patch("nexus.engine3._recent_15m_protective_stop", return_value=(106.0, 106.5)), \
              patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})):
             result = _plan_one(self.candidate, h1, m5, self.now, m15, m1)
@@ -305,7 +305,7 @@ class EngineThreeTests(unittest.TestCase):
         self.assertEqual(result["signal_gate_status"], "waiting_for_final_btc_gate")
         self.assertTrue(result["entry_setup_confirmed"])
         self.assertEqual(result["stop_structure_timeframe"], "15m")
-        self.assertEqual(result["stop_loss"], 98.0)
+        self.assertEqual(result["stop_loss"], 106.0)
         self.assertEqual(result["entry_basis"], "live_market_price_when_all_conditions_confirmed")
         self.assertGreater(result["planned_entry"], 0)
         self.assertEqual(result["entry"], result["planned_entry"])
@@ -363,7 +363,7 @@ class EngineThreeTests(unittest.TestCase):
             def get_many_1m(self, symbols, lookback_hours):
                 return ({}, list(symbols))
 
-        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(98.0, 99.0)), \
+        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(106.0, 106.5)), \
              patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})):
             result = EntryTradePlanner(client=FakeClient()).run({
                 "selected_top_20": [self.candidate],
@@ -374,7 +374,7 @@ class EngineThreeTests(unittest.TestCase):
         plan = result["plans"][0]
         self.assertEqual(plan["status"], "waiting_confirmation")
         self.assertGreater(plan["planned_entry"], 0)
-        self.assertEqual(plan["stop_loss"], 98.0)
+        self.assertEqual(plan["stop_loss"], 106.0)
         self.assertIn("tp1", plan["targets"])
         self.assertEqual(plan["lower_timeframe_data_fetch_failed"], {"5m": True, "1m": True})
         self.assertFalse(plan["5m_alignment"]["confirmed"])
