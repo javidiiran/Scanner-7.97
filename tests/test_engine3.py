@@ -137,6 +137,23 @@ class EngineThreeTests(unittest.TestCase):
         self.assertAlmostEqual(result["stop_structure_level_1h"] - result["stop_loss"],
                                result["stop_atr_buffer_1h"])
 
+    def test_setup_waits_instead_of_ready_when_no_intact_hourly_target_exists(self):
+        h1 = [candle(self.now - (100-i)*3600000, 100+i*0.08) for i in range(90)]
+        values = [100 + i*0.08 for i in range(90)]
+        m5 = [candle(self.now - (100-i)*300000, value, 1000) for i, value in enumerate(values)]
+        for j, value in zip(range(84, 89), [106.70, 106.66, 106.62, 106.68, 106.76]):
+            m5[j] = {"time": self.now - (100-j)*300000, "open": value+0.03,
+                     "high": value+0.12, "low": value-0.18,
+                     "close": value, "volume": 900}
+        m5[-1] = {"time": self.now - 300000, "open": 106.76, "high": 106.90,
+                  "low": 106.68, "close": 106.85, "volume": 900}
+        with patch("nexus.engine3._hourly_swing_levels", return_value=(106.0, {})):
+            result = _plan_one(self.candidate, h1, m5, self.now)
+        self.assertEqual(result["status"], "waiting_confirmation")
+        self.assertEqual(result["plan_status"], "waiting_for_structural_target")
+        self.assertEqual(result["targets"], {})
+        self.assertEqual(result["trigger"], "healthy_pullback_continuation")
+
     def test_confirmed_smc_order_block_retest_is_an_entry_trigger(self):
         h1 = [candle(self.now - (100-i)*3600000, 100+i*0.08) for i in range(90)]
         values = [100 + i*0.08 for i in range(90)]
