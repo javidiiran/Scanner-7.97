@@ -25,18 +25,21 @@ class EngineSupervisorTests(unittest.TestCase):
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
     def test_cancels_stale_runner_and_keeps_current_main_runner(self, get, post):
-        get.return_value = response({"workflow_runs": [
-            {
-                "id": 10, "run_number": 10, "head_branch": "main",
-                "head_sha": "old-sha", "status": "in_progress",
-                "created_at": "2026-12-15T10:00:00Z",
-            },
-            {
-                "id": 11, "run_number": 11, "head_branch": "main",
-                "head_sha": "current-sha", "status": "pending",
-                "created_at": "2026-12-15T10:01:00Z",
-            },
-        ]})
+        get.side_effect = [
+            response({"workflow_runs": [
+                {
+                    "id": 10, "run_number": 10, "head_branch": "main",
+                    "head_sha": "old-sha", "status": "in_progress",
+                    "created_at": "2026-12-15T10:00:00Z",
+                },
+                {
+                    "id": 11, "run_number": 11, "head_branch": "main",
+                    "head_sha": "current-sha", "status": "pending",
+                    "created_at": "2026-12-15T10:01:00Z",
+                },
+            ]}),
+            snapshot_response(datetime.now(timezone.utc).isoformat()),
+        ]
         post.return_value = response(status=202)
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine1.yml", "current-sha")
         self.assertIn("current main pending run #11", result)
