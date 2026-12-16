@@ -1307,8 +1307,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             pending.setdefault("basket", "triggered_15m_confirmation_basket")
             expires_at = float(pending.get("expires_at") or 0)
             if (expires_at <= now.timestamp()
-                    or pending.get("direction") != plan.get("direction")
-                    or opposite_count >= 2):
+                    or pending.get("direction") != plan.get("direction")):
                 window.pop("pending_15m_trigger", None)
                 plan["triggered_basket_status"] = (
                     "expired" if expires_at <= now.timestamp() else "invalidated"
