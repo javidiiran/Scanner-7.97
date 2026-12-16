@@ -196,6 +196,20 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn("MACD", entry)
         self.assertNotIn("RSI", entry)
 
+    def test_engine3_reports_missing_structural_target_as_wait_state(self):
+        report = build_entry_report({"candidate_count": 1, "setup_ready_count": 0,
+            "waiting_confirmation_count": 1, "plans": [{
+                "symbol": "PF_TARGETUSD", "side": "long", "direction": "bullish",
+                "status": "waiting_confirmation", "plan_status": "waiting_for_structural_target",
+                "entry": 10.0, "stop_loss": 9.5, "entry_zone": {"low": 9.9, "high": 10.1},
+                "targets": {}, "risk_pct_price": 5.0,
+                "signal_gate_status": "waiting_for_structural_target",
+                "signal_gate_reason": "No intact 1H target zone is available.",
+            }]}, market_context={"btc": {"daily_trend": {"direction": "bullish"}}})
+        self.assertIn("وضعیت ستاپ: در انتظار تأیید", report)
+        self.assertIn("منتظر هدف ساختاری معتبر 1H", report)
+        self.assertIn("مقاومت/حمایت تأییدشدهٔ پیش‌رو پیدا نشد", report)
+
     def test_final_signal_is_not_reported_as_waiting_for_setup(self):
         report = build_entry_report({"candidate_count": 1, "setup_ready_count": 0,
             "waiting_confirmation_count": 0, "plans": [{
