@@ -872,10 +872,14 @@ def _signal_time_details(signal_at: str | None) -> tuple[str, str]:
 def _signal_message(event: dict[str, Any]) -> str:
     side = "خرید 🟢 (BUY)" if event.get("direction") == "bullish" else "فروش 🔴 (SELL)"
     tehran_signal_time, signal_age_text = _signal_time_details(event.get("signal_at"))
+    def fmt_number(value: Any, spec: str = ".8g", fallback: str = "ناموجود") -> str:
+        return format(value, spec) if isinstance(value, (int, float)) else fallback
+
     targets = event.get("targets") or {}
     target_text = " | ".join(
-        f"TP{i}: {targets[key]:.8g}" for i, key in enumerate(("tp1", "tp2", "tp3", "tp4"), 1)
-        if key in targets
+        f"TP{i}: {fmt_number(targets.get(key))}"
+        for i, key in enumerate(("tp1", "tp2", "tp3", "tp4"), 1)
+        if isinstance(targets.get(key), (int, float))
     )
     display_item = {
         "symbol": event.get("symbol"), "direction": event.get("direction"),
@@ -942,26 +946,26 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"وضعیت سیگنال: نهایی | جهت: {side}",
         f"زمان تأیید نهایی (تهران): {event.get('signal_at_tehran') or tehran_signal_time}",
         f"مدت سپری‌شده از تأیید نهایی تا ارسال: {signal_age_text}",
-        f"قیمت زنده هنگام تأیید: {event.get('live_price', 0):.8g}",
-        f"قیمت ورود: {event.get('entry_price', 0):.8g}",
-        (f"محدوده ورود: {event.get('entry_zone', {}).get('low', 0):.8g} تا {event.get('entry_zone', {}).get('high', 0):.8g}"
+        f"قیمت زنده هنگام تأیید: {fmt_number(event.get('live_price'))}",
+        f"قیمت ورود: {fmt_number(event.get('entry_price'))}",
+        (f"محدوده ورود: {fmt_number((event.get('entry_zone') or {}).get('low'))} تا {fmt_number((event.get('entry_zone') or {}).get('high'))}"
          if event.get("entry_zone") else "نوع ورود: قیمت بازار در لحظه تکمیل تمام شروط"),
         f"برنامه ورود اولیه: {event.get('planned_entry', 'ناموجود')} | محدوده مرجع اولیه: {planned_zone_text} (صرفاً مرجع؛ نه سفارش Limit)",
 
-        f"کف/سقف محاسبه‌شده 5M: کف {(event.get('swing_low_5m') or 0):.8g} | سقف {(event.get('swing_high_5m') or 0):.8g}",
-        f"کف/سقف ساختاری 1H: کف {(event.get('hourly_structural_floor_1h') or 0):.8g} | سقف {(event.get('hourly_structural_ceiling_1h') or 0):.8g}",
-        f"قیمت ورود نهایی: {(event.get('entry_price') or 0):.8g} | مبنای ورود: قیمت بازار هنگام تکمیل شروط",
-        (f"حد ضرر پشت ساختار 15M: {event.get('stop_loss', 0):.8g} | کف/سقف مبنا: {event.get('stop_structure_level_15m', 0):.8g}"
+        f"کف/سقف محاسبه‌شده 5M: کف {fmt_number(event.get('swing_low_5m'), fallback='ناموجود')} | سقف {fmt_number(event.get('swing_high_5m'), fallback='ناموجود')}",
+        f"کف/سقف ساختاری 1H: کف {fmt_number(event.get('hourly_structural_floor_1h'))} | سقف {fmt_number(event.get('hourly_structural_ceiling_1h'))}",
+        f"قیمت ورود نهایی: {fmt_number(event.get('entry_price'))} | مبنای ورود: قیمت بازار هنگام تکمیل شروط",
+        (f"حد ضرر پشت ساختار 15M: {fmt_number(event.get('stop_loss'))} | کف/سقف مبنا: {fmt_number(event.get('stop_structure_level_15m'))}"
          if event.get("stop_structure_timeframe") == "15m"
          else f"حد ضرر ساختاری 1H: {event.get('stop_loss', 0):.8g} | سطح مبنا: {event.get('stop_structure_level_1h', 0):.8g}"),
         f"اهداف ساختاری 1H: {target_text}",
-        f"ریسک قیمتی تا حد ضرر: {event.get('risk_pct_price', 0):.2f}%",
+        f"ریسک قیمتی تا حد ضرر: {fmt_number(event.get('risk_pct_price'), '.2f')}%",
         f"نسبت سود به ریسک هدف‌ها: {risk_reward_text or 'ناموجود'} | نزدیک‌ترین هدف: {nearest_rr if nearest_rr is not None else 'ناموجود'}R | حداقل لازم: {event.get('minimum_signal_reward_risk', 'ناموجود')}R",
-        f"اهرم محاسباتی: {event.get('recommended_leverage', 10)}x | زیان مارجین برآوردی تا SL: {event.get('margin_loss_pct_at_recommended_leverage', 0):.1f}%",
+        f"اهرم محاسباتی: {fmt_number(event.get('recommended_leverage'), '.1f', 'ناموجود')}x | زیان مارجین برآوردی تا SL: {fmt_number(event.get('margin_loss_pct_at_recommended_leverage'), '.1f')}%",
         f"حجم تریگر 15M: {volume_15m_text}",
         f"حجم 5M: {volume_5m_text}",
         f"وضعیت تأیید ستاپ موتور سوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
-        f"مجوز نهایی BTC بر اساس جهت روزانه: {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت BTC: {event.get('btc_final_check', {}).get('btc_daily_direction', 'نامشخص')}",
+        f"مجوز نهایی BTC بر اساس جهت روزانه: {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت BTC: {event.get('btc_final_check', {}).get('btc_daily_direction', 'نامشخص')} | مرحله: {event.get('btc_final_check', {}).get('btc_daily_stage', 'نامشخص')}",
     ]
     lines.extend(_format_market_snapshot("بیت‌کوین", event.get("btc_market") or {}))
     lines.extend(_format_market_snapshot("طلا / XAUT", event.get("gold_market") or {}))
