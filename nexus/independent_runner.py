@@ -1985,9 +1985,9 @@ def main() -> int:
                 flush=True,
             )
 
-        # Engine 1's 15-minute schedule and the single five-minute guardian
-        # supervise cadence. Engine 3 must not run a second supervisor in
-        # parallel: concurrent dispatchers can queue duplicate Engine 1 jobs.
+        # Engine 1's ten-minute scheduled supervisor starts a five-minute
+        # refresh session; Engine 1 hands off to Engine 2 for its own five-minute
+        # session. Engine 3 consumes each published handoff on its 30-second loop.
         if args.once or time.monotonic() - session_started >= session_limit:
             break
         elapsed = time.monotonic() - started
