@@ -511,7 +511,10 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     hourly_ok = (h1_e20 > h1_e50 and h1_momentum > 0) if side == "long" else (
         h1_e20 < h1_e50 and h1_momentum < 0)
     h4_direction = (candidate.get("hourly") or {}).get("four_hour_direction", "unknown")
-    higher_timeframe_ok = bool(hourly_ok and h4_direction == direction)
+    # Engine 3 follows the selected 1H trend. The 4H reading is context only;
+    # it must not veto an otherwise valid 1H + 15M/5M/1M entry sequence.
+    higher_timeframe_ok = bool(hourly_ok)
+    four_hour_context_supports_direction = h4_direction == direction
 
     m15_atr = _atr(m15, 14)
     h1_atr = _atr(h1, 14)
@@ -633,6 +636,8 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "entry_status": "provisional_plan_until_all_confirmations_then_live_market_entry",
         "plan_status": "provisional_structural_plan",
         "higher_timeframe_direction_confirmed": higher_timeframe_ok,
+        "four_hour_context_direction": h4_direction,
+        "four_hour_context_supports_direction": four_hour_context_supports_direction,
     })
 
     # Never discard the provisional entry/SL/TP calculation merely because a
@@ -659,7 +664,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         return result
     if not higher_timeframe_ok:
         result.update({"status": "invalidated", "signal_gate_status": "invalidated",
-                       "reason": "1H trend or inherited 4H context no longer supports this direction."})
+                       "reason": "1H trend no longer supports this direction."})
         return result
     if not trigger15["confirmed"]:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_trigger",
@@ -710,7 +715,10 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         h1_e20 < h1_e50 and h1_momentum < 0)
     engine2_h4 = (candidate.get("hourly") or {}).get("four_hour_direction", "unknown")
     h4_ok = engine2_h4 == direction
-    if not hourly_ok or not h4_ok:
+    # Keep 4H as diagnostic context; 1H is the operative trend timeframe.
+    result["four_hour_context_direction"] = engine2_h4
+    result["four_hour_context_supports_direction"] = h4_ok
+    if not hourly_ok:
         result["status"] = "invalidated"
         result["reason"] = "1H trend or inherited 4H context no longer supports the Engine 2 direction."
         return result
