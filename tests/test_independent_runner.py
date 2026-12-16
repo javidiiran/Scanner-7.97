@@ -384,6 +384,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
             [row[0]["callback_data"] for row in payload["reply_markup"]["inline_keyboard"]],
             ["market_report", "show_top20", "entry_points", "full_scan", "signal_archive"],
         )
+        post.reset_mock()
+        with patch.dict("os.environ", {
+            "TELEGRAM_BOT_TOKEN": "test-token", "TELEGRAM_CHAT_ID": "123"
+        }):
+            self.assertTrue(send_telegram("Signal report body", include_menu=False))
+        self.assertNotIn("reply_markup", post.call_args.kwargs["json"])
 
     def test_engine2_watchlist_report_includes_full_btc_and_xaut_rows(self):
         ratings = {tf: "BULLISH" for tf in ("5m", "15m", "30m", "1h", "4h", "1d")}
@@ -1148,6 +1154,11 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(fetch_charts.call_args.args[0], ["PF_XAUTUSD", "PF_TESTUSD"])
         self.assertEqual(event["chart_delivered_symbols"], ["PF_XBTUSD", "PF_XAUTUSD", "PF_TESTUSD"])
         self.assertEqual(post.call_count, 2)
+        self.assertNotIn("reply_markup", post.call_args_list[0].kwargs["data"])
+        self.assertEqual(
+            post.call_args_list[-1].kwargs["data"]["reply_markup"],
+            _telegram_inline_keyboard(),
+        )
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
@@ -1162,6 +1173,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(delivered, 1)
         self.assertEqual(events[0]["delivery_status"], "delivered")
         self.assertIsNotNone(events[0]["delivered_at"])
+        self.assertFalse(send.call_args.kwargs["include_menu"])
         save.assert_called_once()
 
 
