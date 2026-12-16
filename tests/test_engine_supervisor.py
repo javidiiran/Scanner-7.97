@@ -474,7 +474,8 @@ class EngineSupervisorTests(unittest.TestCase):
                 {"id": 80, "run_number": 80, "head_branch": "main",
                  "status": "completed", "created_at": "2026-12-15T10:00:00Z"},
                 {"id": 81, "run_number": 81, "head_branch": "main",
-                 "status": "in_progress", "created_at": datetime.now(timezone.utc).isoformat()},
+                 "head_sha": "current-sha", "status": "in_progress",
+                 "created_at": datetime.now(timezone.utc).isoformat()},
             ]}),
             response({"jobs": [{
                 "id": 811, "name": "telegram-listener", "status": "in_progress",
