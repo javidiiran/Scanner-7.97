@@ -713,9 +713,12 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             if stored_deadline is None or float(stored_deadline) < five_hour_deadline:
                 stored_deadline = five_hour_deadline
         effective_deadline = float(stored_deadline) if stored_deadline is not None else None
-        # Expired windows are not revived by retention; only a fresh selection
-        # may recreate a candidate after its prior window has expired.
-        if effective_deadline is not None and effective_deadline <= now.timestamp():
+        # The five-hour candidate window and the one-hour post-15M basket
+        # are independent clocks. If the five-hour window ends after a 15M
+        # trigger, preserve this candidate only until its separate basket ends.
+        # Ordinary expired candidates are not revived by retention.
+        if (effective_deadline is not None and effective_deadline <= now.timestamp()
+                and not triggered_basket_active):
             blocked[key] = {
                 "candidate_id": cid, "expired_at": now.isoformat(),
                 "reason": "five_hour_engine3_entry_window_expired",
