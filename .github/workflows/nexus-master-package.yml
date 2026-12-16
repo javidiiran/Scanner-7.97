@@ -2,7 +2,7 @@ name: NEXUS FUTURES - Verified Master Package
 
 on:
   workflow_run:
-    workflows: ["NEXUS FUTURES - Telegram and Tests"]
+    workflows: ["NEXUS FUTURES - Regression Tests"]
     types: [completed]
     branches: [main]
 
