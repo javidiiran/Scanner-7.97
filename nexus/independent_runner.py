@@ -1419,6 +1419,17 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             plan["reason"] = "در انتظار: " + "، ".join(missing)
             continue
         direction = str(candidate.get("direction") or "")
+        # The 15M trigger must have opened a still-active one-hour basket.
+        # The two follow-up confirmations cannot be used after that basket expires.
+        candidate_window = candidate_windows.get(candidate_id) or {}
+        if not _pending_trigger_basket_is_active(
+            candidate_window, direction, utc_now().timestamp()
+        ):
+            plan["status"] = "waiting_confirmation"
+            plan["signal_gate_status"] = "trigger_basket_expired_or_inactive"
+            plan["plan_status"] = "trigger_basket_expired_or_inactive"
+            plan["reason"] = "مهلت یک‌ساعته سبد پس از تریگر ۱۵ دقیقه پایان یافته یا سبد فعال نیست."
+            continue
         # The three technical confirmations are complete. BTC daily direction
         # is the sole final gate. A mismatch waits within the one-hour basket.
         btc_check = _btc_final_signal_gate(planner.client, direction)
