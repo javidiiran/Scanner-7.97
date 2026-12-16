@@ -432,13 +432,14 @@ class EngineSupervisorTests(unittest.TestCase):
         }) + [response({"jobs": [{
             "id": 891, "name": "telegram-listener", "status": "pending",
         }]})]
-        post.side_effect = [response(status=202), response(status=204)]
+        post.side_effect = [response(status=202), response(status=202), response(status=204)]
         from nexus.engine_supervisor import ensure_telegram_listener
         result = ensure_telegram_listener("owner/repo", "token", "current-sha")
         self.assertIn("dispatched recovery run", result)
         self.assertIn("cancelled duplicate/stale listener runs [89]", result)
-        self.assertIn("/actions/runs/89/force-cancel", post.call_args_list[0].args[0])
-        self.assertIn("/actions/workflows/nexus-futures.yml/dispatches", post.call_args_list[1].args[0])
+        self.assertIn("/actions/runs/89/cancel", post.call_args_list[0].args[0])
+        self.assertIn("/actions/runs/89/force-cancel", post.call_args_list[1].args[0])
+        self.assertIn("/actions/workflows/nexus-futures.yml/dispatches", post.call_args_list[2].args[0])
 
 
     @patch("nexus.engine_supervisor.requests.post")
@@ -461,14 +462,17 @@ class EngineSupervisorTests(unittest.TestCase):
             response({"jobs": [{"id": 1021, "name": "telegram-listener", "status": "pending"}]}),
             response({"status": "ahead", "files": [{"filename": "telegram_controller.py"}]}),
         ]
-        post.side_effect = [response(status=202), response(status=202)]
+        post.side_effect = [response(status=202), response(status=202),
+                            response(status=202), response(status=202)]
         from nexus.engine_supervisor import ensure_telegram_listener
         result = ensure_telegram_listener("owner/repo", "token", "current-sha")
         self.assertIn("one current-main poller is active in run #101", result)
         self.assertIn("cancelled duplicate/stale listener runs [100, 102]", result)
-        self.assertEqual(post.call_count, 2)
-        self.assertIn("/actions/runs/100/force-cancel", post.call_args_list[0].args[0])
-        self.assertIn("/actions/runs/102/force-cancel", post.call_args_list[1].args[0])
+        self.assertEqual(post.call_count, 4)
+        self.assertIn("/actions/runs/100/cancel", post.call_args_list[0].args[0])
+        self.assertIn("/actions/runs/100/force-cancel", post.call_args_list[1].args[0])
+        self.assertIn("/actions/runs/102/cancel", post.call_args_list[2].args[0])
+        self.assertIn("/actions/runs/102/force-cancel", post.call_args_list[3].args[0])
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
