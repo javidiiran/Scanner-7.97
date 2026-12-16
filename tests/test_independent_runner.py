@@ -993,6 +993,57 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(archived_calls[0]["events"][0]["delivery_status"], "pending")
         self.assertEqual(archived_calls[1]["events"][0]["delivery_status"], "delivered")
 
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
+    @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    def test_three_confirmations_after_expired_one_hour_basket_do_not_issue_signal(
+        self, planner_class, prices, confirmed, send, save
+    ):
+        now = datetime.now(timezone.utc)
+        candidate = {
+            "candidate_id": "expired-trigger-basket", "symbol": "PF_TESTUSD",
+            "direction": "bearish", "expires_at": now.timestamp() + 4 * 60 * 60,
+        }
+        planner_class.return_value.run.return_value = {"plans": [{
+            "symbol": "PF_TESTUSD", "direction": "bearish", "status": "waiting_confirmation",
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
+        }]}
+        expired_pending = {
+            "started_at": (now - timedelta(minutes=61)).isoformat(),
+            "expires_at": (now - timedelta(minutes=1)).timestamp(),
+            "direction": "bearish",
+        }
+        snapshots = []
+        def capture_save(path, document, *args, **kwargs):
+            snapshots.append((path, copy.deepcopy(document)))
+        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True}) as btc_gate:
+            with patch("nexus.independent_runner.load_json", side_effect=[
+                ({"generated_at": now.isoformat(),
+                  "source_engine1_generated_at": now.isoformat(),
+                  "source_engine1_fresh": True, "selected_top_20": [candidate]}, "engine2"),
+                ({"events": []}, "archive"),
+                ({"resolved_candidates": {}, "candidate_windows": {
+                    "expired-trigger-basket": {
+                        "first_seen_at": (now - timedelta(hours=2)).isoformat(),
+                        "expires_at": candidate["expires_at"],
+                        "pending_15m_trigger": expired_pending,
+                    }
+                }}, "state"),
+            ]):
+                with patch("nexus.independent_runner.save_json", side_effect=capture_save):
+                    run_engine3_cycle("token", "owner/repo")
+        confirmed.assert_called_once()
+        btc_gate.assert_not_called()
+        send.assert_not_called()
+        status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
+        self.assertEqual(status_docs[-1]["signal_count"], 0)
+        self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"],
+                         "trigger_basket_expired_or_inactive")
+
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner.EntryTradePlanner")
