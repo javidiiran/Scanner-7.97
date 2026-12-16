@@ -870,8 +870,10 @@ def _signal_message(event: dict[str, Any]) -> str:
          if event.get("entry_zone") else "نوع ورود: قیمت بازار در لحظه تکمیل تمام شروط"),
         f"کف/سقف محاسبه‌شده 5M: کف {(event.get('swing_low_5m') or 0):.8g} | سقف {(event.get('swing_high_5m') or 0):.8g}",
         f"کف/سقف ساختاری 1H: کف {(event.get('hourly_structural_floor_1h') or 0):.8g} | سقف {(event.get('hourly_structural_ceiling_1h') or 0):.8g}",
-        f"قیمت مرجع محاسبه: {(event.get('current_reference_price') or 0):.8g} | فاصله تا ورود: {(event.get('distance_to_entry_pct') or 0):.3f}%",
-        f"حد ضرر ساختاری 1H: {event.get('stop_loss', 0):.8g} | سطح کف/سقف مبنای استاپ: {event.get('stop_structure_level_1h', 0):.8g}",
+        f"قیمت ورود نهایی: {(event.get('entry_price') or 0):.8g} | مبنای ورود: قیمت بازار هنگام تکمیل شروط",
+        (f"حد ضرر پشت ساختار 15M: {event.get('stop_loss', 0):.8g} | کف/سقف مبنا: {event.get('stop_structure_level_15m', 0):.8g}"
+         if event.get("stop_structure_timeframe") == "15m"
+         else f"حد ضرر ساختاری 1H: {event.get('stop_loss', 0):.8g} | سطح مبنا: {event.get('stop_structure_level_1h', 0):.8g}"),
         f"اهداف ساختاری 1H: {target_text}",
         f"ریسک قیمتی تا حد ضرر: {event.get('risk_pct_price', 0):.2f}%",
         f"اهرم محاسباتی: {event.get('recommended_leverage', 10)}x | زیان مارجین برآوردی تا SL: {event.get('margin_loss_pct_at_recommended_leverage', 0):.1f}%",
@@ -1255,6 +1257,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "swing_high_5m": plan.get("swing_high_5m"),
             "hourly_structural_floor_1h": plan.get("hourly_structural_floor_1h"),
             "hourly_structural_ceiling_1h": plan.get("hourly_structural_ceiling_1h"),
+            "stop_structure_timeframe": plan.get("stop_structure_timeframe"),
+            "stop_structure_level_15m": plan.get("stop_structure_level_15m"),
+            "swing_low_15m": plan.get("swing_low_15m"),
+            "swing_high_15m": plan.get("swing_high_15m"),
+            "volume_ratio_15m": plan.get("volume_ratio_15m"),
+            "15m_trigger": plan.get("15m_trigger"),
+            "5m_alignment": plan.get("5m_alignment"),
+            "1m_macd_alignment": plan.get("1m_macd_alignment"),
             "swing_reference": plan.get("swing_reference"),
             "swing_reference_type": plan.get("swing_reference_type"),
             "current_reference_price": plan.get("current_reference_price"),
@@ -1354,9 +1364,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         elif plan.get("plan_status") == "waiting_for_structural_target":
             signal_gate_status = "waiting_for_structural_target"
             signal_gate_reason = plan.get("reason") or "هدف ساختاری معتبر 1H هنوز موجود نیست."
+        elif plan.get("signal_gate_status") in (
+            "waiting_for_15m_trigger", "waiting_for_5m_alignment", "waiting_for_1m_macd_alignment"
+        ):
+            signal_gate_status = plan.get("signal_gate_status")
+            signal_gate_reason = plan.get("reason") or "شرط مرحله‌ای ورود هنوز کامل نشده است."
         elif plan.get("status") == "waiting_confirmation":
-            signal_gate_status = "waiting_for_5m_setup_confirmation"
-            signal_gate_reason = plan.get("reason") or "تأیید محرک و حجم ۵ دقیقه کامل نشده است."
+            signal_gate_status = "waiting_for_structural_setup"
+            signal_gate_reason = plan.get("reason") or "ستاپ ساختاری هنوز کامل نیست."
         else:
             signal_gate_status = str(plan.get("status") or "unknown")
             signal_gate_reason = plan.get("reason") or "شرایط صدور سیگنال کامل نیست."
