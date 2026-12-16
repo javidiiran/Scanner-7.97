@@ -146,7 +146,11 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     macd = m15.get("macd_12_26_9") or {}
     hist, previous_hist = macd.get("histogram"), macd.get("histogram_previous")
     momentum_confirmation_count = int(m15_trigger.get("momentum_confirmation_count") or 0)
-    momentum_score = 10.0 * momentum_confirmation_count / 3.0
+    trigger_confirmation_count = int(m15_trigger.get(
+        "trigger_confirmation_count", momentum_confirmation_count
+    ) or 0)
+    smc_break = m15_trigger.get("smc_break") or {}
+    momentum_score = 10.0 * trigger_confirmation_count / 4.0
 
     volume = m15.get("volume") or {}
     volume_ratio = volume.get("volume_ratio")
@@ -202,7 +206,9 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             "swing_freshness_points": round(swing_freshness_points, 2),
             "early_wave_timing": 5.0 if daily_stage == "developing" else 2.0 if daily_stage == "persistent" else 0.0,
             "15m_pivot_shape_bonus": 3.0 if pivot_shape in ("higher_low", "lower_high") else 0.0,
-            "15m_trigger_confirmation_bonus": float(momentum_confirmation_count),
+            "15m_trigger_confirmation_bonus": float(trigger_confirmation_count),
+            "15m_smc_break_confirmed": bool(smc_break.get("confirmed")),
+            "15m_trigger_confirmation_count": trigger_confirmation_count,
             "hourly_entry_location_and_reversal_readiness": round(pullback_points, 2),
             "hourly_price_position_in_range": round(price_position, 3) if price_position is not None else None,
             "hourly_breakout_ready": False,
@@ -225,7 +231,10 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         "entry_setup": {
             "ready": bool(swing_qualified and m15_trigger.get("ready")),
             "watchlist_only_until_trigger": not bool(m15_trigger.get("ready")),
-            "momentum_turning_toward_trend": bool(momentum_confirmation_count >= 2),
+            "momentum_turning_toward_trend": bool(trigger_confirmation_count >= 2),
+            "trigger_confirmation_count": trigger_confirmation_count,
+            "smc_break_confirmed": bool(smc_break.get("confirmed")),
+            "smc_break": smc_break,
             "15m_trigger": m15_trigger,
             "reversal_confirmation_required_for_final_entry": True,
             "type": "confirmed_swing_low_pullback" if direction == "bullish" else "confirmed_swing_high_pullback",
@@ -414,7 +423,7 @@ class TrendIntelligenceEngine:
         swing_location_counts = {"qualified": 0, "rejected": 0}
         trigger_ready_count = 0
         trigger_waiting_count = 0
-        momentum_confirmation_distribution = {"0": 0, "1": 0, "2": 0, "3": 0}
+        momentum_confirmation_distribution = {"0": 0, "1": 0, "2": 0, "3": 0, "4": 0}
         fifteen_minute_status_counts = {}
         for item in evaluations:
             stage = (item.get("daily") or {}).get("trend_stage", "not_scored")
@@ -433,7 +442,9 @@ class TrendIntelligenceEngine:
                 elif setup.get("qualified"):
                     trigger_waiting_count += 1
                 confirmations = int((item.get("components") or {}).get(
-                    "15m_momentum_confirmation_count", 0) or 0)
+                    "15m_trigger_confirmation_count",
+                    (item.get("components") or {}).get("15m_momentum_confirmation_count", 0)
+                ) or 0)
                 bucket = str(max(0, min(3, confirmations)))
                 momentum_confirmation_distribution[bucket] += 1
             for reason in item.get("rejection_reasons") or []:
@@ -478,11 +489,11 @@ class TrendIntelligenceEngine:
                 "score_weights": {"daily_directional_adx_er_and_movement": 35,
                                   "15m_swing_structure_distance_freshness": 30,
                                   "15m_swing_zone_quality": 10,
-                                  "15m_MACD_SQZMOM_momentum_turn": 10,
+                                  "15m_MACD_SQZMOM_volume_and_SMC_trigger": 10,
                                   "volume_and_liquidity": 5,
                                   "relative_strength_vs_btc": 5,
                                   "technical_rating_confluence": 5},
-                "note": "A confirmed 15m counter-swing low in a bullish 1h/4h-aligned trend (BUY) or counter-swing high in a bearish aligned trend (SELL) is mandatory. MACD histogram, SQZMOM and directional volume/OBV are trigger evidence; any two mark a ready watchlist item, while Engine 3 still owns final confirmation. 1h/4h and BTC daily direction rules remain unchanged.",
+                "note": "A confirmed 15m counter-swing low in a bullish trend (BUY) or counter-swing high in a bearish trend (SELL) remains the location requirement. MACD histogram, SQZMOM, directional volume/OBV and a closed-candle SMC break of the prior opposing 15m pivot contribute equally to a four-part trigger score; any two mark a ready watchlist item. SMC is a soft confirmation, not a hard candidate gate. Engine 3 still owns final entry confirmation; BTC daily and 1h/4h direction protections remain unchanged.",
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
@@ -496,7 +507,11 @@ class TrendIntelligenceEngine:
                 "swing_location_counts": swing_location_counts,
                 "15m_trigger_ready_count": trigger_ready_count,
                 "15m_watchlist_waiting_trigger_count": trigger_waiting_count,
-                "15m_momentum_confirmation_distribution": momentum_confirmation_distribution,
+                "15m_trigger_confirmation_distribution": momentum_confirmation_distribution,
+                "15m_smc_break_confirmed_count": sum(
+                    1 for item in evaluations
+                    if ((item.get("entry_setup") or {}).get("smc_break_confirmed") is True)
+                ),
                 "15m_data_status_counts": fifteen_minute_status_counts,
                 "selection_cap": MAX_CANDIDATES,
                 "selection_note": "Fewer than 20 means fewer assets passed the unchanged BTC/direction/data gates and the confirmed 15m counter-swing pivot/ATR-zone test; 1h range position and 15m trigger strength rank candidates but do not hard-block them. See rejection_counts.",
