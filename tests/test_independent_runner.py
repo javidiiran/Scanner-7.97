@@ -10,6 +10,7 @@ from nexus.independent_runner import (
     MAX_ENGINE1_AGE_SECONDS,
     INTERVALS,
     _rank_active_candidates,
+    _pending_trigger_basket_is_active,
     _dispatch_engine2_refill,
     _btc_final_signal_gate,
     _btc_three_state,
@@ -142,6 +143,28 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
     def test_15m_triggered_confirmation_basket_lifetime_is_one_hour(self):
         self.assertEqual(TRIGGERED_BASKET_TTL_SECONDS, 60 * 60)
+
+    def test_triggered_candidate_stays_active_outside_top20_only_for_one_hour(self):
+        started = datetime.now(timezone.utc) - timedelta(minutes=20)
+        window = {"pending_15m_trigger": {
+            "started_at": started.isoformat(),
+            "expires_at": started.timestamp() + 2 * 60 * 60,
+            "direction": "bearish",
+        }}
+        self.assertTrue(_pending_trigger_basket_is_active(
+            window, "bearish", datetime.now(timezone.utc).timestamp()
+        ))
+        self.assertAlmostEqual(
+            window["pending_15m_trigger"]["expires_at"],
+            started.timestamp() + 60 * 60,
+            delta=0.01,
+        )
+        self.assertFalse(_pending_trigger_basket_is_active(
+            window, "bullish", datetime.now(timezone.utc).timestamp()
+        ))
+        self.assertFalse(_pending_trigger_basket_is_active(
+            window, "bearish", started.timestamp() + 60 * 60 + 1
+        ))
 
     def test_retained_candidates_are_reranked_after_score_refresh(self):
         candidates = [
