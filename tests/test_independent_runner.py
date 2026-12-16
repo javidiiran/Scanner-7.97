@@ -473,11 +473,11 @@ class AutomaticSignalGateTests(unittest.TestCase):
             with patch("nexus.engine1._daily_trend_profile", return_value=profile):
                 return _btc_final_signal_gate(client, direction)
 
-    def test_btc_final_gate_uses_daily_direction_and_phase_without_confidence_cutoff(self):
+    def test_btc_final_gate_uses_daily_direction_only_even_in_late_or_range_phase(self):
         result = self._run_btc_final_gate(direction="bullish")
         self.assertTrue(result["allowed"])
         self.assertEqual(result["btc_daily_direction"], "bullish")
-        self.assertEqual(result["btc_daily_stage"], "middle")
+        self.assertEqual(result["btc_daily_stage"], "persistent")
 
     def test_btc_final_gate_rejects_daily_direction_change(self):
         result = self._run_btc_final_gate(
@@ -486,19 +486,18 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertFalse(result["allowed"])
         self.assertEqual(result["reason"], "btc_daily_direction_changed_or_unconfirmed")
 
-    def test_btc_final_gate_rejects_daily_late_range_neutral_and_unknown(self):
-        profiles = [
-            ({"status": "ok", "direction": "bullish", "trend_stage": "late_or_extended",
-              "range_like": False, "late_or_extended": True}, "btc_daily_trend_is_late_or_range"),
-            ({"status": "ok", "direction": "neutral", "trend_stage": "neutral",
-              "range_like": False, "late_or_extended": False}, "btc_daily_trend_is_late_or_range"),
-            ({"status": "ok", "direction": "bullish", "trend_stage": "unknown",
-              "range_like": False, "late_or_extended": False}, "btc_daily_stage_unavailable"),
-        ]
-        for profile, reason in profiles:
-            result = self._run_btc_final_gate(profile=profile)
-            self.assertFalse(result["allowed"])
-            self.assertEqual(result["reason"], reason)
+    def test_btc_final_gate_ignores_phase_but_requires_daily_direction_match(self):
+        for stage in ("late_or_extended", "range_or_choppy", "unknown"):
+            result = self._run_btc_final_gate(profile={
+                "status": "ok", "direction": "bullish", "trend_stage": stage,
+                "range_like": stage == "range_or_choppy",
+                "late_or_extended": stage == "late_or_extended",
+            })
+            self.assertTrue(result["allowed"], stage)
+        neutral = self._run_btc_final_gate(profile={
+            "status": "ok", "direction": "neutral", "trend_stage": "neutral",
+        })
+        self.assertFalse(neutral["allowed"])
 
     def test_btc_final_gate_rejects_stale_daily_data(self):
         result = self._run_btc_final_gate(stale_hours=72)
@@ -815,13 +814,13 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
     @patch("nexus.independent_runner.EntryTradePlanner")
-    def test_three_confirmations_issue_signal_despite_recent_duplicate_and_without_btc_final_gate(
+    def test_three_confirmations_issue_signal_despite_recent_duplicate_when_btc_daily_direction_matches(
         self, planner_class, prices, confirmed, send, save
     ):
         now = datetime.now(timezone.utc)
         candidate = {
             "candidate_id": "cooldown-candidate", "symbol": "PF_TESTUSD",
-            "direction": "bullish", "expires_at": now.timestamp() - 10,
+            "direction": "bullish", "expires_at": now.timestamp() + 3600,
         }
         planner_class.return_value.run.return_value = {"plans": [{
             "symbol": "PF_TESTUSD", "direction": "bullish", "side": "long",
@@ -839,7 +838,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         snapshots = []
         def capture_save(path, document, *args, **kwargs):
             snapshots.append((path, copy.deepcopy(document)))
-        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": False}) as btc_gate:
+        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "btc_daily_direction": "bullish"}) as btc_gate:
             with patch("nexus.independent_runner.load_json", side_effect=[
                 ({"generated_at": now.isoformat(),
                   "source_engine1_generated_at": now.isoformat(),
@@ -852,7 +851,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                     run_engine3_cycle("token", "owner/repo")
         confirmed.assert_called_once()
         prices.assert_called_once()
-        btc_gate.assert_not_called()
+        btc_gate.assert_called_once()
         send.assert_called_once()
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         self.assertEqual(status_docs[-1]["signal_count"], 1)
@@ -864,7 +863,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
     @patch("nexus.independent_runner.EntryTradePlanner")
-    def test_one_hour_cooldown_runs_only_after_live_entry_and_btc_checks(
+    def test_duplicate_cooldown_does_not_block_signal_after_three_conditions_and_btc_alignment(
         self, planner_class, prices, confirmed, send, save
     ):
         now = datetime.now(timezone.utc)
@@ -904,13 +903,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
         confirmed.assert_called_once()
         prices.assert_called_once()
         btc_gate.assert_called_once()
-        send.assert_not_called()
+        send.assert_called_once()
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
-        self.assertEqual(status_docs[-1]["signal_count"], 0)
+        self.assertEqual(status_docs[-1]["signal_count"], 1)
         plan = status_docs[-1]["plans"][0]
-        self.assertTrue(plan["condition_status"]["live_market_entry_validated"])
-        self.assertEqual(plan["signal_gate_status"], "one_hour_duplicate_signal_cooldown")
-        self.assertEqual(plan["status"], "waiting_confirmation")
+        self.assertEqual(plan["signal_gate_status"], "signal_issued")
+        self.assertEqual(plan["status"], "signal_issued")
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
@@ -986,7 +984,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "signal_issued")
         self.assertEqual(status_docs[-1]["setup_ready_count"], status_docs[-1]["signal_count"])
         self.assertEqual(status_docs[-1]["signal_count"], 1)
-        self.assertFalse(status_docs[-1]["plans"][0]["condition_status"]["btc_direction_matches"])
+        self.assertTrue(status_docs[-1]["plans"][0]["condition_status"]["btc_direction_matches"])
         self.assertTrue(status_docs[-1]["plans"][0]["condition_status"]["live_market_entry_validated"])
         self.assertIn("سیگنال در آرشیو ثبت شده", status_docs[-1]["plans"][0]["signal_gate_reason"])
         archived_calls = [doc for path, doc in snapshots if path == "data/engine3_signal_archive.json"]
@@ -997,7 +995,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner.EntryTradePlanner")
-    def test_candidate_is_cancelled_when_final_btc_direction_does_not_match(self, planner_class, confirmed, send):
+    def test_candidate_waits_in_one_hour_basket_when_final_btc_direction_does_not_match(self, planner_class, confirmed, send):
         candidate = {"candidate_id": "candidate-btc-mismatch", "symbol": "PF_TESTUSD", "direction": "bullish"}
         planner = planner_class.return_value
         planner.run.return_value = {"plans": [{
@@ -1005,6 +1003,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "entry_status": "entry_zone_reached_waiting_live_confirmation", "side": "long",
             "entry": 100.0, "entry_zone": {"low": 99.5, "high": 100.5},
             "stop_loss": 98.0, "targets": {"tp1": 102.0},
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
         }]}
         planner.client.get_perpetual_tickers.return_value = [{"symbol": "PF_TESTUSD", "last": 100.0}]
         snapshots = []
@@ -1026,9 +1027,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
         confirmed.assert_called_once()
         send.assert_not_called()
         final_states = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
-        self.assertEqual(final_states[-1]["resolved_candidates"]["candidate-btc-mismatch"]["reason"],
-                         "btc_final_direction_mismatch")
-        self.assertNotIn("candidate-btc-mismatch", final_states[-1]["candidate_windows"])
+        self.assertNotIn("candidate-btc-mismatch", final_states[-1]["resolved_candidates"])
+        self.assertIn("candidate-btc-mismatch", final_states[-1]["candidate_windows"])
+        status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
+        self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "waiting_for_btc_daily_direction")
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
