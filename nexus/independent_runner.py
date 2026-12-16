@@ -607,24 +607,15 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     if isinstance(resolved, list):
         resolved = {str(x): {"reason": "legacy_resolved"} for x in resolved}
     resolved_ids = set(resolved)
-    signalled_keys = {
-        f"{item.get('symbol')}|{item.get('direction')}"
-        for item in resolved.values()
-        if _is_final_signal_resolution(item)
-        and item.get("symbol") and item.get("direction")
-    }
-
-    # Only final signals are permanent duplicate guards. Non-signal resolutions
-    # (invalidated, expired, BTC mismatch, missing data, etc.) must be eligible again.
+    # Signal history is not a permanent candidate filter. The only duplicate
+    # protection is the one-hour same-symbol+direction cooldown at final issuance.
     blocked = previous.get("resolved_blocks") or {}
     if not isinstance(blocked, dict):
         blocked = {}
     blocked = {
         key: value for key, value in blocked.items()
-        if key in signalled_keys or (
-            isinstance(value, dict)
-            and value.get("reason") in ("signal_issued", "signal_already_archived")
-        )
+        if not (isinstance(value, dict)
+                and value.get("reason") in ("signal_issued", "signal_already_archived"))
     }
     current_gate = raw_result.get("btc_gate") or {}
     source_snapshot_at = parse_time(context.get("generated_at"))
@@ -647,12 +638,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             and block_at is not None and source_snapshot_at > block_at
         )
 
-    # Exclude resolved/blocked symbols before taking the twenty slots, so a failed
-    # or already-signalled candidate is replaced by the next best eligible asset.
-    # Candidate resolution is not a duplicate signal. Only an actual final
-    # signal blocks the same symbol and direction from a future Engine 2 selection.
-    blocked_keys = set(signalled_keys)
-
+    # Candidate lists have no duplicate-symbol filter and are not blocked by
+    # prior signal history. The one-hour guard runs only at final signal issuance.
     raw_selected = list(raw_result.get("selected_top_20") or [])
     if fresh and current_gate.get("active"):
         eligible_pool = raw_result.get("all_asset_evaluations")
@@ -673,14 +660,13 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             raw_selected = eligible_pool
         # No duplicate-symbol restriction in either candidate list. Only a
         # previously issued final signal for the same symbol+direction is blocked.
-        raw_selected = [item for item in raw_selected
-                        if _signal_key(item) not in blocked_keys][:MAX_ACTIVE_CANDIDATES]
+        raw_selected = raw_selected[:MAX_ACTIVE_CANDIDATES]
         for index, item in enumerate(raw_selected, 1):
             item["rank"] = index
             item["btc_direction"] = current_gate.get("direction")
     current_keys = {_candidate_key(x) for x in raw_selected}
     if fresh and current_gate.get("active"):
-        blocked = {k: v for k, v in blocked.items() if k in current_keys or k in blocked_keys}
+        blocked = {k: v for k, v in blocked.items() if k in current_keys}
 
     gate_open = bool((raw_result.get("btc_gate") or {}).get("active"))
     # A closed daily BTC gate clears directional candidates so Engine 3 cannot
@@ -1560,8 +1546,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     save_json(ENGINE3_STATE_PATH, state, token, repository,
               "Persist NEXUS Engine 3 candidate resolution state")
     published_plans = []
-    for plan in (result.get("plans") or []):
-        candidate = candidate_by_symbol.get(str(plan.get("symbol") or "")) or {}
+    for candidate, plan in zip(candidates, result.get("plans") or []):
         live_price = prices.get(str(plan.get("symbol") or "").upper())
         zone = plan.get("entry_zone") or {}
         published = dict(plan)
