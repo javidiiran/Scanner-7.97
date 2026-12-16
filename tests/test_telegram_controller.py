@@ -235,6 +235,9 @@ class TelegramControllerTests(unittest.TestCase):
             {"symbol": f"PF_SIGNAL{i}USD", "direction": "bullish",
              "signal_at": f"2026-12-15T{i % 24:02d}:00:00+00:00",
              "live_price": 100 + i, "entry_price": 99 + i, "stop_loss": 95 + i,
+             "entry_zone": {"low": 98.9 + i, "high": 99.1 + i},
+             "volume_ratio_5m": 1.4, "volume_confirmation_floor": 0.75,
+             "five_minute_volume_confirmed": True, "entry_setup_confirmed": True,
              "targets": {"tp1": 105 + i}, "delivery_status": "delivered",
              "technical_rating": {"5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
                                   "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"}}
@@ -249,6 +252,9 @@ class TelegramControllerTests(unittest.TestCase):
         for i in range(45):
             self.assertIn(f"PF_SIGNAL{i}USD", report)
         self.assertIn("🟢🔴🟡", report)
+        self.assertIn("محدوده ورود:", report)
+        self.assertIn("حجم 5M: 1.40x میانگین | حداقل 0.75x | تأیید بله", report)
+        self.assertIn("وضعیت ستاپ: تکمیل شده", report)
 
     @patch("telegram_controller.time.sleep")
     @patch("telegram_controller.telegram", side_effect=[
