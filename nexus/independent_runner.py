@@ -681,15 +681,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         cid = str(old.get("candidate_id") or "")
         key = _candidate_key(old)
         if cid and cid in resolved_ids:
-            resolved_item = resolved.get(cid) or {}
-            if _is_final_signal_resolution(resolved_item):
-                blocked[key] = {
-                    "candidate_id": cid,
-                    "blocked_at": resolved_item.get("resolved_at") or utc_now().isoformat(),
-                    "reason": resolved_item.get("reason", "signal_issued"),
-                }
-            # Resolved non-signal candidates are not retained under the old ID;
-            # the current eligible ranking may add them back with a fresh ID.
+            # Final signals end this candidate ID only. The same symbol+direction
+            # may enter the watchlist again; the one-hour cooldown is checked only
+            # at the moment a new final signal would be issued.
             continue
         if key in active_keys or not old.get("symbol") or old.get("direction") not in ("bullish", "bearish"):
             continue
