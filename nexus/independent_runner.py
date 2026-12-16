@@ -876,23 +876,41 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None) -> bool
             plan["signal_gate_status"] = "rejected_risk_too_wide"
             plan["reason"] = "فاصله حد ضرر در قیمت ورود زنده از سقف ریسک ۳۰٪ مارجین در اهرم ۱۰ برابر بیشتر است."
             return False
-        live_rr = {
+        live_rr_all = {
             key: abs(float(value) - entry) / risk_distance
             for key, value in targets.items()
         }
-        nearest_target_rr = min(live_rr.values()) if live_rr else 0.0
+        # A nearby structural target may be too close to justify the trade,
+        # while a later intact target can still offer an acceptable reward/risk.
+        # Exclude only the sub-threshold target(s); do not reject the whole setup
+        # when at least one directionally valid structural target meets the floor.
+        qualified_targets = {
+            key: float(targets[key]) for key, ratio in live_rr_all.items()
+            if ratio >= MINIMUM_SIGNAL_REWARD_RISK
+        }
+        excluded_targets = {
+            key: ratio for key, ratio in live_rr_all.items()
+            if ratio < MINIMUM_SIGNAL_REWARD_RISK
+        }
         plan["minimum_signal_reward_risk"] = MINIMUM_SIGNAL_REWARD_RISK
-        plan["live_entry_risk_reward"] = live_rr
-        plan["nearest_target_reward_risk"] = nearest_target_rr
-        if nearest_target_rr < MINIMUM_SIGNAL_REWARD_RISK:
-            plan["live_entry_rejection_reason"] = "nearest_structural_target_below_minimum_reward_risk"
+        plan["excluded_targets_below_minimum_reward_risk"] = excluded_targets
+        if not qualified_targets:
+            nearest_target_rr = max(live_rr_all.values()) if live_rr_all else 0.0
+            plan["live_entry_risk_reward"] = live_rr_all
+            plan["nearest_target_reward_risk"] = nearest_target_rr
+            plan["live_entry_rejection_reason"] = "no_structural_target_meets_minimum_reward_risk"
             plan["signal_gate_status"] = "rejected_reward_to_risk_below_minimum"
             plan["reason"] = (
-                f"سیگنال صادر نشد: نسبت سود به زیان نزدیک‌ترین هدف ساختاری "
-                f"{nearest_target_rr:.2f}R است و حداقل لازم "
-                f"{MINIMUM_SIGNAL_REWARD_RISK:.2f}R است."
+                f"سیگنال صادر نشد: هیچ هدف ساختاری نسبت سود به زیان حداقل "
+                f"{MINIMUM_SIGNAL_REWARD_RISK:.2f}R را ندارد؛ بهترین هدف "
+                f"{nearest_target_rr:.2f}R است."
             )
             return False
+        targets = qualified_targets
+        live_rr = {key: live_rr_all[key] for key in qualified_targets}
+        nearest_target_rr = min(live_rr.values())
+        plan["live_entry_risk_reward"] = live_rr
+        plan["nearest_target_reward_risk"] = nearest_target_rr
         plan["planned_entry"] = plan.get("planned_entry", plan.get("entry"))
         plan["planned_entry_zone"] = plan.get("planned_entry_zone", plan.get("entry_zone"))
         plan["entry"] = entry
