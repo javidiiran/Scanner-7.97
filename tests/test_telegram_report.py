@@ -258,14 +258,14 @@ class TelegramReportTests(unittest.TestCase):
                 "status": "data_fetch_failed",
                 "reason": "Kraken candle data could not be fetched; no trade plan generated.",
             }]}, market_context={"btc": {"daily_trend": {"direction": "bullish"}}})
-        self.assertIn("وضعیت ستاپ: خطای دریافت داده از Kraken", fetch_failed)
+        self.assertIn("وضعیت: خطای دریافت داده از Kraken", fetch_failed)
         self.assertIn("داده کندل از Kraken دریافت نشد", fetch_failed)
         self.assertIn("ورود بهینه اولیه", entry)
         self.assertIn("🟢 PF_WAIT1USD | امتیاز: 77.0 | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", entry)
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🔴🟡🟢🟢🔴", entry)
         self.assertNotIn("5m=صعودی", entry)
         self.assertIn("قیمت زنده فعلی: 12.6", entry)
-        self.assertIn("وضعیت تأیید ستاپ موتور سوم: در انتظار تکمیل", entry)
+        self.assertIn("تأییدهای مرحله‌ای: ۱۵M", entry)
         self.assertIn("قیمت هنوز وارد محدوده نشده است", entry)
 
     def test_main_report_warns_if_previous_top_ten_was_older_than_30_minutes(self):
