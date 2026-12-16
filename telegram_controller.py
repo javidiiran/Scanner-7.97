@@ -310,13 +310,25 @@ def send_entry_points_report() -> None:
         )
 
     engine2_document = None
+    latest_engine1_at = None
     try:
         engine2_payload = github_get(f"/repos/{REPO}/contents/data/engine2_candidates.json?ref=main")
         engine2_document = json.loads(base64.b64decode(engine2_payload.get("content", "")).decode("utf-8"))
     except Exception as exc:
         warnings.append(f"⚠️ دریافت فهرست جاری موتور دوم ممکن نشد ({type(exc).__name__})؛ ترتیب زیر مربوط به آخرین snapshot کامل موتور سوم است.")
+    try:
+        latest_engine1_at = _load_engine1_snapshot().get("generated_at")
+    except Exception as exc:
+        warnings.append(f"⚠️ زمان آخرین snapshot موتور اول قابل بررسی نیست ({type(exc).__name__}).")
 
     if engine2_document:
+        source_engine1_at = engine2_document.get("source_engine1_generated_at")
+        if not latest_engine1_at or source_engine1_at != latest_engine1_at:
+            warnings.append(
+                "⚠️ موتور دوم هنوز آخرین snapshot موتور اول را مصرف نکرده است؛ "
+                f"منبع انتخاب: {source_engine1_at or 'نامشخص'} | "
+                f"آخرین snapshot موتور اول: {latest_engine1_at or 'نامشخص'}."
+            )
         if not _fresh_engine2_handoff(engine2_document):
             warnings.append("⚠️ منبع موتور اول/دوم قدیمی است؛ برنامه‌ها برای مشاهده نمایش داده می‌شوند و تا دریافت داده تازه نباید مبنای ورود باشند.")
         engine2_candidates = engine2_document.get("selected_top_20") or []
@@ -358,6 +370,7 @@ def send_entry_points_report() -> None:
     prefix = (
         f"آخرین چرخه موتور سوم: {checked_at or 'نامشخص'}\n"
         f"منبع نامزدها: همان خروجی ۲۰تایی موتور دوم | زمان انتخاب: {status.get('source_engine2_generated_at', 'نامشخص')}\n"
+        f"آخرین snapshot موتور اول: {latest_engine1_at or 'نامشخص'}\n"
         f"تعداد برنامه‌های ذخیره‌شده: {len(plans)} از {expected_count if expected_count is not None else 'نامشخص'}\n"
         f"چکر تازگی: {'تازه ✓' if age_seconds <= freshness_limit and age_seconds >= -60 else 'قدیمی ✗'} | "
         f"وضعیت تکمیل: {'کامل ✓' if len(plans) == expected_count else 'ناقص ✗'}\n"
