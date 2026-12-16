@@ -972,9 +972,18 @@ def _signal_message(event: dict[str, Any]) -> str:
         else "ناموجود"
     )
     volume_15m = event.get("volume_ratio_15m")
+    volume_15m_confirmed = event.get("volume_participation_15m_confirmed")
+    if volume_15m_confirmed is None:
+        volume_15m_confirmed = (
+            ((event.get("15m_trigger") or {}).get("checks") or {}).get("volume_participation")
+        )
+    volume_15m_status = (
+        "بله" if volume_15m_confirmed is True
+        else "خیر" if volume_15m_confirmed is False
+        else "نامشخص"
+    )
     volume_15m_text = (
-        f"{float(volume_15m):.2f}x میانگین | مشارکت در امتیاز تریگر: "
-        f"{'بله' if event.get('volume_participation_15m_confirmed') else 'خیر'}"
+        f"{float(volume_15m):.2f}x میانگین | مشارکت در امتیاز تریگر: {volume_15m_status}"
         if isinstance(volume_15m, (int, float)) else "ناموجود"
     )
     volume_5m = event.get("volume_ratio_5m")
