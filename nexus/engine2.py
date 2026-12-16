@@ -442,14 +442,19 @@ class TrendIntelligenceEngine:
         # those candidates, daily directional ADX/ER leads the ranking; the
         # remaining setup-quality score breaks ties and refines the order.
         eligible.sort(key=lambda x: (
-            1 if (x.get("daily") or {}).get("trend_stage") == "developing" else 0,
             1 if (x.get("entry_setup") or {}).get("ready") else 0,
-            (x.get("components") or {}).get("swing_quality_30pct", 0.0),
-            x.get("score", 0.0),
+            int((x.get("entry_setup") or {}).get("trigger_confirmation_count") or 0),
+            1 if (x.get("entry_setup") or {}).get("smc_break_confirmed") else 0,
+            (x.get("components") or {}).get(
+                "swing_quality_25pct",
+                (x.get("components") or {}).get("swing_quality_30pct", 0.0),
+            ),
             (x.get("components") or {}).get(
                 "daily_adx_er_and_directional_movement_35pct",
                 (x.get("components") or {}).get("daily_adx_er_and_directional_movement_25pct", 0.0),
             ),
+            (x.get("components") or {}).get("1h_4h_trend_alignment_5pct", 0.0),
+            x.get("score", 0.0),
             x.get("quote_volume_24h") or 0.0,
         ), reverse=True)
         rejection_counts = {}
