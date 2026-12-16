@@ -35,7 +35,7 @@ jobs:
       actions: write
       contents: read
     concurrency:
-      group: nexus-telegram-listener-v2
+      group: nexus-telegram-listener-v3
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
