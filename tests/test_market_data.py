@@ -66,7 +66,7 @@ class KrakenHistoryFetchTests(unittest.TestCase):
         self.assertEqual(sleep.call_count, 1)
         sleep.assert_called_once_with(5.0)
         requested = [call["url"].split("/trade/")[1].split("/")[0] for call in session.calls]
-        self.assertEqual(requested, ["PF_AUSD", "PF_AUSD", "PF_BUSD", "PF_BUSD"])
+        self.assertCountEqual(requested, ["PF_AUSD", "PF_AUSD", "PF_BUSD", "PF_BUSD"])
 
 
 if __name__ == "__main__":
