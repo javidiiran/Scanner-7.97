@@ -1,5 +1,6 @@
 import time
 import unittest
+from unittest.mock import patch
 
 from nexus.engine2 import (TrendIntelligenceEngine, _asset_score, _e2_atr, _e2_dmi_adx,
                            _e2_efficiency_ratio, _e2_macd, _e2_rsi, _hourly_reversal)
@@ -231,7 +232,12 @@ class Engine2DiscoveryTests(unittest.TestCase):
         last = asset["discovery_1h_candles"][-1]
         last.update({"open": last["close"], "high": last["close"] + 0.1,
                      "low": last["close"] - 0.1})
-        item = _asset_score(asset, 1_000_000)
+        with patch("nexus.engine2._e2_rsi", return_value=50.0), \
+             patch("nexus.engine2._e2_macd", return_value={
+                 "line": 0.0, "signal": 0.0, "histogram": 0.0,
+                 "histogram_previous": 0.0,
+             }):
+            item = _asset_score(asset, 1_000_000)
         self.assertFalse(item["eligible"])
         self.assertIn("1h_correction_end_trigger_not_confirmed", item["rejection_reasons"])
 
