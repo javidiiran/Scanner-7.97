@@ -404,6 +404,16 @@ def _directional_momentum_state(candles: list[dict], side: str) -> dict[str, Any
     ema_ok = bool(ema9 and (
         closes[-1] >= ema9[-1] if side == "long" else closes[-1] <= ema9[-1]
     ))
+    macd_opposite = (
+        macd_now_hist is not None and macd_prev_hist is not None
+        and (macd_now_hist < macd_prev_hist if side == "long" else macd_now_hist > macd_prev_hist)
+    )
+    sqz_opposite = bool(len(sqz) >= 2 and
+                        (sqz[-1] < sqz[-2] if side == "long" else sqz[-1] > sqz[-2]))
+    rsi_opposite = bool(
+        rsi_now is not None and rsi_prev is not None
+        and (rsi_now < rsi_prev if side == "long" else rsi_now > rsi_prev)
+    )
     checks = {
         "macd_direction": macd_ok, "sqzmom_direction": sqz_ok,
         "rsi_direction": rsi_ok, "volume_participation": volume_ok,
@@ -418,6 +428,8 @@ def _directional_momentum_state(candles: list[dict], side: str) -> dict[str, Any
         "sqzmom": sqz[-1] if sqz else None,
         "sqzmom_previous": sqz[-2] if len(sqz) >= 2 else None,
         "rsi14": rsi_now, "volume_ratio": volume_ratio,
+        "opposite_momentum_count": int(macd_opposite) + int(sqz_opposite) + int(rsi_opposite),
+        "opposite_checks": {"macd": macd_opposite, "sqzmom": sqz_opposite, "rsi": rsi_opposite},
     }
 
 
