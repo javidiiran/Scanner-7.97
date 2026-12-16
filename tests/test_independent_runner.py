@@ -262,7 +262,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(payload["reply_markup"], _telegram_inline_keyboard())
         self.assertEqual(
             [row[0]["callback_data"] for row in payload["reply_markup"]["inline_keyboard"]],
-            ["show_top20", "entry_points", "full_scan", "signal_archive"],
+            ["market_report", "show_top20", "entry_points", "full_scan", "signal_archive"],
         )
 
     def test_engine2_watchlist_report_includes_full_btc_and_xaut_rows(self):
