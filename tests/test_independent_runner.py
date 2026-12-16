@@ -13,6 +13,9 @@ from nexus.independent_runner import (
     _btc_final_signal_gate,
     _btc_three_state,
     _btc_regime_transition_changed,
+    run_engine1_cycle,
+    send_telegram,
+    _telegram_inline_keyboard,
     _deliver_pending_signal_events,
     _engine2_watchlist_report,
     _signal_message,
@@ -206,9 +209,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
             }}}}
         self.assertEqual(_btc_three_state(context("bullish")), "bullish")
         self.assertEqual(_btc_three_state(context("bearish")), "bearish")
-        self.assertEqual(_btc_three_state(context("neutral", "neutral")), "range")
-        self.assertEqual(_btc_three_state(context("bullish", "range_or_choppy")), "range")
-        self.assertEqual(_btc_three_state(context("bearish", "late_or_extended")), "range")
+        self.assertEqual(_btc_three_state(context("neutral", "neutral")), "neutral")
+        # Stage/gate closure must not overwrite the actual daily direction.
+        self.assertEqual(_btc_three_state(context("bullish", "range_or_choppy")), "bullish")
+        self.assertEqual(_btc_three_state(context("bearish", "late_or_extended")), "bearish")
         self.assertEqual(_btc_three_state(context("unknown")), "unknown")
         self.assertEqual(_btc_three_state(context("bullish", status="unavailable")), "unknown")
 
@@ -220,8 +224,46 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(_btc_regime_transition_changed("bullish", "bearish"))
         self.assertTrue(_btc_regime_transition_changed("bearish", "range"))
         self.assertTrue(_btc_regime_transition_changed("range", "bullish"))
+        self.assertTrue(_btc_regime_transition_changed("bullish", "neutral"))
         self.assertTrue(_btc_regime_transition_changed(None, "bearish"))
         self.assertFalse(_btc_regime_transition_changed("bullish", "unknown"))
+
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.load_json", return_value=({"last_btc_regime_key": "bullish"}, "state-sha"))
+    @patch("nexus.independent_runner._btc_summary", return_value={
+        "direction_fa": "نزولی", "stage_fa": "ابتدای روند", "scan_allowed": True,
+        "scan_reasons_fa": [],
+    })
+    @patch("nexus.independent_runner._btc_three_state", return_value="bearish")
+    @patch("nexus.independent_runner.MarketIntelligenceEngine")
+    def test_engine1_notifies_actual_daily_direction_change_without_touching_filters(
+        self, engine_class, direction, summary, load, save, send
+    ):
+        engine_class.return_value.run.return_value = {"generated_at": "2026-12-16T00:00:00+00:00"}
+        run_engine1_cycle("token", "owner/repo")
+        send.assert_called_once()
+        message = send.call_args.args[0]
+        self.assertIn("جهت قبلی BTC: صعودی ← جهت جدید: نزولی", message)
+        self.assertIn("این اعلان فقط اطلاع‌رسانی تغییر جهت روزانه BTC است", message)
+        state_writes = [call.args[1] for call in save.call_args_list
+                        if call.args[0].endswith("engine1_state.json")]
+        self.assertEqual(state_writes[-1]["last_btc_regime_key"], "bearish")
+
+    @patch("nexus.independent_runner.requests.post")
+    def test_automatic_telegram_alerts_include_all_scanner_buttons(self, post):
+        post.return_value.status_code = 200
+        post.return_value.json.return_value = {"ok": True, "result": {}}
+        with patch.dict("os.environ", {
+            "TELEGRAM_BOT_TOKEN": "test-token", "TELEGRAM_CHAT_ID": "123"
+        }):
+            self.assertTrue(send_telegram("BTC daily direction changed"))
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(payload["reply_markup"], _telegram_inline_keyboard())
+        self.assertEqual(
+            [row[0]["callback_data"] for row in payload["reply_markup"]["inline_keyboard"]],
+            ["market_report", "show_top20", "entry_points", "full_scan", "signal_archive"],
+        )
 
     def test_engine2_watchlist_report_includes_full_btc_and_xaut_rows(self):
         ratings = {tf: "BULLISH" for tf in ("5m", "15m", "30m", "1h", "4h", "1d")}

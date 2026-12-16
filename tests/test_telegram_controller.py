@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 
-from telegram_controller import handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, _load_matching_engine1_context, _fresh_engine2_handoff
+from telegram_controller import handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, send_market_report, _load_matching_engine1_context, _fresh_engine2_handoff
 from main import build_engine1_report
 
 
@@ -10,7 +10,7 @@ class TelegramControllerTests(unittest.TestCase):
     def test_keyboard_exposes_watchlist_scan_and_final_signal_archive_only(self):
         rows = keyboard()["inline_keyboard"]
         self.assertEqual([row[0]["callback_data"] for row in rows],
-                         ["show_top20", "entry_points", "full_scan", "signal_archive"])
+                         ["market_report", "show_top20", "entry_points", "full_scan", "signal_archive"])
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.trigger_full_scan")
@@ -35,6 +35,14 @@ class TelegramControllerTests(unittest.TestCase):
         tg.assert_called_once()
         self.assertEqual(tg.call_args.args[0], "sendMessage")
         self.assertEqual(tg.call_args.args[1]["reply_markup"], keyboard())
+
+    @patch("telegram_controller.send_market_report")
+    def test_market_report_button_reads_latest_engine1_snapshot(self, report):
+        update = {"callback_query": {"id": "q-market", "data": "market_report",
+                  "message": {"chat": {"id": 123}}}}
+        with patch("telegram_controller.CHAT_ID", "123"):
+            self.assertTrue(handle_update(update))
+        report.assert_called_once_with()
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.trigger_full_scan")
