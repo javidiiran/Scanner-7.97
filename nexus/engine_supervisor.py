@@ -198,7 +198,7 @@ def ensure_engine_workflow(
                 continue
             stamp = datetime.fromisoformat(completed_at.replace("Z", "+00:00"))
             age = (now - stamp).total_seconds()
-            if 0 <= age < 20 * 60:
+            if 0 <= age < 15 * 60:
                 recent_completed.append((run, age))
         recent_completed = [(run, age) for run, age in recent_completed if same_version(run)]
         if workflow == "nexus-engine1.yml":
