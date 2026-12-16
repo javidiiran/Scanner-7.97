@@ -13,6 +13,7 @@ import os
 import time
 import uuid
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from typing import Any
 
 import requests
@@ -926,8 +927,28 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None) -> bool
     return float(zone["low"]) <= live_price <= float(zone["high"])
 
 
+def _signal_time_details(signal_at: str | None) -> tuple[str, str]:
+    """Render the immutable final-confirmation time in Tehran and its live age."""
+    confirmed_at = parse_time(signal_at)
+    if confirmed_at is None:
+        return "نامشخص", "زمان تأیید نهایی در دسترس نیست"
+    age_seconds = max(0, int((utc_now() - confirmed_at.astimezone(timezone.utc)).total_seconds()))
+    local_time = confirmed_at.astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S")
+    hours, remainder = divmod(age_seconds, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    if hours:
+        age_text = f"{hours} ساعت و {minutes} دقیقه و {seconds} ثانیه"
+    elif minutes:
+        age_text = f"{minutes} دقیقه و {seconds} ثانیه"
+    else:
+        age_text = f"{seconds} ثانیه"
+    freshness = "تازه" if age_seconds <= 30 * 60 else "⚠️ بیش از ۳۰ دقیقه از تأیید گذشته؛ سیگنال قدیمی است"
+    return local_time, f"{age_text} | {freshness}"
+
+
 def _signal_message(event: dict[str, Any]) -> str:
     side = "خرید 🟢 (BUY)" if event.get("direction") == "bullish" else "فروش 🔴 (SELL)"
+    tehran_signal_time, signal_age_text = _signal_time_details(event.get("signal_at"))
     targets = event.get("targets") or {}
     target_text = " | ".join(
         f"TP{i}: {targets[key]:.8g}" for i, key in enumerate(("tp1", "tp2", "tp3", "tp4"), 1)
@@ -996,7 +1017,8 @@ def _signal_message(event: dict[str, Any]) -> str:
 
         format_asset_summary(display_item),
         f"وضعیت سیگنال: نهایی | جهت: {side}",
-        f"زمان تحقق شرایط: {event.get('signal_at')}",
+        f"زمان تأیید نهایی (تهران): {event.get('signal_at_tehran') or tehran_signal_time}",
+        f"مدت سپری‌شده از تأیید نهایی تا ارسال: {signal_age_text}",
         f"قیمت زنده هنگام تأیید: {event.get('live_price', 0):.8g}",
         f"قیمت ورود: {event.get('entry_price', 0):.8g}",
         (f"محدوده ورود: {event.get('entry_zone', {}).get('low', 0):.8g} تا {event.get('entry_zone', {}).get('high', 0):.8g}"
@@ -1503,6 +1525,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "hourly": candidate.get("hourly") or {},
             "daily_return_24h_pct": candidate.get("daily_return_24h_pct"),
             "signal_at": utc_now().isoformat(),
+            "signal_at_tehran": utc_now().astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S"),
             "live_price": live_price,
             "entry_price": plan.get("entry"),
             "entry_zone": plan.get("entry_zone"),
