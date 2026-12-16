@@ -194,8 +194,10 @@ def verify_once() -> dict:
     symbols = [str(item.get("symbol") or "").upper() for item in candidates]
     if any(not value for value in candidate_ids + symbols):
         raise RuntimeError("An Engine 2 candidate is missing its stable ID or symbol.")
-    if len(candidate_ids) != len(set(candidate_ids)) or len(symbols) != len(set(symbols)):
-        raise RuntimeError("Engine 2 contains duplicate candidate IDs or symbols.")
+    # Duplicate symbols are explicitly allowed in candidate lists. Each
+    # source_key/direction row has its own candidate_id; only IDs must be unique.
+    if len(candidate_ids) != len(set(candidate_ids)):
+        raise RuntimeError("Engine 2 contains duplicate candidate row IDs.")
 
     gate = engine2.get("btc_gate") or {}
     if gate.get("timeframe") != "1d":
