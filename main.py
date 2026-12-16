@@ -342,11 +342,29 @@ def build_entry_report(
         if rr:
             lines.append("نسبت سود به ریسک: " + " | ".join(f"{key.upper()} {value:.2f}R" for key, value in rr.items()))
         lines.append(f"وضعیت تریگر: {gate_labels.get(str(plan.get('signal_gate_status')), str(plan.get('signal_gate_status') or plan.get('reason') or 'در انتظار بررسی'))}")
+        checks = plan.get("condition_status") or {}
+        trigger_ok = bool((plan.get("15m_trigger") or {}).get("confirmed"))
+        align5_ok = bool((plan.get("5m_alignment") or {}).get("confirmed"))
+        macd1_ok = bool((plan.get("1m_macd_alignment") or {}).get("confirmed"))
         lines.append(
-            "تأییدهای مرحله‌ای: ۱۵M " + ("✓" if (plan.get("15m_trigger") or {}).get("confirmed") else "…")
-            + " | ۵M " + ("✓" if (plan.get("5m_alignment") or {}).get("confirmed") else "…")
-            + " | هم‌جهتی ۱ دقیقه " + ("✓" if (plan.get("1m_macd_alignment") or {}).get("confirmed") else "…")
+            "آخرین وضعیت تحقق: "
+            + ("تریگر ۱۵M ✓" if trigger_ok else "عدم تریگر ۱۵M ✗")
+            + " | " + ("تأیید ۵M ✓" if align5_ok else "عدم تأیید ۵M ✗")
+            + " | " + ("MACD یک‌دقیقه ✓" if macd1_ok else "عدم تأیید یک‌دقیقه ✗")
         )
+        lines.append(
+            "مجوز نهایی BTC: "
+            + ("فعال و هم‌جهت ✓" if checks.get("btc_direction_matches") else
+               "بسته/ناهم‌جهت ✗")
+        )
+        if checks.get("candidate_seconds_remaining") is not None:
+            lines.append(
+                f"زمان باقی‌مانده پنجره ۵ ساعته: {int(checks['candidate_seconds_remaining'])} ثانیه"
+            )
+        if checks.get("trigger_basket_seconds_remaining") is not None:
+            lines.append(
+                f"زمان باقی‌مانده سبد مستقل یک‌ساعته پس از تریگر: {int(checks['trigger_basket_seconds_remaining'])} ثانیه"
+            )
         basket_status = plan.get("triggered_basket_status")
         if basket_status:
             basket_labels = {
