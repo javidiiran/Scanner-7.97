@@ -91,7 +91,7 @@ def _fresh_engine2_handoff(document: dict[str, Any]) -> bool:
             age = (datetime.now(timezone.utc) - stamp).total_seconds()
         except (TypeError, ValueError):
             return False
-        if not 0 <= age <= 15 * 60:
+        if not -5 * 60 <= age <= 15 * 60:
             return False
     return True
 
@@ -204,7 +204,7 @@ def send_entry_points_report() -> None:
         age_seconds = (datetime.now(timezone.utc) - stamp).total_seconds()
     except (TypeError, ValueError):
         age_seconds = float("inf")
-    if age_seconds < 0 or age_seconds > 15 * 60:
+    if age_seconds < -5 * 60 or age_seconds > 15 * 60:
         send_report(
             "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\n"
             f"آخرین snapshot موتور سوم تازه نیست یا زمان آن معتبر نیست: {checked_at or 'نامشخص'}\n"
