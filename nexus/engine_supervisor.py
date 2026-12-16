@@ -49,7 +49,7 @@ def _runtime_tree(repository: str, commit_sha: str, token: str) -> dict[str, str
     if response.status_code != 200:
         return None
     payload = response.json()
-    if payload.get("truncated"):
+    if payload.get("truncated") or not isinstance(payload.get("tree"), list) or not payload.get("tree"):
         return None
 
     non_runtime_prefixes = ("data/", "tests/", "docs/", "README")
