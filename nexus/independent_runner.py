@@ -212,6 +212,16 @@ def engine2_handoff_is_fresh(document: dict[str, Any], now: datetime | None = No
     return True
 
 
+def _telegram_inline_keyboard() -> dict[str, Any]:
+    """Keep the scanner controls attached to automatic alerts and final signals."""
+    return {"inline_keyboard": [
+        [{"text": "📊 لیست ۲۰ ارز", "callback_data": "show_top20"}],
+        [{"text": "🎯 نقطه ورود ۲۰ ارز", "callback_data": "entry_points"}],
+        [{"text": "🔄 اسکن کامل بازار", "callback_data": "full_scan"}],
+        [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
+    ]}
+
+
 def send_telegram(text: str) -> bool:
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
@@ -220,7 +230,8 @@ def send_telegram(text: str) -> bool:
         return False
     response = requests.post(
         f"{API}/bot{token}/sendMessage",
-        json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True},
+        json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True,
+              "reply_markup": _telegram_inline_keyboard()},
         timeout=30,
     )
     response.raise_for_status()
@@ -286,20 +297,30 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
 
 
 def _btc_three_state(context: dict[str, Any]) -> str:
+    """Return the actual daily BTC direction, independent of Engine 2 scan permission.
+
+    A bullish/bearish daily trend remains that direction even when its lifecycle
+    stage temporarily closes the scan gate. This value is used only for notices.
+    """
     daily = ((context.get("btc") or {}).get("daily_trend") or {})
-    gate = TrendIntelligenceEngine._btc_gate(context)
-    if gate.get("active"):
-        return str(gate.get("direction"))
-    if daily.get("status") != "ok" or daily.get("direction") in (None, "unknown"):
+    if daily.get("status") != "ok":
         return "unknown"
-    return "range"
+    direction = str(daily.get("direction") or "unknown").lower()
+    if direction in ("bullish", "bearish"):
+        return direction
+    if direction in ("neutral", "range", "sideways"):
+        return "neutral" if direction == "neutral" else "range"
+    stage = str(daily.get("trend_stage") or "").lower()
+    if stage in ("range", "range_or_choppy", "neutral"):
+        return "range"
+    return "unknown"
 
 
 def _btc_regime_transition_changed(previous: Any, current: str) -> bool:
-    """Only direction-regime changes (bullish/bearish/range) trigger a BTC notice."""
+    """Notify only when the actual daily BTC direction/regime changes."""
     if isinstance(previous, (list, tuple)):
         previous = previous[0] if previous else None
-    if current not in ("bullish", "bearish", "range"):
+    if current not in ("bullish", "bearish", "neutral", "range"):
         return False
     return previous != current
 
@@ -382,16 +403,17 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     )
     delivered = not _btc_regime_transition_changed(previous_state, three_state)
     if not delivered:
-        state_labels = {"bullish": "صعودی", "bearish": "نزولی", "range": "رنج", "unknown": "نامشخص"}
-        old_state = previous_state or "unknown"
+        state_labels = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی", "range": "رنج", "unknown": "نامشخص"}
+        old_state = previous_state or "نامشخص"
         scan_status = "مجاز" if summary["scan_allowed"] else "غیرمجاز"
         scan_reason = "؛ ".join(summary["scan_reasons_fa"]) if summary["scan_reasons_fa"] else "جهت و مرحله روند معتبر است"
         message = "\n".join([
-            "₿ NEXUS FUTURES | گزارش تغییر وضعیت مجوز روند روزانه بیت‌کوین",
-            f"تغییر وضعیت جهت روزانه BTC: {state_labels.get(old_state, 'نامشخص')} ← {state_labels.get(three_state, 'نامشخص')}",
+            "₿ NEXUS FUTURES | گزارش تغییر جهت روند روزانه بیت‌کوین",
+            f"جهت قبلی BTC: {state_labels.get(old_state, 'نامشخص')} ← جهت جدید: {state_labels.get(three_state, 'نامشخص')}",
             f"روند روزانه BTC: {summary['direction_fa']} | مرحله: {summary['stage_fa']}",
-            f"وضعیت مجوز موتور دوم و انتخاب حداکثر ۲۰ ارز: {scan_status}",
-            f"دلیل وضعیت مجوز: {scan_reason}",
+            f"مجوز انتخاب ارز در موتور دوم: {scan_status}",
+            f"دلیل مجوز موتور دوم: {scan_reason}",
+            "این اعلان فقط اطلاع‌رسانی تغییر جهت روزانه BTC است و منطق فیلترها یا انتخاب ارزها را تغییر نمی‌دهد.",
         ])
         try:
             delivered = send_telegram(message)
