@@ -405,8 +405,11 @@ def ensure_telegram_listener(
         run_id = run.get("id")
         if not run_id:
             return
+        # Telegram long-poll jobs can remain stuck in progress after a normal
+        # cancellation request. Force-cancel stale/duplicate pollers so the
+        # single current-main listener can acquire the concurrency slot.
         cancel = requests.post(
-            f"{API}/repos/{repository}/actions/runs/{run_id}/cancel",
+            f"{API}/repos/{repository}/actions/runs/{run_id}/force-cancel",
             headers=_headers(token), timeout=25,
         )
         if cancel.status_code not in (202, 409, 404, 422):
