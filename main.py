@@ -274,7 +274,7 @@ def build_entry_report(
         f"نامزدهای بررسی‌شده: {result.get('candidate_count', len(plans))} | برنامه‌های محاسبه‌شده: {len(plans)} | ستاپ‌های آماده نهایی: {result.get('setup_ready_count', 0)}",
         f"جهت روزانه BTC: {daily_direction} | فقط پس از تکمیل تمام شروط و عبور از مجوز BTC سیگنال صادر می‌شود.",
         "برای هر نامزد، نقطه ورود بهینه، محدوده برنامه‌ریزی، حد ضرر ساختاری ۱۵ دقیقه و اهداف ساختاری ۱ ساعته پیش از تریگر محاسبه می‌شوند.",
-        "قیمت و محدوده اولیه صرفاً برنامه‌ریزی هستند؛ با تکمیل تریگر ۱۵M، هم‌جهتی ۵M و هم‌جهتی یک‌دقیقه، قیمت لحظه‌ای بازار جایگزین ورود شده و ستاپ نهایی با همان قیمت بازبینی می‌شود.",
+        "با بسته‌شدن تریگر ۱۵M، ارز وارد سبد تأیید اختصاصی یک‌ساعته می‌شود؛ در این مهلت هم‌جهتی ۵M و MACD یک‌دقیقه فرصت تکمیل دارند. با تکمیل هر دو، ورود با قیمت لحظه‌ای انجام می‌شود؛ انقضا یا برگشت قطعی مومنتوم سبد را باطل می‌کند.",
         "حد ضرر خرید پشت کف معتبر ۱۵ دقیقه و حد ضرر فروش پشت سقف معتبر ۱۵ دقیقه است؛ اهداف از ساختار معتبر ۱ ساعته استخراج می‌شوند. اهرم محاسباتی 10x و سقف زیان مارجین 30٪ است.",
         "ترتیب ارزها دقیقاً مطابق فهرست موتور دوم است؛ اگر کمتر از ۲۰ ارز واجد شرایط باشند، فهرست با ارز نامعتبر پُر نمی‌شود.",
         "",
@@ -345,6 +345,23 @@ def build_entry_report(
             + " | ۵M " + ("✓" if (plan.get("5m_alignment") or {}).get("confirmed") else "…")
             + " | هم‌جهتی ۱ دقیقه " + ("✓" if (plan.get("1m_macd_alignment") or {}).get("confirmed") else "…")
         )
+        basket_status = plan.get("triggered_basket_status")
+        if basket_status:
+            basket_labels = {
+                "awaiting_5m_and_1m_alignment": "تریگر ۱۵M وارد سبد یک‌ساعته شده؛ در انتظار تکمیل تأییدها",
+                "expired": "مهلت سبد یک‌ساعته پایان یافت",
+                "invalidated": "سبد تریگر به‌علت برگشت مومنتوم/تغییر جهت باطل شد",
+            }
+            lines.append(f"سبد تأیید پس از تریگر ۱۵M: {basket_labels.get(basket_status, basket_status)}")
+            confirmations = plan.get("triggered_basket_confirmations") or {}
+            if confirmations:
+                lines.append(
+                    f"وضعیت سبد: ۵M {'✓' if confirmations.get('5m_aligned') else '…'}"
+                    f" | MACD یک‌دقیقه {'✓' if confirmations.get('1m_macd_aligned') else '…'}"
+                    f" | زمان باقی‌مانده: {int(confirmations.get('remaining_seconds') or 0)} ثانیه"
+                )
+            if plan.get("15m_trigger_started_at"):
+                lines.append(f"زمان شروع سبد: {plan['15m_trigger_started_at']}")
         if plan.get("entry_status") == "live_market_entry_confirmed":
             lines.append(f"قیمت ورود نهایی بازار: {plan.get('live_entry_price', plan.get('entry'))}")
         if status == "insufficient_data":
