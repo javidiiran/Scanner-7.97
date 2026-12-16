@@ -1243,7 +1243,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "paused_candidate_count": len(candidates),
             "signal_count": 0,
             "pending_delivery_count": sum(
-                1 for event in events if event.get("delivery_status") == "pending"
+                1 for event in events if event.get("delivery_status") in ("pending", "charts_pending")
             ),
             "plans": [],
             "btc_gate": btc_gate,
@@ -1342,7 +1342,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "candidate_count": 0, "setup_ready_count": 0,
             "waiting_confirmation_count": 0, "planned_level_count": 0,
             "signal_count": 0,
-            "pending_delivery_count": sum(1 for event in events if event.get("delivery_status") == "pending"),
+            "pending_delivery_count": sum(1 for event in events if event.get("delivery_status") in ("pending", "charts_pending")),
             "plans": [], "reason": "no_active_engine2_candidates",
         }, token, repository, "Publish empty NEXUS Engine 3 candidate status")
         return
@@ -1894,7 +1894,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         "fully_planned_count": fully_planned_count,
         "signal_count": signal_count,
         "new_signal_count": len(new_events),
-        "pending_delivery_count": sum(1 for event in events if event.get("delivery_status") == "pending"),
+        "pending_delivery_count": sum(1 for event in events if event.get("delivery_status") in ("pending", "charts_pending")),
         "plans": published_plans,
     }
     save_json(ENGINE3_STATUS_PATH, status, token, repository,
