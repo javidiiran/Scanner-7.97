@@ -1172,6 +1172,19 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     # candidate even while BTC is neutral/opposite; only final signal issuance
     # is blocked later by _btc_final_signal_gate().
     if not candidates:
+        # A fresh empty Engine 2 handoff is authoritative: immediately discard
+        # every five-hour opportunity window and any pending 15M confirmation
+        # basket left from an older candidate list.
+        state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
+        state = state if isinstance(state, dict) else {}
+        resolved = state.get("resolved_candidates") or {}
+        save_json(ENGINE3_STATE_PATH, {
+            "schema_version": "nexus.engine3.state.v1",
+            "updated_at": utc_now().isoformat(),
+            "resolved_candidates": resolved,
+            "candidate_windows": {},
+            "last_engine2_refill_request_at": state.get("last_engine2_refill_request_at"),
+        }, token, repository, "Clear NEXUS Engine 3 windows after an empty Engine 2 handoff")
         empty_status = {
             "schema_version": "nexus.engine3.status.v1",
             "checked_at": utc_now().isoformat(),
@@ -1206,6 +1219,18 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         str(candidate.get("candidate_id") or "") for candidate in candidates
         if candidate.get("candidate_id")
     }
+    # The latest fresh Engine 2 handoff is the sole Engine 3 monitoring
+    # universe. Five-hour windows and pending 15M baskets never retain a
+    # candidate after its ID disappears from this list.
+    removed_candidate_ids = set(candidate_windows) - current_candidate_ids
+    for removed_id in removed_candidate_ids:
+        candidate_windows.pop(removed_id, None)
+    if removed_candidate_ids:
+        print(
+            "engine3: removed candidates absent from latest Engine 2 handoff: "
+            + ", ".join(sorted(removed_candidate_ids)),
+            flush=True,
+        )
     # Keep duplicate-signal protection for a week, but do not let old
     # invalidated/expired candidate windows grow the persistent state forever.
     resolved_cutoff = now_ts - 7 * 24 * 60 * 60
