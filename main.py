@@ -303,6 +303,8 @@ def build_entry_report(
         "rejected_risk_too_wide": "ریسک ورود زنده از سقف مجاز بیشتر است؛ سیگنال صادر نشد",
         "waiting_for_structural_target": "هدف ساختاری معتبر هنوز پیدا نشده",
         "waiting_for_15m_swing": "کف/سقف حفاظتی معتبر ۱۵ دقیقه هنوز در دسترس نیست",
+        "waiting_for_valid_live_entry_price": "قیمت زنده خارج از محدوده معتبر بین حد ضرر و هدف است؛ ورود بازار فعلاً معتبر نیست",
+        "live_ticker_unavailable": "قیمت زنده از Kraken در دسترس نیست",
         "invalidated": "شرط ساختاری یا جهت بازار نقض شده",
         "signal_issued": "سیگنال نهایی صادر شده",
     }
@@ -360,6 +362,15 @@ def build_entry_report(
             + ("تریگر ۱۵M ✓" if trigger_ok else "عدم تریگر ۱۵M ✗")
             + " | " + ("تأیید ۵M ✓" if align5_ok else "عدم تأیید ۵M ✗")
             + " | " + ("MACD یک‌دقیقه ✓" if macd1_ok else "عدم تأیید یک‌دقیقه ✗")
+        )
+        lines.append(
+            "اعتبار ورود بازار: "
+            + ("✓ قیمت زنده معتبر" if checks.get("live_market_entry_validated", plan.get("live_entry_confirmed", signal_is_final))
+               else "✗ هنوز تأیید نشده")
+            + " | هدف ساختاری: "
+            + ("✓" if checks.get("structural_target_available", bool(plan.get("targets"))) else "✗")
+            + " | حد ضرر: "
+            + ("✓" if checks.get("protective_stop_available", isinstance(plan.get("stop_loss"), (int, float))) else "✗")
         )
         lines.append(
             "مجوز نهایی BTC: "
