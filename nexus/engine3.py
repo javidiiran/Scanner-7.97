@@ -57,13 +57,13 @@ def _limit_entry_zone(last_close: float, swing: float, atr: float,
         if lower > upper:
             return None
         entry = min(max(preferred_entry, lower), upper)
-        zone = {"low": max(swing, entry - buffer), "high": min(last_close, entry + buffer)}
+        zone = {"low": max(lower, entry - buffer), "high": min(upper, entry + buffer)}
     elif side == "short":
         lower, upper = last_close + buffer, swing - buffer
         if lower > upper:
             return None
         entry = min(max(preferred_entry, lower), upper)
-        zone = {"low": max(last_close, entry - buffer), "high": min(swing, entry + buffer)}
+        zone = {"low": max(lower, entry - buffer), "high": min(upper, entry + buffer)}
     else:
         return None
     return (entry, zone) if _valid_entry_zone(zone) else None
