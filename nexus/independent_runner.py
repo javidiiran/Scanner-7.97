@@ -1148,14 +1148,18 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             # list. Keep the existing Engine 3 identity and timer for this asset.
             cid = matching_id
             candidate["candidate_id"] = cid
+        if cid in resolved:
+            # Keep resolved candidates in the planning/report list for archived
+            # signal facts, but never recreate their five-hour monitoring window.
+            merged_candidates.append(candidate)
+            represented_ids.add(cid)
+            continue
         window = candidate_windows.get(cid) or {}
         stored_symbol = str(window.get("symbol") or "").strip().upper()
         if stored_symbol and stored_symbol != symbol:
             # A reused Engine 2 ID for another symbol must start a clean timer
             # and must never inherit the previous symbol's trigger basket.
             window = {}
-        if cid in resolved:
-            continue
         window["symbol"] = symbol
         window["direction"] = direction
         window["candidate_snapshot"] = dict(candidate)
