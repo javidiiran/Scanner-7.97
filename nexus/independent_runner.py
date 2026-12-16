@@ -612,7 +612,7 @@ def _swing_persistence_setup(
         return stored
 
     # Legacy candidates without stored box boundaries receive one valid box
-    # from the current confirmed 1H swing; subsequent cycles will keep it fixed.
+    # from the current confirmed 15m swing; subsequent cycles keep it fixed.
     if not isinstance(asset, dict):
         return None
     timeframes = asset.get("timeframes") or {}
