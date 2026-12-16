@@ -205,6 +205,13 @@ def send_top20_candidates() -> None:
         f"{max(0, int(list_age_seconds))} ثانیه"
         if list_age_seconds is not None else "نامشخص"
     )
+    if list_age_seconds is None or list_age_seconds > 30 * 60 or list_age_seconds < -5 * 60:
+        send_report(
+            "📊 NEXUS FUTURES | لیست ۲۰ ارز\n"
+            f"آخرین فهرست معتبر نیست؛ سن آن {list_age_text} است و سقف مجاز ۳۰ دقیقه است. "
+            "فهرست قدیمی به‌عنوان فهرست جاری نمایش داده نشد؛ پس از چرخه تازه موتور اول و دوم دوباره درخواست کنید."
+        )
+        return
     if engine1_context is None:
         # Keep the read-only list button responsive even if the matching Engine 1
         # context is temporarily unavailable; the warning below blocks actionability.
