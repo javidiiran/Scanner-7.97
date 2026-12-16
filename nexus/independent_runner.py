@@ -1401,26 +1401,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             candidate_windows.pop(candidate_id, None)
             continue
         live_price = prices.get(symbol.upper())
-        entry_confirmed_live = live_entry_confirmed(plan, live_price)
-        # Publish the live-price gate result in status for transparent diagnosis.
-        # This is observability only; it does not relax or alter signal conditions.
         plan["live_price"] = live_price
-        plan["live_entry_confirmed"] = entry_confirmed_live
-        if not entry_confirmed_live:
-            missing = [
-                label for key, label in (
-                    ("15m_trigger", "تریگر ۱۵ دقیقه"),
-                    ("5m_alignment", "تأیید ۵ دقیقه"),
-                    ("1m_macd_alignment", "هم‌جهتی MACD یک‌دقیقه"),
-                )
-                if not ((plan.get(key) or {}).get("confirmed") is True)
-            ]
-            plan["signal_gate_status"] = "waiting_for_three_technical_confirmations"
-            plan["reason"] = "در انتظار: " + "، ".join(missing)
-            continue
         direction = str(candidate.get("direction") or "")
-        # The 15M trigger must have opened a still-active one-hour basket.
-        # The two follow-up confirmations cannot be used after that basket expires.
+        # Once the 15M trigger occurs, the one-hour basket is the only time
+        # window for the two follow-up checks (5M alignment and 1M MACD).
         candidate_window = candidate_windows.get(candidate_id) or {}
         if not _pending_trigger_basket_is_active(
             candidate_window, direction, utc_now().timestamp()
@@ -1429,6 +1413,20 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             plan["signal_gate_status"] = "trigger_basket_expired_or_inactive"
             plan["plan_status"] = "trigger_basket_expired_or_inactive"
             plan["reason"] = "مهلت یک‌ساعته سبد پس از تریگر ۱۵ دقیقه پایان یافته یا سبد فعال نیست."
+            continue
+        entry_confirmed_live = live_entry_confirmed(plan, live_price)
+        # Price is recorded for diagnostics only; it is not a signal gate.
+        plan["live_entry_confirmed"] = entry_confirmed_live
+        if not entry_confirmed_live:
+            missing = [
+                label for key, label in (
+                    ("5m_alignment", "تأیید ۵ دقیقه"),
+                    ("1m_macd_alignment", "هم‌جهتی MACD یک‌دقیقه"),
+                )
+                if not ((plan.get(key) or {}).get("confirmed") is True)
+            ]
+            plan["signal_gate_status"] = "waiting_for_two_post_trigger_confirmations"
+            plan["reason"] = "تریگر ۱۵ دقیقه فعال است؛ در انتظار: " + "، ".join(missing)
             continue
         # The three technical confirmations are complete. BTC daily direction
         # is the sole final gate. A mismatch waits within the one-hour basket.
