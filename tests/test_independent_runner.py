@@ -635,6 +635,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(plan["entry"], 100.25)
         self.assertEqual(plan["live_entry_price"], 100.25)
         self.assertAlmostEqual(plan["risk_pct_price"], (100.25-98.0)/100.25*100.0)
+        self.assertAlmostEqual(plan["risk_reward"]["tp1"], (102.0-100.25)/(100.25-98.0))
+        self.assertAlmostEqual(plan["risk_reward"]["tp2"], (105.0-100.25)/(100.25-98.0))
         self.assertNotIn("entry_zone", plan)
         self.assertEqual(plan["planned_entry"], 99.0)
         self.assertEqual(plan["planned_entry_zone"], {"low": 98.8, "high": 99.2})
