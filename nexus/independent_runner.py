@@ -1376,6 +1376,32 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         plan["live_price"] = live_price
         plan["live_entry_confirmed"] = entry_confirmed_live
         if not entry_confirmed_live:
+            # Distinguish the three technical confirmations from the separate
+            # live-price/structure validation needed before the BTC final gate.
+            if plan.get("signal_gate_status") not in (
+                "rejected_reward_to_risk_below_minimum", "rejected_risk_too_wide"
+            ):
+                if live_price is None or live_price <= 0:
+                    plan["signal_gate_status"] = "live_ticker_unavailable"
+                    plan["reason"] = "قیمت زنده از Kraken دریافت نشده است؛ ورود بازار تأیید نشد."
+                elif not isinstance(plan.get("stop_loss"), (int, float)):
+                    plan["signal_gate_status"] = "waiting_for_15m_swing"
+                    plan["reason"] = "کف/سقف حفاظتی معتبر ۱۵ دقیقه برای ورود زنده موجود نیست."
+                elif not (plan.get("targets") or {}):
+                    plan["signal_gate_status"] = "waiting_for_structural_target"
+                    plan["reason"] = "تأییدهای زمانی کامل است، اما هدف ساختاری معتبر برای قیمت ورود زنده وجود ندارد."
+                elif plan.get("side") == "long" and not (
+                    float(plan["stop_loss"]) < float(live_price)
+                    < min(float(v) for v in (plan.get("targets") or {}).values())
+                ):
+                    plan["signal_gate_status"] = "waiting_for_valid_live_entry_price"
+                    plan["reason"] = "قیمت زنده از محدوده معتبر بین حد ضرر و هدف ساختاری خرید خارج شده است؛ ورود بازار فعلاً معتبر نیست."
+                elif plan.get("side") == "short" and not (
+                    max(float(v) for v in (plan.get("targets") or {}).values())
+                    < float(live_price) < float(plan["stop_loss"])
+                ):
+                    plan["signal_gate_status"] = "waiting_for_valid_live_entry_price"
+                    plan["reason"] = "قیمت زنده از محدوده معتبر بین هدف ساختاری و حد ضرر فروش عبور کرده است؛ ورود بازار فعلاً معتبر نیست."
             continue
         direction = str(candidate.get("direction") or "")
         if direction not in btc_final_checks:
@@ -1556,10 +1582,18 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "btc_daily_gate_active": bool(btc_gate.get("active")),
                 "btc_daily_gate_direction": btc_gate.get("direction"),
                 "btc_direction_matches": bool(
-                    btc_gate.get("active") and
-                    ((btc_gate.get("direction") == "bullish" and plan.get("direction") == "long") or
-                     (btc_gate.get("direction") == "bearish" and plan.get("direction") == "short"))
+                    btc_gate.get("active") and (
+                        (btc_gate.get("direction") == "bullish" and
+                         str(plan.get("direction") or candidate.get("direction") or "").lower() in {"bullish", "long", "buy"})
+                        or
+                        (btc_gate.get("direction") == "bearish" and
+                         str(plan.get("direction") or candidate.get("direction") or "").lower() in {"bearish", "short", "sell"})
+                    )
                 ),
+                "structural_target_available": bool(plan.get("targets")),
+                "protective_stop_available": isinstance(plan.get("stop_loss"), (int, float)),
+                "live_price_available": isinstance(live_price, (int, float)) and live_price > 0,
+                "live_market_entry_validated": bool(plan.get("live_entry_confirmed")),
                 "candidate_expires_at": datetime.fromtimestamp(float(candidate_deadline), timezone.utc).isoformat()
                     if isinstance(candidate_deadline, (int, float)) else None,
                 "candidate_seconds_remaining": max(0, int(float(candidate_deadline) - utc_now().timestamp()))
