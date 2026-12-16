@@ -542,6 +542,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
 
     planned_entry = preferred
     planned_zone = None
+    entry_method = "15m_order_block_midpoint_or_ema20_bounded_by_15m_swing_and_atr"
     if stop_level is not None:
         optimized = _limit_entry_zone(market_reference, float(stop_level), m15_atr, side, preferred)
         if optimized:
@@ -560,6 +561,23 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         if low > high:
             low = high = planned_entry
         planned_zone = {"low": float(low), "high": float(high)}
+
+    # If the preferred pullback reference lands on the wrong side of the
+    # protective stop, but the current market reference is still safely beyond
+    # that stop, use the market reference as the provisional plan. The final
+    # signal will still use a fresh live price after all confirmations.
+    safe_market_reference = (
+        stop is not None
+        and (market_reference > float(stop) if side == "long" else market_reference < float(stop))
+    )
+    wrong_side_of_stop = (
+        stop is not None
+        and (planned_entry <= float(stop) if side == "long" else planned_entry >= float(stop))
+    )
+    if safe_market_reference and wrong_side_of_stop:
+        planned_entry = market_reference
+        planned_zone = {"low": market_reference, "high": market_reference}
+        entry_method = "safe_current_market_reference_no_valid_pullback_zone"
 
     raw_targets = _hourly_swing_levels(h1, side, planned_entry, h1_atr)[1]
     targets = {
@@ -585,7 +603,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     result.update({
         "entry": float(planned_entry), "planned_entry": float(planned_entry),
         "entry_zone": planned_zone, "planned_entry_zone": planned_zone,
-        "optimal_entry_method": "15m_order_block_midpoint_or_ema20_bounded_by_15m_swing_and_atr",
+        "optimal_entry_method": entry_method,
         "current_reference_price": market_reference,
         "stop_loss": float(stop) if stop is not None else None,
         "stop_reference": "below_15m_swing_low" if side == "long" else "above_15m_swing_high",
