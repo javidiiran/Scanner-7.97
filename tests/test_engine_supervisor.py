@@ -338,20 +338,20 @@ class EngineSupervisorTests(unittest.TestCase):
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
-    def test_future_snapshot_and_completion_with_small_clock_skew_are_fresh(self, get, post):
-        future = datetime.now(timezone.utc) + timedelta(seconds=90)
+    def test_engine1_restarts_immediately_after_a_recently_completed_session(self, get, post):
+        recent = datetime.now(timezone.utc).isoformat()
         get.side_effect = [
             response({"workflow_runs": [{
                 "id": 41, "run_number": 41, "head_branch": "main",
-                "head_sha": "runner-sha", "status": "completed",
-                "conclusion": "success", "updated_at": future.isoformat(),
+                "head_sha": "current-sha", "status": "completed",
+                "conclusion": "success", "updated_at": recent,
             }]}),
-            response({"status": "ahead", "files": [{"filename": "data/engine1_latest.json"}]}),
-            snapshot_response(future.isoformat()),
+            snapshot_response(recent),
         ]
-        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine1.yml", "new-data-sha")
-        self.assertIn("latest cycle and published snapshot are fresh", result)
-        post.assert_not_called()
+        post.return_value = response(status=204)
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine1.yml", "current-sha")
+        self.assertIn("dispatched current main", result)
+        self.assertIn("/actions/workflows/nexus-engine1.yml/dispatches", post.call_args.args[0])
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
