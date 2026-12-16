@@ -73,7 +73,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     swing_age = swing.get("swing_low_age_bars" if direction == "bullish" else "swing_high_age_bars")
     hourly_atr = h1.get("atr14")
     live_swing_distance = (
-        abs(float(live_price) - float(swing_level)) / float(hourly_atr)
+        (float(live_price) - float(swing_level)) / float(hourly_atr) if direction == "bullish" else (float(swing_level) - float(live_price)) / float(hourly_atr)
         if isinstance(live_price, (int, float)) and isinstance(swing_level, (int, float))
         and isinstance(hourly_atr, (int, float)) and hourly_atr > 0 else
         swing.get("distance_to_swing_low_atr" if direction == "bullish" else "distance_to_swing_high_atr")
@@ -81,7 +81,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     swing_qualified = bool(
         swing_state == expected_swing_state
         and isinstance(swing_age, (int, float)) and 0 <= swing_age <= 12
-        and isinstance(live_swing_distance, (int, float)) and live_swing_distance <= 1.5
+        and isinstance(live_swing_distance, (int, float)) and 0.0 <= live_swing_distance <= 1.5
     )
     if not swing_qualified:
         rejects.append("hourly_trend_swing_low_or_high_condition_not_met")
