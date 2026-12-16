@@ -97,7 +97,7 @@ def _snapshot_is_fresh(
     if stamp.tzinfo is None:
         stamp = stamp.replace(tzinfo=timezone.utc)
     age = (datetime.now(timezone.utc) - stamp).total_seconds()
-    return 0 <= age <= max_age_seconds
+    return -5 * 60 <= age <= max_age_seconds
 
 
 def ensure_engine_workflow(
@@ -203,7 +203,7 @@ def ensure_engine_workflow(
                 continue
             stamp = datetime.fromisoformat(completed_at.replace("Z", "+00:00"))
             age = (now - stamp).total_seconds()
-            if 0 <= age < 15 * 60:
+            if -5 * 60 <= age < 15 * 60:
                 recent_completed.append((run, age))
         recent_completed = [(run, age) for run, age in recent_completed if same_version(run)]
         if workflow == "nexus-engine1.yml":
