@@ -75,7 +75,6 @@ def compare_runtime_version(source_sha: str, main_sha: str) -> None:
     allowed = ("data/", "docs/", "tests/")
     non_runtime_files = {
         "README.md", "README", "scripts/verify_master_ready.py",
-        "nexus/engine_supervisor.py",
         ".github/workflows/nexus-guardian.yml",
         ".github/workflows/nexus-master-package.yml",
     }
