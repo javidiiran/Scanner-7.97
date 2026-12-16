@@ -270,7 +270,7 @@ def main() -> int:
             return 0
         except Exception as exc:
             last_error = exc
-            print(f"Readiness attempt {attempt + 1}/40: {type(exc).__name__}: {exc}", flush=True)
+            print(f"Readiness attempt {attempt + 1}/60: {type(exc).__name__}: {exc}", flush=True)
             if attempt < 59:
                 time.sleep(30)
     print(f"MASTER PACKAGE BLOCKED: {type(last_error).__name__}: {last_error}", file=sys.stderr)
