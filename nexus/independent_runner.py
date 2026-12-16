@@ -622,6 +622,7 @@ def _swing_persistence_setup(
     m15 = timeframes.get(preferred_tf) or {}
     trigger = m15.get("swing_trigger") or {}
     pivot = trigger.get("pivot_price")
+    age = trigger.get("pivot_age_bars")
     age_minutes = trigger.get("pivot_age_minutes")
     if age_minutes is None:
         age_bars_legacy = trigger.get("pivot_age_bars")
@@ -647,6 +648,10 @@ def _swing_persistence_setup(
         "price_box_rule": "fixed_admission_swing_box_until_live_price_exit",
         "allowed_price_box_low": round(low, 10), "allowed_price_box_high": round(high, 10),
         "current_price": float(price), "pivot_shape": trigger.get("pivot_shape"),
+        "intraday_pivot_price": float(pivot), "intraday_pivot_age_bars": int(age),
+        "intraday_pivot_distance_atr": round(
+            (float(price)-float(pivot))/float(atr) if direction == "bullish"
+            else (float(pivot)-float(price))/float(atr), 4),
         "15m_pivot_price": float(pivot), "15m_pivot_age_bars": int(age),
         "15m_pivot_distance_atr": round(
             (float(price)-float(pivot))/float(atr) if direction == "bullish"
