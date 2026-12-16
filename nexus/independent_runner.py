@@ -941,6 +941,23 @@ def _signal_message(event: dict[str, Any]) -> str:
     }
     from main import format_asset_summary
     risk_reward = event.get("risk_reward") or {}
+    if not risk_reward:
+        entry_price = event.get("entry_price")
+        stop_price = event.get("stop_loss")
+        risk_distance = (
+            abs(float(entry_price) - float(stop_price))
+            if isinstance(entry_price, (int, float)) and isinstance(stop_price, (int, float))
+            else 0.0
+        )
+        if risk_distance > 0:
+            risk_reward = {
+                key: abs(float(target) - float(entry_price)) / risk_distance
+                for key, target in (event.get("targets") or {}).items()
+                if isinstance(target, (int, float))
+            }
+    nearest_rr = event.get("nearest_target_reward_risk")
+    if nearest_rr is None and risk_reward:
+        nearest_rr = min(value for value in risk_reward.values() if isinstance(value, (int, float)))
     risk_reward_text = " | ".join(
         f"{key.upper()} {float(value):.2f}R"
         for key, value in risk_reward.items()
@@ -984,7 +1001,7 @@ def _signal_message(event: dict[str, Any]) -> str:
          else f"حد ضرر ساختاری 1H: {event.get('stop_loss', 0):.8g} | سطح مبنا: {event.get('stop_structure_level_1h', 0):.8g}"),
         f"اهداف ساختاری 1H: {target_text}",
         f"ریسک قیمتی تا حد ضرر: {event.get('risk_pct_price', 0):.2f}%",
-        f"نسبت سود به ریسک هدف‌ها: {risk_reward_text or 'ناموجود'} | نزدیک‌ترین هدف: {event.get('nearest_target_reward_risk', 'ناموجود')}R | حداقل لازم: {event.get('minimum_signal_reward_risk', 'ناموجود')}R",
+        f"نسبت سود به ریسک هدف‌ها: {risk_reward_text or 'ناموجود'} | نزدیک‌ترین هدف: {nearest_rr if nearest_rr is not None else 'ناموجود'}R | حداقل لازم: {event.get('minimum_signal_reward_risk', 'ناموجود')}R",
         f"اهرم محاسباتی: {event.get('recommended_leverage', 10)}x | زیان مارجین برآوردی تا SL: {event.get('margin_loss_pct_at_recommended_leverage', 0):.1f}%",
         f"حجم تریگر 15M: {volume_15m_text}",
         f"حجم 5M: {volume_5m_text}",
