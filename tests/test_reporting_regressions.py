@@ -20,7 +20,7 @@ class ReportingRegressionTests(unittest.TestCase):
         })
         self.assertNotIn("هشدار امتیاز بسیار بالا", report)
         self.assertIn("PF_TESTUSD", report)
-        self.assertNotIn("امتیاز: 84.5", report)
+        self.assertEqual(report.count("امتیاز: 84.5"), 1)
         self.assertNotIn("84.5", report)
         self.assertNotIn("گزارش تکراری جداگانه ارسال نمی‌شود", report)
 
