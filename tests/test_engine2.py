@@ -234,6 +234,17 @@ class EngineTwoTests(unittest.TestCase):
                          "pullback_reversal_from_favourable_hourly_zone")
         self.assertTrue(result["components"]["hourly_pullback_reversal_ready"])
 
+    def test_early_fresh_reversal_can_qualify_with_low_seven_day_persistence(self):
+        asset = candidate(score=45)
+        asset["last_price"] = 92.0
+        asset["daily_trend"]["directional_consistency_7d"] = 0.35
+        asset["timeframes"]["1h"]["structure"]["breakout"] = "none"
+        result = _asset_score(asset, 1_000_000)
+        self.assertTrue(result["eligible"], result["rejection_reasons"])
+        self.assertEqual(result["entry_setup"]["type"],
+                         "pullback_reversal_from_favourable_hourly_zone")
+        self.assertLess(result["components"]["daily_persistence_points"], 1.0)
+
     def test_daily_adx_er_twenty_five_point_block_is_zero_when_di_opposes_signal(self):
         asset = candidate(direction="bullish")
         asset["daily_trend"]["plus_di14"] = 10
