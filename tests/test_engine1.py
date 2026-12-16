@@ -84,6 +84,7 @@ class EngineOneTests(unittest.TestCase):
                  "close": x, "volume": 100+i} for i, x in enumerate(closes)]
         result = _swing_trigger_15m(rows, "bullish", closes[-1])
         self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["swing_trigger"]["qualified"])
         self.assertIn("momentum_confirmation_count", result["swing_trigger"])
         self.assertEqual(result["swing_trigger"]["pivot_confirmation_bars"], 2)
 
