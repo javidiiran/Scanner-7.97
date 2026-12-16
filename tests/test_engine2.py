@@ -247,10 +247,14 @@ class EngineTwoTests(unittest.TestCase):
         result = _asset_score(asset, 1_000_000)
         self.assertFalse(result["eligible"])
 
-    def test_asset_range_or_exhausted_daily_profile_is_rejected(self):
+    def test_daily_range_reduces_ranking_but_late_extension_is_rejected(self):
+        baseline = _asset_score(candidate(), 1_000_000)
         ranged = candidate()
         ranged["daily_trend"]["range_like"] = True
-        self.assertFalse(_asset_score(ranged, 1_000_000)["eligible"])
+        ranged_result = _asset_score(ranged, 1_000_000)
+        self.assertTrue(ranged_result["eligible"])
+        self.assertLess(ranged_result["components"]["daily_adx_er_and_directional_movement_35pct"],
+                        baseline["components"]["daily_adx_er_and_directional_movement_35pct"])
         exhausted = candidate()
         exhausted["daily_trend"]["late_or_extended"] = True
         self.assertFalse(_asset_score(exhausted, 1_000_000)["eligible"])
@@ -267,20 +271,15 @@ class EngineTwoTests(unittest.TestCase):
         self.assertTrue(weak["eligible"])
         self.assertTrue(weak["swing_setup"]["qualified"])
 
-    def test_clear_1h_4h_alignment_improves_rank_without_hard_rejecting_neutral(self):
-        aligned = candidate()
+    def test_1h_direction_requires_matching_4h_confirmation(self):
+        aligned = _asset_score(candidate(), 1_000_000)
         neutral = candidate()
-        neutral["timeframes"]["1h"]["direction"] = "neutral"
-        neutral["timeframes"]["1h"]["trend_score"] = 0
         neutral["timeframes"]["4h"]["direction"] = "neutral"
-        neutral["timeframes"]["4h"]["trend_score"] = 0
-        aligned_result = _asset_score(aligned, 1_000_000)
         neutral_result = _asset_score(neutral, 1_000_000)
-        self.assertTrue(aligned_result["eligible"])
-        self.assertTrue(neutral_result["eligible"])
-        self.assertEqual(aligned_result["components"]["1h_4h_trend_alignment_5pct"], 4.0)
-        self.assertEqual(neutral_result["components"]["1h_4h_trend_alignment_5pct"], 0.0)
-        self.assertGreater(aligned_result["score"], neutral_result["score"])
+        self.assertTrue(aligned["eligible"])
+        self.assertEqual(aligned["components"]["1h_4h_trend_alignment_5pct"], 4.0)
+        self.assertFalse(neutral_result["eligible"])
+        self.assertIn("4h_confirmation_missing_or_conflicting", neutral_result["rejection_reasons"])
 
     def test_30m_swing_can_qualify_when_15m_is_weaker(self):
         asset = candidate()
@@ -468,7 +467,7 @@ class EngineTwoTests(unittest.TestCase):
         asset["timeframes"]["15m"]["swing_trigger"]["qualified"] = False
         result = _asset_score(asset, 1_000_000)
         self.assertFalse(result["eligible"])
-        self.assertIn("15m_confirmed_swing_pivot_not_found_or_out_of_zone", result["rejection_reasons"])
+        self.assertIn("15m_or_30m_confirmed_swing_pivot_not_found_or_out_of_zone", result["rejection_reasons"])
 
     def test_buy_candidate_in_upper_half_of_range_is_rejected(self):
         asset = candidate(direction="bullish")
@@ -476,7 +475,7 @@ class EngineTwoTests(unittest.TestCase):
         asset["timeframes"]["15m"]["swing_trigger"]["qualified"] = False
         result = _asset_score(asset, 1_000_000)
         self.assertFalse(result["eligible"])
-        self.assertIn("15m_confirmed_swing_pivot_not_found_or_out_of_zone", result["rejection_reasons"])
+        self.assertIn("15m_or_30m_confirmed_swing_pivot_not_found_or_out_of_zone", result["rejection_reasons"])
 
     def test_sell_candidate_in_lower_half_of_range_is_rejected(self):
         asset = candidate(direction="bearish")
@@ -484,14 +483,14 @@ class EngineTwoTests(unittest.TestCase):
         asset["timeframes"]["15m"]["swing_trigger"]["qualified"] = False
         result = _asset_score(asset, 1_000_000)
         self.assertFalse(result["eligible"])
-        self.assertIn("15m_confirmed_swing_pivot_not_found_or_out_of_zone", result["rejection_reasons"])
+        self.assertIn("15m_or_30m_confirmed_swing_pivot_not_found_or_out_of_zone", result["rejection_reasons"])
 
     def test_missing_15m_swing_trigger_is_not_silently_replaced_by_hourly_pivot(self):
         asset = candidate()
         asset["timeframes"]["15m"]["swing_trigger"]["qualified"] = False
         result = _asset_score(asset, 1_000_000)
         self.assertFalse(result["eligible"])
-        self.assertIn("15m_confirmed_swing_pivot_not_found_or_out_of_zone", result["rejection_reasons"])
+        self.assertIn("15m_or_30m_confirmed_swing_pivot_not_found_or_out_of_zone", result["rejection_reasons"])
 
     def test_15m_trigger_ready_is_ranked_separately_from_candidate_discovery(self):
         asset = candidate()
