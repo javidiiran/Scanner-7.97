@@ -17,8 +17,10 @@ class EngineThreeTests(unittest.TestCase):
         }
 
     def test_planner_builds_a_separate_entry_plan_for_all_twenty_engine2_candidates(self):
+        lookbacks = {}
         class FakeClient:
             def get_many_1h(self, symbols, lookback_hours):
+                lookbacks["1h"] = lookback_hours
                 return ({symbol: [] for symbol in symbols}, set())
 
             def get_many_15m(self, symbols, lookback_hours):
@@ -44,10 +46,33 @@ class EngineThreeTests(unittest.TestCase):
         }):
             result = EntryTradePlanner(client=FakeClient()).run({"selected_top_20": candidates})
         self.assertEqual(result["candidate_count"], 20)
+        self.assertEqual(lookbacks["1h"], 480)
         self.assertEqual(len(result["plans"]), 20)
         self.assertEqual([item["symbol"] for item in result["plans"]],
                          [item["symbol"] for item in candidates])
         self.assertTrue(all(item["status"] == "waiting_confirmation" for item in result["plans"]))
+
+    def test_sequential_planner_fetches_twenty_days_of_hourly_structure(self):
+        captured = {}
+        class FakeClient:
+            def get_many_sequential(self, symbols, lookbacks, spacing_seconds):
+                captured["lookbacks"] = dict(lookbacks)
+                captured["spacing_seconds"] = spacing_seconds
+                return (
+                    {tf: {symbol: [] for symbol in symbols} for tf in lookbacks},
+                    {tf: [] for tf in lookbacks},
+                )
+        candidate = {"symbol": "PF_TESTUSD", "direction": "bullish"}
+        with patch("nexus.engine3._plan_one", return_value={
+            "symbol": "PF_TESTUSD", "direction": "bullish",
+            "status": "waiting_confirmation", "reason": "provisional",
+        }):
+            EntryTradePlanner(client=FakeClient()).run({"selected_top_20": [candidate]})
+        self.assertEqual(captured["lookbacks"]["1h"], 480)
+        self.assertEqual(captured["lookbacks"]["15m"], 72)
+        self.assertEqual(captured["lookbacks"]["5m"], 24)
+        self.assertEqual(captured["lookbacks"]["1m"], 12)
+        self.assertEqual(captured["spacing_seconds"], 5.0)
 
     def test_inverted_or_nonpositive_entry_zone_is_rejected(self):
         self.assertFalse(_valid_entry_zone({"low": 0.933, "high": 0.932}))
