@@ -1050,7 +1050,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             ]):
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                     run_engine3_cycle("token", "owner/repo")
-        confirmed.assert_called_once()
+        confirmed.assert_not_called()
         btc_gate.assert_not_called()
         send.assert_not_called()
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
