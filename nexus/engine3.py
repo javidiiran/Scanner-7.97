@@ -385,29 +385,6 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
 
     confluence = _entry_confluence(m5, side, atr)
 
-    # Reversal path: the counter-move turns on 15M first, then 5M confirms.
-    m15_ready = len(m15) >= 40
-    m15_sqz = _sqzmom_series(m15) if m15_ready else []
-    m15_macd_hist = _macd_histogram_series(m15) if m15_ready else []
-    m5_sqz = _sqzmom_series(m5)
-    m5_macd_hist = _macd_histogram_series(m5)
-    m15_sqz_turn = _momentum_turn(m15_sqz, side)
-    m15_macd_hist_turn = _momentum_turn(m15_macd_hist, side)
-    m5_sqz_turn = _momentum_turn(m5_sqz, side)
-    m5_macd_hist_turn = _momentum_turn(m5_macd_hist, side)
-    m15_macd_cross = _macd_directional_cross(m15, side) if m15_ready else False
-    m5_macd_cross = _macd_directional_cross(m5, side)
-    m15_support = _timeframe_support(m15, side) if m15_ready else {
-        "score": 0, "checks": {}, "rsi14": None, "dmi_adx": {}, "volume_ratio": None}
-    m5_support = _timeframe_support(m5, side)
-    m15_smc = _smc_15m_breakout(m15, side) if m15_ready else {
-        "confirmed": False, "box": {"status": "insufficient_15m_history"}}
-    m15_momentum_turn = m15_sqz_turn or m15_macd_hist_turn or m15_macd_cross
-    m5_momentum_turn = m5_sqz_turn or m5_macd_hist_turn or m5_macd_cross
-    mtf_reversal_entry = (m15_momentum_turn and m5_momentum_turn
-                          and m15_support["score"] >= 1 and m5_support["score"] >= 1)
-    smc_15m_entry = (m15_smc["confirmed"] and
-                     (m5_momentum_turn or m5_macd_cross or trend_5m))
     prior_high = max(highs[-13:-1])
     prior_low = min(lows[-13:-1])
     breakout = last_close > prior_high if side == "long" else last_close < prior_low
@@ -440,6 +417,30 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
             and last_close < previous_close and last_close < e20
             and highs[-1] <= e50 * 1.005
         )
+
+    # Reversal path: the counter-move turns on 15M first, then 5M confirms.
+    m15_ready = len(m15) >= 40
+    m15_sqz = _sqzmom_series(m15) if m15_ready else []
+    m15_macd_hist = _macd_histogram_series(m15) if m15_ready else []
+    m5_sqz = _sqzmom_series(m5)
+    m5_macd_hist = _macd_histogram_series(m5)
+    m15_sqz_turn = _momentum_turn(m15_sqz, side)
+    m15_macd_hist_turn = _momentum_turn(m15_macd_hist, side)
+    m5_sqz_turn = _momentum_turn(m5_sqz, side)
+    m5_macd_hist_turn = _momentum_turn(m5_macd_hist, side)
+    m15_macd_cross = _macd_directional_cross(m15, side) if m15_ready else False
+    m5_macd_cross = _macd_directional_cross(m5, side)
+    m15_support = _timeframe_support(m15, side) if m15_ready else {
+        "score": 0, "checks": {}, "rsi14": None, "dmi_adx": {}, "volume_ratio": None}
+    m5_support = _timeframe_support(m5, side)
+    m15_smc = _smc_15m_breakout(m15, side) if m15_ready else {
+        "confirmed": False, "box": {"status": "insufficient_15m_history"}}
+    m15_momentum_turn = m15_sqz_turn or m15_macd_hist_turn or m15_macd_cross
+    m5_momentum_turn = m5_sqz_turn or m5_macd_hist_turn or m5_macd_cross
+    mtf_reversal_entry = (m15_momentum_turn and m5_momentum_turn
+                          and m15_support["score"] >= 1 and m5_support["score"] >= 1)
+    smc_15m_entry = (m15_smc["confirmed"] and
+                     (m5_momentum_turn or m5_macd_cross or trend_5m))
 
     recent_volumes = [v for v in volumes[-21:-1] if v is not None]
     last_volume = volumes[-1]
@@ -702,8 +703,8 @@ class EntryTradePlanner:
                 "entry_timeframe": "15m_then_5m", "trend_validation_timeframe": "1h",
                 "reversal_confirmation": "closed_15m_counter_move_turn_then_closed_5m_confirmation_using_SQZMOM_or_MACD_histogram_or_MACD_cross",
                 "smc_confirmation": "closed_15m_directional_order_block_displacement_then_5m_confirmation",
-                "entry_setups": ["breakout", "pullback_reclaim", "healthy_pullback_continuation", "calculated_pullback_limit", "SMC_order_block_retest"],
-                "entry_confluence_minimum": "3_of_8_MACD_SQZMOM_RSI_SMC_volume_Bollinger_DMI_structure",
+                "entry_setups": ["15m_to_5m_momentum_reversal", "smc_15m_order_block_breakout", "breakout", "pullback_reclaim", "healthy_pullback_continuation", "calculated_pullback_limit", "SMC_order_block_retest"],
+                "entry_confluence_minimum": "legacy_5m_paths_3_of_8; new_MTF_reversal_and_15m_SMC_paths_require_independent_15m_and_5m_confirmation_plus_at_least_1_existing_5m_confluence",
                 "entry_extreme_policy": "prefer the nearest valid 5M SMC order-block retest price; otherwise use closed-candle swing and EMA/ATR pullback structure; no exact absolute low/high is claimed",
                 "planned_levels_policy": "Every candidate with valid 1H direction and sufficient 5M/1H data receives a provisional structural limit entry, a stop beyond the confirmed 1H floor/ceiling, and up to four next 1H swing targets even before 5M trigger confirmation; status remains waiting_confirmation until trigger and volume align.",
                 "healthy_pullback_rule": "EMA20/EMA50 aligned; a recent closed candle tests the EMA20/EMA50 area without losing EMA50 structure; latest closed candle resumes in trend direction; volume ratio >= 0.80.",
