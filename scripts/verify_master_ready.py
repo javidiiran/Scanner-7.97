@@ -77,6 +77,7 @@ def compare_runtime_version(source_sha: str, main_sha: str) -> None:
         "README.md", "README", "scripts/verify_master_ready.py",
         ".github/workflows/nexus-guardian.yml",
         ".github/workflows/nexus-master-package.yml",
+        ".github/workflows/nexus-futures.yml",
     }
     for item in files:
         name = str(item.get("filename") or "")
