@@ -354,7 +354,8 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     di_aligned = _aligned(direction, dmi.get("plus_di"), dmi.get("minus_di")) if _directional(direction) else None
     trend_strength = abs(_number(h1.get("trend_score")) or 0.0)
     h4_strength = abs(_number(h4.get("trend_score")) or 0.0)
-    zone_distance = _number(zone.get("distance_atr")) or 99.0
+    zone_distance_value = _number(zone.get("distance_atr"))
+    zone_distance = zone_distance_value if zone_distance_value is not None else 99.0
     zone_age = _number(zone.get("age_bars")) or 99.0
 
     # These are secondary tie-breakers after eligibility, not discovery gates.
@@ -633,7 +634,7 @@ class TrendIntelligenceEngine:
                     "liquidity": 2,
                     "technical_rating_confluence": 3,
                 },
-                "note": The candidate list is formed only after BTC 1h/4h agreement, asset 1h/4h agreement, BTC direction alignment, an unbroken 1h supply/resistance zone for SELL or demand/support zone for BUY, and a multi-hour countertrend correction followed by a closed 1h reversal trigger. Daily, true aggregated 6h and 1h ADX/ER rank eligible candidates only. The 15m timeframe is not accessed in this module.,
+                "note": "The candidate list is formed only after BTC 1h/4h agreement, asset 1h/4h agreement, BTC direction alignment, an unbroken 1h supply/resistance zone for SELL or demand/support zone for BUY, and a multi-hour countertrend correction followed by a closed 1h reversal trigger. Daily, true aggregated 6h and 1h ADX/ER rank eligible candidates only. The 15m timeframe is not accessed in this module.",
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
