@@ -196,6 +196,21 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn("MACD", entry)
         self.assertNotIn("RSI", entry)
 
+    def test_final_signal_is_not_reported_as_waiting_for_setup(self):
+        report = build_entry_report({"candidate_count": 1, "setup_ready_count": 0,
+            "waiting_confirmation_count": 0, "plans": [{
+                "symbol": "PF_FINALUSD", "side": "long", "direction": "bullish",
+                "status": "signal_issued", "entry": 10.0, "stop_loss": 9.0,
+                "entry_zone": {"low": 9.9, "high": 10.1}, "targets": {"tp1": 11.0},
+                "volume_ratio_5m": 1.4, "volume_confirmation_floor": 0.75,
+                "five_minute_volume_confirmed": True,
+                "signal_gate_status": "signal_issued",
+                "signal_gate_reason": "سیگنال نهایی ثبت شده است.",
+            }]}, market_context={"btc": {"daily_trend": {"direction": "bullish"}}})
+        self.assertIn("وضعیت ستاپ: سیگنال قبلاً صادر شده", report)
+        self.assertIn("وضعیت تأیید ستاپ موتور سوم: تکمیل شده", report)
+        self.assertIn("وضعیت دروازه سیگنال: سیگنال نهایی صادر شده", report)
+
     def test_entry_report_keeps_all_candidates_in_exact_engine2_order(self):
         entry = build_entry_report({"candidate_count": 3, "setup_ready_count": 1,
             "waiting_confirmation_count": 2, "plans": [
