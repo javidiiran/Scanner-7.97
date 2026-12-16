@@ -1444,15 +1444,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 + str(btc_check.get("reason") or "داده روزانه تأیید نشد")
             )
             continue
-        # Suppress duplicate notifications for the same symbol+direction only;
-        # this never blocks another candidate or the first fully confirmed signal.
-        if _signal_cooldown_active(events, symbol, direction, utc_now()):
-            plan["status"] = "waiting_confirmation"
-            plan["signal_gate_status"] = "one_hour_duplicate_signal_cooldown"
-            plan["plan_status"] = "duplicate_signal_suppressed"
-            plan["entry_setup_confirmed"] = True
-            plan["reason"] = "برای همین ارز و همین جهت در یک ساعت اخیر سیگنال نهایی صادر شده؛ از ارسال تکراری جلوگیری شد."
-            continue
         plan["status"] = "setup_ready"
         plan["signal_gate_status"] = "three_technical_confirmations_and_btc_daily_alignment"
         plan["plan_status"] = "three_technical_confirmations_and_btc_daily_alignment"
