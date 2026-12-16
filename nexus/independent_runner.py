@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+from math import isfinite
 import json
 import os
 import time
@@ -907,6 +908,77 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) 
         for key in ("15m_trigger", "5m_alignment", "1m_macd_alignment")
     )
 
+def _final_signal_geometry(
+    plan: dict[str, Any], live_price: float | None, direction: str
+) -> dict[str, Any]:
+    """Validate SL/TP against the actual live signal entry and recalculate risk."""
+    if (not isinstance(live_price, (int, float)) or isinstance(live_price, bool)
+            or not isfinite(float(live_price)) or live_price <= 0):
+        return {"valid": False, "reason": "قیمت زنده معتبر برای ورود نهایی در دسترس نیست."}
+    side = "long" if direction == "bullish" else "short" if direction == "bearish" else None
+    if side is None:
+        return {"valid": False, "reason": "جهت سیگنال نهایی معتبر نیست."}
+    stop = plan.get("stop_loss")
+    if (not isinstance(stop, (int, float)) or isinstance(stop, bool)
+            or not isfinite(float(stop)) or stop <= 0):
+        return {"valid": False, "reason": "حد ضرر ساختاری معتبر نیست."}
+    entry = float(live_price)
+    stop = float(stop)
+    protective = stop < entry if side == "long" else stop > entry
+    if not protective:
+        return {"valid": False, "reason": "قیمت زنده از حد ضرر عبور کرده؛ هندسه ورود دیگر معتبر نیست."}
+    raw_targets = plan.get("targets") or {}
+    valid_values = []
+    for value in raw_targets.values():
+        if (not isinstance(value, (int, float)) or isinstance(value, bool)
+                or not isfinite(float(value)) or value <= 0):
+            continue
+        target = float(value)
+        if target > entry if side == "long" else target < entry:
+            valid_values.append(target)
+    ordered = sorted(set(valid_values), reverse=(side == "short"))
+    if not ordered:
+        return {"valid": False, "reason": "هیچ هدف ساختاری معتبری در جهت معامله و جلوتر از قیمت زنده باقی نمانده است."}
+    risk_distance = abs(entry - stop)
+    if risk_distance <= 0:
+        return {"valid": False, "reason": "فاصله ریسک تا حد ضرر صفر یا نامعتبر است."}
+    targets = {f"tp{index}": value for index, value in enumerate(ordered, 1)}
+    risk_reward = {
+        key: abs(value - entry) / risk_distance for key, value in targets.items()
+    }
+    nearest_rr = min(risk_reward.values())
+    if nearest_rr < MINIMUM_SIGNAL_REWARD_RISK:
+        return {
+            "valid": False,
+            "reason": (
+                f"نسبت سود به ریسک نزدیک‌ترین هدف پس از محاسبه با قیمت زنده "
+                f"{nearest_rr:.2f}R است و از حداقل {MINIMUM_SIGNAL_REWARD_RISK:.2f}R کمتر است."
+            ),
+            "risk_reward": risk_reward, "nearest_target_reward_risk": nearest_rr,
+        }
+    risk_pct = risk_distance / entry * 100.0
+    leverage = plan.get("recommended_leverage", 10.0)
+    if (not isinstance(leverage, (int, float)) or isinstance(leverage, bool)
+            or not isfinite(float(leverage)) or leverage <= 0):
+        leverage = 10.0
+    margin_loss = risk_pct * float(leverage)
+    if margin_loss > 30.0:
+        return {
+            "valid": False,
+            "reason": f"زیان مارجین برآوردی تا حد ضرر {margin_loss:.2f}% است و از سقف 30% بیشتر است.",
+            "margin_loss_pct_at_recommended_leverage": margin_loss,
+        }
+    return {
+        "valid": True, "entry_price": entry, "stop_loss": stop,
+        "targets": targets, "risk_distance": risk_distance,
+        "risk_pct_price": risk_pct, "risk_reward": risk_reward,
+        "nearest_target_reward_risk": nearest_rr,
+        "minimum_signal_reward_risk": MINIMUM_SIGNAL_REWARD_RISK,
+        "recommended_leverage": float(leverage),
+        "margin_loss_pct_at_recommended_leverage": margin_loss,
+    }
+
+
 def _signal_time_details(signal_at: str | None) -> tuple[str, str]:
     """Render the immutable final-confirmation time in Tehran and its live age."""
     confirmed_at = parse_time(signal_at)
@@ -1405,6 +1477,25 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 + str(btc_check.get("reason") or "داده روزانه تأیید نشد")
             )
             continue
+        geometry = _final_signal_geometry(plan, live_price, direction)
+        if not geometry.get("valid"):
+            plan["status"] = "waiting_confirmation"
+            plan["signal_gate_status"] = "waiting_for_valid_live_risk_geometry"
+            plan["signal_gate_reason"] = geometry.get("reason")
+            plan["reason"] = (
+                "تأییدهای تکنیکال کامل‌اند، اما قیمت زنده با حد ضرر/اهداف یا حداقل نسبت سود به ریسک سازگار نیست؛ "
+                + str(geometry.get("reason") or "هندسه ورود نامعتبر است")
+            )
+            plan["live_entry_geometry"] = geometry
+            continue
+        plan.update({
+            "live_entry_risk_reward": geometry["risk_reward"],
+            "nearest_target_reward_risk": geometry["nearest_target_reward_risk"],
+            "minimum_signal_reward_risk": geometry["minimum_signal_reward_risk"],
+            "risk_pct_price": geometry["risk_pct_price"],
+            "margin_loss_pct_at_recommended_leverage": geometry["margin_loss_pct_at_recommended_leverage"],
+            "targets": geometry["targets"],
+        })
         plan["status"] = "setup_ready"
         plan["signal_gate_status"] = "three_technical_confirmations_and_btc_daily_alignment"
         plan["plan_status"] = "three_technical_confirmations_and_btc_daily_alignment"
@@ -1424,8 +1515,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "signal_at": utc_now().isoformat(),
             "signal_at_tehran": utc_now().astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S"),
             "live_price": live_price,
-            "entry_price": (live_price if isinstance(live_price, (int, float)) and live_price > 0
-                            else plan.get("entry", plan.get("planned_entry"))),
+            "entry_price": geometry["entry_price"],
             "entry_zone": plan.get("entry_zone"),
             "planned_entry": plan.get("planned_entry"),
             "planned_entry_zone": plan.get("planned_entry_zone"),
@@ -1445,14 +1535,15 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "swing_reference_type": plan.get("swing_reference_type"),
             "current_reference_price": plan.get("current_reference_price"),
             "distance_to_entry_pct": plan.get("distance_to_entry_pct"),
-            "stop_loss": plan.get("stop_loss"),
-            "targets": plan.get("targets") or {},
-            "risk_pct_price": plan.get("risk_pct_price"),
-            "risk_reward": plan.get("risk_reward") or plan.get("live_entry_risk_reward") or {},
-            "nearest_target_reward_risk": plan.get("nearest_target_reward_risk"),
-            "minimum_signal_reward_risk": plan.get("minimum_signal_reward_risk"),
-            "recommended_leverage": plan.get("recommended_leverage"),
-            "margin_loss_pct_at_recommended_leverage": plan.get("margin_loss_pct_at_recommended_leverage"),
+            "stop_loss": geometry["stop_loss"],
+            "targets": geometry["targets"],
+            "risk_distance": geometry["risk_distance"],
+            "risk_pct_price": geometry["risk_pct_price"],
+            "risk_reward": geometry["risk_reward"],
+            "nearest_target_reward_risk": geometry["nearest_target_reward_risk"],
+            "minimum_signal_reward_risk": geometry["minimum_signal_reward_risk"],
+            "recommended_leverage": geometry["recommended_leverage"],
+            "margin_loss_pct_at_recommended_leverage": geometry["margin_loss_pct_at_recommended_leverage"],
             "trigger": plan.get("trigger"),
             "volume_ratio_5m": plan.get("volume_ratio_5m"),
             "volume_confirmation_floor": plan.get("volume_confirmation_floor"),
