@@ -99,27 +99,41 @@ def _hourly_reversal(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     line = _number(macd.get("line"))
     prev_line = _number(macd.get("line_previous"))
     rsi = _number(h1.get("rsi14"))
+    rsi_prev = _number(h1.get("rsi14_previous", h1.get("rsi_previous")))
+    rsi_signal = _number(h1.get("rsi_signal", h1.get("rsi_signal_line", h1.get("rsi_ma"))))
+    rsi_signal_prev = _number(h1.get("rsi_signal_previous", h1.get("rsi_signal_line_previous")))
     dmi = h1.get("dmi_adx14") or {}
     di_aligned = _aligned(direction, dmi.get("plus_di"), dmi.get("minus_di"))
 
     if direction == "bearish":
         macd_turn = hist is not None and prev_hist is not None and hist < prev_hist
         line_turn = line is not None and prev_line is not None and line < prev_line
+        rsi_cross = (rsi is not None and rsi_prev is not None and rsi_signal is not None
+                     and rsi_signal_prev is not None and rsi < rsi_signal and rsi_prev >= rsi_signal_prev)
+        rsi_signal_turn = (rsi_signal is not None and rsi_signal_prev is not None
+                           and rsi_signal < rsi_signal_prev)
         rsi_zone = rsi is not None and 40 <= rsi <= 68
     else:
         macd_turn = hist is not None and prev_hist is not None and hist > prev_hist
         line_turn = line is not None and prev_line is not None and line > prev_line
+        rsi_cross = (rsi is not None and rsi_prev is not None and rsi_signal is not None
+                     and rsi_signal_prev is not None and rsi > rsi_signal and rsi_prev <= rsi_signal_prev)
+        rsi_signal_turn = (rsi_signal is not None and rsi_signal_prev is not None
+                           and rsi_signal > rsi_signal_prev)
         rsi_zone = rsi is not None and 32 <= rsi <= 60
 
-    # A directionally turning MACD histogram/line plus a non-exhausted RSI
-    # is the available closed-1h trigger. DI is corroboration, not a hard gate.
-    momentum_turn = bool(macd_turn or line_turn)
+    # Prefer the RSI/signal-line turn or cross when that series is supplied;
+    # MACD line/histogram turning is the compatible fallback in today's snapshot.
+    # DI is corroboration, not a hard gate.
+    momentum_turn = bool(macd_turn or line_turn or rsi_cross or rsi_signal_turn)
     qualified = momentum_turn and rsi_zone
     return {
         "qualified": qualified,
         "momentum_turn": momentum_turn,
         "macd_histogram_turn": bool(macd_turn),
         "macd_line_turn": bool(line_turn),
+        "rsi_signal_cross": bool(rsi_cross),
+        "rsi_signal_turn": bool(rsi_signal_turn),
         "rsi_in_correction_zone": bool(rsi_zone),
         "rsi14": rsi,
         "adx_di_aligned": di_aligned,
@@ -146,6 +160,11 @@ def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     h1_adx = _number(h1_dmi.get("adx"))
     h1_er = _number(h1.get("efficiency_ratio_14"))
     h1_atr_pct = _number(h1.get("atr_pct"))
+    h1_six_bar_move = _number((h1.get("momentum_pct") or {}).get("6bar"))
+    h1_er_source = "native_1h"
+    if h1_er is None and h1_six_bar_move is not None and h1_atr_pct is not None and h1_atr_pct > 0:
+        h1_er = _clamp(abs(h1_six_bar_move) / max(6.0 * h1_atr_pct, 1e-9))
+        h1_er_source = "derived_from_1h_six_bar_return_and_atr"
 
     # Prefer actual 6h metrics when supplied. The current Engine 1 snapshot
     # does not carry raw 1h candles or a 6h frame, so its six-hour proxy uses
@@ -199,7 +218,7 @@ def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         "6h": {"adx": h6_adx, "er": h6_er, "atr_pct": h6_atr_pct,
                "quality": round(h6_quality, 4), "source": h6_source},
         "1h": {"adx": h1_adx, "er": h1_er, "atr_pct": h1_atr_pct,
-               "quality": round(h1_quality, 4), "source": "hourly_indicators"},
+               "quality": round(h1_quality, 4), "source": h1_er_source},
         "policy": "ranking_only_after_all_discovery_conditions_pass",
     }
 
