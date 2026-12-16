@@ -133,10 +133,18 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     # block: structure, proximity in ATR units, and freshness of the pivot.
     swing_distance = live_swing_distance
     pivot_shape = m15_trigger.get("pivot_shape")
-    swing_structure_points = 12.0 if pivot_shape in ("higher_low", "lower_high") else 8.0 if swing_qualified else 0.0
-    swing_distance_points = 10.0 * _clamp(1.0 - float(swing_distance if swing_distance is not None else 99.0) / 1.5)
-    swing_freshness_points = 8.0 * _clamp(1.0 - float(swing_age if swing_age is not None else 99) / 12.0)
+    swing_structure_points = 10.0 if pivot_shape in ("higher_low", "lower_high") else 7.0 if swing_qualified else 0.0
+    swing_distance_points = 8.0 * _clamp(1.0 - float(swing_distance if swing_distance is not None else 99.0) / 1.5)
+    swing_freshness_points = 7.0 * _clamp(1.0 - float(swing_age if swing_age is not None else 99) / 12.0)
     swing_quality_score = swing_structure_points + swing_distance_points + swing_freshness_points
+
+    # Reward a clearly established 1H/4H trend in the same direction.
+    # Neutral higher timeframes remain eligible, but receive no alignment points.
+    htf_alignment_score = 0.0
+    for timeframe_data in (h1, h4):
+        if timeframe_data.get("direction") == direction:
+            trend_strength = abs(float(timeframe_data.get("trend_score") or 0.0))
+            htf_alignment_score += 2.5 * _clamp(trend_strength / 75.0)
 
     pullback_points = 7.0 if favourable_zone else 0.0
     rsi_1h = h1.get("rsi14")
@@ -175,7 +183,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         )
 
     total = max(0.0, min(100.0, daily_directional_momentum_score + swing_quality_score
-                         + pullback_points + momentum_score + volume_score
+                         + htf_alignment_score + pullback_points + momentum_score + volume_score
                          + liquidity_score + relative_strength_score + technical_rating_score))
     phase = "swing_low_pullback" if direction == "bullish" else "swing_high_pullback"
     if emerging:
@@ -200,7 +208,9 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             "daily_directional_movement_points": round(daily_movement_points, 2),
             "daily_direction_factor": daily_direction_factor,
             "daily_directional_momentum": round(daily_directional_momentum_score, 2),
+            "swing_quality_25pct": round(swing_quality_score, 2),
             "swing_quality_30pct": round(swing_quality_score, 2),
+            "1h_4h_trend_alignment_5pct": round(htf_alignment_score, 2),
             "swing_structure_points": round(swing_structure_points, 2),
             "swing_distance_points": round(swing_distance_points, 2),
             "swing_freshness_points": round(swing_freshness_points, 2),
@@ -487,7 +497,8 @@ class TrendIntelligenceEngine:
                     "range_or_choppy", "insufficient_data",
                 ],
                 "score_weights": {"daily_directional_adx_er_and_movement": 35,
-                                  "15m_swing_structure_distance_freshness": 30,
+                                  "15m_swing_structure_distance_freshness": 25,
+                                  "1h_4h_trend_alignment": 5,
                                   "15m_swing_zone_quality": 10,
                                   "15m_MACD_SQZMOM_volume_and_SMC_trigger": 10,
                                   "volume_and_liquidity": 5,
