@@ -260,7 +260,7 @@ class EngineTwoTests(unittest.TestCase):
         self.assertEqual(early["phase"], "swing_low_pullback")
         self.assertTrue(healthy_mid["eligible"])
         self.assertEqual(healthy_mid["phase"], "swing_low_pullback")
-        self.assertIn("confirmed_1h_swing_location_qualified", healthy_mid["evidence"])
+        self.assertIn("confirmed_15m_swing_location_qualified", healthy_mid["evidence"])
         self.assertTrue(weak["eligible"])
         self.assertTrue(weak["swing_setup"]["qualified"])
 
