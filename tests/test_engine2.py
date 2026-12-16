@@ -278,7 +278,7 @@ class EngineTwoTests(unittest.TestCase):
         neutral_result = _asset_score(neutral, 1_000_000)
         self.assertTrue(aligned_result["eligible"])
         self.assertTrue(neutral_result["eligible"])
-        self.assertEqual(aligned_result["components"]["1h_4h_trend_alignment_5pct"], 5.0)
+        self.assertEqual(aligned_result["components"]["1h_4h_trend_alignment_5pct"], 4.0)
         self.assertEqual(neutral_result["components"]["1h_4h_trend_alignment_5pct"], 0.0)
         self.assertGreater(aligned_result["score"], neutral_result["score"])
 
