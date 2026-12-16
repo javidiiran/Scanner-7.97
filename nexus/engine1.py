@@ -812,6 +812,7 @@ class MarketIntelligenceEngine:
             "data_quality":{
                 "perpetual_universe_count":len(universe),"asset_records_emitted":len(assets),
                 "candle_1h_failures":fail1,"candle_4h_failures":fail4,"candle_1d_failures":fail1d,
+                "candle_15m_failures":fail15,"15m_swing_scan_symbol_count":len(swing_scan_symbols),
                 "btc_1h_closed_candles":len(btc1),"btc_4h_closed_candles":len(btc4),"btc_1d_closed_candles":len(btc1d),
                 "funding_available_count":sum(a["derivatives"]["funding_rate"] is not None for a in assets.values()),
                 "open_interest_available_count":sum(a["derivatives"]["open_interest"] is not None for a in assets.values()),
