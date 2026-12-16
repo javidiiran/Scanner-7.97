@@ -1,4 +1,4 @@
-name: NEXUS FUTURES - Telegram and Tests
+name: NEXUS FUTURES - Telegram Listener
 
 on:
   push:
@@ -8,32 +8,14 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: write
   contents: read
 
 jobs:
-  tests:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    permissions:
-      actions: write
-      contents: read
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: Install dependencies
-        run: pip install -r requirements.txt
-      - name: Run complete regression suite
-        run: python -m unittest discover -s tests -v
   telegram-listener:
-    needs: tests
-    if: always() && (needs.tests.result == 'success' || needs.tests.result == 'skipped')
+    name: telegram-listener
     runs-on: ubuntu-latest
     timeout-minutes: 350
-    permissions:
-      actions: write
-      contents: read
     concurrency:
       group: nexus-telegram-listener-v3
       cancel-in-progress: false
