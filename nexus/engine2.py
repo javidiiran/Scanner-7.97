@@ -167,7 +167,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         elif not healthy_mid_trend:
             rejects.append("daily_leader_next_wave_not_at_early_or_healthy_mid_stage")
 
-    smoothness = 12 * _clamp((0.60 * er7 + 0.40 * consistency) / 0.75)
+    smoothness = 8 * _clamp((0.60 * er7 + 0.40 * consistency) / 0.75)
     atr_pct = daily.get("atr_pct")
     volatility_penalty = 0.0
     if atr_pct is not None:
