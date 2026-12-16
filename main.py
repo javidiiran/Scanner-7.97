@@ -361,6 +361,7 @@ def build_entry_report(
                 "waiting_for_live_entry_zone": "ستاپ آماده؛ منتظر رسیدن قیمت زنده به محدوده ورود",
                 "waiting_for_5m_setup_confirmation": "منتظر تأیید ستاپ و حجم 5M",
                 "waiting_for_safe_pullback_zone": "منتظر تشکیل محدوده اصلاحی ایمن",
+                "waiting_for_structural_target": "منتظر هدف ساختاری معتبر 1H",
                 "live_ticker_unavailable": "قیمت زنده در دسترس نیست",
                 "invalidated": "ستاپ نامعتبر شده",
             }
