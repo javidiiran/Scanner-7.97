@@ -212,9 +212,10 @@ class EngineHandoffTests(unittest.TestCase):
                 "universe_count": 11, "eligible_count": 11,
             },
         )
-        self.assertEqual(len(document["selected_top_20"]), 10)
-        self.assertEqual(len(document["active_candidates"]), 10)
-        self.assertNotIn("PF_TESTUSD", [x["symbol"] for x in document["active_candidates"]])
+        self.assertEqual(len(document["selected_top_20"]), 11)
+        self.assertEqual(len(document["active_candidates"]), 11)
+        # A non-signalled invalidated candidate is eligible for a fresh candidate ID.
+        self.assertIn("PF_TESTUSD", [x["symbol"] for x in document["active_candidates"]])
 
     def test_candidate_is_removed_from_engine3_when_not_in_latest_top_ten(self):
         now = datetime.now(timezone.utc)
