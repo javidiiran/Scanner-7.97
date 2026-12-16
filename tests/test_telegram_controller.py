@@ -125,6 +125,7 @@ class TelegramControllerTests(unittest.TestCase):
         github_get.side_effect = [
             {"content": base64.b64encode(json.dumps(engine2).encode()).decode()},
             {"content": base64.b64encode(json.dumps(engine1).encode()).decode()},
+            {"content": base64.b64encode(json.dumps(engine1).encode()).decode()},
         ]
         send_top20_candidates()
         report = send.call_args.args[0]
@@ -205,9 +206,14 @@ class TelegramControllerTests(unittest.TestCase):
             "selected_top_20": engine2_candidates,
             "active_candidates": engine2_candidates,
         }
+        latest_engine1 = {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "btc": {"daily_trend": {"direction": "bullish"}},
+        }
         github_get.side_effect = [
             {"content": base64.b64encode(json.dumps(status).encode()).decode()},
             {"content": base64.b64encode(json.dumps(engine2).encode()).decode()},
+            {"content": base64.b64encode(json.dumps(latest_engine1).encode()).decode()},
         ]
         send_entry_points_report()
         result = build_report.call_args.args[0]
@@ -217,7 +223,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("همان خروجی ۲۰تایی موتور دوم", send.call_args.args[0])
         self.assertIn("منبع موتور اول/دوم قدیمی است", send.call_args.args[0])
         self.assertIn("موتور سوم هنوز آخرین handoff موتور دوم را پردازش نکرده است", send.call_args.args[0])
-        self.assertEqual(github_get.call_count, 2)
+        self.assertEqual(github_get.call_count, 3)
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.send_signal_archive_report")
