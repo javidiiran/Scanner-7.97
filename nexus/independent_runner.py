@@ -486,7 +486,7 @@ def _signal_cooldown_active(events: list[dict[str, Any]], symbol: str,
 
 
 def _is_final_signal_resolution(item: dict[str, Any] | None) -> bool:
-    """Only a successfully issued/archived final signal blocks the same symbol+side."""
+    """Mark only this candidate ID resolved after a signal; later re-entry is allowed."""
     return isinstance(item, dict) and item.get("reason") in (
         "signal_issued", "signal_already_archived",
     )
