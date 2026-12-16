@@ -321,7 +321,7 @@ class EngineThreeTests(unittest.TestCase):
     def test_provisional_plan_survives_missing_5m_and_1m_confirmation_feeds(self):
         h1 = [candle(self.now - (100-i)*3600000, 100+i*0.1) for i in range(90)]
         m15 = [candle(self.now - (90-i)*900000, 100+i*0.12, 1200) for i in range(80)]
-        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(98.0, 99.0)), \
+        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(106.0, 106.5)), \
              patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})):
             result = _plan_one(self.candidate, h1, [], self.now, m15, [])
         self.assertEqual(result["status"], "waiting_confirmation")
