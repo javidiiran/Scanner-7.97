@@ -348,8 +348,15 @@ def send_entry_points_report() -> None:
         warnings.append(f"چکر تازگی گزارش نقطه ورود: تازه ✓ | سن گزارش {max(0, int(age_seconds))} ثانیه")
     if freshness and freshness.get("complete") is False:
         warnings.append(
-            f"⚠️ چکر تکمیل: فقط {freshness.get('published_plan_count', len(plans))} برنامه از "
+            f"⚠️ چکر تکمیل ردیف‌ها: فقط {freshness.get('published_plan_count', len(plans))} برنامه از "
             f"{freshness.get('expected_candidate_count', expected_count)} نامزد در snapshot ذخیره شده است."
+        )
+    if freshness and freshness.get("levels_complete") is False:
+        warnings.append(
+            f"⚠️ پوشش سطوح هنوز کامل نیست: ورود+حدضرر {freshness.get('planned_level_count', 0)} از {len(plans)}، "
+            f"هدف ساختاری {freshness.get('structural_target_count', 0)} از {len(plans)}، "
+            f"برنامه کامل {freshness.get('fully_planned_count', 0)} از {len(plans)}. "
+            "ردیف فاقد سطح با علت انتظار نمایش داده می‌شود و سیگنال برای آن صادر نمی‌شود."
         )
     if not isinstance(expected_count, int) or expected_count != len(plans):
         warnings.append(
