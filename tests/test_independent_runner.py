@@ -26,6 +26,7 @@ from nexus.independent_runner import (
     _deliver_pending_signal_events,
     _engine2_watchlist_report,
     _signal_message,
+    _signal_time_details,
     engine1_snapshot_is_fresh,
     engine2_handoff_is_fresh,
     live_entry_confirmed,
@@ -35,6 +36,20 @@ from nexus.independent_runner import (
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
+    @patch("nexus.independent_runner.utc_now", return_value=datetime(2026, 12, 16, 12, 5, tzinfo=timezone.utc))
+    def test_final_signal_time_is_rendered_in_tehran_with_elapsed_age(self, now):
+        local_time, age = _signal_time_details("2026-12-16T12:00:00+00:00")
+        self.assertEqual(local_time, "2026-12-16 15:30:00")
+        self.assertIn("5 دقیقه و 0 ثانیه", age)
+        self.assertIn("تازه", age)
+
+    @patch("nexus.independent_runner.utc_now", return_value=datetime(2026, 12, 16, 12, 31, tzinfo=timezone.utc))
+    def test_final_signal_older_than_thirty_minutes_is_explicitly_flagged(self, now):
+        local_time, age = _signal_time_details("2026-12-16T12:00:00+00:00")
+        self.assertEqual(local_time, "2026-12-16 15:30:00")
+        self.assertIn("⚠️", age)
+        self.assertIn("سیگنال قدیمی است", age)
+
     def test_engine3_refresh_interval_matches_full_twenty_candidate_cycle(self):
         self.assertEqual(INTERVALS["engine3"], 120)
 
