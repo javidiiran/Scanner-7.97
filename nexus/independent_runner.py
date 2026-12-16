@@ -1318,6 +1318,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             resolution_reason = resolved_item.get("reason")
             if resolution_reason == "signal_issued" or resolution_reason == "signal_already_archived":
                 published["status"] = "signal_issued"
+                published["signal_gate_status"] = "signal_issued"
+                published["signal_gate_reason"] = "تمام شروط ورود و مجوز نهایی برقرار شد؛ سیگنال در آرشیو ثبت شده است."
             elif "expired" in str(resolution_reason or ""):
                 published["status"] = "expired"
             elif resolution_reason == "engine3_invalidated":
