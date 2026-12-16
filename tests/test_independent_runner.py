@@ -421,6 +421,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "trigger": "pullback", "entry_confluence_score": 4,
             "entry_setup_confirmed": True,
             "volume_ratio_5m": 1.35, "volume_confirmation_floor": 0.75,
+            "volume_ratio_15m": 1.60, "volume_participation_15m_confirmed": True,
+            "risk_reward": {"tp1": 1.8}, "nearest_target_reward_risk": 1.8,
+            "minimum_signal_reward_risk": 1.0,
+            "planned_entry": 99.0, "planned_entry_zone": {"low": 98.8, "high": 99.2},
             "five_minute_trend_confirmed": True, "five_minute_volume_confirmed": True,
             "entry_confluence_checks": {"macd": True, "sqzmom": True},
             "macd_confirmation": "momentum_rising", "sqzmom_confirmation": "histogram_rising",
@@ -441,7 +445,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("طلا / XAUT", message)
         self.assertNotIn("ارز سیگنال", message)
         self.assertIn("مجوز روند روزانه BTC: فعال", message)
-        self.assertIn("حجم 5M هنگام سیگنال: 1.35x میانگین | حداقل لازم: 0.75x | تأیید حجم: بله", message)
+        self.assertIn("حجم 5M: 1.35x میانگین (اطلاعاتی؛ شرط مستقل صدور سیگنال نیست)", message)
+        self.assertIn("حجم تریگر 15M: 1.60x میانگین | مشارکت در امتیاز تریگر: بله", message)
+        self.assertIn("نسبت سود به ریسک هدف‌ها: TP1 1.80R", message)
+        self.assertIn("محدوده مرجع اولیه: 98.8 تا 99.2", message)
         self.assertIn("وضعیت تأیید ستاپ موتور سوم: تکمیل شده", message)
         self.assertIn("مرحله: middle", message)
         self.assertNotIn("SQZMOM", message)
