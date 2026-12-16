@@ -71,7 +71,7 @@ class EngineThreeTests(unittest.TestCase):
         self.assertEqual(captured["lookbacks"]["1h"], 600)
         self.assertEqual(captured["lookbacks"]["15m"], 72)
         self.assertEqual(captured["lookbacks"]["5m"], 24)
-        self.assertEqual(captured["lookbacks"]["1m"], 12)
+        self.assertEqual(captured["lookbacks"]["1m"], 10)
         self.assertEqual(captured["spacing_seconds"], 5.0)
 
     def test_inverted_or_nonpositive_entry_zone_is_rejected(self):
