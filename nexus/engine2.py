@@ -70,8 +70,13 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
 
     # Exactly 25/100 points reward daily directional trend quality and
     # multi-day movement. Counter-direction returns contribute zero.
-    daily_adx_points = 8.0 * _clamp(adx / 35.0)
-    daily_er_points = 10.0 * _clamp((0.70 * er7 + 0.30 * er14) / 0.55)
+    plus_di = daily.get("plus_di14")
+    minus_di = daily.get("minus_di14")
+    di_known = isinstance(plus_di, (int, float)) and isinstance(minus_di, (int, float))
+    di_aligned = (plus_di > minus_di if direction == "bullish" else minus_di > plus_di)
+    daily_direction_factor = 1.0 if not di_known or di_aligned else 0.0
+    daily_adx_points = 8.0 * _clamp(adx / 35.0) * daily_direction_factor
+    daily_er_points = 10.0 * _clamp((0.70 * er7 + 0.30 * er14) / 0.55) * daily_direction_factor
     daily_persistence_points = 3.0 * _clamp((consistency - 0.40) / 0.60)
     direction_sign = 1.0 if direction == "bullish" else -1.0
     return_3d = daily.get("return_3d_pct")
@@ -87,7 +92,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     )
     daily_directional_momentum_score = (
         daily_adx_points + daily_er_points + daily_persistence_points + daily_movement_points
-    )  # /25
+    )  # /25; ADX/ER credit is zero if daily +DI/-DI contradicts the signal direction
 
     aligned_1h = h1dir == direction
     aligned_4h = h4dir == direction
@@ -228,6 +233,8 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             "daily_er_points": round(daily_er_points, 2),
             "daily_persistence_points": round(daily_persistence_points, 2),
             "daily_directional_movement_points": round(daily_movement_points, 2),
+            "daily_direction_factor": daily_direction_factor,
+            "daily_directional_momentum": round(daily_directional_momentum_score, 2),
             "early_wave_timing": round(timing, 2),
             "hourly_entry_location_and_reversal_readiness": round(entry_readiness_score, 2),
             "hourly_price_position_in_range": round(price_position, 3) if price_position is not None else None,
