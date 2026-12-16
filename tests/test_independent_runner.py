@@ -1337,6 +1337,24 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertFalse(statuses[-1]["signal_count"])
         btc_gate.assert_called_once()
 
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.telegram_charts.fetch_asset_charts")
+    def test_signal_chart_does_not_finish_without_the_signal_asset_photo(self, fetch_charts, send):
+        from nexus.independent_runner import _send_signal_chart_images
+        event = {"symbol": "PF_TESTUSD"}
+        fetch_charts.return_value = (
+            {"PF_XBTUSD": b"btc", "PF_XAUTUSD": b"xaut"},
+            {"PF_TESTUSD": "ValueError: insufficient candles"},
+        )
+        with patch("nexus.independent_runner.requests.post") as post:
+            post.return_value.raise_for_status.return_value = None
+            post.return_value.json.return_value = {"ok": True}
+            with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "token", "TELEGRAM_CHAT_ID": "123"}):
+                self.assertFalse(_send_signal_chart_images(event))
+        self.assertEqual(event["chart_delivered_symbols"], ["PF_XBTUSD", "PF_XAUTUSD"])
+        self.assertEqual(post.call_count, 2)
+        self.assertTrue(send.called)
+
 
 if __name__ == "__main__":
     unittest.main()
