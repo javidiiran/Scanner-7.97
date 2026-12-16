@@ -196,6 +196,27 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn("MACD", entry)
         self.assertNotIn("RSI", entry)
 
+    def test_entry_report_shows_one_hour_triggered_confirmation_basket(self):
+        report = build_entry_report({"candidate_count": 1, "setup_ready_count": 0,
+            "waiting_confirmation_count": 1, "plans": [{
+                "symbol": "PF_BASKETUSD", "side": "short", "direction": "bearish",
+                "status": "waiting_confirmation", "entry": 10.0, "stop_loss": 10.5,
+                "targets": {"tp1": 9.0}, "risk_pct_price": 5.0,
+                "signal_gate_status": "waiting_for_5m_alignment",
+                "15m_trigger": {"confirmed": True},
+                "5m_alignment": {"confirmed": False},
+                "1m_macd_alignment": {"confirmed": True},
+                "triggered_basket_status": "awaiting_5m_and_1m_alignment",
+                "triggered_basket_confirmations": {
+                    "5m_aligned": False, "1m_macd_aligned": True,
+                    "remaining_seconds": 1800,
+                },
+                "15m_trigger_started_at": "2026-12-16T08:00:00+00:00",
+            }]}, market_context={"btc": {"daily_trend": {"direction": "bearish"}}})
+        self.assertIn("سبد تأیید پس از تریگر ۱۵M: تریگر ۱۵M وارد سبد یک‌ساعته شده", report)
+        self.assertIn("زمان باقی‌مانده: 1800 ثانیه", report)
+        self.assertIn("MACD یک‌دقیقه ✓", report)
+
     def test_engine3_reports_missing_structural_target_as_wait_state(self):
         report = build_entry_report({"candidate_count": 1, "setup_ready_count": 0,
             "waiting_confirmation_count": 1, "plans": [{
