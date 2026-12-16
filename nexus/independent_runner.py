@@ -573,12 +573,43 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _swing_persistence_setup(asset: dict[str, Any] | None, direction: str) -> dict[str, Any] | None:
-    """Validate an admitted asset using only its confirmed 1H swing box."""
-    if not isinstance(asset, dict) or direction not in ("bullish", "bearish"):
+def _swing_persistence_setup(
+    asset: dict[str, Any] | None,
+    direction: str,
+    stored_setup: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Keep an admitted candidate until live price exits its original fixed swing box."""
+    if direction not in ("bullish", "bearish"):
         return None
-    daily_direction = ((asset.get("daily_trend") or {}).get("direction"))
-    if daily_direction in ("bullish", "bearish") and daily_direction != direction:
+    stored = dict(stored_setup) if isinstance(stored_setup, dict) else {}
+    stored_low = stored.get("allowed_price_box_low")
+    stored_high = stored.get("allowed_price_box_high")
+    has_stored_box = (
+        isinstance(stored_low, (int, float)) and not isinstance(stored_low, bool)
+        and isinstance(stored_high, (int, float)) and not isinstance(stored_high, bool)
+        and float(stored_high) >= float(stored_low)
+    )
+    if has_stored_box:
+        # The admission-time box is immutable. New pivots, ATR changes, swing age,
+        # score/rank changes, or a fresh selection pass must not move this box.
+        # Missing live price is not proof of an exit, so preserve the incumbent.
+        price = asset.get("last_price") if isinstance(asset, dict) else None
+        if not isinstance(price, (int, float)) or isinstance(price, bool) or price <= 0:
+            stored["price_check_status"] = "unavailable_preserved"
+            return stored
+        if not float(stored_low) <= float(price) <= float(stored_high):
+            return None
+        stored.update({
+            "qualified": True,
+            "current_price": float(price),
+            "price_box_rule": "fixed_admission_swing_box_until_live_price_exit",
+            "price_check_status": "inside_original_box",
+        })
+        return stored
+
+    # Legacy candidates without stored box boundaries receive one valid box
+    # from the current confirmed 1H swing; subsequent cycles will keep it fixed.
+    if not isinstance(asset, dict):
         return None
     h1 = (asset.get("timeframes") or {}).get("1h") or {}
     swing = ((h1.get("structure") or {}).get("swing") or {})
@@ -597,12 +628,14 @@ def _swing_persistence_setup(asset: dict[str, Any] | None, direction: str) -> di
     if not low <= float(price) <= high:
         return None
     return {
-        "qualified": True, "required_location": "confirmed_swing_low" if direction == "bullish" else "confirmed_swing_high",
-        "price_box_rule": "inclusive_1_5_hourly_ATR_from_pivot_in_trend_direction",
+        "qualified": True,
+        "required_location": "confirmed_swing_low" if direction == "bullish" else "confirmed_swing_high",
+        "price_box_rule": "fixed_admission_swing_box_until_live_price_exit",
         "allowed_price_box_low": round(low, 10), "allowed_price_box_high": round(high, 10),
         "current_price": float(price), "trend_state": swing.get("trend_state"),
         "swing_high": swing.get("latest_swing_high"), "swing_low": swing.get("latest_swing_low"),
-        "swing_high_age_bars": swing.get("swing_high_age_bars"), "swing_low_age_bars": swing.get("swing_low_age_bars"),
+        "swing_high_age_bars": swing.get("swing_high_age_bars"),
+        "swing_low_age_bars": swing.get("swing_low_age_bars"),
         "live_distance_to_relevant_swing_atr": round(
             (float(price)-float(pivot))/float(atr) if direction == "bullish"
             else (float(pivot)-float(price))/float(atr), 4),
@@ -765,7 +798,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             asset = next((value for source_key, value in context_assets.items()
                           if str((value or {}).get("symbol") or source_key).strip().upper()
                           == str(old.get("symbol") or "").strip().upper()), None)
-        live_swing = _swing_persistence_setup(asset, old_direction)
+        live_swing = _swing_persistence_setup(asset, old_direction, old.get("swing_setup"))
         if live_swing is None:
             continue
         fresh_item = raw_by_key.get(key)
@@ -1140,9 +1173,13 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             continue
         candidate.pop("expires_at", None)
         previous_window = previous_candidate_windows.get(cid) or {}
+        previous_symbol = str(previous_window.get("symbol") or "").strip().upper()
+        previous_direction = str(previous_window.get("direction") or "").strip().lower()
+        # Older persisted windows may not carry identity fields; adopt them
+        # rather than discarding their still-live one-hour trigger basket.
         same_identity = (
-            str(previous_window.get("symbol") or "").strip().upper() == symbol
-            and str(previous_window.get("direction") or "").strip().lower() == direction
+            (not previous_symbol or previous_symbol == symbol)
+            and (not previous_direction or previous_direction == direction)
         )
         window = dict(previous_window) if same_identity else {}
         window.update({
