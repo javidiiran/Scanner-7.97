@@ -640,45 +640,29 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "four_hour_context_supports_direction": four_hour_context_supports_direction,
     })
 
-    # Never discard the provisional entry/SL/TP calculation merely because a
-    # confirmation gate is still closed. It remains visible in the manual report.
-    if stop is None or stop_level is None:
-        result.update({"status": "waiting_confirmation", "plan_status": "waiting_for_15m_swing",
-                       "signal_gate_status": "waiting_for_15m_swing",
-                       "reason": "A valid 15M protective swing is not yet available."})
-        return result
-    if risk is None or risk <= 0:
-        result.update({"status": "invalidated", "plan_status": "invalid_structural_risk",
-                       "signal_gate_status": "invalidated",
-                       "reason": "The provisional entry is not safely beyond the 15M protective stop."})
-        return result
-    if not targets:
-        result.update({"status": "waiting_confirmation", "plan_status": "waiting_for_structural_target",
-                       "signal_gate_status": "waiting_for_structural_target",
-                       "reason": "No intact 1H structural target exists beyond the provisional entry."})
-        return result
-    if margin_loss is not None and margin_loss > 30.0:
-        result.update({"status": "invalidated", "plan_status": "risk_too_wide_for_10x",
-                       "signal_gate_status": "invalidated",
-                       "reason": "15M structural stop exceeds the 30% margin-risk ceiling at 10x."})
-        return result
-    if not higher_timeframe_ok:
-        result.update({"status": "invalidated", "signal_gate_status": "invalidated",
-                       "reason": "1H trend no longer supports this direction."})
-        return result
+    # SL/TP, reward-risk, live-price geometry and 1H trend remain report
+    # diagnostics only. The only technical signal sequence is 15M trigger,
+    # then 5M alignment, then 1M MACD; BTC daily direction is checked by runner.
+    result["structural_diagnostics"] = {
+        "protective_stop_available": stop is not None and stop_level is not None,
+        "positive_structural_risk": risk is not None and risk > 0,
+        "hourly_target_available": bool(targets),
+        "margin_loss_within_30pct": margin_loss is None or margin_loss <= 30.0,
+        "one_hour_trend_supports_direction": bool(higher_timeframe_ok),
+    }
     if not trigger15["confirmed"]:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_trigger",
-                       "reason": "منتظر شروع تریگر ۱۵ دقیقه‌ای؛ برنامه ورود، حد ضرر و اهداف از قبل محاسبه شده‌اند."})
+                       "reason": "منتظر وقوع تریگر ۱۵ دقیقه‌ای؛ حد ضرر و اهداف صرفاً اطلاعات برنامه‌ریزی هستند."})
     elif not align5["confirmed"]:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_5m_alignment",
-                       "reason": "تریگر ۱۵ دقیقه شروع شده؛ منتظر هم‌جهتی ۵ دقیقه هستیم."})
+                       "reason": "تریگر ۱۵ دقیقه رخ داده؛ در انتظار هم‌جهتی ۵ دقیقه در مهلت سبد یک‌ساعته."})
     elif not macd1["confirmed"]:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_1m_macd_alignment",
-                       "reason": "۱۵ و ۵ دقیقه هم‌جهت‌اند؛ منتظر هم‌جهتی MACD یک‌دقیقه هستیم."})
+                       "reason": "تریگر ۱۵ دقیقه و تأیید ۵ دقیقه کامل است؛ در انتظار MACD یک‌دقیقه در مهلت سبد."})
     else:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_final_btc_gate",
                        "plan_status": "technical_conditions_confirmed_waiting_btc",
-                       "reason": "تریگر ۱۵ دقیقه، هم‌جهتی ۵ دقیقه و MACD یک‌دقیقه کامل شده‌اند؛ در انتظار تأیید نهایی روند روزانه BTC."})
+                       "reason": "سه تأیید تکنیکال کامل شده‌اند؛ فقط کنترل نهایی جهت روزانه BTC باقی است."})
     return result
 
 def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
