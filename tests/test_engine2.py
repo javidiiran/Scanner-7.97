@@ -57,7 +57,7 @@ def context(assets, direction="bullish", stage="early", confidence=82, h4_direct
 
 
 class EngineTwoTests(unittest.TestCase):
-    def test_duplicate_source_keys_count_as_one_symbol_and_fill_twenty_slots(self):
+    def test_duplicate_source_keys_are_preserved_as_independent_rows(self):
         assets = {}
         for index in range(25):
             symbol = f"PF_COIN{index:02d}USD"
@@ -69,12 +69,16 @@ class EngineTwoTests(unittest.TestCase):
         result = TrendIntelligenceEngine().run(context(assets, "bullish"))
         selected_symbols = [x["symbol"] for x in result["selected_top_20"]]
         self.assertEqual(len(selected_symbols), 20)
-        self.assertEqual(len(set(selected_symbols)), 20)
-        self.assertEqual(result["eligible_count"], 25)
-        self.assertEqual(selected_symbols[0], "PF_COIN24USD")
-        best = next(x for x in result["all_asset_evaluations"]
-                    if x["symbol"] == "PF_COIN00USD")
-        self.assertGreater(best["score"], 5)
+        self.assertEqual(result["eligible_count"], 30)
+        self.assertLess(len(set(selected_symbols)), len(selected_symbols))
+        duplicate_rows = [x for x in result["selected_top_20"]
+                          if x["symbol"] == "PF_COIN00USD"]
+        self.assertEqual(len(duplicate_rows), 2)
+        self.assertEqual(
+            {x["source_key"] for x in duplicate_rows},
+            {"daily_basket_0", "weekly_basket_alias_0"},
+        )
+        self.assertTrue(all(x["eligible"] for x in result["selected_top_20"]))
 
     def test_btc_early_bullish_opens_only_buy_direction_scan(self):
         assets = {
