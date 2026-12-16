@@ -159,7 +159,9 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertEqual(result["selected_top_20"][0]["rank"], 1)
 
     def test_6h_quality_source_is_explicit_about_hourly_proxy(self):
-        item = _asset_score(candidate(), 1_000_000)
+        asset = candidate()
+        asset["timeframes"]["1h"].pop("efficiency_ratio_14")
+        item = _asset_score(asset, 1_000_000)
         self.assertEqual(item["trend_quality"]["6h"]["source"], "derived_1h_six_bar_proxy")
         self.assertEqual(item["trend_quality"]["1h"]["source"],
                          "derived_from_1h_six_bar_return_and_atr")
