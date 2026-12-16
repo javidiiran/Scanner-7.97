@@ -271,6 +271,8 @@ def send_entry_points_report() -> None:
         warnings.append(f"⚠️ دریافت فهرست جاری موتور دوم ممکن نشد ({type(exc).__name__})؛ ترتیب زیر مربوط به آخرین snapshot کامل موتور سوم است.")
 
     if engine2_document:
+        if not _fresh_engine2_handoff(engine2_document):
+            warnings.append("⚠️ منبع موتور اول/دوم قدیمی است؛ برنامه‌ها برای مشاهده نمایش داده می‌شوند و تا دریافت داده تازه نباید مبنای ورود باشند.")
         engine2_candidates = engine2_document.get("selected_top_20") or []
         identity = lambda items: [
             (str(item.get("candidate_id") or ""), str(item.get("symbol") or "").upper(),
