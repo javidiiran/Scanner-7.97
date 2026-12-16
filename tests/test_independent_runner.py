@@ -698,6 +698,56 @@ class AutomaticSignalGateTests(unittest.TestCase):
         status = [call.args[1] for call in save.call_args_list if call.args[0] == "data/engine3_status.json"]
         self.assertEqual(status[-1]["candidate_count"], 0)
 
+    @patch("nexus.independent_runner._load_ticker_prices", return_value={})
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    @patch("nexus.independent_runner.save_json")
+    def test_latest_engine2_handoff_removes_old_five_hour_and_trigger_baskets(
+        self, save, planner_class, prices
+    ):
+        now = datetime.now(timezone.utc)
+        current = {
+            "candidate_id": "still-selected", "symbol": "PF_CURRENTUSD",
+            "direction": "bearish", "expires_at": now.timestamp() + 4 * 60 * 60,
+        }
+        old_id = "removed-from-latest-list"
+        old_window = {
+            "first_seen_at": (now - timedelta(minutes=30)).isoformat(),
+            "expires_at": now.timestamp() + 4 * 60 * 60,
+            "pending_15m_trigger": {
+                "started_at": (now - timedelta(minutes=5)).isoformat(),
+                "expires_at": now.timestamp() + 55 * 60,
+                "direction": "bearish",
+            },
+        }
+        planner_class.return_value.run.return_value = {"plans": []}
+        snapshots = []
+
+        def capture_save(path, document, *args, **kwargs):
+            snapshots.append((path, copy.deepcopy(document)))
+
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            ({"generated_at": now.isoformat(),
+              "source_engine1_generated_at": now.isoformat(),
+              "source_engine1_fresh": True,
+              "selected_top_20": [current],
+              "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
+            ({"events": []}, "archive"),
+            ({"resolved_candidates": {}, "candidate_windows": {
+                old_id: old_window,
+                "still-selected": {"first_seen_at": now.isoformat(),
+                                   "expires_at": current["expires_at"]},
+            }}, "state"),
+        ]):
+            with patch("nexus.independent_runner.save_json", side_effect=capture_save):
+                run_engine3_cycle("token", "owner/repo")
+
+        planned = planner_class.return_value.run.call_args.args[0]["selected_top_20"]
+        self.assertEqual([item["candidate_id"] for item in planned], ["still-selected"])
+        state_docs = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
+        self.assertTrue(state_docs)
+        self.assertNotIn(old_id, state_docs[-1]["candidate_windows"])
+        self.assertIn("still-selected", state_docs[-1]["candidate_windows"])
+
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     def test_pending_signal_is_delivered_even_when_engine2_has_no_candidates(self, send, save):
@@ -710,8 +760,14 @@ class AutomaticSignalGateTests(unittest.TestCase):
         with patch(
             "nexus.independent_runner.load_json",
             side_effect=[
-                ({"selected_top_20": []}, "engine2-sha"),
+                ({"selected_top_20": [], "generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_fresh": True}, "engine2-sha"),
                 ({"events": [pending]}, "archive-sha"),
+                ({"resolved_candidates": {}, "candidate_windows": {
+                    "old-window": {"expires_at": datetime.now(timezone.utc).timestamp() + 3600,
+                                   "pending_15m_trigger": {"direction": "bullish"}}
+                }}, "state-sha"),
             ],
         ):
             run_engine3_cycle("token", "owner/repo")
