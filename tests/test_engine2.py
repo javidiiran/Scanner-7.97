@@ -224,6 +224,9 @@ class EngineTwoTests(unittest.TestCase):
     def test_daily_momentum_bonus_only_rewards_returns_aligned_with_candidate_direction(self):
         bullish = candidate(direction="bullish")
         bearish = candidate(direction="bearish")
+        bearish["daily_trend"].update({
+            "return_3d_pct": -3, "return_5d_pct": -5, "return_7d_pct": -7,
+        })
         bullish_result = _asset_score(bullish, 1_000_000)
         bearish_result = _asset_score(bearish, 1_000_000)
         self.assertGreater(bullish_result["components"]["daily_directional_momentum"], 0)
