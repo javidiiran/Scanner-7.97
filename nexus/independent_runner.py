@@ -460,7 +460,29 @@ def run_engine1_cycle(token: str, repository: str) -> None:
 
 
 def _candidate_key(item: dict[str, Any]) -> str:
-    return f"{item.get('symbol', '')}|{item.get('direction', '')}"
+    """Identify a watchlist row by its basket/source key, not its market symbol."""
+    source_key = item.get("source_key")
+    if source_key is None or str(source_key).strip() == "":
+        source_key = item.get("symbol", "")
+    return f"{source_key}|{item.get('direction', '')}"
+
+
+def _signal_key(item: dict[str, Any]) -> str:
+    """Signal cooldown identity: one symbol and direction, independent of source row."""
+    return f"{str(item.get('symbol') or '').strip().upper()}|{item.get('direction', '')}"
+
+
+def _signal_cooldown_active(events: list[dict[str, Any]], symbol: str,
+                            direction: str, now: datetime | None = None) -> bool:
+    now = now or utc_now()
+    target = f"{str(symbol or '').strip().upper()}|{direction}"
+    for event in events:
+        if _signal_key(event) != target:
+            continue
+        signal_at = parse_time(event.get("signal_at"))
+        if signal_at is not None and 0 <= (now - signal_at).total_seconds() < 3600:
+            return True
+    return False
 
 
 def _is_final_signal_resolution(item: dict[str, Any] | None) -> bool:
@@ -635,29 +657,24 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     if fresh and current_gate.get("active"):
         eligible_pool = raw_result.get("all_asset_evaluations")
         if isinstance(eligible_pool, list):
-            best_by_symbol: dict[str, dict[str, Any]] = {}
+            eligible_pool = []
             for item in eligible_pool:
                 symbol = str(item.get("symbol") or "").strip().upper()
                 if (not symbol or not item.get("eligible")
                         or item.get("direction") != current_gate.get("direction")):
                     continue
                 item["symbol"] = symbol
-                previous_item = best_by_symbol.get(symbol)
-                rank = (float(item.get("score") or 0.0),
-                        float(item.get("quote_volume_24h") or 0.0))
-                previous_rank = (float((previous_item or {}).get("score") or 0.0),
-                                 float((previous_item or {}).get("quote_volume_24h") or 0.0))
-                if previous_item is None or rank > previous_rank:
-                    best_by_symbol[symbol] = item
-            eligible_pool = list(best_by_symbol.values())
+                eligible_pool.append(item)
             eligible_pool.sort(
                 key=lambda item: (float(item.get("score") or 0.0),
                                   float(item.get("quote_volume_24h") or 0.0)),
                 reverse=True,
             )
             raw_selected = eligible_pool
+        # No duplicate-symbol restriction in either candidate list. Only a
+        # previously issued final signal for the same symbol+direction is blocked.
         raw_selected = [item for item in raw_selected
-                        if _candidate_key(item) not in blocked_keys][:MAX_ACTIVE_CANDIDATES]
+                        if _signal_key(item) not in blocked_keys][:MAX_ACTIVE_CANDIDATES]
         for index, item in enumerate(raw_selected, 1):
             item["rank"] = index
             item["btc_direction"] = current_gate.get("direction")
@@ -751,7 +768,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
 
         if fresh_item:
             for field in (
-                "score", "phase", "daily", "hourly", "evidence", "components",
+                "source_key", "score", "phase", "daily", "hourly", "evidence", "components",
                 "technical_rating", "quote_volume_24h", "daily_return_24h_pct",
                 "daily_leader", "wave2_review",
             ):
@@ -1251,9 +1268,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     # The 5M trend and 1M MACD may align at any time during the next hour.
     # Expiry/opposite-momentum checks run even while the raw 15M trigger remains true.
     candidate_by_id = {str(x.get("candidate_id")): x for x in candidates if x.get("candidate_id")}
-    for plan in result.get("plans") or []:
-        cid = next((str(x.get("candidate_id")) for x in candidates
-                    if str(x.get("symbol")) == str(plan.get("symbol"))), "")
+    for candidate, plan in zip(candidates, result.get("plans") or []):
+        cid = str(candidate.get("candidate_id") or "")
         if not cid or cid not in candidate_windows:
             continue
         window = candidate_windows[cid]
@@ -1345,12 +1361,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                              "reason": "تریگر ۱۵ دقیقه حفظ شده و ۵ دقیقه هم‌جهت است؛ منتظر MACD یک‌دقیقه هستیم."})
     symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
     prices = _load_ticker_prices(planner.client, symbols + [BTC_SYMBOL, "PF_XAUTUSD"])
-    candidate_by_symbol = {str(x.get("symbol")): x for x in candidates}
     new_events = []
     btc_final_checks: dict[str, dict[str, Any]] = {}
-    for plan in result.get("plans") or []:
+    for candidate, plan in zip(candidates, result.get("plans") or []):
         symbol = str(plan.get("symbol") or "")
-        candidate = candidate_by_symbol.get(symbol) or {}
         candidate_id = str(candidate.get("candidate_id") or "")
         if not candidate_id:
             continue
@@ -1372,6 +1386,13 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             candidate_windows.pop(candidate_id, None)
             continue
         if plan.get("direction") != candidate.get("direction"):
+            continue
+        # The sole duplicate-signal guard: same symbol+direction may signal
+        # again only after one full hour. This never filters candidate lists.
+        if _signal_cooldown_active(events + new_events, symbol,
+                                   str(candidate.get("direction") or ""), utc_now()):
+            plan["signal_gate_status"] = "one_hour_duplicate_signal_cooldown"
+            plan["reason"] = "در یک ساعت اخیر برای همین ارز و جهت سیگنال صادر شده؛ بررسی ورود پس از پایان محدودیت ادامه می‌یابد."
             continue
         if plan.get("status") == "invalidated":
             resolved[candidate_id] = {
