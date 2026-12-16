@@ -72,12 +72,20 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     swing_level = swing.get("latest_swing_low" if direction == "bullish" else "latest_swing_high")
     swing_age = swing.get("swing_low_age_bars" if direction == "bullish" else "swing_high_age_bars")
     hourly_atr = h1.get("atr14")
-    live_swing_distance = (
-        (float(live_price) - float(swing_level)) / float(hourly_atr) if direction == "bullish" else (float(swing_level) - float(live_price)) / float(hourly_atr)
-        if isinstance(live_price, (int, float)) and isinstance(swing_level, (int, float))
-        and isinstance(hourly_atr, (int, float)) and hourly_atr > 0 else
-        swing.get("distance_to_swing_low_atr" if direction == "bullish" else "distance_to_swing_high_atr")
-    )
+    if (isinstance(live_price, (int, float)) and not isinstance(live_price, bool)
+            and isinstance(swing_level, (int, float)) and not isinstance(swing_level, bool)
+            and isinstance(hourly_atr, (int, float)) and not isinstance(hourly_atr, bool)
+            and hourly_atr > 0):
+        live_swing_distance = (
+            (float(live_price) - float(swing_level)) / float(hourly_atr)
+            if direction == "bullish" else
+            (float(swing_level) - float(live_price)) / float(hourly_atr)
+        )
+    else:
+        live_swing_distance = swing.get(
+            "distance_to_swing_low_atr" if direction == "bullish"
+            else "distance_to_swing_high_atr"
+        )
     swing_qualified = bool(
         swing_state == expected_swing_state
         and isinstance(swing_age, (int, float)) and 0 <= swing_age <= 12
