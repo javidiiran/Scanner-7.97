@@ -1355,6 +1355,15 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(post.call_count, 2)
         self.assertTrue(send.called)
 
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.telegram_charts.fetch_asset_charts")
+    def test_signal_chart_requires_a_resolvable_signal_symbol(self, fetch_charts, send):
+        from nexus.independent_runner import _send_signal_chart_images
+        with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "token", "TELEGRAM_CHAT_ID": "123"}):
+            self.assertFalse(_send_signal_chart_images({"direction": "bullish"}))
+        fetch_charts.assert_not_called()
+        send.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
