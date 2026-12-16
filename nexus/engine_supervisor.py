@@ -315,29 +315,39 @@ def ensure_engine_workflow(
 
 
 
-def ensure_telegram_listener(repository: str, token: str) -> str:
-    """Recover Telegram only when no listener JOB is actually polling.
+def ensure_telegram_listener(
+    repository: str, token: str, current_sha: str | None = None
+) -> str:
+    """Keep exactly one current-main Telegram long-poll listener alive.
 
-    A workflow run can be pending while its telegram-listener job is still
-    waiting for the concurrency slot. Counting that workflow as active caused
-    a false healthy state and left Telegram commands unprocessed.
+    Older listener workflow revisions used different concurrency groups, so
+    GitHub can leave multiple getUpdates pollers running at once. The guardian
+    compares their runtime source versions, cancels stale/duplicate pollers,
+    and preserves one current poller or the newest current pending job.
     """
     workflow = "nexus-futures.yml"
+    current_sha = current_sha or _main_sha(repository, token)
     url = f"{API}/repos/{repository}/actions/workflows/{workflow}/runs"
     response = requests.get(
         url, headers=_headers(token),
-        params={"branch": "main", "per_page": 50}, timeout=25,
+        params={"branch": "main", "per_page": 100}, timeout=25,
     )
     response.raise_for_status()
     runs = response.json().get("workflow_runs", [])
     active_listener_runs: list[dict[str, Any]] = []
     pending_listener_runs: list[dict[str, Any]] = []
     preparing_listener_runs: list[dict[str, Any]] = []
+    version_cache: dict[str, bool] = {}
+
+    def same_version(run: dict[str, Any]) -> bool:
+        sha = str(run.get("head_sha") or "")
+        if not sha:
+            return False
+        if sha not in version_cache:
+            version_cache[sha] = _same_code_version(repository, sha, current_sha, token)
+        return version_cache[sha]
 
     for run in runs:
-        # Completed runs cannot own a live polling job. Fetch job details only
-        # for active workflow runs; querying every historical run serially made
-        # the five-minute guardian exceed its own timeout on busy repositories.
         if (run.get("head_branch") != "main"
                 or run.get("status") not in ACTIVE_STATUSES):
             continue
@@ -347,21 +357,16 @@ def ensure_telegram_listener(repository: str, token: str) -> str:
         )
         jobs_response.raise_for_status()
         jobs = jobs_response.json().get("jobs", [])
-        listener_jobs = [
-            job for job in jobs
-            if job.get("name") == "telegram-listener"
-        ]
+        listener_jobs = [job for job in jobs if job.get("name") == "telegram-listener"]
         for job in listener_jobs:
+            item = {
+                **run, "listener_job_id": job.get("id"),
+                "listener_job_status": job.get("status"),
+            }
             if job.get("status") == "in_progress":
-                active_listener_runs.append({
-                    **run, "listener_job_id": job.get("id"),
-                    "listener_job_status": job.get("status"),
-                })
+                active_listener_runs.append(item)
             elif job.get("status") in {"queued", "pending"}:
-                pending_listener_runs.append({
-                    **run, "listener_job_id": job.get("id"),
-                    "listener_job_status": job.get("status"),
-                })
+                pending_listener_runs.append(item)
         if not listener_jobs:
             test_jobs = [job for job in jobs if job.get("name") == "tests"]
             if any(
@@ -371,57 +376,87 @@ def ensure_telegram_listener(repository: str, token: str) -> str:
             ):
                 preparing_listener_runs.append(run)
 
-    if active_listener_runs:
-        newest = max(
-            active_listener_runs,
-            key=lambda run: run.get("created_at") or "",
-        )
-        return (
-            f"telegram-listener: polling job is in progress in run "
-            f"#{newest.get('run_number')}; no duplicate poller started"
-        )
-
-    # Pending jobs and workflows between the test and listener jobs are
-    # transitional, not healthy polling. Give GitHub ten minutes to schedule
-    # them before cancelling/re-dispatching; this avoids guardian churn.
     now = datetime.now(timezone.utc)
+
     def age_seconds(run: dict[str, Any]) -> float:
         try:
-            created = datetime.fromisoformat(str(run.get("created_at")).replace("Z", "+00:00"))
+            created = datetime.fromisoformat(
+                str(run.get("created_at") or "").replace("Z", "+00:00")
+            )
             if created.tzinfo is None:
                 created = created.replace(tzinfo=timezone.utc)
             return max(0.0, (now - created).total_seconds())
         except (TypeError, ValueError):
             return 10 * 60 + 1
 
-    recent_pending = [run for run in pending_listener_runs if age_seconds(run) < 10 * 60]
-    if recent_pending:
-        newest = max(recent_pending, key=lambda run: run.get("created_at") or "")
-        return (
-            f"telegram-listener: job is queued in run #{newest.get('run_number')}; "
-            f"waiting for GitHub concurrency slot ({int(age_seconds(newest))}s)"
-        )
-    recent_preparing = [run for run in preparing_listener_runs if age_seconds(run) < 10 * 60]
-    if recent_preparing:
-        newest = max(recent_preparing, key=lambda run: run.get("created_at") or "")
-        return (
-            f"telegram-listener: workflow #{newest.get('run_number')} is preparing "
-            "the listener job after tests"
-        )
-
     cancelled: list[int] = []
-    stale_runs = pending_listener_runs + preparing_listener_runs
-    for run in stale_runs:
+
+    def cancel_run(run: dict[str, Any]) -> None:
         run_id = run.get("id")
         if not run_id:
-            continue
+            return
         cancel = requests.post(
             f"{API}/repos/{repository}/actions/runs/{run_id}/cancel",
             headers=_headers(token), timeout=25,
         )
-        if cancel.status_code not in (202, 409, 422):
+        if cancel.status_code not in (202, 409, 404, 422):
             cancel.raise_for_status()
         cancelled.append(int(run_id))
+
+    current_active = [run for run in active_listener_runs if same_version(run)]
+    stale_active = [run for run in active_listener_runs if not same_version(run)]
+    for run in stale_active:
+        cancel_run(run)
+
+    if current_active:
+        keep = max(current_active, key=lambda run: run.get("created_at") or "")
+        for run in current_active:
+            if run.get("id") != keep.get("id"):
+                cancel_run(run)
+        # A queued successor would start a second poller when the kept listener
+        # exits; this listener already dispatches its own successor.
+        for run in pending_listener_runs + preparing_listener_runs:
+            cancel_run(run)
+        suffix = f"; cancelled duplicate/stale listener runs {cancelled}" if cancelled else ""
+        return (
+            f"telegram-listener: one current-main poller is active in run "
+            f"#{keep.get('run_number')}; duplicate pollers removed{suffix}"
+        )
+
+    current_pending = [run for run in pending_listener_runs if same_version(run)]
+    stale_pending = [run for run in pending_listener_runs if not same_version(run)]
+    for run in stale_pending:
+        cancel_run(run)
+    for run in preparing_listener_runs:
+        if not same_version(run) or age_seconds(run) >= 10 * 60:
+            cancel_run(run)
+
+    recent_pending = [run for run in current_pending if age_seconds(run) < 10 * 60]
+    if recent_pending:
+        keep = max(recent_pending, key=lambda run: run.get("created_at") or "")
+        for run in current_pending:
+            if run.get("id") != keep.get("id"):
+                cancel_run(run)
+        suffix = f"; cancelled duplicate/stale listener runs {cancelled}" if cancelled else ""
+        return (
+            f"telegram-listener: current job is queued in run #{keep.get('run_number')}; "
+            f"waiting for GitHub concurrency slot ({int(age_seconds(keep))}s){suffix}"
+        )
+
+    for run in current_pending:
+        cancel_run(run)
+
+    recent_preparing = [
+        run for run in preparing_listener_runs
+        if same_version(run) and age_seconds(run) < 10 * 60
+    ]
+    if recent_preparing:
+        newest = max(recent_preparing, key=lambda run: run.get("created_at") or "")
+        suffix = f"; cancelled duplicate/stale listener runs {cancelled}" if cancelled else ""
+        return (
+            f"telegram-listener: workflow #{newest.get('run_number')} is preparing "
+            f"the listener job after tests{suffix}"
+        )
 
     dispatch = requests.post(
         f"{API}/repos/{repository}/actions/workflows/{workflow}/dispatches",
@@ -432,9 +467,8 @@ def ensure_telegram_listener(repository: str, token: str) -> str:
             f"Could not recover Telegram listener: "
             f"HTTP {dispatch.status_code} {dispatch.text[:400]}"
         )
-    suffix = f"; cancelled stale pending runs {cancelled}" if cancelled else ""
-    return "telegram-listener: no polling job active; dispatched recovery run" + suffix
-
+    suffix = f"; cancelled duplicate/stale listener runs {cancelled}" if cancelled else ""
+    return "telegram-listener: no current poller active; dispatched recovery run" + suffix
 
 
 def main() -> int:
