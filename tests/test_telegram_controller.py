@@ -223,6 +223,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("همان خروجی ۲۰تایی موتور دوم", send.call_args.args[0])
         self.assertIn("منبع موتور اول/دوم قدیمی است", send.call_args.args[0])
         self.assertIn("موتور سوم هنوز آخرین handoff موتور دوم را پردازش نکرده است", send.call_args.args[0])
+        self.assertIn("موتور دوم هنوز آخرین snapshot موتور اول را مصرف نکرده است", send.call_args.args[0])
         self.assertEqual(github_get.call_count, 3)
 
     @patch("telegram_controller.telegram")
