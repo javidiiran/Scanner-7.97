@@ -217,6 +217,17 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("زمان باقی‌مانده: 1800 ثانیه", report)
         self.assertIn("تأیید یک‌دقیقه ✓", report)
 
+    def test_entry_report_explains_live_reward_risk_rejection(self):
+        report = build_entry_report({"candidate_count": 1, "setup_ready_count": 0,
+            "waiting_confirmation_count": 1, "plans": [{
+                "symbol": "PF_LOW_RRUSD", "side": "short", "direction": "bearish",
+                "status": "waiting_confirmation",
+                "signal_gate_status": "rejected_reward_to_risk_below_minimum",
+                "reason": "سیگنال صادر نشد: نسبت سود به زیان نزدیک‌ترین هدف ساختاری 0.57R است و حداقل لازم 1.00R است.",
+            }]}, market_context={"btc": {"daily_trend": {"direction": "bearish"}}})
+        self.assertIn("نسبت سود به زیان هدف نزدیک‌تر کمتر از حداقل 1R است؛ سیگنال صادر نشد", report)
+        self.assertIn("0.57R", report)
+
     def test_engine3_reports_missing_structural_target_as_wait_state(self):
         report = build_entry_report({"candidate_count": 1, "setup_ready_count": 0,
             "waiting_confirmation_count": 1, "plans": [{
