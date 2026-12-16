@@ -199,7 +199,12 @@ def ensure_engine_workflow(
         recent_completed = []
         for run in runs:
             completed_at = run.get("completed_at") or run.get("updated_at")
-            if run.get("head_branch") != "main" or run.get("status") != "completed" or not completed_at:
+            if (
+                run.get("head_branch") != "main"
+                or run.get("status") != "completed"
+                or run.get("conclusion") != "success"
+                or not completed_at
+            ):
                 continue
             stamp = datetime.fromisoformat(completed_at.replace("Z", "+00:00"))
             age = (now - stamp).total_seconds()
