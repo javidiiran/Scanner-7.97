@@ -15,94 +15,56 @@ def _clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
 
 
 def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: bool = False) -> dict[str, Any]:
+    """Rank trend-aligned 1H swing pullbacks; swing location is mandatory."""
     symbol = asset.get("symbol", "unknown")
     daily = asset.get("daily_trend") or {}
-    h1 = (asset.get("timeframes") or {}).get("1h") or {}
-    h4 = (asset.get("timeframes") or {}).get("4h") or {}
+    tfs = asset.get("timeframes") or {}
+    h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
     quote_volume = (asset.get("derivatives") or {}).get("quote_volume_24h")
     live_price = asset.get("last_price")
-    reasons, rejects = [], []
-    daily_return_24h = daily.get("return_24h_pct")
+    reasons: list[str] = []
+    rejects: list[str] = []
     daily_direction = daily.get("direction", "unknown")
     daily_stage = daily.get("trend_stage", "unknown")
-    h1dir = h1.get("direction", "unknown")
-    h4dir = h4.get("direction", "unknown")
+    h1dir, h4dir = h1.get("direction", "unknown"), h4.get("direction", "unknown")
     er7 = daily.get("efficiency_ratio_7d") or 0.0
-    emerging = (daily_direction not in ("bullish", "bearish")
-                and daily_stage in ("neutral", "developing")
-                and h1dir in ("bullish", "bearish") and h4dir == h1dir and er7 >= 0.30)
+    er14 = daily.get("efficiency_ratio_14d") or 0.0
+    emerging = (
+        daily_direction not in ("bullish", "bearish")
+        and daily_stage in ("neutral", "developing")
+        and h1dir in ("bullish", "bearish") and h4dir == h1dir and er7 >= 0.30
+    )
     direction = daily_direction if daily_direction in ("bullish", "bearish") else (
-        h1dir if emerging else "unknown")
+        h1dir if emerging else "unknown"
+    )
+    direction_sign = 1.0 if direction == "bullish" else -1.0
+
+    # Keep the existing directional/data protections. The old trend-stage,
+    # breakout and RSI/MACD entry gates are deliberately not selection gates:
+    # Engine 2 ranks a qualified swing location; Engine 3 owns entry timing.
     if asset.get("data_status") != "ok" or daily.get("status") != "ok":
         rejects.append("insufficient_daily_or_hourly_history")
     if direction not in ("bullish", "bearish"):
         rejects.append("no_daily_or_emerging_aligned_direction")
-    if daily.get("range_like"):
+    if daily.get("range_like") or daily_stage in ("range_or_choppy", "range"):
         rejects.append("daily_market_is_range_or_choppy")
     if daily.get("late_or_extended") or daily_stage in ("late_or_extended", "late"):
         rejects.append("daily_trend_is_late_or_overextended")
-    if daily_stage in ("range_or_choppy", "range") or (daily_stage == "neutral" and not emerging):
+    if daily_stage == "neutral" and not emerging:
         rejects.append("daily_trend_is_range_or_neutral")
     if daily_direction in ("bullish", "bearish") and daily_stage not in ("developing", "persistent"):
         rejects.append("daily_directional_trend_stage_is_not_early_or_middle")
-    if daily_leader and daily.get("late_or_extended"):
-        reasons.append("daily_leader_is_not_yet_recovered_from_first_wave_exhaustion")
     if h1.get("status") != "ok" or h4.get("status") != "ok":
         rejects.append("insufficient_1h_or_4h_confirmation")
-    if emerging:
-        reasons.append("emerging_1h_4h_trend_allowed_before_daily_confirmation")
     if h1dir not in (direction, "neutral"):
         rejects.append("1h_direction_conflicts_with_daily_trend")
     if h4dir not in (direction, "neutral"):
         rejects.append("4h_structure_conflicts_with_daily_trend")
-    adx = daily.get("adx14") or 0.0
-    er7 = daily.get("efficiency_ratio_7d") or 0.0
-    er14 = daily.get("efficiency_ratio_14d") or 0.0
-    consistency = daily.get("directional_consistency_7d") or 0.0
-    if adx < 16 and er14 < 0.22 and er7 < 0.28:
-        rejects.append("daily_trend_strength_and_efficiency_too_low")
-    # Low 7D persistence reduces the 25-point daily score, but is not a
-    # hard veto: a fresh 1H/4H reversal after a pullback can restart a trend.
     if quote_volume is None or quote_volume <= 0:
         rejects.append("quote_volume_unavailable_or_zero")
     if not isinstance(live_price, (int, float)) or isinstance(live_price, bool) or live_price <= 0:
         rejects.append("live_proposal_price_unavailable")
 
-    # Exactly 25/100 points reward daily directional trend quality and
-    # multi-day movement. Counter-direction returns contribute zero.
-    plus_di = daily.get("plus_di14")
-    minus_di = daily.get("minus_di14")
-    di_known = isinstance(plus_di, (int, float)) and isinstance(minus_di, (int, float))
-    di_aligned = (plus_di > minus_di if direction == "bullish" else minus_di > plus_di)
-    daily_direction_factor = 1.0 if not di_known or di_aligned else 0.0
-    daily_adx_points = 8.0 * _clamp(adx / 35.0) * daily_direction_factor
-    daily_er_points = 10.0 * _clamp((0.70 * er7 + 0.30 * er14) / 0.55) * daily_direction_factor
-    daily_persistence_points = 3.0 * _clamp((consistency - 0.40) / 0.60) * daily_direction_factor
-    direction_sign = 1.0 if direction == "bullish" else -1.0
-    return_3d = daily.get("return_3d_pct")
-    return_5d = daily.get("return_5d_pct")
-    return_7d = daily.get("return_7d_pct")
-    aligned_3d = direction_sign * float(return_3d) if isinstance(return_3d, (int, float)) else 0.0
-    aligned_5d = direction_sign * float(return_5d) if isinstance(return_5d, (int, float)) else 0.0
-    aligned_7d = direction_sign * float(return_7d) if isinstance(return_7d, (int, float)) else 0.0
-    daily_movement_points = (
-        1.0 * _clamp(aligned_3d / 6.0)
-        + 1.5 * _clamp(aligned_5d / 10.0)
-        + 1.5 * _clamp(aligned_7d / 15.0)
-    ) * daily_direction_factor
-    daily_directional_momentum_score = (
-        daily_adx_points + daily_er_points + daily_persistence_points + daily_movement_points
-    )  # /25; ADX/ER credit is zero if daily +DI/-DI contradicts the signal direction
-
-    aligned_1h = h1dir == direction
-    aligned_4h = h4dir == direction
-    extension = daily.get("extension_from_ema20_atr")
-    h1_score = h1.get("trend_score") or 0
-    directional_h1 = h1_score if direction == "bullish" else -h1_score
-    beginning_of_trend = aligned_1h and aligned_4h and 25 <= directional_h1 < 65
-
-    # Entry location must be either an aligned hourly breakout or a fresh
-    # reversal from the favourable edge of the hourly range after a pullback.
     structure = h1.get("structure") or {}
     swing = structure.get("swing") or {}
     swing_qualified = (
@@ -111,130 +73,105 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     )
     if not swing_qualified:
         rejects.append("hourly_trend_swing_low_or_high_condition_not_met")
-    breakout_aligned = structure.get("breakout") == ("up" if direction == "bullish" else "down")
+
+    # Primary rank: directional daily ADX + ER + persistence + aligned
+    # multi-day movement. Missing DI is neutral; opposing DI sharply reduces
+    # the contribution instead of silently treating it as aligned.
+    adx = daily.get("adx14") or 0.0
+    consistency = daily.get("directional_consistency_7d") or 0.0
+    plus_di, minus_di = daily.get("plus_di14"), daily.get("minus_di14")
+    di_known = isinstance(plus_di, (int, float)) and isinstance(minus_di, (int, float))
+    di_aligned = (plus_di > minus_di if direction == "bullish" else minus_di > plus_di)
+    daily_direction_factor = 1.0 if di_aligned else (0.65 if not di_known else 0.0)
+    daily_adx_points = 12.0 * _clamp(adx / 35.0) * daily_direction_factor
+    daily_er_points = 15.0 * _clamp((0.70 * er7 + 0.30 * er14) / 0.55) * daily_direction_factor
+    daily_persistence_points = 4.0 * _clamp((consistency - 0.35) / 0.65) * daily_direction_factor
+    aligned_returns = []
+    for key in ("return_3d_pct", "return_5d_pct", "return_7d_pct"):
+        value = daily.get(key)
+        aligned_returns.append(direction_sign * float(value) if isinstance(value, (int, float)) else 0.0)
+    daily_movement_points = (
+        1.0 * _clamp(aligned_returns[0] / 6.0)
+        + 1.5 * _clamp(aligned_returns[1] / 10.0)
+        + 1.5 * _clamp(aligned_returns[2] / 15.0)
+    ) * daily_direction_factor
+    daily_directional_momentum_score = (
+        daily_adx_points + daily_er_points + daily_persistence_points + daily_movement_points
+    )
+
+    # Swing quality is the mandatory qualification and second-largest score
+    # block: structure, proximity in ATR units, and freshness of the pivot.
+    swing_state = swing.get("trend_state")
+    expected_state = "higher_highs_higher_lows" if direction == "bullish" else "lower_highs_lower_lows"
+    swing_distance = swing.get("distance_to_swing_low_atr" if direction == "bullish"
+                               else "distance_to_swing_high_atr")
+    swing_age = swing.get("swing_low_age_bars" if direction == "bullish"
+                          else "swing_high_age_bars")
+    swing_structure_points = 12.0 if swing_state == expected_state else 0.0
+    swing_distance_points = 10.0 * _clamp(1.0 - float(swing_distance or 99.0) / 1.5)
+    swing_freshness_points = 8.0 * _clamp(1.0 - float(swing_age if swing_age is not None else 99) / 12.0)
+    swing_quality_score = swing_structure_points + swing_distance_points + swing_freshness_points
+
     range_low, range_high = structure.get("range_low"), structure.get("range_high")
     price_position = None
     if (isinstance(live_price, (int, float)) and isinstance(range_low, (int, float))
             and isinstance(range_high, (int, float)) and range_high > range_low):
         price_position = (live_price - range_low) / (range_high - range_low)
     favourable_zone = (price_position is not None and
-                       (price_position <= 0.35 if direction == "bullish" else price_position >= 0.65))
+                       (price_position <= 0.40 if direction == "bullish" else price_position >= 0.60))
+    pullback_points = 10.0 if favourable_zone else 0.0
     rsi_1h = h1.get("rsi14")
-    macd_1h = h1.get("macd_12_26_9") or {}
-    hist = macd_1h.get("histogram")
-    previous_hist = macd_1h.get("histogram_previous")
-    macd_aligned = isinstance(hist, (int, float)) and hist * direction_sign > 0
+    rsi_recovery_zone = (isinstance(rsi_1h, (int, float)) and
+                         (35 <= rsi_1h <= 60 if direction == "bullish" else 40 <= rsi_1h <= 65))
+    pullback_points += 5.0 if rsi_recovery_zone else 0.0
+    macd = h1.get("macd_12_26_9") or {}
+    hist, previous_hist = macd.get("histogram"), macd.get("histogram_previous")
     macd_turning = (isinstance(hist, (int, float)) and isinstance(previous_hist, (int, float))
                     and (hist - previous_hist) * direction_sign > 0)
-    rsi_recovery_zone = (isinstance(rsi_1h, (int, float)) and
-                         (38 <= rsi_1h <= 58 if direction == "bullish" else 42 <= rsi_1h <= 62))
-    pullback_reversal_ready = favourable_zone and rsi_recovery_zone and macd_turning
-    breakout_ready = breakout_aligned and directional_h1 >= 25 and (macd_aligned or rsi_recovery_zone)
-    entry_location_ready = breakout_ready or pullback_reversal_ready
-    entry_readiness_score = (
-        (10.0 if breakout_aligned else 0.0)
-        + (8.0 if favourable_zone else 0.0)
-        + (4.0 if rsi_recovery_zone else 0.0)
-        + (6.0 if macd_turning else 0.0)
-        + (2.0 if macd_aligned else 0.0)
-    )
-    entry_readiness_score = min(20.0, entry_readiness_score)
-    # A mature candidate is admitted only when the daily lifecycle itself says
-    # persistent and objective quality/extension checks still support continuation.
-    healthy_mid_trend = (
-        aligned_1h and aligned_4h and 65 <= directional_h1 < 85
-        and daily.get("trend_stage") == "persistent"
-        and adx >= 23 and er14 >= 0.30 and er7 >= 0.35
-        and consistency >= 0.65
-        and (extension is None or extension <= 2.0)
-    )
-    if beginning_of_trend and entry_location_ready:
-        timing = 20.0 if not emerging else 17.0
-        phase = "emerging_trend" if emerging else "early_trend"
-        reasons.append("fresh_1h_trend_at_beginning_with_4h_confirmation")
-    elif healthy_mid_trend and entry_location_ready:
-        timing = 16.0
-        phase = "healthy_mid_trend"
-        reasons.append("exceptionally_healthy_persistent_mid_trend_with_1h_4h_alignment")
-    else:
-        timing = 0.0
-        phase = "not_qualified"
-        if not aligned_1h or not aligned_4h:
-            rejects.append("1h_and_4h_must_confirm_same_direction")
-        elif directional_h1 >= 85:
-            rejects.append("trend_is_too_extended_for_safe_continuation_entry")
-        elif directional_h1 >= 65 and daily.get("trend_stage") != "persistent":
-            rejects.append("mid_trend_requires_persistent_daily_lifecycle")
-        elif directional_h1 >= 65:
-            rejects.append("mid_trend_quality_or_extension_checks_failed")
-        elif (beginning_of_trend or healthy_mid_trend) and not entry_location_ready:
-            rejects.append("hourly_price_not_at_favourable_edge_or_aligned_breakout_not_ready")
-        else:
-            rejects.append("1h_trend_has_not_reached_directional_start_threshold")
-    if daily_leader:
-        if beginning_of_trend and not daily.get("late_or_extended"):
-            phase = "leader_wave2_early"
-            timing = max(timing, 22.0)
-            reasons.append("daily_leader_recovered_and_a_fresh_early_wave_has_started")
-        elif not healthy_mid_trend:
-            rejects.append("daily_leader_next_wave_not_at_early_or_healthy_mid_stage")
+    macd_aligned = isinstance(hist, (int, float)) and hist * direction_sign > 0
+    momentum_score = (6.0 if macd_turning else 0.0) + (4.0 if macd_aligned else 0.0)
 
-    smoothness = 8 * _clamp((0.60 * er7 + 0.40 * consistency) / 0.75)
-    atr_pct = daily.get("atr_pct")
-    volatility_penalty = 0.0
-    if atr_pct is not None:
-        volatility_penalty = 8 * _clamp((atr_pct - 3.0) / 9.0)
-    extension = daily.get("extension_from_ema20_atr")
-    extension_penalty = 8 * _clamp(((extension or 0.0) - 1.4) / 2.2)
-    if extension is not None and extension > 2.0:
-        reasons.append("daily_price_is_extended_from_ema20")
-    liquidity = 7 * (log1p(max(0.0, quote_volume or 0.0)) / log1p(max_quote_volume)) if max_quote_volume > 0 else 0.0
+    volume = (asset.get("timeframes") or {}).get("1h", {}).get("volume") or {}
+    volume_ratio = volume.get("volume_ratio")
+    volume_score = 5.0 * _clamp(float(volume_ratio or 0.0) / 2.0)
+    liquidity_score = (
+        5.0 * log1p(max(0.0, float(quote_volume or 0.0))) / log1p(max_quote_volume)
+        if max_quote_volume > 0 else 0.0
+    )
     rs = (asset.get("relative_strength_vs_btc") or {}).get("momentum_24h_difference_pct")
-    rs_score = 5 * _clamp(0.5 + (rs or 0.0) / 4.0)
+    aligned_rs = direction_sign * float(rs) if isinstance(rs, (int, float)) else 0.0
+    relative_strength_score = 5.0 * _clamp(0.5 + aligned_rs / 4.0)
 
-    # Reward multi-day movement only when it agrees with the candidate signal.
-    # Returns are signed by the proposed direction: bearish declines become
-    # positive evidence, while any counter-direction move earns zero credit.
-    direction_sign = 1.0 if direction == "bullish" else -1.0
-    return_3d = daily.get("return_3d_pct")
-    return_5d = daily.get("return_5d_pct")
-    return_7d = daily.get("return_7d_pct")
-    aligned_3d = direction_sign * float(return_3d) if isinstance(return_3d, (int, float)) else 0.0
-    aligned_5d = direction_sign * float(return_5d) if isinstance(return_5d, (int, float)) else 0.0
-    aligned_7d = direction_sign * float(return_7d) if isinstance(return_7d, (int, float)) else 0.0
-    # Scanner 7.6 / TradingView Recommend.All is an additional multi-timeframe
-    # ranking input, not a hard gate. Missing or neutral ratings receive neutral
-    # midpoint credit so an external-source outage cannot reject a valid setup.
     rating_map = ((asset.get("technical_rating") or {}).get("ratings") or {})
     expected_rating = "BULLISH" if direction == "bullish" else "BEARISH"
     opposite_rating = "BEARISH" if direction == "bullish" else "BULLISH"
-    rating_weights = {"1h": 5.0, "4h": 5.0, "1d": 5.0}
+    rating_weights = {"1h": 4.0, "4h": 3.0, "1d": 3.0}
     technical_rating_score = 0.0
     for timeframe, weight in rating_weights.items():
         rating = str(rating_map.get(timeframe) or "").upper()
-        if rating == expected_rating:
-            technical_rating_score += weight
-        elif rating == opposite_rating:
-            technical_rating_score += 0.0
-        else:
-            technical_rating_score += weight / 2.0
+        technical_rating_score += weight if rating == expected_rating else (
+            0.0 if rating == opposite_rating else weight / 2.0
+        )
 
-    wave2_bonus = 5.0 if daily_leader and phase == "leader_wave2_early" else 0.0
-    # Weighted ranking: daily ADX/ER/multi-day alignment 25%, setup timing 20%,
-    # entry location/reversal readiness 20%, smoothness 8%, liquidity 7%,
-    # relative strength 5%, and multi-timeframe rating 15%.
-    total = max(0.0, min(100.0, daily_directional_momentum_score + timing
-                         + entry_readiness_score + smoothness + liquidity + rs_score
-                         + technical_rating_score + wave2_bonus
-                         - volatility_penalty - extension_penalty))
-    if direction in ("bullish", "bearish") and not rejects:
+    total = max(0.0, min(100.0, daily_directional_momentum_score + swing_quality_score
+                         + pullback_points + momentum_score + volume_score
+                         + liquidity_score + relative_strength_score + technical_rating_score))
+    phase = "swing_low_pullback" if direction == "bullish" else "swing_high_pullback"
+    if emerging:
+        phase = "emerging_" + phase
+        reasons.append("emerging_1h_4h_trend_allowed_before_daily_confirmation")
+    if swing_qualified:
+        reasons.append("confirmed_1h_swing_location_qualified")
+    if daily_leader:
+        reasons.append("daily_leader_is_secondary_context_only")
+    if daily_direction in ("bullish", "bearish") and not rejects:
         reasons.insert(0, "daily_directional_trend_is_eligible")
-        if daily.get("trend_stage") == "persistent":
-            reasons.append("multi_day_adx_er_persistence_confirmed")
+
     return {
         "symbol": symbol, "direction": direction, "phase": phase, "score": round(total, 2),
         "eligible": not rejects, "rejection_reasons": rejects, "evidence": reasons,
         "components": {
+            "daily_adx_er_and_directional_movement_35pct": round(daily_directional_momentum_score, 2),
             "daily_adx_er_and_directional_movement_25pct": round(daily_directional_momentum_score, 2),
             "daily_adx_points": round(daily_adx_points, 2),
             "daily_er_points": round(daily_er_points, 2),
@@ -242,50 +179,54 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             "daily_directional_movement_points": round(daily_movement_points, 2),
             "daily_direction_factor": daily_direction_factor,
             "daily_directional_momentum": round(daily_directional_momentum_score, 2),
-            "early_wave_timing": round(timing, 2),
-            "hourly_entry_location_and_reversal_readiness": round(entry_readiness_score, 2),
+            "swing_quality_30pct": round(swing_quality_score, 2),
+            "swing_structure_points": round(swing_structure_points, 2),
+            "swing_distance_points": round(swing_distance_points, 2),
+            "swing_freshness_points": round(swing_freshness_points, 2),
+            "early_wave_timing": 0.0,
+            "hourly_entry_location_and_reversal_readiness": round(pullback_points, 2),
             "hourly_price_position_in_range": round(price_position, 3) if price_position is not None else None,
-            "hourly_breakout_ready": breakout_ready,
-            "hourly_pullback_reversal_ready": pullback_reversal_ready,
-            "weekly_smoothness": round(smoothness, 2),
-            "liquidity": round(liquidity, 2), "relative_strength": round(rs_score, 2),
+            "hourly_breakout_ready": False,
+            "hourly_pullback_reversal_ready": bool(swing_qualified and favourable_zone and macd_turning),
+            "weekly_smoothness": round(8 * _clamp((0.60 * er7 + 0.40 * consistency) / 0.75), 2),
+            "liquidity": round(liquidity_score, 2),
+            "relative_strength": round(relative_strength_score, 2),
             "technical_rating_confluence": round(technical_rating_score, 2),
-            "volatility_penalty": round(volatility_penalty, 2),
-            "extension_penalty": round(extension_penalty, 2),
-            "daily_leader_next_wave_bonus": round(wave2_bonus, 2),
+            "volatility_penalty": 0.0,
+            "extension_penalty": 0.0,
+            "daily_leader_next_wave_bonus": 0.0,
         },
         "daily": {k: daily.get(k) for k in (
             "adx14", "efficiency_ratio_7d", "efficiency_ratio_14d",
-            "directional_consistency_7d", "directional_days_last_7", "return_3d_pct", "return_5d_pct",
-            "return_7d_pct", "atr_pct", "extension_from_ema20_atr", "trend_stage",
-            "rsi14")},
+            "directional_consistency_7d", "directional_days_last_7", "return_3d_pct",
+            "return_5d_pct", "return_7d_pct", "atr_pct", "extension_from_ema20_atr",
+            "trend_stage", "rsi14")},
+        "entry_setup": {
+            "ready": bool(swing_qualified and favourable_zone and macd_turning),
+            "type": "confirmed_swing_low_pullback" if direction == "bullish" else "confirmed_swing_high_pullback",
+            "hourly_price_position": price_position, "hourly_rsi14": rsi_1h,
+            "hourly_macd_histogram": hist, "hourly_macd_histogram_previous": previous_hist,
+            "hourly_breakout": structure.get("breakout"),
+        },
+        "hourly": {
+            "direction": h1dir, "trend_score": h1.get("trend_score") or 0,
+            "return_1h_pct": (h1.get("momentum_pct") or {}).get("1bar"),
+            "four_hour_direction": h4dir,
+        },
+        "quote_volume_24h": quote_volume,
+        "daily_return_24h_pct": daily.get("return_24h_pct"),
+        "technical_rating": {tf: rating_map.get(tf) for tf in TV_INTERVAL_COLUMNS},
+        "daily_leader": daily_leader, "wave2_review": False,
         "swing_setup": {
             "qualified": swing_qualified,
             "required_location": "confirmed_swing_low" if direction == "bullish" else "confirmed_swing_high",
-            "trend_state": swing.get("trend_state"),
-            "swing_high": swing.get("latest_swing_high"),
+            "trend_state": swing_state, "swing_high": swing.get("latest_swing_high"),
             "swing_low": swing.get("latest_swing_low"),
             "distance_to_swing_high_atr": swing.get("distance_to_swing_high_atr"),
             "distance_to_swing_low_atr": swing.get("distance_to_swing_low_atr"),
             "swing_high_age_bars": swing.get("swing_high_age_bars"),
             "swing_low_age_bars": swing.get("swing_low_age_bars"),
         },
-        "entry_setup": {"ready": entry_location_ready,
-                        "type": "aligned_hourly_breakout" if breakout_ready else
-                                "pullback_reversal_from_favourable_hourly_zone" if pullback_reversal_ready else "not_ready",
-                        "hourly_price_position": price_position,
-                        "hourly_rsi14": rsi_1h,
-                        "hourly_macd_histogram": hist,
-                        "hourly_macd_histogram_previous": previous_hist,
-                        "hourly_breakout": structure.get("breakout")},
-        "hourly": {"direction": h1dir, "trend_score": h1_score,
-                   "return_1h_pct": ((asset.get("timeframes") or {}).get("1h") or {}).get("momentum_pct", {}).get("1bar"),
-                   "four_hour_direction": h4dir},
-        "quote_volume_24h": quote_volume,
-        "daily_return_24h_pct": daily_return_24h,
-        "technical_rating": {tf: rating_map.get(tf) for tf in TV_INTERVAL_COLUMNS},
-        "daily_leader": daily_leader,
-        "wave2_review": daily_leader and phase == "leader_wave2_early",
     }
 
 
