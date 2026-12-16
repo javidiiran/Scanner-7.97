@@ -358,7 +358,7 @@ class EngineSupervisorTests(unittest.TestCase):
             response({"workflow_runs": [{
                 "id": 89, "run_number": 89, "head_branch": "main",
                 "head_sha": "stale-sha", "status": "pending",
-                "created_at": datetime.now(timezone.utc).isoformat(),
+                "created_at": (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat(),
             }]}),
             response({"jobs": [{
                 "id": 891, "name": "telegram-listener", "status": "pending",
@@ -371,6 +371,25 @@ class EngineSupervisorTests(unittest.TestCase):
         self.assertIn("cancelled stale pending runs [89]", result)
         self.assertIn("/actions/runs/89/cancel", post.call_args_list[0].args[0])
         self.assertIn("/actions/workflows/nexus-futures.yml/dispatches", post.call_args_list[1].args[0])
+
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
+    def test_guardian_waits_for_recent_pending_listener_job_instead_of_churning(self, get, post):
+        get.side_effect = [
+            response({"workflow_runs": [{
+                "id": 90, "run_number": 90, "head_branch": "main",
+                "head_sha": "current-sha", "status": "pending",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }]}),
+            response({"jobs": [{
+                "id": 901, "name": "telegram-listener", "status": "pending",
+            }]}),
+        ]
+        from nexus.engine_supervisor import ensure_telegram_listener
+        result = ensure_telegram_listener("owner/repo", "token")
+        self.assertIn("waiting for GitHub concurrency slot", result)
+        post.assert_not_called()
 
 
 if __name__ == "__main__":
