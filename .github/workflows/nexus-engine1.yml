@@ -1,8 +1,6 @@
 name: NEXUS Engine 1 - Market Intelligence
 
 on:
-  schedule:
-    - cron: "*/15 * * * *"
   workflow_dispatch:
 
 permissions:
