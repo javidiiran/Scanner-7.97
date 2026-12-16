@@ -16,8 +16,8 @@ def response(payload=None, status=200, text=""):
     return value
 
 
-def snapshot_response(generated_at):
-    raw = json.dumps({"generated_at": generated_at}).encode("utf-8")
+def snapshot_response(generated_at, timestamp_key="generated_at"):
+    raw = json.dumps({timestamp_key: generated_at}).encode("utf-8")
     return response({"content": base64.b64encode(raw).decode("ascii")})
 
 
@@ -105,6 +105,7 @@ class EngineSupervisorTests(unittest.TestCase):
                 "created_at": "2026-12-15T10:00:00Z",
             }]}),
             response({"status": "ahead", "files": [{"filename": "data/engine1_latest.json"}]}),
+            snapshot_response(datetime.now(timezone.utc).isoformat(), "checked_at"),
         ]
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine3.yml", "new-data-sha")
         self.assertIn("current main in_progress run #21", result)
@@ -131,9 +132,45 @@ class EngineSupervisorTests(unittest.TestCase):
                 {"path": "main.py", "type": "blob", "sha": "runtime-same"},
                 {"path": "data/engine1_state.json", "type": "blob", "sha": "data-new"},
             ]}),
+            snapshot_response(datetime.now(timezone.utc).isoformat(), "checked_at"),
         ]
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine3.yml", "new-data-sha")
         self.assertIn("current main in_progress run #26", result)
+        post.assert_not_called()
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
+    def test_active_engine3_is_restarted_when_its_published_report_is_stale(self, get, post):
+        old = (datetime.now(timezone.utc) - timedelta(minutes=12)).isoformat()
+        stale = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+        get.side_effect = [
+            response({"workflow_runs": [{
+                "id": 27, "run_number": 27, "head_branch": "main",
+                "head_sha": "current-sha", "status": "in_progress",
+                "created_at": old,
+            }]}),
+            snapshot_response(stale, "checked_at"),
+        ]
+        post.side_effect = [response(status=202), response(status=204)]
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine3.yml", "current-sha")
+        self.assertIn("dispatched current main", result)
+        self.assertIn("cancelled stale runs [27]", result)
+        self.assertIn("/actions/runs/27/cancel", post.call_args_list[0].args[0])
+        self.assertIn("/actions/workflows/nexus-engine3.yml/dispatches", post.call_args_list[1].args[0])
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
+    def test_active_engine3_with_fresh_report_is_kept_running(self, get, post):
+        get.side_effect = [
+            response({"workflow_runs": [{
+                "id": 28, "run_number": 28, "head_branch": "main",
+                "head_sha": "current-sha", "status": "in_progress",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }]}),
+            snapshot_response(datetime.now(timezone.utc).isoformat(), "checked_at"),
+        ]
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine3.yml", "current-sha")
+        self.assertIn("current main in_progress run #28", result)
         post.assert_not_called()
 
     @patch("nexus.engine_supervisor.requests.post")
@@ -170,6 +207,7 @@ class EngineSupervisorTests(unittest.TestCase):
             response({"status": "ahead", "files": [
                 {"filename": "scripts/verify_master_ready.py"},
             ]}),
+            snapshot_response(datetime.now(timezone.utc).isoformat(), "checked_at"),
         ]
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine3.yml", "latest-main-sha")
         self.assertIn("current main in_progress run #25", result)
@@ -187,6 +225,7 @@ class EngineSupervisorTests(unittest.TestCase):
             response({"status": "ahead", "files": [
                 {"filename": ".github/workflows/nexus-futures.yml"},
             ]}),
+            snapshot_response(datetime.now(timezone.utc).isoformat(), "checked_at"),
         ]
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine3.yml", "latest-main-sha")
         self.assertIn("current main in_progress run #25", result)
@@ -203,6 +242,7 @@ class EngineSupervisorTests(unittest.TestCase):
             }]}),
             response(status=404),
             response({"status": "ahead", "files": [{"filename": "data/engine2_candidates.json"}]}),
+            snapshot_response(datetime.now(timezone.utc).isoformat()),
         ]
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine2.yml", "older-code-sha")
         self.assertIn("current main in_progress run #23", result)
