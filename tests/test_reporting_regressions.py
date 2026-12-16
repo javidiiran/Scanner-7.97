@@ -1,6 +1,6 @@
 import unittest
 
-from main import build_market_context_header, build_market_state_change_report, build_telegram_report, format_market_asset_summary
+from main import build_entry_report, build_market_context_header, build_market_state_change_report, build_telegram_report, format_market_asset_summary
 
 
 class ReportingRegressionTests(unittest.TestCase):
@@ -53,6 +53,24 @@ class ReportingRegressionTests(unittest.TestCase):
         joined = "\n".join(header)
         self.assertIn("🟢 PF_XBTUSD", joined)
         self.assertIn("🔴 PF_XAUTUSD", joined)
+
+    def test_one_hour_signal_cooldown_is_reported_as_issuance_only(self):
+        report = build_entry_report({
+            "candidate_count": 1,
+            "setup_ready_count": 0,
+            "waiting_confirmation_count": 1,
+            "plans": [{
+                "symbol": "PF_TESTUSD", "direction": "bullish", "side": "long",
+                "status": "waiting_confirmation",
+                "signal_gate_status": "one_hour_duplicate_signal_cooldown",
+                "planned_entry": 100.0, "entry_zone": {"low": 99.0, "high": 101.0},
+                "stop_loss": 98.0, "targets": {"tp1": 103.0},
+                "reason": "recent signal cooldown",
+                "condition_status": {"live_market_entry_validated": True},
+            }],
+        }, market_context={"btc": {"daily_trend": {"direction": "bullish"}}})
+        self.assertIn("سیگنال مشابه همین ارز و جهت در یک ساعت اخیر صادر شده", report)
+        self.assertIn("نامزد و برنامه ورود حفظ شده", report)
 
     def test_market_transition_includes_numeric_breadth_and_btc_daily_context(self):
         context = {
