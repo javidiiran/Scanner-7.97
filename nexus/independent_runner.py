@@ -750,8 +750,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
 
         if fresh_item:
             for field in (
-                "source_key", "score", "phase", "daily", "hourly", "evidence", "components",
-                "technical_rating", "quote_volume_24h", "daily_return_24h_pct",
+                "source_key", "score", "phase", "daily", "hourly", "entry_setup",
+                "evidence", "components", "technical_rating", "quote_volume_24h", "daily_return_24h_pct",
                 "daily_leader", "wave2_review",
             ):
                 if field in fresh_item:
