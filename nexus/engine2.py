@@ -86,6 +86,12 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     # 1H/4H define direction; 15m/30m defines the local counter-swing area.
     swing_level = m15_trigger.get("pivot_price")
     swing_age = m15_trigger.get("pivot_age_bars")
+    swing_age_minutes = m15_trigger.get("pivot_age_minutes")
+    swing_age_score_units = (
+        float(swing_age_minutes) / 15.0
+        if isinstance(swing_age_minutes, (int, float))
+        else float(swing_age) if isinstance(swing_age, (int, float)) else None
+    )
     intraday_atr = m15.get("atr14")
     live_swing_distance = m15_trigger.get("distance_to_pivot_atr")
     if not isinstance(live_swing_distance, (int, float)):
@@ -100,7 +106,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     favourable_zone = bool(m15_trigger.get("qualified"))
     swing_qualified = bool(
         m15.get("status") == "ok" and m15_trigger.get("qualified") is True
-        and isinstance(swing_age, (int, float)) and 2 <= swing_age <= 12
+        and isinstance(swing_age_minutes, (int, float)) and 30 <= swing_age_minutes <= 180
         and isinstance(live_swing_distance, (int, float)) and 0.0 <= live_swing_distance <= 1.5
     )
     swing_box_low = swing_box_high = None
@@ -147,7 +153,9 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     pivot_shape = m15_trigger.get("pivot_shape")
     swing_structure_points = 10.0 if pivot_shape in ("higher_low", "lower_high") else 7.0 if swing_qualified else 0.0
     swing_distance_points = 8.0 * _clamp(1.0 - float(swing_distance if swing_distance is not None else 99.0) / 1.5)
-    swing_freshness_points = 7.0 * _clamp(1.0 - float(swing_age if swing_age is not None else 99) / 12.0)
+    swing_freshness_points = 7.0 * _clamp(
+        1.0 - float(swing_age_score_units if swing_age_score_units is not None else 99) / 12.0
+    )
     swing_quality_score = swing_structure_points + swing_distance_points + swing_freshness_points
 
     # Reward a clearly established 1H/4H trend in the same direction.
@@ -532,8 +540,11 @@ class TrendIntelligenceEngine:
                 "rejection_counts": rejection_counts,
                 "daily_stage_counts": stage_counts,
                 "swing_location_counts": swing_location_counts,
+                "15m_30m_trigger_ready_count": trigger_ready_count,
                 "15m_trigger_ready_count": trigger_ready_count,
+                "15m_30m_watchlist_waiting_trigger_count": trigger_waiting_count,
                 "15m_watchlist_waiting_trigger_count": trigger_waiting_count,
+                "15m_30m_trigger_confirmation_distribution": momentum_confirmation_distribution,
                 "15m_trigger_confirmation_distribution": momentum_confirmation_distribution,
                 "15m_smc_break_confirmed_count": sum(
                     1 for item in evaluations
