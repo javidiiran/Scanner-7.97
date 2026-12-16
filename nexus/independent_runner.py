@@ -1280,7 +1280,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     result = planner.run(ranked)
     # A closed 15M trigger enters a persistent per-candidate confirmation basket.
     # The 5M trend and 1M MACD may align at any time during the next hour.
-    # Expiry/opposite-momentum checks run even while the raw 15M trigger remains true.
+    # Only the one-hour deadline closes the triggered basket; after trigger, monitor 5M and 1M.
     candidate_by_id = {str(x.get("candidate_id")): x for x in candidates if x.get("candidate_id")}
     for candidate, plan in zip(candidates, result.get("plans") or []):
         cid = str(candidate.get("candidate_id") or "")
@@ -1295,7 +1295,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             plan["triggered_basket_status"] = "invalidated"
             continue
 
-        opposite_count = int(trigger.get("opposite_momentum_count") or 0)
         if isinstance(pending, dict):
             # Migrate already-open legacy two-hour baskets to one hour from
             # their original trigger timestamp; never extend an existing basket.
@@ -1334,8 +1333,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 trigger["confirmed"] = True
                 plan["15m_trigger"] = trigger
         elif isinstance(pending, dict):
-            # A temporary loss of the raw trigger does not remove the candidate
-            # from its one-hour basket unless the momentum reversal is decisive.
+            # A temporary loss of the raw 15M trigger does not cancel the basket;
+            # only its fixed one-hour deadline ends the two follow-up checks.
             trigger["confirmed"] = True
             trigger["restored_from_pending_state"] = True
             plan["15m_trigger"] = trigger
