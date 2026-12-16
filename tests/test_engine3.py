@@ -316,8 +316,7 @@ class EngineThreeTests(unittest.TestCase):
         m15 = [candle(self.now - (90-i)*900000, 100+i*0.12, 1200) for i in range(80)]
         m5 = [candle(self.now - (90-i)*300000, 100+i*0.05, 1200) for i in range(80)]
         m1 = [candle(self.now - (90-i)*60000, 109+i*0.01, 1200) for i in range(80)]
-        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(106.0, 106.5)), \
-             patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})):
+        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(106.0, 106.5)), patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})), patch("nexus.engine3._momentum_turn", return_value=True):
             result = _plan_one(self.candidate, h1, m5, self.now, m15, m1)
         self.assertEqual(result["status"], "waiting_confirmation", result.get("reason"))
         self.assertEqual(result["signal_gate_status"], "waiting_for_final_btc_gate")
@@ -355,8 +354,7 @@ class EngineThreeTests(unittest.TestCase):
         m15 = [candle(self.now - (90-i)*900000, 100+i*0.12, 1200) for i in range(80)]
         m5 = [candle(self.now - (90-i)*300000, 100-i*0.01, 100) for i in range(80)]
         m1 = [candle(self.now - (90-i)*60000, 100+i*0.01, 1200) for i in range(80)]
-        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(98.0, 99.0)), \
-             patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})):
+        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(98.0, 99.0)), patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})), patch("nexus.engine3._momentum_turn", return_value=True):
             result = _plan_one(self.candidate, h1, m5, self.now, m15, m1)
         self.assertEqual(result["status"], "waiting_confirmation")
         self.assertEqual(result["signal_gate_status"], "waiting_for_5m_alignment")
