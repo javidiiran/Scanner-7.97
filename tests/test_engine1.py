@@ -82,6 +82,8 @@ class EngineOneTests(unittest.TestCase):
             open_price = close - 0.2
             if i == len(values) - 2:
                 open_price = close + 0.4
+            if i == len(values) - 1:
+                open_price = 108.0
             rows.append({
                 "time": i * 900000, "open": open_price,
                 "high": max(open_price, close) + 0.1,
