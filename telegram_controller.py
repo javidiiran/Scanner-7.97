@@ -456,6 +456,8 @@ def handle_update(update: dict[str, Any]) -> bool:
     try:
         if action == "show_top20":
             send_top20_candidates()
+        elif action == "market_report":
+            send_market_report()
         elif action == "full_scan":
             telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ اسکن کامل بازار به موتور اول سپرده شد.", "reply_markup": keyboard()})
             trigger_full_scan()
