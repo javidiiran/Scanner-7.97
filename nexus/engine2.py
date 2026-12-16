@@ -86,10 +86,18 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             "distance_to_swing_low_atr" if direction == "bullish"
             else "distance_to_swing_high_atr"
         )
+    range_low, range_high = structure.get("range_low"), structure.get("range_high")
+    price_position = None
+    if (isinstance(live_price, (int, float)) and isinstance(range_low, (int, float))
+            and isinstance(range_high, (int, float)) and range_high > range_low):
+        price_position = (live_price - range_low) / (range_high - range_low)
+    favourable_zone = (price_position is not None and
+                       (price_position <= 0.45 if direction == "bullish" else price_position >= 0.55))
     swing_qualified = bool(
         swing_state == expected_swing_state
-        and isinstance(swing_age, (int, float)) and 0 <= swing_age <= 12
-        and isinstance(live_swing_distance, (int, float)) and 0.0 <= live_swing_distance <= 1.5
+        and isinstance(swing_age, (int, float)) and 2 <= swing_age <= 12
+        and isinstance(live_swing_distance, (int, float)) and 0.0 <= live_swing_distance <= 1.1
+        and favourable_zone
     )
     swing_box_low = swing_box_high = None
     if (isinstance(swing_level, (int, float)) and not isinstance(swing_level, bool)
@@ -137,13 +145,6 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     swing_freshness_points = 8.0 * _clamp(1.0 - float(swing_age if swing_age is not None else 99) / 12.0)
     swing_quality_score = swing_structure_points + swing_distance_points + swing_freshness_points
 
-    range_low, range_high = structure.get("range_low"), structure.get("range_high")
-    price_position = None
-    if (isinstance(live_price, (int, float)) and isinstance(range_low, (int, float))
-            and isinstance(range_high, (int, float)) and range_high > range_low):
-        price_position = (live_price - range_low) / (range_high - range_low)
-    favourable_zone = (price_position is not None and
-                       (price_position <= 0.40 if direction == "bullish" else price_position >= 0.60))
     pullback_points = 7.0 if favourable_zone else 0.0
     rsi_1h = h1.get("rsi14")
     rsi_recovery_zone = (isinstance(rsi_1h, (int, float)) and
@@ -208,7 +209,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             "swing_structure_points": round(swing_structure_points, 2),
             "swing_distance_points": round(swing_distance_points, 2),
             "swing_freshness_points": round(swing_freshness_points, 2),
-            "early_wave_timing": 0.0,
+            "early_wave_timing": 5.0 if daily_stage == "developing" else 2.0 if daily_stage == "persistent" else 0.0,
             "hourly_entry_location_and_reversal_readiness": round(pullback_points, 2),
             "hourly_price_position_in_range": round(price_position, 3) if price_position is not None else None,
             "hourly_breakout_ready": False,
@@ -228,6 +229,9 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             "trend_stage", "rsi14")},
         "entry_setup": {
             "ready": bool(swing_qualified and favourable_zone and macd_turning),
+            "watchlist_only_until_trigger": not bool(macd_turning),
+            "momentum_turning_toward_trend": bool(macd_turning),
+            "reversal_confirmation_required_for_final_entry": True,
             "type": "confirmed_swing_low_pullback" if direction == "bullish" else "confirmed_swing_high_pullback",
             "hourly_price_position": price_position, "hourly_rsi14": rsi_1h,
             "hourly_macd_histogram": hist, "hourly_macd_histogram_previous": previous_hist,
@@ -244,8 +248,10 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         "daily_leader": daily_leader, "wave2_review": False,
         "swing_setup": {
             "qualified": swing_qualified,
+            "favourable_range_zone": favourable_zone,
+            "initial_admission_max_distance_atr": 1.1,
             "required_location": "confirmed_swing_low" if direction == "bullish" else "confirmed_swing_high",
-            "price_box_rule": "inclusive_1_5_hourly_ATR_from_pivot_in_trend_direction",
+            "price_box_rule": "initial_admission_requires_favourable_1H_range_half_and_within_1_1_ATR_of_unbroken_confirmed_pivot; incumbent_retention_box_remains_1_5_ATR",
             "allowed_price_box_low": round(swing_box_low, 10) if swing_box_low is not None else None,
             "allowed_price_box_high": round(swing_box_high, 10) if swing_box_high is not None else None,
             "current_price": live_price,
@@ -384,12 +390,30 @@ class TrendIntelligenceEngine:
         # those candidates, daily directional ADX/ER leads the ranking; the
         # remaining setup-quality score breaks ties and refines the order.
         eligible.sort(key=lambda x: (
+            1 if (x.get("daily") or {}).get("trend_stage") == "developing" else 0,
+            1 if (x.get("entry_setup") or {}).get("ready") else 0,
+            (x.get("components") or {}).get("swing_quality_30pct", 0.0),
+            x.get("score", 0.0),
             (x.get("components") or {}).get(
                 "daily_adx_er_and_directional_movement_35pct",
                 (x.get("components") or {}).get("daily_adx_er_and_directional_movement_25pct", 0.0),
             ),
-            x.get("score", 0.0), x.get("quote_volume_24h") or 0.0,
+            x.get("quote_volume_24h") or 0.0,
         ), reverse=True)
+        rejection_counts = {}
+        stage_counts = {}
+        swing_location_counts = {"qualified": 0, "rejected": 0}
+        for item in evaluations:
+            stage = (item.get("daily") or {}).get("trend_stage", "not_scored")
+            stage_counts[stage] = stage_counts.get(stage, 0) + 1
+            if item.get("evaluation_status") == "scored":
+                if (item.get("swing_setup") or {}).get("qualified"):
+                    swing_location_counts["qualified"] += 1
+                else:
+                    swing_location_counts["rejected"] += 1
+            for reason in item.get("rejection_reasons") or []:
+                rejection_counts[reason] = rejection_counts.get(reason, 0) + 1
+
         selected = eligible[:MAX_CANDIDATES]
         for index, item in enumerate(selected, 1):
             item["rank"] = index
@@ -439,6 +463,15 @@ class TrendIntelligenceEngine:
             "scored_count": len(scoring_assets),
             "eligible_count": len(eligible),
             "selected_count": len(selected),
+            "selection_diagnostics": {
+                "scored_count": len(scoring_assets),
+                "eligible_count": len(eligible),
+                "rejection_counts": rejection_counts,
+                "daily_stage_counts": stage_counts,
+                "swing_location_counts": swing_location_counts,
+                "selection_cap": MAX_CANDIDATES,
+                "selection_note": "Fewer than 20 means fewer assets passed direction, data, confirmed swing sequence, unbroken pivot, ATR proximity and favourable 1H range-location checks; see rejection_counts.",
+            },
             "selected_top_20": selected,
             "daily_leader_review": {
                 "policy": "Daily leaders are secondary ranking context only; they cannot bypass the unchanged BTC direction gate or the mandatory hourly swing qualification.",
