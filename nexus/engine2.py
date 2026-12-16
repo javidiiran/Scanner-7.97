@@ -368,7 +368,9 @@ def _hourly_reversal(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         "countertrend_move_atr": round(abs(net_counter_move) / atr, 3),
         "countertrend_direction": "up" if net_counter_move > 0 else "down" if net_counter_move < 0 else "flat",
         "countertrend_steps": counter_steps,
-        "closed_1h_reversal_candle": bool(candle_break),\n        "indicator_turn": bool(indicator_turn),\n        "turn_confirmation": bool(turn_confirmation),
+        "closed_1h_reversal_candle": bool(candle_break),
+        "indicator_turn": bool(indicator_turn),
+        "turn_confirmation": bool(turn_confirmation),
         "rsi_signal_cross": bool(rsi_cross),
         "rsi_signal_turn": bool(rsi_turn),
         "macd_histogram_turn": bool(macd_turn),
@@ -736,6 +738,8 @@ class TrendIntelligenceEngine:
             "rsi_signal_turn": 0,
             "macd_histogram_turn": 0,
             "rsi_in_correction_zone": 0,
+            "indicator_turn": 0,
+            "turn_confirmation": 0,
             "qualified": 0,
         }
         zone_qualified_trigger_checks = {key: 0 for key in trigger_checks}
