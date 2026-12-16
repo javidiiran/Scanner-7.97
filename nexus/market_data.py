@@ -98,16 +98,25 @@ class KrakenPublicClient:
         results: dict[str, dict[str, list[dict]]] = {tf: {} for tf in lookbacks}
         failures: dict[str, set[str]] = {tf: set() for tf in lookbacks}
         unique_symbols = list(dict.fromkeys(str(symbol) for symbol in symbols if symbol))
+        timeframe_workers = max(1, min(len(lookbacks), 4))
         for index, symbol in enumerate(unique_symbols):
             if index and spacing_seconds > 0:
                 time.sleep(float(spacing_seconds))
-            for resolution, lookback_hours in lookbacks.items():
-                try:
-                    results[resolution][symbol] = self.get_candles(
-                        symbol, resolution, int(lookback_hours)
-                    )
-                except Exception:
-                    failures[resolution].add(symbol)
+            # Fetch one asset's timeframe set concurrently, but do not begin
+            # the next asset until this bounded group finishes. This preserves
+            # the five-second inter-asset throttle while avoiding five serial
+            # network round trips per candidate on every Engine 3 refresh.
+            with ThreadPoolExecutor(max_workers=timeframe_workers) as pool:
+                futures = {
+                    pool.submit(self.get_candles, symbol, resolution, int(lookback_hours)): resolution
+                    for resolution, lookback_hours in lookbacks.items()
+                }
+                for future in as_completed(futures):
+                    resolution = futures[future]
+                    try:
+                        results[resolution][symbol] = future.result()
+                    except Exception:
+                        failures[resolution].add(symbol)
         return results, {tf: sorted(values) for tf, values in failures.items()}
     def get_many_1h(self,symbols:list[str],lookback_hours:int=240):
         return self._many(symbols,"1h",lookback_hours)
