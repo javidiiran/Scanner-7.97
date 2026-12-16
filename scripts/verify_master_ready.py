@@ -65,8 +65,8 @@ def read_repo_json(path: str):
 
 def runtime_tree(commit_sha: str) -> dict[str, str]:
     payload = get_json(f"{API}/repos/{REPO}/git/trees/{commit_sha}", params={"recursive": "1"})
-    if payload.get("truncated"):
-        raise RuntimeError(f"Git tree for {commit_sha[:8]} is truncated; cannot verify runtime source.")
+    if payload.get("truncated") or not isinstance(payload.get("tree"), list) or not payload.get("tree"):
+        raise RuntimeError(f"Git tree for {commit_sha[:8]} is missing, empty, or truncated; cannot verify runtime source.")
     non_runtime_prefixes = ("data/", "tests/", "docs/", "README")
     non_runtime_files = {
         "scripts/verify_master_ready.py",
