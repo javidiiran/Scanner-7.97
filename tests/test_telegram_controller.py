@@ -1,8 +1,8 @@
 import unittest
 from unittest.mock import patch
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from telegram_controller import handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, _load_matching_engine1_context
+from telegram_controller import handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, _load_matching_engine1_context, _fresh_engine2_handoff
 from main import build_engine1_report
 
 
@@ -51,6 +51,18 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertFalse(any(call.args[0] == "sendMessage" for call in tg.call_args_list))
 
 
+
+    def test_telegram_engine2_handoff_allows_small_clock_skew_only(self):
+        now = datetime.now(timezone.utc)
+        future = (now + timedelta(minutes=1)).isoformat()
+        handoff = {
+            "generated_at": future,
+            "source_engine1_generated_at": future,
+            "source_engine1_fresh": True,
+        }
+        self.assertTrue(_fresh_engine2_handoff(handoff))
+        too_far = {**handoff, "generated_at": (now + timedelta(minutes=6)).isoformat()}
+        self.assertFalse(_fresh_engine2_handoff(too_far))
 
     @patch("telegram_controller.github_get")
     def test_manual_report_loader_prefers_exact_embedded_engine1_context(self, github_get):
@@ -148,7 +160,7 @@ class TelegramControllerTests(unittest.TestCase):
     ):
         import base64
         import json
-        stamp = datetime.now(timezone.utc).isoformat()
+        stamp = (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat()
         plans = [
             {"candidate_id": f"candidate-{i}", "symbol": f"PF_COIN{i}USD", "direction": "bullish", "side": "long",
              "score": 90-i, "rank": i+1, "status": "waiting_confirmation",
