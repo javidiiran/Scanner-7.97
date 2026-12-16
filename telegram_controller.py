@@ -87,7 +87,7 @@ def send_asset_chart_photos(
         payload = images[symbol]
         data = {"chat_id": CHAT_ID, "caption": f"{title} | {symbol}"}
         if include_menu and not failures and not upload_failures and index == len(available) - 1:
-            data["reply_markup"] = keyboard()
+            data["reply_markup"] = json.dumps(keyboard(), ensure_ascii=False)
         try:
             response = requests.post(
                 f"{API}/bot{BOT_TOKEN}/sendPhoto",
