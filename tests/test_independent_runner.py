@@ -625,6 +625,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "entry_basis": "live_market_price_when_all_conditions_confirmed",
             "side": "long",
             "entry": 99.0,
+            "planned_entry": 99.0,
+            "entry_zone": {"low": 98.8, "high": 99.2},
+            "planned_entry_zone": {"low": 98.8, "high": 99.2},
             "stop_loss": 98.0,
             "targets": {"tp1": 102.0, "tp2": 105.0},
         }
@@ -633,6 +636,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(plan["live_entry_price"], 100.25)
         self.assertAlmostEqual(plan["risk_pct_price"], (100.25-98.0)/100.25*100.0)
         self.assertNotIn("entry_zone", plan)
+        self.assertEqual(plan["planned_entry"], 99.0)
+        self.assertEqual(plan["planned_entry_zone"], {"low": 98.8, "high": 99.2})
 
     def test_new_engine3_market_entry_rejects_live_price_beyond_structural_target_or_risk_cap(self):
         beyond_target = {
