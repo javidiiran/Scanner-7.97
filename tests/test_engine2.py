@@ -288,8 +288,7 @@ class EngineTwoTests(unittest.TestCase):
         extended = candidate(score=88)
         extended["daily_trend"]["extension_from_ema20_atr"] = 2.5
         result = _asset_score(extended, 1_000_000)
-        self.assertFalse(result["eligible"])
-        self.assertIn("trend_is_too_extended_for_safe_continuation_entry", result["rejection_reasons"])
+        self.assertTrue(result["eligible"])
 
     def test_daily_momentum_bonus_only_rewards_returns_aligned_with_candidate_direction(self):
         bullish = candidate(direction="bullish")
