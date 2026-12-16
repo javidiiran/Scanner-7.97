@@ -772,16 +772,13 @@ class MarketIntelligenceEngine:
                 tfs = asset.get("timeframes") or {}
                 h1dir = (tfs.get("1h") or {}).get("direction")
                 h4dir = (tfs.get("4h") or {}).get("direction")
-                if daily.get("direction") in ("bullish", "bearish"):
-                    candidate_direction = daily.get("direction")
-                elif (h1dir in ("bullish", "bearish") and h4dir == h1dir
-                      and (daily.get("efficiency_ratio_7d") or 0.0) >= 0.30):
-                    candidate_direction = h1dir
-                else:
-                    candidate_direction = "unknown"
-                if (candidate_direction == btc_scan_direction
-                        and h1dir in (candidate_direction, "neutral")
-                        and h4dir in (candidate_direction, "neutral")):
+                # Asset direction is defined by the 1h trend and confirmed by 4h.
+                # Daily ADX/ER is ranking evidence, not the source of direction.
+                candidate_direction = (
+                    h1dir if h1dir in ("bullish", "bearish") and h4dir == h1dir
+                    else "unknown"
+                )
+                if candidate_direction == btc_scan_direction:
                     swing_scan_symbols.append(sym)
         candles15, fail15 = {}, []
         if swing_scan_symbols and hasattr(self.client, "get_many_15m"):
@@ -796,9 +793,9 @@ class MarketIntelligenceEngine:
             tfs = asset.get("timeframes") or {}
             h1dir = (tfs.get("1h") or {}).get("direction")
             h4dir = (tfs.get("4h") or {}).get("direction")
-            candidate_direction = daily.get("direction") if daily.get("direction") in ("bullish", "bearish") else (
+            candidate_direction = (
                 h1dir if h1dir in ("bullish", "bearish") and h4dir == h1dir
-                and (daily.get("efficiency_ratio_7d") or 0.0) >= 0.30 else "unknown"
+                else "unknown"
             )
             if sym in swing_scan_symbols and sym not in fail15:
                 c15 = _closed_candles(candles15.get(sym, []), 15 * 60, now_ms)
