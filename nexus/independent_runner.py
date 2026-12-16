@@ -940,6 +940,30 @@ def _signal_message(event: dict[str, Any]) -> str:
         "daily_return_24h_pct": event.get("daily_return_24h_pct"),
     }
     from main import format_asset_summary
+    risk_reward = event.get("risk_reward") or {}
+    risk_reward_text = " | ".join(
+        f"{key.upper()} {float(value):.2f}R"
+        for key, value in risk_reward.items()
+        if isinstance(value, (int, float))
+    )
+    planned_zone = event.get("planned_entry_zone") or {}
+    planned_zone_text = (
+        f"{planned_zone['low']:.8g} تا {planned_zone['high']:.8g}"
+        if isinstance(planned_zone.get("low"), (int, float))
+        and isinstance(planned_zone.get("high"), (int, float))
+        else "ناموجود"
+    )
+    volume_15m = event.get("volume_ratio_15m")
+    volume_15m_text = (
+        f"{float(volume_15m):.2f}x میانگین | مشارکت در امتیاز تریگر: "
+        f"{'بله' if event.get('volume_participation_15m_confirmed') else 'خیر'}"
+        if isinstance(volume_15m, (int, float)) else "ناموجود"
+    )
+    volume_5m = event.get("volume_ratio_5m")
+    volume_5m_text = (
+        f"{float(volume_5m):.2f}x میانگین (اطلاعاتی؛ شرط مستقل صدور سیگنال نیست)"
+        if isinstance(volume_5m, (int, float)) else "ناموجود"
+    )
     lines = [
         "🚨 NEXUS FUTURES | سیگنال خودکار نهایی موتور سوم",
 
@@ -950,6 +974,8 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"قیمت ورود: {event.get('entry_price', 0):.8g}",
         (f"محدوده ورود: {event.get('entry_zone', {}).get('low', 0):.8g} تا {event.get('entry_zone', {}).get('high', 0):.8g}"
          if event.get("entry_zone") else "نوع ورود: قیمت بازار در لحظه تکمیل تمام شروط"),
+        f"برنامه ورود اولیه: {event.get('planned_entry', 'ناموجود')} | محدوده مرجع اولیه: {planned_zone_text} (صرفاً مرجع؛ نه سفارش Limit)",
+
         f"کف/سقف محاسبه‌شده 5M: کف {(event.get('swing_low_5m') or 0):.8g} | سقف {(event.get('swing_high_5m') or 0):.8g}",
         f"کف/سقف ساختاری 1H: کف {(event.get('hourly_structural_floor_1h') or 0):.8g} | سقف {(event.get('hourly_structural_ceiling_1h') or 0):.8g}",
         f"قیمت ورود نهایی: {(event.get('entry_price') or 0):.8g} | مبنای ورود: قیمت بازار هنگام تکمیل شروط",
@@ -958,15 +984,10 @@ def _signal_message(event: dict[str, Any]) -> str:
          else f"حد ضرر ساختاری 1H: {event.get('stop_loss', 0):.8g} | سطح مبنا: {event.get('stop_structure_level_1h', 0):.8g}"),
         f"اهداف ساختاری 1H: {target_text}",
         f"ریسک قیمتی تا حد ضرر: {event.get('risk_pct_price', 0):.2f}%",
+        f"نسبت سود به ریسک هدف‌ها: {risk_reward_text or 'ناموجود'} | نزدیک‌ترین هدف: {event.get('nearest_target_reward_risk', 'ناموجود')}R | حداقل لازم: {event.get('minimum_signal_reward_risk', 'ناموجود')}R",
         f"اهرم محاسباتی: {event.get('recommended_leverage', 10)}x | زیان مارجین برآوردی تا SL: {event.get('margin_loss_pct_at_recommended_leverage', 0):.1f}%",
-        (
-            f"حجم 5M هنگام سیگنال: {event.get('volume_ratio_5m'):.2f}x میانگین"
-            + (f" | حداقل لازم: {event.get('volume_confirmation_floor'):.2f}x"
-               if isinstance(event.get('volume_confirmation_floor'), (int, float)) else "")
-            + f" | تأیید حجم: {'بله' if event.get('five_minute_volume_confirmed') else 'خیر'}"
-            if isinstance(event.get('volume_ratio_5m'), (int, float))
-            else "حجم 5M هنگام سیگنال: ناموجود"
-        ),
+        f"حجم تریگر 15M: {volume_15m_text}",
+        f"حجم 5M: {volume_5m_text}",
         f"وضعیت تأیید ستاپ موتور سوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
         f"مجوز روند روزانه BTC: {'فعال' if event.get('btc_final_check', {}).get('allowed') else 'غیرفعال'} | جهت: {event.get('btc_final_check', {}).get('btc_daily_direction', 'نامشخص')} | مرحله: {event.get('btc_final_check', {}).get('btc_daily_stage', 'نامشخص')} | زمان بررسی: {event.get('btc_final_check', {}).get('checked_at', 'نامشخص')}",
     ]
