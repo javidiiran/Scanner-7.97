@@ -37,7 +37,7 @@ from nexus.independent_runner import (
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
-    def test_legacy_candidate_swing_box_uses_confirmed_15m_pivot(self):
+    def test_legacy_15m_pivot_cannot_admit_or_retain_engine2_candidate(self):
         asset = {
             "last_price": 101.0,
             "timeframes": {
@@ -45,17 +45,26 @@ class AutomaticSignalGateTests(unittest.TestCase):
                     "qualified": True, "pivot_price": 100.0,
                     "pivot_age_bars": 4, "pivot_shape": "higher_low",
                 }},
-                "1h": {"atr14": 10.0, "structure": {"swing": {
-                    "trend_state": "mixed_or_range",
-                    "latest_swing_low": 50.0, "swing_low_age_bars": 8,
-                }}},
             },
         }
-        result = _swing_persistence_setup(asset, "bullish")
+        self.assertIsNone(_swing_persistence_setup(asset, "bullish"))
+
+    def test_incumbent_persistence_uses_only_immutable_1h_box(self):
+        asset = {
+            "last_price": 101.0,
+            "timeframes": {"15m": {"status": "broken"}, "30m": {"status": "broken"}},
+        }
+        stored = {
+            "allowed_price_box_low": 100.0,
+            "allowed_price_box_high": 102.0,
+            "pivot_timeframe": "1h",
+        }
+        result = _swing_persistence_setup(asset, "bullish", stored)
         self.assertIsNotNone(result)
-        self.assertEqual(result["allowed_price_box_low"], 100.0)
-        self.assertEqual(result["allowed_price_box_high"], 103.0)
-        self.assertEqual(result["pivot_timeframe"], "15m")
+        self.assertEqual(result["pivot_timeframe"], "1h")
+        self.assertEqual(result["price_check_status"], "inside_original_1h_box")
+        asset["last_price"] = 102.5
+        self.assertIsNone(_swing_persistence_setup(asset, "bullish", stored))
 
 
     @patch("nexus.independent_runner.utc_now", return_value=datetime(2026, 12, 16, 12, 5, tzinfo=timezone.utc))
