@@ -27,6 +27,9 @@ class EngineThreeTests(unittest.TestCase):
             def get_many_5m(self, symbols, lookback_hours):
                 return ({symbol: [] for symbol in symbols}, set())
 
+            def get_many_1m(self, symbols, lookback_hours):
+                return ({symbol: [] for symbol in symbols}, set())
+
         candidates = [
             {"symbol": f"PF_COIN{i}USD", "direction": "bullish",
              "score": 90-i, "rank": i+1,
@@ -288,6 +291,35 @@ class EngineThreeTests(unittest.TestCase):
     def test_insufficient_data_is_reported(self):
         result = _plan_one(self.candidate, [], [], self.now)
         self.assertEqual(result["status"], "insufficient_data")
+
+
+    def test_new_staged_entry_requires_15m_trigger_then_5m_alignment_and_1m_macd(self):
+        h1 = [candle(self.now - (100-i)*3600000, 100+i*0.1) for i in range(90)]
+        m15 = [candle(self.now - (90-i)*900000, 100+i*0.12, 1200) for i in range(80)]
+        m5 = [candle(self.now - (90-i)*300000, 100+i*0.05, 1200) for i in range(80)]
+        m1 = [candle(self.now - (90-i)*60000, 100+i*0.01, 1200) for i in range(80)]
+        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(98.0, 99.0)), \
+             patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})):
+            result = _plan_one(self.candidate, h1, m5, self.now, m15, m1)
+        self.assertEqual(result["status"], "setup_ready", result.get("reason"))
+        self.assertEqual(result["stop_structure_timeframe"], "15m")
+        self.assertEqual(result["stop_loss"], 98.0)
+        self.assertEqual(result["entry_basis"], "live_market_price_when_all_conditions_confirmed")
+        self.assertTrue(result["15m_trigger"]["confirmed"])
+        self.assertTrue(result["5m_alignment"]["confirmed"])
+        self.assertTrue(result["1m_macd_alignment"]["confirmed"])
+
+    def test_new_staged_entry_waits_for_5m_after_15m_trigger(self):
+        h1 = [candle(self.now - (100-i)*3600000, 100+i*0.1) for i in range(90)]
+        m15 = [candle(self.now - (90-i)*900000, 100+i*0.12, 1200) for i in range(80)]
+        m5 = [candle(self.now - (90-i)*300000, 100-i*0.01, 100) for i in range(80)]
+        m1 = [candle(self.now - (90-i)*60000, 100+i*0.01, 1200) for i in range(80)]
+        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(98.0, 99.0)), \
+             patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})):
+            result = _plan_one(self.candidate, h1, m5, self.now, m15, m1)
+        self.assertEqual(result["status"], "waiting_confirmation")
+        self.assertEqual(result["signal_gate_status"], "waiting_for_5m_alignment")
+
 
 
 if __name__ == "__main__":
