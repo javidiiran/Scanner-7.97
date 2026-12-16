@@ -4,7 +4,6 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from nexus.independent_runner import (
-    CANDIDATE_TTL_SECONDS,
     TRIGGERED_BASKET_TTL_SECONDS,
     MAX_ACTIVE_CANDIDATES,
     MAX_ENGINE1_AGE_SECONDS,
@@ -192,9 +191,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "generated_at": (now + timedelta(minutes=6)).isoformat(),
         }, now))
         self.assertFalse(engine2_handoff_is_fresh({"generated_at": current}, now))
-
-    def test_engine3_candidate_lifetime_is_five_hours(self):
-        self.assertEqual(CANDIDATE_TTL_SECONDS, 5 * 60 * 60)
 
     def test_15m_triggered_confirmation_basket_lifetime_is_one_hour(self):
         self.assertEqual(TRIGGERED_BASKET_TTL_SECONDS, 60 * 60)
@@ -1036,18 +1032,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         initial_states = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
         self.assertGreaterEqual(len(initial_states), 1)
         self.assertIn("candidate-1", initial_states[0]["candidate_windows"])
-        self.assertIn("first_seen_at", initial_states[0]["candidate_windows"]["candidate-1"])
-        first_seen = datetime.fromisoformat(initial_states[0]["candidate_windows"]["candidate-1"]["first_seen_at"])
-        self.assertAlmostEqual(
-            initial_states[0]["candidate_windows"]["candidate-1"]["expires_at"],
-            first_seen.timestamp() + CANDIDATE_TTL_SECONDS,
-            delta=1,
-        )
-        last_selected = datetime.fromisoformat(candidate["last_selected_at"])
-        self.assertGreater(
-            initial_states[0]["candidate_windows"]["candidate-1"]["expires_at"],
-            last_selected.timestamp() + 29 * 60,
-        )
+        self.assertNotIn("expires_at", initial_states[0]["candidate_windows"]["candidate-1"])
+        self.assertNotIn("expires_at", candidate)
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         self.assertEqual(status_docs[-1]["plans"][0]["technical_rating"], candidate["technical_rating"])
         self.assertTrue(status_docs[-1]["plans"][0]["live_price_inside_entry_zone"])
