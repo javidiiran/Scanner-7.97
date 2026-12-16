@@ -1157,7 +1157,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(post.call_count, 2)
         self.assertNotIn("reply_markup", post.call_args_list[0].kwargs["data"])
         self.assertEqual(
-            post.call_args_list[-1].kwargs["data"]["reply_markup"],
+            json.loads(post.call_args_list[-1].kwargs["data"]["reply_markup"]),
             _telegram_inline_keyboard(),
         )
 
