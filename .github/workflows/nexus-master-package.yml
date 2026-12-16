@@ -11,8 +11,9 @@ permissions:
   contents: write
 
 concurrency:
-  group: nexus-futures-master-package-${{ github.event.workflow_run.event || github.event_name }}-${{ github.event.workflow_run.head_sha || github.sha }}
-  cancel-in-progress: false
+  # Only the newest verified test run should build/publish the master archive.
+  group: nexus-futures-master-package
+  cancel-in-progress: true
 
 jobs:
   package:
