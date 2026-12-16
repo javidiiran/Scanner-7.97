@@ -1,3 +1,5 @@
+import base64
+import json
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import Mock, patch
@@ -12,6 +14,11 @@ def response(payload=None, status=200, text=""):
     value.json.return_value = payload or {}
     value.raise_for_status.return_value = None
     return value
+
+
+def snapshot_response(generated_at):
+    raw = json.dumps({"generated_at": generated_at}).encode("utf-8")
+    return response({"content": base64.b64encode(raw).decode("ascii")})
 
 
 class EngineSupervisorTests(unittest.TestCase):
@@ -43,11 +50,13 @@ class EngineSupervisorTests(unittest.TestCase):
         completed = datetime.now(timezone.utc).isoformat()
         get.side_effect = [
             response({"workflow_runs": []}),
+            snapshot_response(datetime.now(timezone.utc).isoformat()),
             response({"workflow_runs": [{
                 "id": 31, "run_number": 31, "head_branch": "main",
                 "head_sha": "current-sha", "status": "completed",
                 "conclusion": "success", "completed_at": completed,
             }]}),
+            response({"content": ""}),
         ]
         post.return_value = response(status=204)
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine2.yml", "current-sha")
@@ -75,6 +84,7 @@ class EngineSupervisorTests(unittest.TestCase):
         completed = datetime.now(timezone.utc).isoformat()
         get.side_effect = [
             response({"workflow_runs": []}),
+            snapshot_response(datetime.now(timezone.utc).isoformat()),
             response({"workflow_runs": [{
                 "id": 33, "run_number": 33, "head_branch": "main",
                 "head_sha": "current-sha", "status": "completed",
@@ -146,6 +156,7 @@ class EngineSupervisorTests(unittest.TestCase):
                 "completed_at": completed,
             }]}),
             response({"status": "ahead", "files": [{"filename": "data/engine1_latest.json"}]}),
+            snapshot_response(datetime.now(timezone.utc).isoformat()),
         ]
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine1.yml", "new-data-sha")
         self.assertIn("last 15-minute cycle completed", result)
@@ -165,6 +176,35 @@ class EngineSupervisorTests(unittest.TestCase):
         self.assertEqual(post.call_count, 2)
         self.assertIn("/actions/runs/12/cancel", post.call_args_list[0].args[0])
         self.assertIn("/dispatches", post.call_args_list[1].args[0])
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
+    def test_stale_engine1_snapshot_forces_recovery_even_after_recent_success(self, get, post):
+        completed = datetime.now(timezone.utc).isoformat()
+        get.side_effect = [
+            response({"workflow_runs": [{
+                "id": 41, "run_number": 41, "head_branch": "main",
+                "head_sha": "runner-sha", "status": "completed",
+                "completed_at": completed,
+            }]}),
+            response({"status": "ahead", "files": [{"filename": "data/engine1_latest.json"}]}),
+            snapshot_response("2026-12-15T00:00:00+00:00"),
+        ]
+        post.return_value = response(status=204)
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine1.yml", "new-data-sha")
+        self.assertIn("dispatched current main", result)
+        self.assertIn("/actions/workflows/nexus-engine1.yml/dispatches", post.call_args.args[0])
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
+    def test_engine2_waits_for_fresh_engine1_snapshot(self, get, post):
+        get.side_effect = [
+            response({"workflow_runs": []}),
+            response({"content": ""}),
+        ]
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine2.yml", "current-sha")
+        self.assertIn("waiting for a fresh Engine 1 market snapshot", result)
+        post.assert_not_called()
 
 
 if __name__ == "__main__":
