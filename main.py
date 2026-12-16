@@ -299,6 +299,8 @@ def build_entry_report(
         "waiting_for_5m_alignment": "تریگر ۱۵ دقیقه فعال؛ منتظر هم‌جهتی ۵ دقیقه",
         "waiting_for_1m_macd_alignment": "۱۵ و ۵ دقیقه تأیید؛ منتظر هم‌جهتی یک دقیقه",
         "waiting_for_final_btc_gate": "تمام شروط فنی تکمیل؛ منتظر تأیید نهایی روند روزانه BTC",
+        "rejected_reward_to_risk_below_minimum": "نسبت سود به زیان هدف نزدیک‌تر کمتر از حداقل 1R است؛ سیگنال صادر نشد",
+        "rejected_risk_too_wide": "ریسک ورود زنده از سقف مجاز بیشتر است؛ سیگنال صادر نشد",
         "waiting_for_structural_target": "هدف ساختاری معتبر هنوز پیدا نشده",
         "waiting_for_15m_swing": "کف/سقف حفاظتی معتبر ۱۵ دقیقه هنوز در دسترس نیست",
         "invalidated": "شرط ساختاری یا جهت بازار نقض شده",
