@@ -1268,6 +1268,30 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         live_price = prices.get(str(plan.get("symbol") or "").upper())
         zone = plan.get("entry_zone") or {}
         published = dict(plan)
+        live_inside_zone = (
+            live_price is not None
+            and isinstance(zone.get("low"), (int, float))
+            and isinstance(zone.get("high"), (int, float))
+            and zone["low"] <= live_price <= zone["high"]
+        )
+        if live_price is None or live_price <= 0:
+            signal_gate_status = "live_ticker_unavailable"
+            signal_gate_reason = "قیمت زنده از Kraken دریافت نشده است."
+        elif plan.get("status") == "setup_ready" and not live_inside_zone:
+            signal_gate_status = "waiting_for_live_entry_zone"
+            signal_gate_reason = "محرک ۵ دقیقه تأیید شده، اما قیمت زنده هنوز داخل محدوده ورود نیست."
+        elif plan.get("status") == "setup_ready" and live_inside_zone:
+            signal_gate_status = "live_entry_zone_touched_checking_btc"
+            signal_gate_reason = "قیمت به محدوده ورود رسیده؛ بررسی نهایی روند روزانه BTC لازم است."
+        elif plan.get("plan_status") == "waiting_for_structural_pullback":
+            signal_gate_status = "waiting_for_safe_pullback_zone"
+            signal_gate_reason = "برای قیمت فعلی هنوز محدوده اصلاحی معتبر با فاصله ایمن از سقف/کف ساختاری وجود ندارد."
+        elif plan.get("status") == "waiting_confirmation":
+            signal_gate_status = "waiting_for_5m_setup_confirmation"
+            signal_gate_reason = plan.get("reason") or "تأیید محرک و حجم ۵ دقیقه کامل نشده است."
+        else:
+            signal_gate_status = str(plan.get("status") or "unknown")
+            signal_gate_reason = plan.get("reason") or "شرایط صدور سیگنال کامل نیست."
         published.update({
             "candidate_id": candidate.get("candidate_id"),
             "source_engine2_generated_at": document.get("generated_at"),
@@ -1279,12 +1303,9 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "technical_rating": candidate.get("technical_rating") or {},
             "hourly": candidate.get("hourly") or {},
             "live_price": live_price,
-            "live_price_inside_entry_zone": (
-                live_price is not None
-                and isinstance(zone.get("low"), (int, float))
-                and isinstance(zone.get("high"), (int, float))
-                and zone["low"] <= live_price <= zone["high"]
-            ),
+            "live_price_inside_entry_zone": live_inside_zone,
+            "signal_gate_status": signal_gate_status,
+            "signal_gate_reason": signal_gate_reason,
             "distance_live_to_entry_pct": (
                 abs(live_price / plan["entry"] - 1.0) * 100.0
                 if live_price is not None and isinstance(plan.get("entry"), (int, float)) and plan["entry"] > 0
