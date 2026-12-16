@@ -406,6 +406,23 @@ class TelegramControllerTests(unittest.TestCase):
         send_report.assert_called_once()
         self.assertIn("تصویر ارسال نشد", send_report.call_args.args[0])
 
+    @patch("telegram_controller.requests.post")
+    @patch("nexus.telegram_charts.fetch_asset_charts")
+    def test_successful_chart_report_uses_valid_json_keyboard_on_last_photo(self, fetch_charts, post):
+        import json
+        from telegram_controller import send_asset_chart_photos
+        fetch_charts.return_value = ({"PF_XBTUSD": b"btc", "PF_TESTUSD": b"coin"}, {})
+        post.return_value = Mock(
+            raise_for_status=Mock(return_value=None), json=Mock(return_value={"ok": True})
+        )
+        with patch("telegram_controller.BOT_TOKEN", "token"), patch("telegram_controller.CHAT_ID", "123"):
+            send_asset_chart_photos(["PF_XBTUSD", "PF_TESTUSD"])
+        self.assertNotIn("reply_markup", post.call_args_list[0].kwargs["data"])
+        self.assertEqual(
+            json.loads(post.call_args_list[-1].kwargs["data"]["reply_markup"]),
+            keyboard(),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
