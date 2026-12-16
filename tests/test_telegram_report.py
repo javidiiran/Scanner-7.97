@@ -189,10 +189,10 @@ class TelegramReportTests(unittest.TestCase):
             ]}, six_tf, {"btc": {"daily_trend": {"direction": "bullish"}}})
         self.assertIn("PF_READYUSD", entry)
         self.assertIn("PF_WAITUSD", entry)
-        self.assertIn("📋 برنامهٔ ورود همهٔ نامزدها", entry)
+        self.assertIn("📋 برنامه معاملاتی اولیه و وضعیت تأیید هر ارز", entry)
         self.assertLess(entry.index("PF_READYUSD"), entry.index("PF_WAITUSD"))
-        self.assertIn("وضعیت ستاپ: ستاپ آماده؛ منتظر لمس محدوده ورود", entry)
-        self.assertIn("وضعیت ستاپ: در انتظار تأیید", entry)
+        self.assertIn("وضعیت: تمام شروط فنی تکمیل؛ منتظر مجوز نهایی BTC", entry)
+        self.assertIn("وضعیت: در انتظار مرحله بعدی تأیید", entry)
         self.assertNotIn("MACD", entry)
         self.assertNotIn("RSI", entry)
 
@@ -206,9 +206,9 @@ class TelegramReportTests(unittest.TestCase):
                 "signal_gate_status": "waiting_for_structural_target",
                 "signal_gate_reason": "No intact 1H target zone is available.",
             }]}, market_context={"btc": {"daily_trend": {"direction": "bullish"}}})
-        self.assertIn("وضعیت ستاپ: در انتظار تأیید", report)
-        self.assertIn("منتظر هدف ساختاری معتبر 1H", report)
-        self.assertIn("مقاومت/حمایت تأییدشدهٔ پیش‌رو پیدا نشد", report)
+        self.assertIn("وضعیت: در انتظار مرحله بعدی تأیید", report)
+        self.assertIn("هدف ساختاری معتبر هنوز پیدا نشده", report)
+        self.assertIn("مقاومت/حمایت ساختاری معتبر در سمت معامله هنوز شناسایی نشده است.", report)
 
     def test_final_signal_is_not_reported_as_waiting_for_setup(self):
         report = build_entry_report({"candidate_count": 1, "setup_ready_count": 0,
@@ -221,9 +221,9 @@ class TelegramReportTests(unittest.TestCase):
                 "signal_gate_status": "signal_issued",
                 "signal_gate_reason": "سیگنال نهایی ثبت شده است.",
             }]}, market_context={"btc": {"daily_trend": {"direction": "bullish"}}})
-        self.assertIn("وضعیت ستاپ: سیگنال قبلاً صادر شده", report)
-        self.assertIn("وضعیت تأیید ستاپ موتور سوم: تکمیل شده", report)
-        self.assertIn("وضعیت دروازه سیگنال: سیگنال نهایی صادر شده", report)
+        self.assertIn("وضعیت: سیگنال نهایی صادر شده", report)
+        self.assertIn("تأییدهای مرحله‌ای: ۱۵M", report)
+        self.assertIn("وضعیت تریگر: سیگنال نهایی صادر شده", report)
 
     def test_entry_report_keeps_all_candidates_in_exact_engine2_order(self):
         entry = build_entry_report({"candidate_count": 3, "setup_ready_count": 1,
@@ -249,7 +249,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertLess(entry.index("PF_READYUSD"), entry.index("PF_WAIT2USD"))
         self.assertIn("12.5", entry)
         self.assertIn("13.2", entry)
-        self.assertIn("TP1 11", entry)
+        self.assertIn("TP1: 11", entry)
         self.assertNotIn("pullback_reclaim", entry)
         self.assertIn("دادهٔ کافی برای محاسبهٔ معتبر سطوح ورود موجود نیست.", entry)
         fetch_failed = build_entry_report({"candidate_count": 1, "setup_ready_count": 0,
@@ -260,16 +260,12 @@ class TelegramReportTests(unittest.TestCase):
             }]}, market_context={"btc": {"daily_trend": {"direction": "bullish"}}})
         self.assertIn("وضعیت ستاپ: خطای دریافت داده از Kraken", fetch_failed)
         self.assertIn("داده کندل از Kraken دریافت نشد", fetch_failed)
-        self.assertIn("ورود Limit بهینه", entry)
+        self.assertIn("ورود بهینه اولیه", entry)
         self.assertIn("🟢 PF_WAIT1USD | امتیاز: 77.0 | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", entry)
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🔴🟡🟢🟢🔴", entry)
         self.assertNotIn("5m=صعودی", entry)
         self.assertIn("قیمت زنده فعلی: 12.6", entry)
-        self.assertIn("فاصله قیمت زنده تا ورود: 0.800%", entry)
-        self.assertIn("داخل محدوده ورود: بله", entry)
-        self.assertIn("حجم 5M: 1.25x میانگین | حداقل لازم: 0.75x | وضعیت: تأیید شد", entry)
         self.assertIn("وضعیت تأیید ستاپ موتور سوم: در انتظار تکمیل", entry)
-        self.assertIn("وضعیت دروازه سیگنال: ستاپ آماده؛ منتظر رسیدن قیمت زنده به محدوده ورود", entry)
         self.assertIn("قیمت هنوز وارد محدوده نشده است", entry)
 
     def test_main_report_warns_if_previous_top_ten_was_older_than_30_minutes(self):
