@@ -58,6 +58,15 @@ class EngineOneTests(unittest.TestCase):
         self.assertEqual(_structure(candles_from_closes([100+i for i in range(25)]))["state"],
                          "higher_highs_higher_lows")
 
+    def test_confirmed_swing_metadata_includes_pivot_sequence(self):
+        closes = [10, 9, 8, 9, 11, 10, 9, 10, 12, 11, 10, 11, 13, 12, 11, 12, 14, 13, 12, 13, 15, 14, 13, 14, 16, 15, 14, 15, 17, 16]
+        rows = [{"time": i*3600000, "open": x, "high": x+0.2,
+                 "low": x-0.2, "close": x, "volume": 100} for i, x in enumerate(closes)]
+        swing = _structure(rows, n=20)["swing"]
+        self.assertEqual(swing["pivot_confirmation_bars"], 2)
+        self.assertIn("recent_pivot_sequence", swing)
+        self.assertIn("structure_sequence_valid", swing)
+
     def test_snapshot_has_two_timeframes_and_indicators(self):
         c1=candles_from_closes([100+i*.3 for i in range(90)])
         c4=candles_from_closes([100+i for i in range(80)])
