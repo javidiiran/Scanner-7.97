@@ -247,16 +247,18 @@ def _telegram_inline_keyboard() -> dict[str, Any]:
     ]}
 
 
-def send_telegram(text: str) -> bool:
+def send_telegram(text: str, include_menu: bool = True) -> bool:
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
     if not token or not chat_id:
         print("Telegram credentials unavailable; report remains pending where applicable.", flush=True)
         return False
+    message_payload = {"chat_id": chat_id, "text": text, "disable_web_page_preview": True}
+    if include_menu:
+        message_payload["reply_markup"] = _telegram_inline_keyboard()
     response = requests.post(
         f"{API}/bot{token}/sendMessage",
-        json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True,
-              "reply_markup": _telegram_inline_keyboard()},
+        json=message_payload,
         timeout=30,
     )
     response.raise_for_status()
@@ -1134,14 +1136,15 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
     if not remaining:
         return True
     images, failures = fetch_asset_charts(remaining)
-    for symbol in remaining:
-        payload = images.get(symbol)
-        if not payload:
-            print(f"engine3: signal chart unavailable for {symbol}: {failures.get(symbol, 'no chart')}", flush=True)
-            return False
+    available = [symbol for symbol in remaining if images.get(symbol)]
+    for index, symbol in enumerate(available):
+        payload = images[symbol]
+        data = {"chat_id": chat_id, "caption": f"NEXUS FUTURES | سیگنال {event.get('symbol')} | {symbol}"}
+        if not failures and index == len(available) - 1:
+            data["reply_markup"] = _telegram_inline_keyboard()
         response = requests.post(
             f"{API}/bot{token}/sendPhoto",
-            data={"chat_id": chat_id, "caption": f"NEXUS FUTURES | سیگنال {event.get('symbol')} | {symbol}"},
+            data=data,
             files={"photo": (f"{symbol}.png", BytesIO(payload), "image/png")},
             timeout=90,
         )
@@ -1151,6 +1154,17 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
             raise RuntimeError(f"Telegram sendPhoto failed for {symbol}: {result}")
         delivered.add(symbol)
         event["chart_delivered_symbols"] = [symbol for symbol in symbols if symbol in delivered]
+    if failures:
+        failed_text = " | ".join(
+            f"{symbol}: {reason}" for symbol, reason in failures.items()
+        )
+        send_telegram(
+            "⚠️ تصاویر نموداری سیگنال کامل ارسال نشدند؛ ارسال در چرخه بعدی ادامه می‌یابد.\n" + failed_text
+        )
+        return False
+    if not available and remaining:
+        send_telegram("⚠️ تصویر نموداری سیگنال در این چرخه قابل ساخت نبود؛ ارسال دوباره تلاش می‌شود.")
+        return False
     return True
 
 
@@ -1164,7 +1178,7 @@ def _deliver_pending_signal_events(
         delivery_status = event.get("delivery_status")
         if delivery_status == "pending":
             try:
-                if not send_telegram(_signal_message(event)):
+                if not send_telegram(_signal_message(event), include_menu=False):
                     continue
                 event["delivery_status"] = "charts_pending"
                 event["text_delivered_at"] = utc_now().isoformat()
