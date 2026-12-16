@@ -10,6 +10,11 @@ def candidate(candidate_id="candidate-1"):
         "candidate_id": candidate_id, "symbol": "PF_TESTUSD",
         "direction": "bullish", "score": 48.5, "phase": "early_trend",
         "rank": 1, "retained": False,
+        "swing_setup": {
+            "qualified": True, "allowed_price_box_low": 100.0,
+            "allowed_price_box_high": 103.0, "current_price": 101.0,
+            "price_box_rule": "fixed_admission_swing_box_until_live_price_exit",
+        },
     }
 
 
@@ -22,18 +27,18 @@ def closed_gate():
 
 
 class EngineHandoffTests(unittest.TestCase):
-    def _run_engine2(self, previous, engine3_state, raw_result):
+    def _run_engine2(self, previous, engine3_state, raw_result, price=101.0, atr=2.0, swing_low_age=2):
         context = {
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "assets": {"PF_TESTUSD": {
-                "symbol": "PF_TESTUSD", "last_price": 101.0,
+                "symbol": "PF_TESTUSD", "last_price": price,
                 "daily_trend": {"direction": "bullish"},
                 "timeframes": {"1h": {
-                    "atr14": 2.0, "direction": "bullish",
+                    "atr14": atr, "direction": "bullish",
                     "structure": {"swing": {
                         "trend_state": "higher_highs_higher_lows",
                         "latest_swing_low": 100.0, "latest_swing_high": 104.0,
-                        "swing_low_age_bars": 2, "swing_high_age_bars": 1,
+                        "swing_low_age_bars": swing_low_age, "swing_high_age_bars": 1,
                     }},
                 }},
                 "technical_rating": {
@@ -230,7 +235,7 @@ class EngineHandoffTests(unittest.TestCase):
         # A non-signalled invalidated candidate is eligible for a fresh candidate ID.
         self.assertIn("PF_TESTUSD", [x["symbol"] for x in document["active_candidates"]])
 
-    def test_candidate_is_removed_from_engine3_when_not_in_latest_top_ten(self):
+    def test_candidate_is_retained_while_price_stays_inside_its_original_swing_box(self):
         now = datetime.now(timezone.utc)
         old = candidate()
         old["first_seen_at"] = (now - timedelta(minutes=31)).isoformat()
@@ -250,6 +255,34 @@ class EngineHandoffTests(unittest.TestCase):
                 "selected_top_20": [],
                 "universe_count": 1, "eligible_count": 1,
             },
+            price=101.0, atr=0.1, swing_low_age=30,
+        )
+        self.assertEqual(len(document["active_candidates"]), 1)
+        self.assertEqual(document["active_candidates"][0]["symbol"], "PF_TESTUSD")
+        self.assertTrue(document["active_candidates"][0]["retained"])
+        self.assertEqual(document["active_candidates"][0]["swing_setup"]["allowed_price_box_low"], 100.0)
+        self.assertEqual(document["active_candidates"][0]["swing_setup"]["allowed_price_box_high"], 103.0)
+
+    def test_candidate_is_removed_immediately_when_live_price_exits_original_swing_box(self):
+        now = datetime.now(timezone.utc)
+        old = candidate()
+        previous = {
+            "generated_at": now.isoformat(),
+            "candidate_set_hash": "old-hash",
+            "active_candidates": [old],
+            "resolved_blocks": {},
+        }
+        document = self._run_engine2(
+            previous, {"resolved_candidates": {}},
+            {
+                "btc_gate": {
+                    "active": True, "direction": "bullish", "stage": "early",
+                    "stage_fa": "ابتدای روند", "confidence": 90, "rejection_reasons": [],
+                },
+                "selected_top_20": [],
+                "universe_count": 1, "eligible_count": 1,
+            },
+            price=103.01, atr=0.1, swing_low_age=30,
         )
         self.assertEqual(document["active_candidates"], [])
         self.assertNotIn("PF_TESTUSD|bullish", document["resolved_blocks"])
