@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from datetime import datetime, timedelta, timezone
 
 from telegram_controller import TelegramAPIError, dispatch_listener_restart, handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, send_market_report, _load_matching_engine1_context, _fresh_engine2_handoff
@@ -348,7 +348,7 @@ class TelegramControllerTests(unittest.TestCase):
 
     @patch("telegram_controller.requests.post")
     def test_telegram_api_200_conflict_is_preserved_as_typed_error(self, post):
-        response = __import__("unittest").mock.Mock()
+        response = Mock()
         response.status_code = 200
         response.json.return_value = {
             "ok": False, "error_code": 409,
@@ -365,7 +365,7 @@ class TelegramControllerTests(unittest.TestCase):
 
     @patch("telegram_controller.requests.post")
     def test_listener_successor_dispatches_with_actions_api(self, post):
-        post.return_value = __import__("unittest").mock.Mock(status_code=204)
+        post.return_value = Mock(status_code=204)
         with patch("telegram_controller.GITHUB_TOKEN", "gh"), \
              patch("telegram_controller.REPO", "owner/repo"):
             dispatch_listener_restart()
