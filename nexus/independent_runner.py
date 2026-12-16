@@ -1320,6 +1320,9 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         elif plan.get("plan_status") == "waiting_for_structural_pullback":
             signal_gate_status = "waiting_for_safe_pullback_zone"
             signal_gate_reason = "برای قیمت فعلی هنوز محدوده اصلاحی معتبر با فاصله ایمن از سقف/کف ساختاری وجود ندارد."
+        elif plan.get("plan_status") == "waiting_for_structural_target":
+            signal_gate_status = "waiting_for_structural_target"
+            signal_gate_reason = plan.get("reason") or "هدف ساختاری معتبر 1H هنوز موجود نیست."
         elif plan.get("status") == "waiting_confirmation":
             signal_gate_status = "waiting_for_5m_setup_confirmation"
             signal_gate_reason = plan.get("reason") or "تأیید محرک و حجم ۵ دقیقه کامل نشده است."
