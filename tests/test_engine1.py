@@ -1,7 +1,7 @@
 import unittest
 from nexus.engine1 import (_closed_candles,_correlation,_rsi,_macd,_dmi_adx,
                            _bollinger,_snapshot,_structure,_efficiency_ratio,_daily_trend_profile,
-                           _classify_market_state)
+                           _classify_market_state,_sqzmom,_swing_trigger_15m)
 
 
 def candles_from_closes(closes):
@@ -66,6 +66,26 @@ class EngineOneTests(unittest.TestCase):
         self.assertEqual(swing["pivot_confirmation_bars"], 2)
         self.assertIn("recent_pivot_sequence", swing)
         self.assertIn("structure_sequence_valid", swing)
+
+    def test_sqzmom_produces_histogram_and_squeeze_state(self):
+        rows = candles_from_closes([100 + i * 0.2 + (i % 5) * 0.1 for i in range(90)])
+        result = _sqzmom(rows)
+        self.assertIsNotNone(result["histogram"])
+        self.assertIsNotNone(result["histogram_previous"])
+        self.assertIn("squeeze_on", result)
+
+    def test_15m_swing_trigger_uses_confirmed_counter_swing_and_momentum(self):
+        closes = [100, 99, 98, 99, 101, 100, 99, 100, 102, 101, 100, 101,
+                  103, 102, 101, 102, 104, 103, 102, 103, 105, 104, 103, 104,
+                  106, 105, 104, 105, 107, 106, 105, 106, 108, 107, 106, 107,
+                  109, 108, 107, 108, 110, 109, 108, 109, 111, 110, 109, 110,
+                  112, 111, 110, 111, 113, 112, 111, 112, 114, 113, 112, 113]
+        rows = [{"time": i*900000, "open": x, "high": x+0.15, "low": x-0.15,
+                 "close": x, "volume": 100+i} for i, x in enumerate(closes)]
+        result = _swing_trigger_15m(rows, "bullish", closes[-1])
+        self.assertEqual(result["status"], "ok")
+        self.assertIn("momentum_confirmation_count", result["swing_trigger"])
+        self.assertEqual(result["swing_trigger"]["pivot_confirmation_bars"], 2)
 
     def test_snapshot_has_two_timeframes_and_indicators(self):
         c1=candles_from_closes([100+i*.3 for i in range(90)])
