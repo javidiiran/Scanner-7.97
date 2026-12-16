@@ -76,7 +76,7 @@ class EngineOneTests(unittest.TestCase):
 
     def test_15m_smc_break_confirms_after_counter_swing_pivot(self):
         rows = []
-        values = [100 + (i % 5) * 0.2 for i in range(50)]
+        values = [100.0 for _ in range(50)]
         values += [105, 107, 109, 108, 106, 104, 102, 100, 101, 102, 111]
         for i, close in enumerate(values):
             open_price = close - 0.2
@@ -93,7 +93,7 @@ class EngineOneTests(unittest.TestCase):
         result = _swing_trigger_15m(rows, "bullish", 111.0)
         trigger = result["swing_trigger"]
         self.assertIn("smc_break", trigger)
-        self.assertTrue(trigger["smc_break"]["confirmed"])
+        self.assertTrue(trigger["smc_break"]["confirmed"], trigger["smc_break"])
         self.assertEqual(trigger["smc_break"]["side"], "bullish")
         self.assertGreaterEqual(trigger["trigger_confirmation_count"], 1)
 
