@@ -110,8 +110,8 @@ class TelegramControllerTests(unittest.TestCase):
         report = send.call_args.args[0]
         self.assertEqual(sum("PF_COIN" in line for line in report.splitlines()), 20)
         self.assertNotIn("PF_OPPOSITEUSD", report)
-        self.assertIn("🟢 PF_COIN0USD | رشد روزانه: +4.50% | رشد ساعتی: +1.25%", report)
-        self.assertNotIn("امتیاز:", report)
+        self.assertIn("🟢 PF_COIN0USD | امتیاز: 100.0 | رشد روزانه: +4.50% | رشد ساعتی: +1.25%", report)
+        self.assertEqual(report.count("امتیاز:"), 20)
         self.assertIn("🟢🔴🟡🟢🟢🔴", report)
         self.assertIn("رشد روزانه: +4.50% | رشد ساعتی: +1.25%", report)
         self.assertIn("روند روزانه BTC: صعودی | مرحله: ابتدای روند", report)
