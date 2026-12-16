@@ -322,6 +322,7 @@ def build_entry_report(
         "waiting_for_15m_trigger": "منتظر تریگر ۱۵ دقیقه",
         "waiting_for_5m_alignment": "تریگر ۱۵ دقیقه فعال؛ منتظر هم‌جهتی ۵ دقیقه",
         "waiting_for_1m_macd_alignment": "۱۵ و ۵ دقیقه تأیید؛ منتظر هم‌جهتی یک دقیقه",
+        "waiting_for_two_post_trigger_confirmations": "تریگر ۱۵ دقیقه فعال؛ منتظر دو تأیید ۵ دقیقه و MACD یک‌دقیقه در سبد یک‌ساعته",
         "waiting_for_final_btc_gate": "تمام شروط فنی تکمیل؛ منتظر تأیید نهایی روند روزانه BTC",
         "rejected_reward_to_risk_below_minimum": "نسبت سود به زیان هدف نزدیک‌تر کمتر از حداقل 1R است؛ سیگنال صادر نشد",
         "rejected_risk_too_wide": "ریسک ورود زنده از سقف مجاز بیشتر است؛ سیگنال صادر نشد",
