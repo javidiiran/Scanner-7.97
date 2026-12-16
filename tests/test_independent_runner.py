@@ -158,8 +158,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "candidate_id": "triggered-outside-top20",
             "symbol": "PF_TRIGGERUSD", "direction": "bearish",
             "score": 55.0, "hourly": {"four_hour_direction": "bearish"},
-            "first_seen_at": (now - timedelta(minutes=20)).isoformat(),
-            "expires_at": now.timestamp() + 4 * 60 * 60,
+            # The ordinary five-hour window has already expired, but
+            # this later 15M trigger has its own one-hour confirmation window.
+            "first_seen_at": (now - timedelta(hours=6)).isoformat(),
+            "expires_at": now.timestamp() - 60 * 60,
         }
         pending = {
             "started_at": (now - timedelta(minutes=10)).isoformat(),
