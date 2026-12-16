@@ -1,7 +1,7 @@
 import time
 import unittest
 
-from nexus.engine2 import TrendIntelligenceEngine, _asset_score
+from nexus.engine2 import (TrendIntelligenceEngine, _asset_score, _e2_atr, _e2_dmi_adx,\n                           _e2_efficiency_ratio, _e2_macd, _e2_rsi)
 
 
 def raw_hourly(direction):
@@ -154,6 +154,28 @@ def context(assets, direction="bullish"):
 
 
 class Engine2DiscoveryTests(unittest.TestCase):
+    def test_engine2_indicator_formulas_are_self_contained_and_directionally_consistent(self):
+        candles = []
+        closes = []
+        for index in range(50):
+            close = 100.0 + index
+            open_price = close - 0.5
+            candles.append({
+                "time": index * 3_600_000, "open": open_price,
+                "high": close + 1.0, "low": open_price - 1.0,
+                "close": close, "volume": 100.0,
+            })
+            closes.append(close)
+        self.assertAlmostEqual(_e2_atr(candles, 14), 2.5, places=8)
+        dmi = _e2_dmi_adx(candles, 14)
+        self.assertGreater(dmi["plus_di"], dmi["minus_di"])
+        self.assertGreater(dmi["adx"], 99.0)
+        self.assertAlmostEqual(_e2_efficiency_ratio(closes, 14), 1.0, places=8)
+        self.assertAlmostEqual(_e2_rsi(closes, 14), 100.0, places=8)
+        macd = _e2_macd(closes)
+        self.assertGreater(macd["line"], 0.0)
+        self.assertGreater(macd["histogram"], 0.0)
+
     def test_bullish_discovery_requires_real_hourly_demand_zone_and_turn_up(self):
         item = _asset_score(candidate(direction="bullish"), 1_000_000)
         self.assertTrue(item["eligible"], item["rejection_reasons"])
