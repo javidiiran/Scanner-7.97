@@ -1364,6 +1364,25 @@ class AutomaticSignalGateTests(unittest.TestCase):
         fetch_charts.assert_not_called()
         send.assert_called_once()
 
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.telegram_charts.fetch_asset_charts")
+    def test_signal_chart_retry_accepts_already_delivered_signal_asset(self, fetch_charts, send):
+        from nexus.independent_runner import _send_signal_chart_images
+        event = {
+            "symbol": "PF_TESTUSD",
+            "chart_delivered_symbols": ["PF_XAUTUSD", "PF_TESTUSD"],
+        }
+        fetch_charts.return_value = ({"PF_XBTUSD": b"btc"}, {})
+        with patch("nexus.independent_runner.requests.post") as post:
+            post.return_value.raise_for_status.return_value = None
+            post.return_value.json.return_value = {"ok": True}
+            with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "token", "TELEGRAM_CHAT_ID": "123"}):
+                self.assertTrue(_send_signal_chart_images(event))
+        self.assertEqual(event["chart_delivered_symbols"], ["PF_XBTUSD", "PF_XAUTUSD", "PF_TESTUSD"])
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual(post.call_args.kwargs["data"]["reply_markup"], _telegram_inline_keyboard())
+        send.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
