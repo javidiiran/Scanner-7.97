@@ -311,6 +311,15 @@ def send_entry_points_report() -> None:
             (str(item.get("candidate_id") or ""), str(item.get("symbol") or "").upper(),
              str(item.get("direction") or "")) for item in items
         ]
+        latest_engine2_at = engine2_document.get("generated_at")
+        consumed_engine2_at = status.get("source_engine2_generated_at")
+        if not latest_engine2_at or consumed_engine2_at != latest_engine2_at:
+            warnings.append(
+                "⚠️ موتور سوم هنوز آخرین handoff موتور دوم را پردازش نکرده است؛ "
+                f"منبع برنامه‌ها: {consumed_engine2_at or 'نامشخص'} | "
+                f"آخرین انتخاب موتور دوم: {latest_engine2_at or 'نامشخص'}. "
+                "برنامه‌های فعلی تا چرخه بعدی موتور سوم صرفاً snapshot قبلی هستند."
+            )
         if (identity(engine2_candidates) != identity(plans)
                 or engine2_document.get("selected_count") != len(engine2_candidates)
                 or identity(engine2_candidates) != identity(engine2_document.get("active_candidates") or [])):
