@@ -445,7 +445,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("بیت‌کوین", message)
         self.assertIn("طلا / XAUT", message)
         self.assertNotIn("ارز سیگنال", message)
-        self.assertIn("مجوز روند روزانه BTC: فعال", message)
+        self.assertIn("مجوز نهایی BTC بر اساس جهت روزانه: تأیید شد", message)
         self.assertIn("حجم 5M: 1.35x میانگین (اطلاعاتی؛ شرط مستقل صدور سیگنال نیست)", message)
         self.assertIn("حجم تریگر 15M: 1.60x میانگین | مشارکت در امتیاز تریگر: بله", message)
         self.assertIn("نسبت سود به ریسک هدف‌ها: TP1 1.80R", message)
@@ -859,6 +859,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(plan["signal_gate_status"], "signal_issued")
         self.assertEqual(plan["status"], "signal_issued")
 
+    @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
@@ -1048,7 +1049,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         save.assert_called_once()
 
 
-    def test_new_engine3_market_entry_uses_live_price_without_waiting_for_pullback_zone(self):
+    def test_signal_gate_uses_only_three_technical_confirmations_not_live_entry_geometry(self):
         plan = {
             "status": "setup_ready",
             "entry_basis": "live_market_price_when_all_conditions_confirmed",
@@ -1058,19 +1059,16 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "entry_zone": {"low": 98.8, "high": 99.2},
             "planned_entry_zone": {"low": 98.8, "high": 99.2},
             "stop_loss": 98.0,
-            "targets": {"tp1": 103.0, "tp2": 105.0},
+            "targets": {},
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
         }
-        self.assertTrue(live_entry_confirmed(plan, 100.25))
-        self.assertEqual(plan["entry"], 100.25)
-        self.assertEqual(plan["live_entry_price"], 100.25)
-        self.assertAlmostEqual(plan["risk_pct_price"], (100.25-98.0)/100.25*100.0)
-        self.assertAlmostEqual(plan["risk_reward"]["tp1"], (103.0-100.25)/(100.25-98.0))
-        self.assertAlmostEqual(plan["risk_reward"]["tp2"], (105.0-100.25)/(100.25-98.0))
-        self.assertNotIn("entry_zone", plan)
+        self.assertTrue(live_entry_confirmed(plan, None))
+        self.assertIn("entry_zone", plan)
         self.assertEqual(plan["planned_entry"], 99.0)
-        self.assertEqual(plan["planned_entry_zone"], {"low": 98.8, "high": 99.2})
 
-    def test_new_engine3_market_entry_rejects_nearest_target_below_one_risk_unit(self):
+    def test_signal_gate_does_not_reject_nearest_target_below_one_risk_unit(self):
         plan = {
             "status": "setup_ready",
             "entry_basis": "live_market_price_when_all_conditions_confirmed",
@@ -1078,26 +1076,29 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "entry": 99.0,
             "stop_loss": 98.0,
             "targets": {"tp1": 100.5, "tp2": 104.0},
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
         }
-        self.assertFalse(live_entry_confirmed(plan, 100.0))
-        self.assertEqual(
-            plan["live_entry_rejection_reason"],
-            "nearest_structural_target_below_minimum_reward_risk",
-        )
-        self.assertEqual(plan["signal_gate_status"], "rejected_reward_to_risk_below_minimum")
-        self.assertAlmostEqual(plan["nearest_target_reward_risk"], 0.25)
+        self.assertTrue(live_entry_confirmed(plan, 100.0))
 
-    def test_new_engine3_market_entry_rejects_live_price_beyond_structural_target_or_risk_cap(self):
+    def test_signal_gate_does_not_apply_live_price_or_risk_cap_as_extra_conditions(self):
         beyond_target = {
             "status": "setup_ready", "entry_basis": "live_market_price_when_all_conditions_confirmed",
             "side": "long", "entry": 99.0, "stop_loss": 97.0, "targets": {"tp1": 100.0},
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
         }
-        self.assertFalse(live_entry_confirmed(beyond_target, 101.0))
+        self.assertTrue(live_entry_confirmed(beyond_target, 101.0))
         too_wide = {
             "status": "setup_ready", "entry_basis": "live_market_price_when_all_conditions_confirmed",
             "side": "long", "entry": 99.0, "stop_loss": 95.0, "targets": {"tp1": 110.0},
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
         }
-        self.assertFalse(live_entry_confirmed(too_wide, 100.0))
+        self.assertTrue(live_entry_confirmed(too_wide, 100.0))
 
 
     @patch("nexus.independent_runner._load_ticker_prices", return_value={})
@@ -1202,6 +1203,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(plan["condition_status"]["btc_direction_matches"])
         self.assertFalse(plan["condition_status"]["structural_target_available"])
         self.assertFalse(plan["condition_status"]["live_market_entry_validated"])
+        self.assertTrue(plan["condition_status"]["technical_confirmations_complete"])
         self.assertEqual(plan["signal_gate_status"], "signal_issued")
         self.assertEqual(plan["status"], "signal_issued")
         btc_gate.assert_called_once()
