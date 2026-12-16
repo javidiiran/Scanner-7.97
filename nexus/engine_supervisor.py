@@ -284,7 +284,12 @@ def ensure_engine_workflow(
 
 
 def ensure_telegram_listener(repository: str, token: str) -> str:
-    """Recover the Telegram listener without restarting or racing the market engines."""
+    """Recover Telegram only when no listener JOB is actually polling.
+
+    A workflow run can be pending while its telegram-listener job is still
+    waiting for the concurrency slot. Counting that workflow as active caused
+    a false healthy state and left Telegram commands unprocessed.
+    """
     workflow = "nexus-futures.yml"
     url = f"{API}/repos/{repository}/actions/workflows/{workflow}/runs"
     response = requests.get(
@@ -293,17 +298,58 @@ def ensure_telegram_listener(repository: str, token: str) -> str:
     )
     response.raise_for_status()
     runs = response.json().get("workflow_runs", [])
-    active = [
-        run for run in runs
-        if run.get("head_branch") == "main"
-        and run.get("status") in ACTIVE_STATUSES
-    ]
-    if active:
-        newest = max(active, key=lambda run: run.get("created_at") or "")
-        return (
-            f"telegram-listener: {newest.get('status')} run "
-            f"#{newest.get('run_number')} is active; no duplicate poller started"
+    active_listener_runs: list[dict[str, Any]] = []
+    pending_listener_runs: list[dict[str, Any]] = []
+
+    for run in runs:
+        if run.get("head_branch") != "main":
+            continue
+        jobs_response = requests.get(
+            f"{API}/repos/{repository}/actions/runs/{run.get('id')}/jobs",
+            headers=_headers(token), params={"per_page": 100}, timeout=25,
         )
+        jobs_response.raise_for_status()
+        jobs = jobs_response.json().get("jobs", [])
+        listener_jobs = [
+            job for job in jobs
+            if job.get("name") == "telegram-listener"
+        ]
+        for job in listener_jobs:
+            if job.get("status") == "in_progress":
+                active_listener_runs.append({
+                    **run, "listener_job_id": job.get("id"),
+                    "listener_job_status": job.get("status"),
+                })
+            elif job.get("status") in {"queued", "pending"}:
+                pending_listener_runs.append({
+                    **run, "listener_job_id": job.get("id"),
+                    "listener_job_status": job.get("status"),
+                })
+
+    if active_listener_runs:
+        newest = max(
+            active_listener_runs,
+            key=lambda run: run.get("created_at") or "",
+        )
+        return (
+            f"telegram-listener: polling job is in progress in run "
+            f"#{newest.get('run_number')}; no duplicate poller started"
+        )
+
+    # A pending job is not proof of a live listener. Cancel stale queued
+    # workflow runs first so a replacement can acquire the concurrency slot.
+    cancelled: list[int] = []
+    for run in pending_listener_runs:
+        run_id = run.get("id")
+        if not run_id:
+            continue
+        cancel = requests.post(
+            f"{API}/repos/{repository}/actions/runs/{run_id}/cancel",
+            headers=_headers(token), timeout=25,
+        )
+        if cancel.status_code not in (202, 409, 422):
+            cancel.raise_for_status()
+        cancelled.append(int(run_id))
 
     dispatch = requests.post(
         f"{API}/repos/{repository}/actions/workflows/{workflow}/dispatches",
@@ -314,7 +360,9 @@ def ensure_telegram_listener(repository: str, token: str) -> str:
             f"Could not recover Telegram listener: "
             f"HTTP {dispatch.status_code} {dispatch.text[:400]}"
         )
-    return "telegram-listener: no active runner found; dispatched recovery run"
+    suffix = f"; cancelled stale pending runs {cancelled}" if cancelled else ""
+    return "telegram-listener: no polling job active; dispatched recovery run" + suffix
+
 
 
 def main() -> int:
