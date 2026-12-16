@@ -197,7 +197,7 @@ class TelegramControllerTests(unittest.TestCase):
             for plan in plans
         ]
         engine2 = {
-            "generated_at": stamp,
+            "generated_at": (datetime.now(timezone.utc) + timedelta(minutes=2)).isoformat(),
             "source_engine1_generated_at": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),
             "source_engine1_fresh": False,
             "btc_gate": {"active": True, "direction": "bullish"},
@@ -216,6 +216,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual(build_report.call_args.kwargs["market_context"]["btc"]["daily_trend"]["direction"], "bullish")
         self.assertIn("همان خروجی ۲۰تایی موتور دوم", send.call_args.args[0])
         self.assertIn("منبع موتور اول/دوم قدیمی است", send.call_args.args[0])
+        self.assertIn("موتور سوم هنوز آخرین handoff موتور دوم را پردازش نکرده است", send.call_args.args[0])
         self.assertEqual(github_get.call_count, 2)
 
     @patch("telegram_controller.telegram")
