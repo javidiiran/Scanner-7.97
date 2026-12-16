@@ -611,7 +611,10 @@ def _snapshot(symbol: str, c1: list[dict], c4: list[dict], btc_ret: list[float],
         ("candle_fetch_failed_or_empty" if not c1 else "insufficient_history"),
         "last_closed_price": last, "last_price": last_price, "last_price_source": "last" if last_price is not None else None, "last_closed_candle_ms": c1[-1]["time"] if c1 else None,
         "closed_1h_candles": len(c1), "closed_4h_candles": len(c4),
-        "timeframes": {}, "daily_trend": daily_profile, "relative_strength_vs_btc": {}, "derivatives": {
+        "timeframes": {}, "daily_trend": daily_profile, "relative_strength_vs_btc": {},
+        # Bounded closed 1h OHLCV history for Engine 2 zone construction and true 6h aggregation.
+        "discovery_1h_candles": [dict(row) for row in c1[-240:]],
+        "derivatives": {
             "quote_volume_24h": vol_quote, "open_interest": oi, "funding_rate": funding,
             "funding_context": "positive" if funding is not None and funding > 0 else
                                "negative" if funding is not None and funding < 0 else "unavailable"},
