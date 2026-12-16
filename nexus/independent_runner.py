@@ -1766,9 +1766,11 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     # "Ready" means every gate has passed and a final signal was recorded in
     # this same cycle; a merely technical-ready plan is still waiting.
     setup_ready_count = signal_count
+    report_checked_at = utc_now()
     status = {
         "schema_version": "nexus.engine3.status.v1",
-        "checked_at": utc_now().isoformat(),
+        "checked_at": report_checked_at.isoformat(),
+        "checked_at_tehran": report_checked_at.astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S"),
         "report_freshness": {
             "status": "fresh",
             "max_age_seconds": 300,
