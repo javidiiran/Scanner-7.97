@@ -79,10 +79,10 @@ class EngineOneTests(unittest.TestCase):
                   103, 102, 101, 102, 104, 103, 102, 103, 105, 104, 103, 104,
                   106, 105, 104, 105, 107, 106, 105, 106, 108, 107, 106, 107,
                   109, 108, 107, 108, 110, 109, 108, 109, 111, 110, 109, 110,
-                  112, 111, 110, 111, 113, 112, 111, 112, 114, 113, 112, 113]
+                  112, 111, 110, 111, 113, 112, 111, 112, 114, 113, 112, 113, 114]
         rows = [{"time": i*900000, "open": x, "high": x+0.15, "low": x-0.15,
                  "close": x, "volume": 100+i} for i, x in enumerate(closes)]
-        result = _swing_trigger_15m(rows, "bullish", closes[-1])
+        result = _swing_trigger_15m(rows, "bullish", 113.8)
         self.assertEqual(result["status"], "ok")
         self.assertTrue(result["swing_trigger"]["qualified"])
         self.assertIn("momentum_confirmation_count", result["swing_trigger"])
