@@ -7,7 +7,7 @@ def candidate(symbol="PF_TESTUSD", direction="bullish", score=None, volume=1_000
     if score is None:
         score = 50 if direction == "bullish" else -50
     return {
-        "symbol": symbol, "data_status": "ok", "last_price": 100.0,
+        "symbol": symbol, "data_status": "ok", "last_price": 95.0 if direction == "bullish" else 105.0,
         "daily_trend": {
             "status": "ok", "direction": direction, "trend_stage": "persistent",
             "adx14": 30, "plus_di14": 28 if direction == "bullish" else 12,
@@ -33,7 +33,7 @@ def candidate(symbol="PF_TESTUSD", direction="bullish", score=None, volume=1_000
                         "trend_state": "higher_highs_higher_lows" if direction == "bullish" else "lower_highs_lower_lows",
                         "latest_swing_high": 110, "latest_swing_low": 90,
                         "swing_high_age_bars": 4, "swing_low_age_bars": 4,
-                        "distance_to_swing_high_atr": 1.0, "distance_to_swing_low_atr": 0.5,
+                        "distance_to_swing_high_atr": 0.5, "distance_to_swing_low_atr": 0.5,
                         "buy_swing_valid": direction == "bullish",
                         "sell_swing_valid": direction == "bearish",
                     },
@@ -362,6 +362,33 @@ class EngineTwoTests(unittest.TestCase):
             "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH",
         })
         self.assertEqual(result["components"]["technical_rating_confluence"], 3.5)
+
+    def test_sell_candidate_below_swing_range_is_rejected_even_if_within_old_1_5_atr_box(self):
+        asset = candidate(direction="bearish")
+        asset["last_price"] = 177.30
+        asset["timeframes"]["1h"]["structure"]["range_low"] = 176.0
+        asset["timeframes"]["1h"]["structure"]["range_high"] = 184.0
+        asset["timeframes"]["1h"]["structure"]["swing"]["latest_swing_high"] = 179.36
+        asset["timeframes"]["1h"]["structure"]["swing"]["latest_swing_low"] = 178.11
+        asset["timeframes"]["1h"]["structure"]["swing"]["swing_high_age_bars"] = 4
+        asset["timeframes"]["1h"]["structure"]["swing"]["distance_to_swing_high_atr"] = 1.24
+        result = _asset_score(asset, 1_000_000)
+        self.assertFalse(result["eligible"])
+        self.assertIn("hourly_trend_swing_low_or_high_condition_not_met", result["rejection_reasons"])
+
+    def test_buy_candidate_in_upper_half_of_range_is_rejected(self):
+        asset = candidate(direction="bullish")
+        asset["last_price"] = 106.0
+        result = _asset_score(asset, 1_000_000)
+        self.assertFalse(result["eligible"])
+        self.assertIn("hourly_trend_swing_low_or_high_condition_not_met", result["rejection_reasons"])
+
+    def test_sell_candidate_in_lower_half_of_range_is_rejected(self):
+        asset = candidate(direction="bearish")
+        asset["last_price"] = 94.0
+        result = _asset_score(asset, 1_000_000)
+        self.assertFalse(result["eligible"])
+        self.assertIn("hourly_trend_swing_low_or_high_condition_not_met", result["rejection_reasons"])
 
     def test_candidate_without_price_is_rejected(self):
         asset = candidate()
