@@ -1808,6 +1808,18 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     # embedded in the Engine 2 handoff; never mix a newer Engine 1 cycle into old plans.
     market_context = dict(document.get("market_context") or {})
     market_context.setdefault("generated_at", document.get("source_engine1_generated_at"))
+    planned_level_count = sum(
+        1 for plan in published_plans
+        if isinstance(plan.get("entry"), (int, float))
+        and isinstance(plan.get("stop_loss"), (int, float))
+    )
+    structural_target_count = sum(1 for plan in published_plans if bool(plan.get("targets")))
+    fully_planned_count = sum(
+        1 for plan in published_plans
+        if isinstance(plan.get("entry"), (int, float))
+        and isinstance(plan.get("stop_loss"), (int, float))
+        and bool(plan.get("targets"))
+    )
     status = {
         "schema_version": "nexus.engine3.status.v1",
         "checked_at": utc_now().isoformat(),
@@ -1819,6 +1831,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "expected_candidate_count": len(candidates),
             "published_plan_count": len(published_plans),
             "complete": len(published_plans) == len(candidates),
+            "planned_level_count": planned_level_count,
+            "structural_target_count": structural_target_count,
+            "fully_planned_count": fully_planned_count,
+            "levels_complete": fully_planned_count == len(candidates),
         },
         "source_engine2_generated_at": document.get("generated_at"),
         "source_engine1_generated_at": document.get("source_engine1_generated_at"),
@@ -1827,7 +1843,9 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         "candidate_count": len(candidates),
         "setup_ready_count": sum(1 for x in published_plans if x.get("status") == "setup_ready"),
         "waiting_confirmation_count": sum(1 for x in published_plans if x.get("status") == "waiting_confirmation"),
-        "planned_level_count": sum(1 for x in published_plans if x.get("entry") is not None and x.get("stop_loss") is not None),
+        "planned_level_count": planned_level_count,
+        "structural_target_count": structural_target_count,
+        "fully_planned_count": fully_planned_count,
         "signal_count": sum(1 for x in published_plans if x.get("status") == "signal_issued"),
         "new_signal_count": len(new_events),
         "pending_delivery_count": sum(1 for event in events if event.get("delivery_status") == "pending"),
