@@ -1058,7 +1058,7 @@ class EntryTradePlanner:
             raw_1h, fail_1h = self.client.get_many_1h(symbols, lookback_hours=600)
             raw_15m, fail_15m = self.client.get_many_15m(symbols, lookback_hours=72)
             raw_5m, fail_5m = self.client.get_many_5m(symbols, lookback_hours=24)
-            raw_1m, fail_1m = self.client.get_many_1m(symbols, lookback_hours=12)
+            raw_1m, fail_1m = self.client.get_many_1m(symbols, lookback_hours=10)
         plans = []
         for candidate in candidates:
             symbol = candidate.get("symbol", "unknown")
