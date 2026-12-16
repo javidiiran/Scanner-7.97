@@ -322,5 +322,30 @@ class EngineSupervisorTests(unittest.TestCase):
         post.assert_not_called()
 
 
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
+    def test_guardian_recovers_missing_telegram_listener_without_touching_engines(self, get, post):
+        get.return_value = response({"workflow_runs": []})
+        post.return_value = response(status=204)
+        from nexus.engine_supervisor import ensure_telegram_listener
+        result = ensure_telegram_listener("owner/repo", "token")
+        self.assertIn("dispatched recovery run", result)
+        self.assertIn("/actions/workflows/nexus-futures.yml/dispatches", post.call_args.args[0])
+        self.assertEqual(post.call_args.kwargs["json"], {"ref": "main"})
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
+    def test_guardian_does_not_start_second_telegram_poller_when_one_is_active(self, get, post):
+        get.return_value = response({"workflow_runs": [{
+            "id": 88, "run_number": 88, "head_branch": "main",
+            "head_sha": "older-sha", "status": "in_progress",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }]})
+        from nexus.engine_supervisor import ensure_telegram_listener
+        result = ensure_telegram_listener("owner/repo", "token")
+        self.assertIn("no duplicate poller started", result)
+        post.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
