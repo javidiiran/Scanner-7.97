@@ -175,7 +175,7 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertAlmostEqual(_e2_rsi(closes, 14), 100.0, places=8)
         macd = _e2_macd(closes)
         self.assertGreater(macd["line"], 0.0)
-        self.assertGreater(macd["histogram"], 0.0)
+        self.assertLess(abs(macd["histogram"]), 1e-10)
 
     def test_bullish_discovery_requires_real_hourly_demand_zone_and_turn_up(self):
         item = _asset_score(candidate(direction="bullish"), 1_000_000)
