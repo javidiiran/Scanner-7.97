@@ -77,7 +77,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     daily_direction_factor = 1.0 if not di_known or di_aligned else 0.0
     daily_adx_points = 8.0 * _clamp(adx / 35.0) * daily_direction_factor
     daily_er_points = 10.0 * _clamp((0.70 * er7 + 0.30 * er14) / 0.55) * daily_direction_factor
-    daily_persistence_points = 3.0 * _clamp((consistency - 0.40) / 0.60)
+    daily_persistence_points = 3.0 * _clamp((consistency - 0.40) / 0.60) * daily_direction_factor
     direction_sign = 1.0 if direction == "bullish" else -1.0
     return_3d = daily.get("return_3d_pct")
     return_5d = daily.get("return_5d_pct")
@@ -89,7 +89,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         1.0 * _clamp(aligned_3d / 6.0)
         + 1.5 * _clamp(aligned_5d / 10.0)
         + 1.5 * _clamp(aligned_7d / 15.0)
-    )
+    ) * daily_direction_factor
     daily_directional_momentum_score = (
         daily_adx_points + daily_er_points + daily_persistence_points + daily_movement_points
     )  # /25; ADX/ER credit is zero if daily +DI/-DI contradicts the signal direction
@@ -243,7 +243,6 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             "weekly_smoothness": round(smoothness, 2),
             "liquidity": round(liquidity, 2), "relative_strength": round(rs_score, 2),
             "technical_rating_confluence": round(technical_rating_score, 2),
-            "daily_directional_momentum": round(daily_directional_momentum_score, 2),
             "volatility_penalty": round(volatility_penalty, 2),
             "extension_penalty": round(extension_penalty, 2),
             "daily_leader_next_wave_bonus": round(wave2_bonus, 2),
