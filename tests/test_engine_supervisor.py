@@ -134,6 +134,23 @@ class EngineSupervisorTests(unittest.TestCase):
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
+    def test_verifier_only_change_does_not_restart_engine3(self, get, post):
+        get.side_effect = [
+            response({"workflow_runs": [{
+                "id": 25, "run_number": 25, "head_branch": "main",
+                "head_sha": "runner-sha", "status": "in_progress",
+                "created_at": "2026-12-15T10:00:00Z",
+            }]}),
+            response({"status": "ahead", "files": [
+                {"filename": "scripts/verify_master_ready.py"},
+            ]}),
+        ]
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine3.yml", "latest-main-sha")
+        self.assertIn("current main in_progress run #25", result)
+        post.assert_not_called()
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
     def test_runner_ahead_of_supervisor_snapshot_by_data_commit_is_still_current(self, get, post):
         get.side_effect = [
             response({"workflow_runs": [{
