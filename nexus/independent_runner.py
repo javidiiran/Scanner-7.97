@@ -1075,37 +1075,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "paused_candidates": len(candidates),
         }, ensure_ascii=False), flush=True)
         return
-    if not btc_gate.get("active"):
-        paused_status = {
-            "schema_version": "nexus.engine3.status.v1",
-            "checked_at": utc_now().isoformat(),
-            "candidate_count": len(candidates),
-            "paused_candidate_count": len(candidates),
-            "signal_count": 0,
-            "pending_delivery_count": sum(
-                1 for event in events if event.get("delivery_status") == "pending"
-            ),
-            "plans": [],
-            "btc_gate": btc_gate,
-            "market_context": document.get("market_context") or {},
-            "source_engine2_generated_at": document.get("generated_at"),
-            "source_engine1_generated_at": document.get("source_engine1_generated_at"),
-            "reason": "btc_gate_closed_monitoring_paused",
-        }
-        save_json(ENGINE3_STATUS_PATH, paused_status, token, repository,
-                  "Pause NEXUS Engine 3 while BTC scan gate is closed")
-        print(json.dumps({
-            "engine": "engine3", "status": "paused",
-            "reason": "btc_gate_closed_monitoring_paused",
-            "paused_candidates": len(candidates),
-        }, ensure_ascii=False), flush=True)
-        return
-    permitted_direction = btc_gate.get("direction")
-    if permitted_direction in ("bullish", "bearish"):
-        candidates = [candidate for candidate in candidates
-                      if candidate.get("direction") == permitted_direction]
-    else:
-        candidates = []
+    # BTC daily direction is a final signal gate, not a setup-planning gate.
+    # Keep calculating and publishing provisional plans for every Engine 2
+    # candidate even while BTC is neutral/opposite; only final signal issuance
+    # is blocked later by _btc_final_signal_gate().
     if not candidates:
         empty_status = {
             "schema_version": "nexus.engine3.status.v1",
@@ -1183,13 +1156,18 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         candidate_windows[cid] = window
         candidate["first_seen_at"] = first_seen.isoformat()
         candidate["expires_at"] = expires_at
-        if expires_at <= now.timestamp():
+        triggered_basket_active = _pending_trigger_basket_is_active(
+            window, str(candidate.get("direction") or ""), now_ts
+        )
+        if expires_at <= now.timestamp() and not triggered_basket_active:
             resolved[cid] = {
                 "symbol": candidate.get("symbol"), "direction": candidate.get("direction"),
                 "reason": "five_hour_entry_window_expired", "resolved_at": now.isoformat(),
             }
             candidate_windows.pop(cid, None)
             continue
+        # The independent one-hour confirmation basket may outlive the five-hour
+        # discovery window, but it never resets or extends its original deadline.
         active_for_entry.append(candidate)
     # Keep the complete Engine 2 handoff for planning/reporting. The active
     # subset controls only whether a candidate may emit a new automatic signal.
@@ -1357,8 +1335,16 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             # never reopen their automatic signal lifecycle.
             continue
         expires_at = candidate.get("expires_at")
-        if expires_at is not None and float(expires_at) <= utc_now().timestamp():
-            resolved[candidate_id] = {"symbol": symbol, "direction": candidate.get("direction"), "reason": "thirty_minute_entry_window_expired", "resolved_at": utc_now().isoformat()}
+        candidate_window = candidate_windows.get(candidate_id) or {}
+        triggered_basket_active = _pending_trigger_basket_is_active(
+            candidate_window, str(candidate.get("direction") or ""), utc_now().timestamp()
+        )
+        if (expires_at is not None and float(expires_at) <= utc_now().timestamp()
+                and not triggered_basket_active):
+            resolved[candidate_id] = {
+                "symbol": symbol, "direction": candidate.get("direction"),
+                "reason": "five_hour_entry_window_expired", "resolved_at": utc_now().isoformat(),
+            }
             candidate_windows.pop(candidate_id, None)
             continue
         if plan.get("direction") != candidate.get("direction"):
@@ -1545,9 +1531,39 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         else:
             signal_gate_status = str(plan.get("status") or "unknown")
             signal_gate_reason = plan.get("reason") or "شرایط صدور سیگنال کامل نیست."
+        candidate_window = candidate_windows.get(str(candidate.get("candidate_id") or "")) or {}
+        pending_trigger = candidate_window.get("pending_15m_trigger") or {}
+        trigger_started = parse_time(pending_trigger.get("started_at"))
+        trigger_deadline = (
+            trigger_started.timestamp() + TRIGGERED_BASKET_TTL_SECONDS
+            if trigger_started else None
+        )
+        candidate_deadline = candidate.get("expires_at")
         published.update({
             "candidate_id": candidate.get("candidate_id"),
             "source_engine2_generated_at": document.get("generated_at"),
+            "condition_status": {
+                "checked_at": utc_now().isoformat(),
+                "15m_trigger": bool((plan.get("15m_trigger") or {}).get("confirmed")),
+                "5m_alignment": bool((plan.get("5m_alignment") or {}).get("confirmed")),
+                "1m_macd_alignment": bool((plan.get("1m_macd_alignment") or {}).get("confirmed")),
+                "btc_daily_gate_active": bool(btc_gate.get("active")),
+                "btc_daily_gate_direction": btc_gate.get("direction"),
+                "btc_direction_matches": bool(
+                    btc_gate.get("active") and
+                    ((btc_gate.get("direction") == "bullish" and plan.get("direction") == "long") or
+                     (btc_gate.get("direction") == "bearish" and plan.get("direction") == "short"))
+                ),
+                "candidate_expires_at": datetime.fromtimestamp(float(candidate_deadline), timezone.utc).isoformat()
+                    if isinstance(candidate_deadline, (int, float)) else None,
+                "candidate_seconds_remaining": max(0, int(float(candidate_deadline) - utc_now().timestamp()))
+                    if isinstance(candidate_deadline, (int, float)) else None,
+                "trigger_basket_started_at": pending_trigger.get("started_at"),
+                "trigger_basket_expires_at": datetime.fromtimestamp(float(trigger_deadline), timezone.utc).isoformat()
+                    if trigger_deadline is not None else None,
+                "trigger_basket_seconds_remaining": max(0, int(trigger_deadline - utc_now().timestamp()))
+                    if trigger_deadline is not None else None,
+            },
             "rank": candidate.get("rank"),
             "score": candidate.get("score"),
             "phase": candidate.get("phase"),
@@ -1598,6 +1614,15 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     status = {
         "schema_version": "nexus.engine3.status.v1",
         "checked_at": utc_now().isoformat(),
+        "report_freshness": {
+            "status": "fresh",
+            "max_age_seconds": 300,
+            "checked_at": utc_now().isoformat(),
+            "refresh_interval_seconds": INTERVALS.get("engine3", 60),
+            "expected_candidate_count": len(candidates),
+            "published_plan_count": len(published_plans),
+            "complete": len(published_plans) == len(candidates),
+        },
         "source_engine2_generated_at": document.get("generated_at"),
         "source_engine1_generated_at": document.get("source_engine1_generated_at"),
         "btc_gate": btc_gate,
