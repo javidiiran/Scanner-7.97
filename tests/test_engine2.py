@@ -219,6 +219,19 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertEqual(result["handoff_to_engine3"]["candidate_symbols"], ["PF_SELLUSD"])
         self.assertEqual(result["btc_gate"]["timeframe"], "1h_confirmed_by_4h")
 
+    def test_btc_gate_prefers_valid_engine1_confirmed_regime_over_neutral_raw_summary(self):
+        data = context({"PF_TESTUSD": candidate()}, "bearish")
+        data["btc"]["timeframes"]["1h"]["direction"] = "neutral"
+        data["btc"]["regime_analysis"] = {"timeframes": {
+            "1h": {"status": "ok", "direction": "bearish", "stage": "middle",
+                   "confidence": 83.0},
+            "4h": {"status": "ok", "direction": "bearish"},
+        }}
+        gate = TrendIntelligenceEngine._btc_gate(data)
+        self.assertTrue(gate["active"], gate["rejection_reasons"])
+        self.assertEqual(gate["direction"], "bearish")
+        self.assertEqual(gate["timeframe"], "1h_confirmed_by_4h")
+
     def test_output_is_capped_at_twenty_and_preserves_engine3_handoff(self):
         assets = {f"PF_{i:02d}USD": candidate(f"PF_{i:02d}USD") for i in range(25)}
         result = TrendIntelligenceEngine().run(context(assets))
