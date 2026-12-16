@@ -64,6 +64,8 @@ def candidate(symbol="PF_TESTUSD", direction="bullish", score=None, volume=1_000
                     "pivot_shape": "higher_low" if direction == "bullish" else "lower_high",
                     "distance_to_pivot_atr": 0.5,
                     "momentum_confirmation_count": 3,
+                    "trigger_confirmation_count": 3,
+                    "smc_break": {"confirmed": False, "side": direction},
                     "momentum_confirmations": {
                         "macd_histogram_turning_toward_trend": True,
                         "sqzmom_turning_toward_trend": True,
@@ -263,6 +265,20 @@ class EngineTwoTests(unittest.TestCase):
         self.assertIn("confirmed_15m_swing_location_qualified", healthy_mid["evidence"])
         self.assertTrue(weak["eligible"])
         self.assertTrue(weak["swing_setup"]["qualified"])
+
+    def test_smc_break_adds_trigger_score_without_becoming_a_hard_gate(self):
+        plain = candidate()
+        with_smc = candidate()
+        with_smc["timeframes"]["15m"]["swing_trigger"]["smc_break"] = {
+            "confirmed": True, "side": "bullish", "break_level": 110.0,
+            "displacement_atr": 0.6,
+        }
+        plain_result = _asset_score(plain, 1_000_000)
+        smc_result = _asset_score(with_smc, 1_000_000)
+        self.assertTrue(plain_result["eligible"])
+        self.assertTrue(smc_result["eligible"])
+        self.assertTrue(smc_result["entry_setup"]["smc_break_confirmed"])
+        self.assertGreater(smc_result["score"], plain_result["score"])
 
     def test_hourly_pullback_reversal_near_favourable_range_edge_is_eligible(self):
         asset = candidate(score=45)
