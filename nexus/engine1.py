@@ -365,7 +365,7 @@ def _swing_trigger_15m(c: list[dict], direction: str, live_price: float | None =
     )
     pivot_qualified = bool(
         latest and latest["type"] == expected_type
-        and age is not None and 2 <= age <= 12
+        and age is not None and 2 <= age <= max(2, 180 // timeframe_minutes)
         and distance is not None and 0.0 <= distance <= 1.5
     )
     closes = [x["close"] for x in c]
@@ -482,7 +482,8 @@ def _swing_trigger_15m(c: list[dict], direction: str, live_price: float | None =
             "pivot_timeframe": f"{timeframe_minutes}m",
             "pivot_confirmation_bars": 2, "pivot_shape": pivot_shape,
             "distance_to_pivot_atr": round(distance, 4) if distance is not None else None,
-            "max_distance_atr": 1.5, "price_position_32bars": price_position,
+            "max_distance_atr": 1.5, "max_pivot_age_minutes": 180,
+            "price_position_32bars": price_position,
             "momentum_confirmations": confirmations,
             "momentum_confirmation_count": momentum_confirmation_count,
             "trigger_confirmation_count": confirmation_count,
