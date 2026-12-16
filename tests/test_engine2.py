@@ -16,7 +16,18 @@ def candidate(symbol="PF_TESTUSD", direction="bullish", score=None, volume=1_000
             "range_like": False, "late_or_extended": False,
         },
         "timeframes": {
-            "1h": {"status": "ok", "direction": direction, "trend_score": score},
+            "1h": {
+                "status": "ok", "direction": direction, "trend_score": score,
+                "rsi14": 55 if direction == "bullish" else 45,
+                "macd_12_26_9": {
+                    "histogram": 2 if direction == "bullish" else -2,
+                    "histogram_previous": 1 if direction == "bullish" else -1,
+                },
+                "structure": {
+                    "range_low": 90, "range_high": 110,
+                    "breakout": "up" if direction == "bullish" else "down",
+                },
+            },
             "4h": {"status": "ok", "direction": direction, "trend_score": 70},
         },
         "derivatives": {"quote_volume_24h": volume},
