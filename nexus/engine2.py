@@ -350,11 +350,29 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "swing_setup": {
             "qualified": bool(zone.get("qualified")),
             "timeframe": "1h",
+            "pivot_timeframe": "1h",
+            "price_box_atr_timeframe": "1h",
+            "price_box_rule": "fixed_admission_1h_supply_demand_box_until_live_price_exit",
             "location": zone.get("location"),
             "pivot_price": zone.get("level"),
             "pivot_age_bars": zone.get("age_bars"),
             "distance_atr": zone.get("distance_atr"),
             "trend_state": swing.get("trend_state"),
+            "allowed_price_box_low": (
+                round(float(zone["level"]) - 1.5 * float(zone["atr"]), 10)
+                if direction == "bearish" and _number(zone.get("level")) is not None
+                and _number(zone.get("atr")) is not None else
+                round(float(zone["level"]), 10)
+                if direction == "bullish" and _number(zone.get("level")) is not None else None
+            ),
+            "allowed_price_box_high": (
+                round(float(zone["level"]), 10)
+                if direction == "bearish" and _number(zone.get("level")) is not None else
+                round(float(zone["level"]) + 1.5 * float(zone["atr"]), 10)
+                if direction == "bullish" and _number(zone.get("level")) is not None
+                and _number(zone.get("atr")) is not None else None
+            ),
+            "current_price": price,
         },
     }
 
