@@ -303,7 +303,11 @@ def ensure_telegram_listener(repository: str, token: str) -> str:
     preparing_listener_runs: list[dict[str, Any]] = []
 
     for run in runs:
-        if run.get("head_branch") != "main":
+        # Completed runs cannot own a live polling job. Fetch job details only
+        # for active workflow runs; querying every historical run serially made
+        # the five-minute guardian exceed its own timeout on busy repositories.
+        if (run.get("head_branch") != "main"
+                or run.get("status") not in ACTIVE_STATUSES):
             continue
         jobs_response = requests.get(
             f"{API}/repos/{repository}/actions/runs/{run.get('id')}/jobs",
