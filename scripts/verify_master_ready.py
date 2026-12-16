@@ -125,10 +125,18 @@ def verify_once() -> dict:
         raise RuntimeError("Engine 3 has no active continuous monitor.")
     engine3_run = max(engine3_runs, key=lambda item: item.get("created_at") or "")
     engine3_uptime = age_seconds(engine3_run.get("created_at"))
-    if engine3_uptime < 3 * 60:
-        raise RuntimeError("Engine 3 has not yet demonstrated three uninterrupted one-minute monitoring cycles.")
+    if engine3_uptime < 16 * 60:
+        raise RuntimeError("Engine 3 has not yet completed a full 15-minute Engine 1 refresh interval.")
     if engine3_uptime > 340 * 60:
         raise RuntimeError("Engine 3 continuous monitor exceeded its configured session window.")
+    engine3_started_at = parse_time(engine3_run.get("created_at"))
+    engine1_started_at = parse_time(engine1_run.get("created_at"))
+    if (engine1_started_at - engine3_started_at).total_seconds() < 15 * 60:
+        raise RuntimeError("Engine 1 has not completed a refresh cycle after 15 minutes of the active Engine 3 session.")
+    engine1_completed_at = parse_time(engine1_run.get("completed_at"))
+    engine2_started_at = parse_time(engine2_run.get("created_at"))
+    if engine2_started_at < engine1_completed_at:
+        raise RuntimeError("Engine 2 did not start after the verified Engine 1 refresh cycle.")
 
     for label, run in (("Engine 1", engine1_run), ("Engine 2", engine2_run)):
         if run.get("status") != "completed" or run.get("conclusion") != "success":
@@ -206,6 +214,9 @@ def verify_once() -> dict:
         "engine1_run_id": engine1_run.get("id"),
         "engine2_run_id": engine2_run.get("id"),
         "engine3_active_run_id": engine3_run.get("id"),
+        "engine3_uptime_seconds": int(engine3_uptime),
+        "engine1_refreshed_after_15m_of_engine3_session": True,
+        "engine2_started_after_engine1_refresh": True,
         "engine1_generated_at": engine1_at,
         "engine2_generated_at": engine2_at,
         "engine3_checked_at": engine3_at,
@@ -220,7 +231,7 @@ def verify_once() -> dict:
 def main() -> int:
     last_error = None
     # Engine 3 refreshes once per minute; allow the handoff to settle after a green test run.
-    for attempt in range(12):
+    for attempt in range(40):
         try:
             result = verify_once()
             rendered = json.dumps(result, ensure_ascii=False, indent=2)
@@ -231,8 +242,8 @@ def main() -> int:
             return 0
         except Exception as exc:
             last_error = exc
-            print(f"Readiness attempt {attempt + 1}/12: {type(exc).__name__}: {exc}", flush=True)
-            if attempt < 11:
+            print(f"Readiness attempt {attempt + 1}/40: {type(exc).__name__}: {exc}", flush=True)
+            if attempt < 39:
                 time.sleep(30)
     print(f"MASTER PACKAGE BLOCKED: {type(last_error).__name__}: {last_error}", file=sys.stderr)
     return 1
