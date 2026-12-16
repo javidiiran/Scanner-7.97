@@ -110,33 +110,47 @@ def _same_code_version(repository: str, run_sha: str, current_sha: str, token: s
     return run_tree is not None and current_tree is not None and run_tree == current_tree
 
 
-def _snapshot_is_fresh(
-    repository: str, token: str, path: str, timestamp_key: str = "generated_at",
-    max_age_seconds: int = 15 * 60,
-) -> bool:
-    """Check the published data, not merely whether a workflow run once succeeded."""
+def _snapshot_document(repository: str, token: str, path: str) -> dict | None:
+    """Read and decode one published pipeline document from the main branch."""
     response = requests.get(
         f"{API}/repos/{repository}/contents/{path}",
         headers=_headers(token), params={"ref": "main"}, timeout=25,
     )
     if response.status_code == 404:
-        return False
+        return None
     response.raise_for_status()
     payload = response.json()
     encoded = "".join(str(payload.get("content") or "").split())
     if not encoded:
-        return False
+        return None
     value = json.loads(base64.b64decode(encoded).decode("utf-8"))
     if isinstance(value, dict) and value.get("_nexus_storage_encoding") == "gzip+base64":
         packed = base64.b64decode(value.get("data") or "", validate=True)
         value = json.loads(gzip.decompress(packed).decode("utf-8"))
-    if not isinstance(value, dict) or not value.get(timestamp_key):
+    return value if isinstance(value, dict) else None
+
+
+def _document_timestamp_is_fresh(
+    document: dict | None, timestamp_key: str = "generated_at",
+    max_age_seconds: int = 15 * 60,
+) -> bool:
+    if not isinstance(document, dict) or not document.get(timestamp_key):
         return False
-    stamp = datetime.fromisoformat(str(value[timestamp_key]).replace("Z", "+00:00"))
+    stamp = datetime.fromisoformat(str(document[timestamp_key]).replace("Z", "+00:00"))
     if stamp.tzinfo is None:
         stamp = stamp.replace(tzinfo=timezone.utc)
     age = (datetime.now(timezone.utc) - stamp).total_seconds()
     return -5 * 60 <= age <= max_age_seconds
+
+
+def _snapshot_is_fresh(
+    repository: str, token: str, path: str, timestamp_key: str = "generated_at",
+    max_age_seconds: int = 15 * 60,
+) -> bool:
+    """Check the published data, not merely whether a workflow run once succeeded."""
+    return _document_timestamp_is_fresh(
+        _snapshot_document(repository, token, path), timestamp_key, max_age_seconds
+    )
 
 
 def ensure_engine_workflow(
@@ -169,7 +183,7 @@ def ensure_engine_workflow(
     # is still advancing. Recover a stuck runner when its own output is stale.
     freshness_checks = {
         "nexus-engine1.yml": ("data/engine1_latest.json", "generated_at", 15 * 60, 10 * 60),
-        "nexus-engine2.yml": ("data/engine2_candidates.json", "generated_at", 15 * 60, 5 * 60),
+        "nexus-engine2.yml": ("data/engine2_candidates.json", "generated_at", 15 * 60, 12 * 60),
         "nexus-engine3.yml": ("data/engine3_status.json", "checked_at", 5 * 60, 8 * 60),
     }
     if current_runs and workflow in freshness_checks:
@@ -221,50 +235,30 @@ def ensure_engine_workflow(
             f" ({current_sha[:8]}){suffix}"
         )
 
-    # Engine 2 must never race ahead of the Engine 1 snapshot it consumes.
-    # The guardian visits Engine 1 before Engine 2, so a newly dispatched
-    # Engine 1 run is visible here and Engine 2 waits for its completion.
+    # Engine 1 is a long-lived producer. Engine 2 is event-driven: the
+    # published source package, not completion of the long-running Engine 1
+    # workflow, determines whether a new selection pass is due.
     if workflow == "nexus-engine2.yml":
-        engine1_response = requests.get(
-            f"{API}/repos/{repository}/actions/workflows/nexus-engine1.yml/runs",
-            headers=_headers(token),
-            params={"branch": "main", "per_page": 50},
-            timeout=25,
+        engine1_document = _snapshot_document(
+            repository, token, "data/engine1_latest.json"
         )
-        engine1_response.raise_for_status()
-        engine1_runs = engine1_response.json().get("workflow_runs", [])
-        current_engine1_runs = [
-            run for run in engine1_runs
-            if run.get("head_branch") == "main"
-            and run.get("status") in ACTIVE_STATUSES
-            and same_version(run)
-        ]
-        if current_engine1_runs:
-            newest = max(current_engine1_runs, key=lambda x: x.get("created_at") or "")
-            return (
-                "nexus-engine2.yml: waiting for current Engine 1 cycle "
-                f"#{newest.get('run_number')} to publish its snapshot"
-            )
-        if not _snapshot_is_fresh(repository, token, "data/engine1_latest.json"):
-            return "nexus-engine2.yml: waiting for a fresh Engine 1 market snapshot"
-        completed_engine1 = [
-            run for run in engine1_runs
-            if run.get("head_branch") == "main"
-            and run.get("status") == "completed"
-            and (run.get("completed_at") or run.get("updated_at"))
-            and same_version(run)
-        ]
-        if not completed_engine1:
-            return "nexus-engine2.yml: waiting for the first successful Engine 1 snapshot"
-        latest_engine1 = max(completed_engine1, key=lambda x: x.get("completed_at") or x.get("updated_at") or "")
-        if latest_engine1.get("conclusion") != "success":
-            return (
-                "nexus-engine2.yml: waiting because the latest Engine 1 cycle "
-                f"#{latest_engine1.get('run_number')} did not succeed"
-            )
+        if not _document_timestamp_is_fresh(engine1_document, max_age_seconds=15 * 60):
+            return "nexus-engine2.yml: waiting for an Engine 1 package no older than 15 minutes"
+        engine1_stamp = str(engine1_document.get("generated_at") or "")
+        engine2_document = _snapshot_document(
+            repository, token, "data/engine2_candidates.json"
+        )
+        consumed_stamp = str(
+            (engine2_document or {}).get("source_engine1_generated_at") or ""
+        )
+        if (
+            consumed_stamp == engine1_stamp
+            and (engine2_document or {}).get("source_engine1_fresh") is True
+        ):
+            return "nexus-engine2.yml: latest Engine 1 package is already consumed"
 
-    # Engine 1 publishes every 15 minutes; Engine 2 is dispatched after each
-    # successful Engine 1 cycle. The guardian only repairs a missed dispatch.
+    # Engine 1 publishes every ten minutes; each successful package starts
+    # one Engine 2 pass. The guardian only repairs a missed handoff.
     if workflow in {"nexus-engine1.yml", "nexus-engine2.yml"}:
         now = datetime.now(timezone.utc)
         recent_completed = []
