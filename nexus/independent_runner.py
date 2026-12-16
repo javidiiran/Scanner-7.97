@@ -1105,7 +1105,16 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     now_ts = now.timestamp()
     # Recover the previous published plan for legacy windows created before
     # candidate snapshots were persisted in Engine 3 state.
-    previous_status, _ = load_json(ENGINE3_STATUS_PATH, token, repository, default={})
+    incoming_ids = {str(item.get("candidate_id")) for item in candidates if item.get("candidate_id")}
+    legacy_retained_ids = {
+        str(cid) for cid, window in candidate_windows.items()
+        if str(cid) not in incoming_ids and isinstance(window, dict)
+        and not isinstance(window.get("candidate_snapshot"), dict)
+        and window.get("symbol") and window.get("direction") in ("bullish", "bearish")
+    }
+    previous_status = {}
+    if legacy_retained_ids:
+        previous_status, _ = load_json(ENGINE3_STATUS_PATH, token, repository, default={})
     previous_plans_by_id = {
         str(plan.get("candidate_id")): plan
         for plan in (previous_status.get("plans") or [])
@@ -1140,6 +1149,11 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             cid = matching_id
             candidate["candidate_id"] = cid
         window = candidate_windows.get(cid) or {}
+        stored_symbol = str(window.get("symbol") or "").strip().upper()
+        if stored_symbol and stored_symbol != symbol:
+            # A reused Engine 2 ID for another symbol must start a clean timer
+            # and must never inherit the previous symbol's trigger basket.
+            window = {}
         if cid in resolved:
             continue
         window["symbol"] = symbol
