@@ -30,7 +30,7 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Run independent BTC-gated candidate engine
-        run: python -m nexus.independent_runner --engine engine2
+        run: python -m nexus.independent_runner --engine engine2 --once
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
