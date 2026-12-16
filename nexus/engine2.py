@@ -15,7 +15,7 @@ def _clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
 
 
 def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: bool = False) -> dict[str, Any]:
-    """Rank trend-aligned 1H swing pullbacks; swing location is mandatory."""
+    """Rank 1h/4h trend-aligned candidates at confirmed 15m counter-swing pivots."""
     symbol = asset.get("symbol", "unknown")
     daily = asset.get("daily_trend") or {}
     tfs = asset.get("timeframes") or {}
@@ -70,7 +70,6 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     m15 = tfs.get("15m") or {}
     m15_trigger = m15.get("swing_trigger") or {}
     swing_state = swing.get("trend_state")
-    expected_swing_state = "higher_highs_higher_lows" if direction == "bullish" else "lower_highs_lower_lows"
     # 1H structure remains contextual; the confirmed 15m counter-swing pivot
     # supplies the local entry-area detector so the scan is not overconstrained.
     swing_level = m15_trigger.get("pivot_price")
@@ -95,13 +94,13 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     )
     swing_box_low = swing_box_high = None
     if (isinstance(swing_level, (int, float)) and not isinstance(swing_level, bool)
-            and isinstance(hourly_atr, (int, float)) and not isinstance(hourly_atr, bool)
-            and hourly_atr > 0):
+            and isinstance(intraday_atr, (int, float)) and not isinstance(intraday_atr, bool)
+            and intraday_atr > 0):
         if direction == "bullish":
             swing_box_low = float(swing_level)
-            swing_box_high = float(swing_level) + 1.5 * float(hourly_atr)
+            swing_box_high = float(swing_level) + 1.5 * float(intraday_atr)
         else:
-            swing_box_low = float(swing_level) - 1.5 * float(hourly_atr)
+            swing_box_low = float(swing_level) - 1.5 * float(intraday_atr)
             swing_box_high = float(swing_level)
     if not swing_qualified:
         rejects.append("15m_confirmed_swing_pivot_not_found_or_out_of_zone")
@@ -186,7 +185,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         phase = "emerging_" + phase
         reasons.append("emerging_1h_4h_trend_allowed_before_daily_confirmation")
     if swing_qualified:
-        reasons.append("confirmed_1h_swing_location_qualified")
+        reasons.append("confirmed_15m_swing_location_qualified")
     if daily_leader:
         reasons.append("daily_leader_is_secondary_context_only")
     if daily_direction in ("bullish", "bearish") and not rejects:
@@ -236,7 +235,8 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             "momentum_turning_toward_trend": bool(momentum_confirmation_count >= 2),
             "15m_trigger": m15_trigger,
             "reversal_confirmation_required_for_final_entry": True,
-            "type": "confirmed_15m_swing_low_pullback" if direction == "bullish" else "confirmed_15m_swing_high_pullback",
+            "type": "confirmed_swing_low_pullback" if direction == "bullish" else "confirmed_swing_high_pullback",
+            "pivot_timeframe": "15m",
             "hourly_price_position": price_position, "hourly_rsi14": rsi_1h,
             "15m_macd_histogram": hist, "15m_macd_histogram_previous": previous_hist,
             "15m_sqzmom_histogram": (m15.get("sqzmom_20") or {}).get("histogram"),
@@ -261,10 +261,11 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             "pivot_age_minutes": m15_trigger.get("pivot_age_minutes"),
             "momentum_confirmation_count": momentum_confirmation_count,
             "momentum_confirmations": m15_trigger.get("momentum_confirmations") or {},
-            "required_location": "confirmed_swing_low" if direction == "bullish" else "confirmed_swing_high",
+            "required_location": "confirmed_15m_swing_low" if direction == "bullish" else "confirmed_15m_swing_high",
             "price_box_rule": "initial_admission_requires_confirmed_15m_counter_swing_pivot_within_1_5_15m_ATR; 1h_range_is_rank_only",
             "allowed_price_box_low": round(swing_box_low, 10) if swing_box_low is not None else None,
             "allowed_price_box_high": round(swing_box_high, 10) if swing_box_high is not None else None,
+            "price_box_atr_timeframe": "15m",
             "current_price": live_price,
             "trend_state": swing_state, "swing_high": swing.get("latest_swing_high"),
             "swing_low": swing.get("latest_swing_low"),
