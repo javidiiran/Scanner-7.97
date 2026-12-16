@@ -788,6 +788,56 @@ class AutomaticSignalGateTests(unittest.TestCase):
         fresh_window = state_docs[-1]["candidate_windows"]["reused-id"]
         self.assertEqual(fresh_window["symbol"], "PF_NEWUSD")
         self.assertNotIn("pending_15m_trigger", fresh_window)
+        self.assertAlmostEqual(
+            fresh_window["expires_at"], now.timestamp() + 5 * 60 * 60, delta=2
+        )
+
+    @patch("nexus.independent_runner._load_ticker_prices", return_value={})
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    @patch("nexus.independent_runner.save_json")
+    def test_empty_new_engine2_list_keeps_existing_engine3_asset_until_its_own_five_hour_deadline(
+        self, save, planner_class, prices
+    ):
+        now = datetime.now(timezone.utc)
+        first_seen = now - timedelta(hours=2)
+        candidate = {
+            "candidate_id": "retained-window", "symbol": "PF_RETAINUSD",
+            "direction": "bullish", "score": 82.0,
+        }
+        window = {
+            "symbol": "PF_RETAINUSD", "direction": "bullish",
+            "first_seen_at": first_seen.isoformat(),
+            "expires_at": first_seen.timestamp() + 5 * 60 * 60,
+            "candidate_snapshot": candidate,
+        }
+        planner_class.return_value.run.return_value = {"plans": []}
+        snapshots = []
+
+        def capture_save(path, document, *args, **kwargs):
+            snapshots.append((path, copy.deepcopy(document)))
+
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            ({"generated_at": now.isoformat(),
+              "source_engine1_generated_at": now.isoformat(),
+              "source_engine1_fresh": True,
+              "selected_top_20": [],
+              "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
+            ({"events": []}, "archive"),
+            ({"resolved_candidates": {}, "candidate_windows": {
+                "retained-window": window,
+            }}, "state"),
+        ]):
+            with patch("nexus.independent_runner.save_json", side_effect=capture_save):
+                run_engine3_cycle("token", "owner/repo")
+
+        planned = planner_class.return_value.run.call_args.args[0]["selected_top_20"]
+        self.assertEqual([item["candidate_id"] for item in planned], ["retained-window"])
+        self.assertTrue(planned[0]["retained_in_engine3_five_hour_window"])
+        state_docs = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
+        self.assertAlmostEqual(
+            state_docs[-1]["candidate_windows"]["retained-window"]["expires_at"],
+            first_seen.timestamp() + 5 * 60 * 60, delta=2,
+        )
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
