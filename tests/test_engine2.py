@@ -235,12 +235,12 @@ class EngineTwoTests(unittest.TestCase):
         healthy_mid = _asset_score(candidate(score=75), 1_000_000)
         weak = _asset_score(candidate(score=15), 1_000_000)
         self.assertTrue(early["eligible"])
-        self.assertEqual(early["phase"], "early_trend")
+        self.assertEqual(early["phase"], "swing_low_pullback")
         self.assertTrue(healthy_mid["eligible"])
-        self.assertEqual(healthy_mid["phase"], "healthy_mid_trend")
-        self.assertIn("exceptionally_healthy_persistent_mid_trend_with_1h_4h_alignment", healthy_mid["evidence"])
-        self.assertFalse(weak["eligible"])
-        self.assertIn("1h_trend_has_not_reached_directional_start_threshold", weak["rejection_reasons"])
+        self.assertEqual(healthy_mid["phase"], "swing_low_pullback")
+        self.assertIn("confirmed_1h_swing_location_qualified", healthy_mid["evidence"])
+        self.assertTrue(weak["eligible"])
+        self.assertTrue(weak["swing_setup"]["qualified"])
 
     def test_hourly_pullback_reversal_near_favourable_range_edge_is_eligible(self):
         asset = candidate(score=45)
@@ -249,7 +249,7 @@ class EngineTwoTests(unittest.TestCase):
         result = _asset_score(asset, 1_000_000)
         self.assertTrue(result["eligible"], result["rejection_reasons"])
         self.assertEqual(result["entry_setup"]["type"],
-                         "pullback_reversal_from_favourable_hourly_zone")
+                         "confirmed_swing_low_pullback")
         self.assertTrue(result["components"]["hourly_pullback_reversal_ready"])
 
     def test_early_fresh_reversal_can_qualify_with_low_seven_day_persistence(self):
@@ -271,7 +271,7 @@ class EngineTwoTests(unittest.TestCase):
         self.assertEqual(result["components"]["daily_adx_er_and_directional_movement_25pct"], 0)
         self.assertEqual(result["components"]["daily_direction_factor"], 0)
 
-    def test_daily_directional_momentum_is_capped_at_twenty_five_points(self):
+    def test_daily_directional_momentum_is_capped_at_thirty_five_points(self):
         asset = candidate()
         asset["daily_trend"].update({
             "adx14": 100, "efficiency_ratio_7d": 1.0, "efficiency_ratio_14d": 1.0,
@@ -279,12 +279,12 @@ class EngineTwoTests(unittest.TestCase):
             "return_3d_pct": 100, "return_5d_pct": 100, "return_7d_pct": 100,
         })
         result = _asset_score(asset, 1_000_000)
-        self.assertEqual(result["components"]["daily_adx_er_and_directional_movement_25pct"], 25.0)
+        self.assertEqual(result["components"]["daily_adx_er_and_directional_movement_35pct"], 35.0)
 
-    def test_mid_trend_fails_when_persistence_or_extension_quality_is_weak(self):
+    def test_persistence_and_extension_are_scored_not_hard_gates(self):
         weak_persistence = candidate(score=75)
         weak_persistence["daily_trend"]["directional_consistency_7d"] = 0.50
-        self.assertFalse(_asset_score(weak_persistence, 1_000_000)["eligible"])
+        self.assertTrue(_asset_score(weak_persistence, 1_000_000)["eligible"])
         extended = candidate(score=88)
         extended["daily_trend"]["extension_from_ema20_atr"] = 2.5
         result = _asset_score(extended, 1_000_000)
@@ -325,14 +325,14 @@ class EngineTwoTests(unittest.TestCase):
         opposed_result = _asset_score(opposed, 1_000_000)
         self.assertTrue(aligned_result["eligible"])
         self.assertTrue(opposed_result["eligible"])
-        self.assertEqual(aligned_result["components"]["technical_rating_confluence"], 15.0)
+        self.assertEqual(aligned_result["components"]["technical_rating_confluence"], 5.0)
         self.assertEqual(opposed_result["components"]["technical_rating_confluence"], 0.0)
-        self.assertAlmostEqual(aligned_result["score"] - opposed_result["score"], 15.0)
+        self.assertAlmostEqual(aligned_result["score"] - opposed_result["score"], 5.0)
 
     def test_missing_tradingview_ratings_receive_neutral_credit(self):
         result = _asset_score(candidate(), 1_000_000)
         self.assertTrue(result["eligible"])
-        self.assertEqual(result["components"]["technical_rating_confluence"], 7.5)
+        self.assertEqual(result["components"]["technical_rating_confluence"], 2.5)
 
     def test_all_six_recommend_all_values_are_carried_without_changing_score_weights(self):
         asset = candidate()
@@ -345,7 +345,7 @@ class EngineTwoTests(unittest.TestCase):
             "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
             "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH",
         })
-        self.assertEqual(result["components"]["technical_rating_confluence"], 10.0)
+        self.assertEqual(result["components"]["technical_rating_confluence"], 3.5)
 
     def test_candidate_without_price_is_rejected(self):
         asset = candidate()
