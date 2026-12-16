@@ -316,7 +316,7 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual(handle.call_count, 2)
         update_calls = [call for call in tg.call_args_list if call.args[0] == "getUpdates"]
         self.assertEqual([call.args[1]["offset"] for call in update_calls], [0, 11, 12, 12])
-        self.assertEqual([call.args[1]["timeout"] for call in update_calls], [25, 25, 25, 0])
+        self.assertEqual([call.args[1]["timeout"] for call in update_calls], [15, 15, 15, 0])
         self.assertEqual(tg.call_args_list[0].args[0], "deleteWebhook")
 
 
