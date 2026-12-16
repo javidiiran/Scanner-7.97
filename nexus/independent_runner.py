@@ -956,8 +956,9 @@ def _signal_message(event: dict[str, Any]) -> str:
                 if isinstance(target, (int, float))
             }
     nearest_rr = event.get("nearest_target_reward_risk")
-    if nearest_rr is None and risk_reward:
-        nearest_rr = min(value for value in risk_reward.values() if isinstance(value, (int, float)))
+    numeric_rr = [value for value in risk_reward.values() if isinstance(value, (int, float))]
+    if nearest_rr is None and numeric_rr:
+        nearest_rr = min(numeric_rr)
     risk_reward_text = " | ".join(
         f"{key.upper()} {float(value):.2f}R"
         for key, value in risk_reward.items()
