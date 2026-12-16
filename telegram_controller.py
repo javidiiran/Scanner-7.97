@@ -575,7 +575,7 @@ def trigger_full_scan() -> None:
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
         },
-        json={"ref": "main"},
+        json={"ref": "main", "inputs": {"force_reselect": "true"}},
         timeout=TIMEOUT,
     )
     if response.status_code not in (201, 204):
