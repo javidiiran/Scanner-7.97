@@ -1139,19 +1139,21 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
             "⚠️ نماد ارز سیگنال در آرشیو مشخص نیست؛ تصویر ارز سیگنال ارسال نشد و وضعیت ارسال باز می‌ماند."
         )
         return False
-    symbols = list(dict.fromkeys([BTC_SYMBOL, "PF_XAUTUSD", signal_symbol]))
+    symbols = list(dict.fromkeys(
+        [item for item in (BTC_SYMBOL, "PF_XAUTUSD") if item != signal_symbol] + [signal_symbol]
+    ))
     delivered = set(str(item).upper() for item in (event.get("chart_delivered_symbols") or []))
     remaining = [symbol for symbol in symbols if symbol not in delivered]
     if not remaining:
         return True
     images, failures = fetch_asset_charts(remaining)
     available = [symbol for symbol in remaining if images.get(symbol)]
-    for symbol in available:
+    for index, symbol in enumerate(available):
         payload = images[symbol]
         data = {"chat_id": chat_id, "caption": f"NEXUS FUTURES | سیگنال {signal_symbol} | {symbol}"}
         # Keep the menu on the final signal-asset image. A later warning owns it
         # whenever any required image is unavailable.
-        if not failures and images.get(signal_symbol) and symbol == signal_symbol:
+        if not failures and images.get(signal_symbol) and index == len(available) - 1:
             data["reply_markup"] = _telegram_inline_keyboard()
         response = requests.post(
             f"{API}/bot{token}/sendPhoto",
