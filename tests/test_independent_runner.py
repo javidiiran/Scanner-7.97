@@ -844,6 +844,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(status_docs[-1]["plans"][0]["technical_rating"], candidate["technical_rating"])
         self.assertTrue(status_docs[-1]["plans"][0]["live_price_inside_entry_zone"])
         self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "signal_issued")
+        self.assertEqual(status_docs[-1]["setup_ready_count"], status_docs[-1]["signal_count"])
+        self.assertEqual(status_docs[-1]["signal_count"], 1)
         self.assertTrue(status_docs[-1]["plans"][0]["condition_status"]["btc_direction_matches"])
         self.assertTrue(status_docs[-1]["plans"][0]["condition_status"]["live_market_entry_validated"])
         self.assertIn("سیگنال در آرشیو ثبت شده", status_docs[-1]["plans"][0]["signal_gate_reason"])
