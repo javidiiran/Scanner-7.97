@@ -315,15 +315,21 @@ class AutomaticSignalGateTests(unittest.TestCase):
             window, "bearish", started.timestamp() + 60 * 60 + 1
         ))
 
-    def test_retained_candidates_are_reranked_after_score_refresh(self):
+    def test_retained_candidates_keep_engine2_adx_er_first_priority(self):
         candidates = [
-            {"symbol": "PF_OLD_TOP", "score": 62.0, "quote_volume_24h": 100},
-            {"symbol": "PF_NEW_TOP", "score": 78.0, "quote_volume_24h": 50},
-            {"symbol": "PF_TIE", "score": 78.0, "quote_volume_24h": 200},
+            {"symbol": "PF_HIGH_SCORE", "score": 98.0, "quote_volume_24h": 100,
+             "components": {"multi_timeframe_adx_er_smoothness": 55.0,
+                            "zone_quality": 10.0, "zone_freshness": 5.0}},
+            {"symbol": "PF_BEST_TREND", "score": 62.0, "quote_volume_24h": 50,
+             "components": {"multi_timeframe_adx_er_smoothness": 88.0,
+                            "zone_quality": 8.0, "zone_freshness": 4.0}},
+            {"symbol": "PF_SECOND_TREND", "score": 78.0, "quote_volume_24h": 200,
+             "components": {"multi_timeframe_adx_er_smoothness": 72.0,
+                            "zone_quality": 12.0, "zone_freshness": 6.0}},
         ]
         ranked = _rank_active_candidates(candidates)
         self.assertEqual([x["symbol"] for x in ranked],
-                         ["PF_TIE", "PF_NEW_TOP", "PF_OLD_TOP"])
+                         ["PF_BEST_TREND", "PF_SECOND_TREND", "PF_HIGH_SCORE"])
         self.assertEqual([x["rank"] for x in ranked], [1, 2, 3])
 
 
