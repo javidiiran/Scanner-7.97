@@ -387,10 +387,26 @@ def send_signal_archive_report() -> None:
             for i, key in enumerate(("tp1", "tp2", "tp3", "tp4"), 1)
             if isinstance(targets.get(key), (int, float))
         ) or "هدف ساختاری ثبت نشده"
+        zone = event.get("entry_zone") or {}
+        zone_text = (
+            f"{zone['low']:.8g} تا {zone['high']:.8g}"
+            if isinstance(zone.get("low"), (int, float)) and isinstance(zone.get("high"), (int, float))
+            else "ناموجود"
+        )
+        volume_ratio = event.get("volume_ratio_5m")
+        volume_floor = event.get("volume_confirmation_floor")
+        volume_text = (
+            f"{volume_ratio:.2f}x میانگین"
+            + (f" | حداقل {volume_floor:.2f}x" if isinstance(volume_floor, (int, float)) else "")
+            + f" | تأیید {'بله' if event.get('five_minute_volume_confirmed') else 'خیر'}"
+            if isinstance(volume_ratio, (int, float)) else "ناموجود"
+        )
         lines.extend([
             format_asset_summary(display_item),
             f"   زمان سیگنال: {event.get('signal_at', 'زمان نامشخص')} | قیمت زنده: {event.get('live_price', 'ناموجود')} | ورود: {event.get('entry_price', 'ناموجود')}",
+            f"   محدوده ورود: {zone_text} | حجم 5M: {volume_text}",
             f"   حد ضرر: {event.get('stop_loss', 'ناموجود')} | {target_text} | وضعیت ارسال: {event.get('delivery_status', 'نامشخص')}",
+            f"   وضعیت ستاپ: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
         ])
     send_report("\n".join(lines))
 
