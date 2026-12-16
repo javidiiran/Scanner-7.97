@@ -372,8 +372,206 @@ def _hourly_swing_levels(candles: list[dict], side: str, entry: float, atr: floa
     return stop, {f"tp{i}": value for i, value in enumerate(values[:4], 1)}
 
 
+
+
+def _directional_momentum_state(candles: list[dict], side: str) -> dict[str, Any]:
+    """Permissive closed-candle directional evidence for the 15M trigger / 5M alignment."""
+    closes = [float(x["close"]) for x in candles]
+    macd = _macd(closes)
+    macd_prev = _macd(closes[:-1])
+    macd_now_hist, macd_prev_hist = macd.get("histogram"), macd_prev.get("histogram")
+    macd_ok = (
+        macd_now_hist is not None and macd_prev_hist is not None
+        and (macd_now_hist > macd_prev_hist if side == "long" else macd_now_hist < macd_prev_hist)
+    )
+    sqz = _sqzmom_series(candles)
+    sqz_ok = bool(len(sqz) >= 2 and
+                  (sqz[-1] > sqz[-2] if side == "long" else sqz[-1] < sqz[-2]))
+    rsi_now, rsi_prev = _rsi(closes, 14), _rsi(closes[:-1], 14)
+    rsi_ok = bool(
+        rsi_now is not None and rsi_prev is not None
+        and (rsi_now > rsi_prev if side == "long" else rsi_now < rsi_prev)
+        and 20.0 <= rsi_now <= 80.0
+    )
+    volume_ratio = _recent_volume_ratio(candles, baseline_bars=20, recent_bars=2)
+    volume_ok = volume_ratio is not None and volume_ratio >= 0.65
+    last = candles[-1]
+    candle_ok = (
+        float(last["close"]) > float(last["open"]) if side == "long"
+        else float(last["close"]) < float(last["open"])
+    )
+    ema9 = _ema_series(closes, 9)
+    ema_ok = bool(ema9 and (
+        closes[-1] >= ema9[-1] if side == "long" else closes[-1] <= ema9[-1]
+    ))
+    checks = {
+        "macd_direction": macd_ok, "sqzmom_direction": sqz_ok,
+        "rsi_direction": rsi_ok, "volume_participation": volume_ok,
+        "directional_candle": candle_ok, "ema9_position": ema_ok,
+    }
+    momentum_count = int(macd_ok) + int(sqz_ok)
+    score = sum(int(value) for value in checks.values())
+    return {
+        "confirmed": momentum_count >= 1 and score >= 2,
+        "score": score, "momentum_count": momentum_count, "checks": checks,
+        "macd_histogram": macd_now_hist, "macd_histogram_previous": macd_prev_hist,
+        "sqzmom": sqz[-1] if sqz else None,
+        "sqzmom_previous": sqz[-2] if len(sqz) >= 2 else None,
+        "rsi14": rsi_now, "volume_ratio": volume_ratio,
+    }
+
+
+def _macd_line_aligned(candles: list[dict], side: str) -> dict[str, Any]:
+    """Check directional MACD line/signal alignment on the latest closed 1M bar."""
+    closes = [float(x["close"]) for x in candles]
+    current = _macd(closes)
+    line, signal = current.get("line"), current.get("signal")
+    aligned = bool(
+        line is not None and signal is not None
+        and (line > signal if side == "long" else line < signal)
+    )
+    return {"confirmed": aligned, "line": line, "signal": signal,
+            "histogram": current.get("histogram")}
+
+
+def _recent_15m_protective_stop(candles: list[dict], side: str) -> tuple[float | None, float | None]:
+    """Place protection beyond the latest intact 15M swing, buffered by 0.25 ATR."""
+    if len(candles) < 20:
+        return None, None
+    atr = _atr(candles, 14)
+    if atr is None or atr <= 0:
+        return None, None
+    highs = [float(x["high"]) for x in candles]
+    lows = [float(x["low"]) for x in candles]
+    closes = [float(x["close"]) for x in candles]
+    if side == "long":
+        pivots = [i for i in range(max(2, len(candles)-24), len(candles)-2)
+                  if lows[i] < min(lows[i-2:i]) and lows[i] <= min(lows[i+1:i+3])
+                  and not any(closes[j] < lows[i] for j in range(i+1, len(candles)))]
+        level = lows[pivots[-1]] if pivots else min(lows[-12:])
+        return level - 0.25 * atr, level
+    pivots = [i for i in range(max(2, len(candles)-24), len(candles)-2)
+              if highs[i] > max(highs[i-2:i]) and highs[i] >= max(highs[i+1:i+3])
+              and not any(closes[j] > highs[i] for j in range(i+1, len(candles)))]
+    level = highs[pivots[-1]] if pivots else max(highs[-12:])
+    return level + 0.25 * atr, level
+
+
+def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: list[dict],
+                        raw_5m: list[dict], raw_1m: list[dict], now_ms: int) -> dict[str, Any]:
+    """New Engine 3 path: build levels first, then 15M trigger -> 5M alignment -> 1M MACD."""
+    direction = candidate.get("direction")
+    side = "long" if direction == "bullish" else "short" if direction == "bearish" else None
+    result: dict[str, Any] = {
+        "symbol": candidate.get("symbol", "unknown"), "direction": direction, "side": side,
+        "status": "no_setup", "entry_basis": "live_market_price_when_all_conditions_confirmed",
+        "trigger": "15m_momentum_trigger",
+    }
+    if side is None:
+        result["reason"] = "Engine 2 did not provide a directional candidate."
+        return result
+    h1 = _closed_candles(raw_1h, 3600, now_ms)
+    m15 = _closed_candles(raw_15m, 900, now_ms)
+    m5 = _closed_candles(raw_5m, 300, now_ms)
+    m1 = _closed_candles(raw_1m, 60, now_ms)
+    result.update({"closed_1h_candles": len(h1), "closed_15m_candles": len(m15),
+                   "closed_5m_candles": len(m5), "closed_1m_candles": len(m1)})
+    if len(h1) < 55 or len(m15) < 40 or len(m5) < 40 or len(m1) < 36:
+        result.update({"status": "insufficient_data",
+                       "reason": "Closed 1H/15M/5M/1M history is insufficient."})
+        return result
+    h1_closes = [x["close"] for x in h1]
+    h1_e20, h1_e50 = _ema(h1_closes, 20), _ema(h1_closes, 50)
+    h1_momentum = h1_closes[-1] / h1_closes[-7] - 1.0 if h1_closes[-7] else 0.0
+    hourly_ok = (h1_e20 > h1_e50 and h1_momentum > 0) if side == "long" else (
+        h1_e20 < h1_e50 and h1_momentum < 0)
+    h4_direction = (candidate.get("hourly") or {}).get("four_hour_direction", "unknown")
+    if not hourly_ok or h4_direction != direction:
+        result.update({"status": "invalidated",
+                       "reason": "1H trend or inherited 4H context no longer supports this direction."})
+        return result
+
+    # Structural plan is formed for every candidate before the entry trigger fires.
+    m15_atr = _atr(m15, 14)
+    h1_atr = _atr(h1, 14)
+    reference_entry = float(m1[-1]["close"])
+    if m15_atr is None or h1_atr is None or m15_atr <= 0 or h1_atr <= 0:
+        result.update({"status": "insufficient_data", "reason": "15M/1H ATR is unavailable."})
+        return result
+    stop, stop_level = _recent_15m_protective_stop(m15, side)
+    _, raw_targets = _hourly_swing_levels(h1, side, reference_entry, h1_atr)
+    targets = {
+        key: float(value) for key, value in raw_targets.items()
+        if (float(value) > reference_entry if side == "long" else float(value) < reference_entry)
+    }
+    if stop is None or stop_level is None:
+        result.update({"status": "waiting_confirmation", "plan_status": "waiting_for_15m_swing",
+                       "reason": "A valid 15M protective swing is not yet available."})
+        return result
+    risk = reference_entry - stop if side == "long" else stop - reference_entry
+    if risk <= 0:
+        result.update({"status": "invalidated", "reason": "15M protective stop is on the wrong side of entry."})
+        return result
+    if not targets:
+        result.update({"status": "waiting_confirmation", "plan_status": "waiting_for_structural_target",
+                       "reason": "No intact 1H structural target exists beyond the current price."})
+        return result
+    risk_pct = risk / reference_entry * 100.0
+    margin_loss = risk_pct * LEVERAGE
+    if margin_loss > 30.0:
+        result.update({"status": "invalidated", "plan_status": "risk_too_wide_for_10x",
+                       "reason": "15M structural stop exceeds the 30% margin-risk ceiling at 10x."})
+        return result
+
+    trigger15 = _directional_momentum_state(m15, side)
+    align5 = _directional_momentum_state(m5, side)
+    macd1 = _macd_line_aligned(m1, side)
+    result.update({
+        "entry": reference_entry, "current_reference_price": reference_entry,
+        "stop_loss": stop, "stop_reference": "below_15m_swing_low" if side == "long" else "above_15m_swing_high",
+        "stop_structure_timeframe": "15m", "stop_structure_level_15m": stop_level,
+        "stop_atr_buffer_15m": 0.25 * m15_atr, "stop_atr_15m": m15_atr,
+        "targets": targets, "target_timeframe": "1h",
+        "target_method": "previous_intact_1h_supply_demand_zone_first_touch_edges",
+        "risk_distance": risk, "risk_pct_price": risk_pct,
+        "target_distances_pct": {k: abs(v/reference_entry-1.0)*100.0 for k,v in targets.items()},
+        "leverage_assumption": LEVERAGE, "recommended_leverage": LEVERAGE,
+        "margin_loss_pct_at_recommended_leverage": margin_loss,
+        "estimated_margin_loss_pct_at_10x": margin_loss,
+        "volume_ratio_15m": trigger15.get("volume_ratio"),
+        "volume_ratio_5m": align5.get("volume_ratio"),
+        "15m_trigger": trigger15, "5m_alignment": align5, "1m_macd_alignment": macd1,
+        "entry_setup_confirmed": bool(trigger15["confirmed"] and align5["confirmed"] and macd1["confirmed"]),
+        "five_minute_trend_confirmed": bool(align5["confirmed"]),
+        "five_minute_volume_confirmed": bool(align5["checks"].get("volume_participation")),
+        "volume_confirmation_floor": 0.65,
+        "entry_confluence_score": trigger15["score"] + align5["score"],
+        "entry_confluence_checks": {"15m": trigger15["checks"], "5m": align5["checks"],
+                                    "1m_macd": macd1["confirmed"]},
+        "swing_low_15m": min(float(x["low"]) for x in m15[-20:]),
+        "swing_high_15m": max(float(x["high"]) for x in m15[-20:]),
+        "entry_status": "market_entry_on_all_confirmations",
+    })
+    if not trigger15["confirmed"]:
+        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_trigger",
+                       "reason": "منتظر شروع تریگر ۱۵ دقیقه‌ای؛ MACD/SQZMOM/RSI/حجم و کندل در حال پایش هستند."})
+    elif not align5["confirmed"]:
+        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_5m_alignment",
+                       "reason": "تریگر ۱۵ دقیقه شروع شده؛ منتظر هم‌جهتی ۵ دقیقه هستیم."})
+    elif not macd1["confirmed"]:
+        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_1m_macd_alignment",
+                       "reason": "۱۵ و ۵ دقیقه هم‌جهت‌اند؛ منتظر هم‌جهتی MACD یک‌دقیقه هستیم."})
+    else:
+        result.update({"status": "setup_ready", "signal_gate_status": "all_technical_conditions_confirmed",
+                       "plan_status": "all_entry_conditions_confirmed",
+                       "reason": "تریگر ۱۵ دقیقه، هم‌جهتی ۵ دقیقه و MACD یک‌دقیقه کامل شده‌اند؛ ورود با قیمت زنده و پس از کنترل نهایی BTC."})
+    return result
+
 def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
-              now_ms: int, raw_15m: list[dict] | None = None) -> dict[str, Any]:
+              now_ms: int, raw_15m: list[dict] | None = None,
+              raw_1m: list[dict] | None = None) -> dict[str, Any]:
+    if raw_1m is not None:
+        return _plan_one_triggered(candidate, raw_1h, raw_15m or [], raw_5m, raw_1m, now_ms)
     symbol = candidate.get("symbol", "unknown")
     direction = candidate.get("direction")
     side = "long" if direction == "bullish" else "short" if direction == "bearish" else None
@@ -728,10 +926,11 @@ class EntryTradePlanner:
         raw_1h, fail_1h = self.client.get_many_1h(symbols, lookback_hours=240)
         raw_15m, fail_15m = self.client.get_many_15m(symbols, lookback_hours=72)
         raw_5m, fail_5m = self.client.get_many_5m(symbols, lookback_hours=24)
+        raw_1m, fail_1m = self.client.get_many_1m(symbols, lookback_hours=12)
         plans = []
         for candidate in candidates:
             symbol = candidate.get("symbol", "unknown")
-            if symbol in fail_1h or symbol in fail_15m or symbol in fail_5m:
+            if symbol in fail_1h or symbol in fail_15m or symbol in fail_5m or symbol in fail_1m:
                 plans.append({
                     "symbol": symbol, "direction": candidate.get("direction"),
                     "status": "data_fetch_failed",
@@ -739,7 +938,7 @@ class EntryTradePlanner:
                 })
                 continue
             plan = _plan_one(candidate, raw_1h.get(symbol, []), raw_5m.get(symbol, []), now_ms,
-                              raw_15m.get(symbol, []))
+                              raw_15m.get(symbol, []), raw_1m.get(symbol, []))
             plan["candidate_score"] = candidate.get("score")
             plan["candidate_phase"] = candidate.get("phase")
             plan["technical_rating"] = candidate.get("technical_rating")
