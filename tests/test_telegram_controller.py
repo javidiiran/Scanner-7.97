@@ -256,6 +256,8 @@ class TelegramControllerTests(unittest.TestCase):
                                   "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"}}
             for i in range(45)
         ]
+        events[0].pop("volume_participation_15m_confirmed")
+        events[0]["15m_trigger"] = {"checks": {"volume_participation": True}}
         github_get.return_value = {"content": base64.b64encode(
             json.dumps({"events": events}).encode()
         ).decode()}
