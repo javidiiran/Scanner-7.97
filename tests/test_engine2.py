@@ -282,6 +282,42 @@ class EngineTwoTests(unittest.TestCase):
         self.assertEqual(neutral_result["components"]["1h_4h_trend_alignment_5pct"], 0.0)
         self.assertGreater(aligned_result["score"], neutral_result["score"])
 
+    def test_30m_swing_can_qualify_when_15m_is_weaker(self):
+        asset = candidate()
+        asset["timeframes"]["15m"]["swing_trigger"]["ready"] = False
+        asset["timeframes"]["15m"]["swing_trigger"]["trigger_confirmation_count"] = 1
+        asset["timeframes"]["30m"] = {
+            "status": "ok", "atr14": 2.0,
+            "macd_12_26_9": {"histogram": 1.0, "histogram_previous": 0.5},
+            "sqzmom_20": {"histogram": 0.8},
+            "volume": {"volume_ratio": 1.4},
+            "swing_trigger": {
+                "qualified": True, "ready": True, "pivot_type": "low",
+                "pivot_price": 93.0, "pivot_age_bars": 2, "pivot_age_minutes": 60,
+                "pivot_shape": "higher_low", "distance_to_pivot_atr": 0.3,
+                "momentum_confirmation_count": 3, "trigger_confirmation_count": 4,
+                "smc_break": {"confirmed": True, "side": "bullish"},
+                "momentum_confirmations": {"macd_histogram_turning_toward_trend": True},
+            },
+        }
+        result = _asset_score(asset, 1_000_000)
+        self.assertTrue(result["eligible"], result["rejection_reasons"])
+        self.assertEqual(result["entry_setup"]["pivot_timeframe"], "30m")
+        self.assertEqual(result["swing_setup"]["pivot_timeframe"], "30m")
+        self.assertAlmostEqual(result["swing_setup"]["allowed_price_box_low"], 93.0)
+        self.assertAlmostEqual(result["swing_setup"]["allowed_price_box_high"], 96.0)
+
+    def test_hourly_direction_is_primary_and_four_hour_must_confirm(self):
+        asset = candidate()
+        asset["daily_trend"]["direction"] = "bearish"
+        result = _asset_score(asset, 1_000_000)
+        self.assertEqual(result["direction"], "bullish")
+        self.assertTrue(result["eligible"], result["rejection_reasons"])
+        asset["timeframes"]["4h"]["direction"] = "neutral"
+        blocked = _asset_score(asset, 1_000_000)
+        self.assertFalse(blocked["eligible"])
+        self.assertIn("4h_confirmation_missing_or_conflicting", blocked["rejection_reasons"])
+
     def test_smc_break_adds_trigger_score_without_becoming_a_hard_gate(self):
         plain = candidate()
         with_smc = candidate()
