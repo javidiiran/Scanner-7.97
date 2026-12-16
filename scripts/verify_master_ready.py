@@ -63,29 +63,34 @@ def read_repo_json(path: str):
     return value
 
 
-def compare_runtime_version(source_sha: str, main_sha: str) -> None:
-    if source_sha == main_sha:
-        return
-    comparison = get_json(f"{API}/repos/{REPO}/compare/{source_sha}...{main_sha}")
-    if comparison.get("status") not in ("ahead", "identical"):
-        raise RuntimeError(f"Cannot establish code ancestry for {source_sha[:8]} -> {main_sha[:8]}")
-    files = comparison.get("files") or []
-    if comparison.get("status") == "ahead" and not files:
-        raise RuntimeError("GitHub did not return changed files for the code-version comparison")
-    allowed = ("data/", "docs/", "tests/")
+def runtime_tree(commit_sha: str) -> dict[str, str]:
+    payload = get_json(f"{API}/repos/{REPO}/git/trees/{commit_sha}", params={"recursive": "1"})
+    if payload.get("truncated"):
+        raise RuntimeError(f"Git tree for {commit_sha[:8]} is truncated; cannot verify runtime source.")
+    non_runtime_prefixes = ("data/", "tests/", "docs/", "README")
     non_runtime_files = {
-        "README.md", "README", "scripts/verify_master_ready.py",
+        "scripts/verify_master_ready.py",
         ".github/workflows/nexus-guardian.yml",
         ".github/workflows/nexus-master-package.yml",
         ".github/workflows/nexus-futures.yml",
     }
-    for item in files:
-        name = str(item.get("filename") or "")
-        if name.startswith(allowed) or name in non_runtime_files:
-            continue
+    return {
+        str(item.get("path")): str(item.get("sha"))
+        for item in payload.get("tree", [])
+        if item.get("type") == "blob"
+        and item.get("path")
+        and not str(item.get("path")).startswith(non_runtime_prefixes)
+        and str(item.get("path")) not in non_runtime_files
+    }
+
+
+def compare_runtime_version(source_sha: str, main_sha: str) -> None:
+    if source_sha == main_sha:
+        return
+    if runtime_tree(source_sha) != runtime_tree(main_sha):
         raise RuntimeError(
-            f"Runtime/test source changed after the successful regression run: {name}. "
-            "A new full test run is required before packaging."
+            f"Runtime source changed after the successful regression run: "
+            f"{source_sha[:8]} -> {main_sha[:8]}. A new full test run is required."
         )
 
 
