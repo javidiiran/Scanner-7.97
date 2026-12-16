@@ -104,6 +104,13 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     # Entry location must be either an aligned hourly breakout or a fresh
     # reversal from the favourable edge of the hourly range after a pullback.
     structure = h1.get("structure") or {}
+    swing = structure.get("swing") or {}
+    swing_qualified = (
+        swing.get("buy_swing_valid") is True if direction == "bullish"
+        else swing.get("sell_swing_valid") is True
+    )
+    if not swing_qualified:
+        rejects.append("hourly_trend_swing_low_or_high_condition_not_met")
     breakout_aligned = structure.get("breakout") == ("up" if direction == "bullish" else "down")
     range_low, range_high = structure.get("range_low"), structure.get("range_high")
     price_position = None
@@ -252,6 +259,17 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             "directional_consistency_7d", "directional_days_last_7", "return_3d_pct", "return_5d_pct",
             "return_7d_pct", "atr_pct", "extension_from_ema20_atr", "trend_stage",
             "rsi14")},
+        "swing_setup": {
+            "qualified": swing_qualified,
+            "required_location": "confirmed_swing_low" if direction == "bullish" else "confirmed_swing_high",
+            "trend_state": swing.get("trend_state"),
+            "swing_high": swing.get("latest_swing_high"),
+            "swing_low": swing.get("latest_swing_low"),
+            "distance_to_swing_high_atr": swing.get("distance_to_swing_high_atr"),
+            "distance_to_swing_low_atr": swing.get("distance_to_swing_low_atr"),
+            "swing_high_age_bars": swing.get("swing_high_age_bars"),
+            "swing_low_age_bars": swing.get("swing_low_age_bars"),
+        },
         "entry_setup": {"ready": entry_location_ready,
                         "type": "aligned_hourly_breakout" if breakout_ready else
                                 "pullback_reversal_from_favourable_hourly_zone" if pullback_reversal_ready else "not_ready",
@@ -391,7 +409,13 @@ class TrendIntelligenceEngine:
                 continue
             item["symbol"] = symbol
         eligible = [x for x in evaluations if x["eligible"]]
-        eligible.sort(key=lambda x: (x["score"], x["quote_volume_24h"] or 0), reverse=True)
+        # Swing location is the mandatory first-stage qualification. Among
+        # those candidates, daily directional ADX/ER leads the ranking; the
+        # remaining setup-quality score breaks ties and refines the order.
+        eligible.sort(key=lambda x: (
+            (x.get("components") or {}).get("daily_adx_er_and_directional_movement_25pct", 0.0),
+            x.get("score", 0.0), x.get("quote_volume_24h") or 0.0,
+        ), reverse=True)
         selected = eligible[:MAX_CANDIDATES]
         for index, item in enumerate(selected, 1):
             item["rank"] = index
@@ -414,6 +438,8 @@ class TrendIntelligenceEngine:
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
                 "ranking_priority": [
+                    "mandatory_confirmed_1h_swing_low_for_buy_or_swing_high_for_sell",
+                    "daily_directional_ADX_ER_and_multi_day_movement_ranked_first_after_swing_qualification",
                     "early_1h_asset_trend_aligned_with_btc_or_exceptionally_healthy_persistent_mid_trend",
                     "4h_directional_confirmation",
                     "daily_ADX_ER_and_directional_3d_5d_7d_movement_25_percent",
@@ -434,7 +460,7 @@ class TrendIntelligenceEngine:
                                   "multi_day_smoothness": 8, "liquidity": 7,
                                   "relative_strength_vs_btc": 5,
                                   "technical_rating_confluence": 15},
-                "note": "The top-twenty list includes only early or healthy middle-stage trends aligned with BTC daily direction, and requires either an aligned 1H breakout or an RSI/MACD-confirmed reversal from the favourable edge of the 1H range. Daily ADX/ER and direction-aligned 3d/5d/7d movement contribute exactly 25 points. This is a watchlist/handoff, not a trade signal. Fewer than twenty are returned when fewer qualify.",
+                "note": "A confirmed 1H swing low in a bullish aligned trend (BUY) or swing high in a bearish aligned trend (SELL) is mandatory. Only after that qualification are candidates ranked first by daily directional ADX/ER and aligned multi-day movement, then by the remaining setup-quality score. This is a watchlist/handoff, not a trade signal. Fewer than twenty are returned when fewer qualify.",
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
