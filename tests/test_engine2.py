@@ -49,6 +49,28 @@ def candidate(symbol="PF_TESTUSD", direction="bullish", score=None, volume=1_000
                 },
             },
             "4h": {"status": "ok", "direction": direction, "trend_score": 70},
+            "15m": {
+                "status": "ok", "atr14": 1.0,
+                "macd_12_26_9": {"histogram": 1.0 if direction == "bullish" else -1.0,
+                                  "histogram_previous": 0.5 if direction == "bullish" else -0.5},
+                "sqzmom_20": {"histogram": 2.0 if direction == "bullish" else -2.0,
+                              "histogram_previous": 1.0 if direction == "bullish" else -1.0},
+                "volume": {"volume_ratio": 1.4, "obv_slope_20": 0.2 if direction == "bullish" else -0.2},
+                "swing_trigger": {
+                    "qualified": True, "ready": True,
+                    "pivot_type": "low" if direction == "bullish" else "high",
+                    "pivot_price": 94.5 if direction == "bullish" else 105.5,
+                    "pivot_age_bars": 4, "pivot_age_minutes": 60,
+                    "pivot_shape": "higher_low" if direction == "bullish" else "lower_high",
+                    "distance_to_pivot_atr": 0.5,
+                    "momentum_confirmation_count": 3,
+                    "momentum_confirmations": {
+                        "macd_histogram_turning_toward_trend": True,
+                        "sqzmom_turning_toward_trend": True,
+                        "volume_and_obv_confirming": True,
+                    },
+                },
+            },
         },
         "derivatives": {"quote_volume_24h": volume},
         "relative_strength_vs_btc": {"momentum_24h_difference_pct": 1.0},
@@ -372,13 +394,15 @@ class EngineTwoTests(unittest.TestCase):
         asset["timeframes"]["1h"]["structure"]["swing"]["latest_swing_low"] = 178.11
         asset["timeframes"]["1h"]["structure"]["swing"]["swing_high_age_bars"] = 4
         asset["timeframes"]["1h"]["structure"]["swing"]["distance_to_swing_high_atr"] = 1.24
+        asset["timeframes"]["15m"]["swing_trigger"]["qualified"] = False
         result = _asset_score(asset, 1_000_000)
         self.assertFalse(result["eligible"])
-        self.assertIn("hourly_trend_swing_low_or_high_condition_not_met", result["rejection_reasons"])
+        self.assertIn("15m_confirmed_swing_pivot_not_found_or_out_of_zone", result["rejection_reasons"])
 
     def test_buy_candidate_in_upper_half_of_range_is_rejected(self):
         asset = candidate(direction="bullish")
         asset["last_price"] = 106.0
+        asset["timeframes"]["15m"]["swing_trigger"]["qualified"] = False
         result = _asset_score(asset, 1_000_000)
         self.assertFalse(result["eligible"])
         self.assertIn("hourly_trend_swing_low_or_high_condition_not_met", result["rejection_reasons"])
@@ -386,9 +410,26 @@ class EngineTwoTests(unittest.TestCase):
     def test_sell_candidate_in_lower_half_of_range_is_rejected(self):
         asset = candidate(direction="bearish")
         asset["last_price"] = 94.0
+        asset["timeframes"]["15m"]["swing_trigger"]["qualified"] = False
         result = _asset_score(asset, 1_000_000)
         self.assertFalse(result["eligible"])
         self.assertIn("hourly_trend_swing_low_or_high_condition_not_met", result["rejection_reasons"])
+
+    def test_missing_15m_swing_trigger_is_not_silently_replaced_by_hourly_pivot(self):
+        asset = candidate()
+        asset["timeframes"]["15m"]["swing_trigger"]["qualified"] = False
+        result = _asset_score(asset, 1_000_000)
+        self.assertFalse(result["eligible"])
+        self.assertIn("15m_confirmed_swing_pivot_not_found_or_out_of_zone", result["rejection_reasons"])
+
+    def test_15m_trigger_ready_is_ranked_separately_from_candidate_discovery(self):
+        asset = candidate()
+        asset["timeframes"]["15m"]["swing_trigger"]["ready"] = False
+        asset["timeframes"]["15m"]["swing_trigger"]["momentum_confirmation_count"] = 1
+        result = _asset_score(asset, 1_000_000)
+        self.assertTrue(result["eligible"], result["rejection_reasons"])
+        self.assertFalse(result["entry_setup"]["ready"])
+        self.assertTrue(result["entry_setup"]["watchlist_only_until_trigger"])
 
     def test_candidate_without_price_is_rejected(self):
         asset = candidate()
