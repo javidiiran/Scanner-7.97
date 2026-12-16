@@ -131,6 +131,8 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     di_known = isinstance(plus_di, (int, float)) and isinstance(minus_di, (int, float))
     di_aligned = (plus_di > minus_di if direction == "bullish" else minus_di > plus_di)
     daily_direction_factor = 1.0 if di_aligned else (0.65 if not di_known else 0.0)
+    if daily.get("range_like") or daily_stage in ("range_or_choppy", "range"):
+        daily_direction_factor *= 0.50
     daily_adx_points = 12.0 * _clamp(adx / 35.0) * daily_direction_factor
     daily_er_points = 15.0 * _clamp((0.70 * er7 + 0.30 * er14) / 0.55) * daily_direction_factor
     daily_persistence_points = 4.0 * _clamp((consistency - 0.35) / 0.65) * daily_direction_factor
