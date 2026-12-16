@@ -194,7 +194,7 @@ def engine1_snapshot_is_fresh(context: dict[str, Any], now: datetime | None = No
         return False
     current = now or utc_now()
     age_seconds = (current - generated).total_seconds()
-    return 0 <= age_seconds <= MAX_ENGINE1_AGE_SECONDS
+    return -5 * 60 <= age_seconds <= MAX_ENGINE1_AGE_SECONDS
 
 
 def engine2_handoff_is_fresh(document: dict[str, Any], now: datetime | None = None) -> bool:
@@ -207,7 +207,7 @@ def engine2_handoff_is_fresh(document: dict[str, Any], now: datetime | None = No
         if stamp is None:
             return False
         age_seconds = (current - stamp).total_seconds()
-        if not 0 <= age_seconds <= MAX_ENGINE1_AGE_SECONDS:
+        if not -5 * 60 <= age_seconds <= MAX_ENGINE1_AGE_SECONDS:
             return False
     return True
 
