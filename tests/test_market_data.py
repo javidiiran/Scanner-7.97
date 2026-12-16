@@ -51,6 +51,23 @@ class KrakenHistoryFetchTests(unittest.TestCase):
         self.assertEqual(result["result"], "success")
         self.assertEqual(len(session.calls), 2)
 
+    def test_engine3_sequential_fetch_spaces_unique_assets_and_reuses_duplicate_symbols(self):
+        session = FakeSession()
+        client = KrakenPublicClient(session=session)
+        with patch("nexus.market_data.time.sleep") as sleep:
+            results, failures = client.get_many_sequential(
+                ["PF_AUSD", "PF_BUSD", "PF_AUSD"],
+                {"1h": 1, "15m": 1},
+                spacing_seconds=5.0,
+            )
+        self.assertEqual(set(results["1h"]), {"PF_AUSD", "PF_BUSD"})
+        self.assertEqual(set(results["15m"]), {"PF_AUSD", "PF_BUSD"})
+        self.assertEqual(failures, {"1h": [], "15m": []})
+        self.assertEqual(sleep.call_count, 1)
+        sleep.assert_called_once_with(5.0)
+        requested = [call["url"].split("/trade/")[1].split("/")[0] for call in session.calls]
+        self.assertEqual(requested, ["PF_AUSD", "PF_AUSD", "PF_BUSD", "PF_BUSD"])
+
 
 if __name__ == "__main__":
     unittest.main()
