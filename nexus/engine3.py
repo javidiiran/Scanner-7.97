@@ -1046,7 +1046,7 @@ class EntryTradePlanner:
             # reuse the same candles but are still planned independently below.
             market_data, failed = self.client.get_many_sequential(
                 symbols,
-                {"1h": 600, "15m": 72, "5m": 24, "1m": 12},
+                {"1h": 600, "15m": 72, "5m": 24, "1m": 10},
                 spacing_seconds=5.0,
             )
             raw_1h, raw_15m = market_data["1h"], market_data["15m"]
