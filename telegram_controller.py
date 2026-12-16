@@ -328,6 +328,23 @@ def send_entry_points_report() -> None:
 
     plans = list(status.get("plans") or [])
     expected_count = status.get("candidate_count")
+    planned_level_count = status.get(
+        "planned_level_count",
+        sum(1 for plan in plans
+            if isinstance(plan.get("entry"), (int, float))
+            and isinstance(plan.get("stop_loss"), (int, float))),
+    )
+    structural_target_count = status.get(
+        "structural_target_count",
+        sum(1 for plan in plans if bool(plan.get("targets"))),
+    )
+    fully_planned_count = status.get(
+        "fully_planned_count",
+        sum(1 for plan in plans
+            if isinstance(plan.get("entry"), (int, float))
+            and isinstance(plan.get("stop_loss"), (int, float))
+            and bool(plan.get("targets"))),
+    )
     if not plans:
         send_report(
             "🎯 NEXUS FUTURES | گزارش نقطه ورود ۲۰ ارز\n"
@@ -351,11 +368,12 @@ def send_entry_points_report() -> None:
             f"⚠️ چکر تکمیل ردیف‌ها: فقط {freshness.get('published_plan_count', len(plans))} برنامه از "
             f"{freshness.get('expected_candidate_count', expected_count)} نامزد در snapshot ذخیره شده است."
         )
-    if freshness and freshness.get("levels_complete") is False:
+    levels_complete = freshness.get("levels_complete", fully_planned_count == len(plans))
+    if not levels_complete:
         warnings.append(
-            f"⚠️ پوشش سطوح هنوز کامل نیست: ورود+حدضرر {freshness.get('planned_level_count', 0)} از {len(plans)}، "
-            f"هدف ساختاری {freshness.get('structural_target_count', 0)} از {len(plans)}، "
-            f"برنامه کامل {freshness.get('fully_planned_count', 0)} از {len(plans)}. "
+            f"⚠️ پوشش سطوح هنوز کامل نیست: ورود+حدضرر {planned_level_count} از {len(plans)}، "
+            f"هدف ساختاری {structural_target_count} از {len(plans)}، "
+            f"برنامه کامل {fully_planned_count} از {len(plans)}. "
             "ردیف فاقد سطح با علت انتظار نمایش داده می‌شود و سیگنال برای آن صادر نمی‌شود."
         )
     if not isinstance(expected_count, int) or expected_count != len(plans):
@@ -418,9 +436,9 @@ def send_entry_points_report() -> None:
         "candidate_count": expected_count if isinstance(expected_count, int) else len(plans),
         "setup_ready_count": status.get("setup_ready_count", sum(1 for p in plans if p.get("status") == "setup_ready")),
         "waiting_confirmation_count": status.get("waiting_confirmation_count", sum(1 for p in plans if p.get("status") == "waiting_confirmation")),
-        "planned_level_count": status.get("planned_level_count", 0),
-        "structural_target_count": status.get("structural_target_count", 0),
-        "fully_planned_count": status.get("fully_planned_count", 0),
+        "planned_level_count": planned_level_count,
+        "structural_target_count": structural_target_count,
+        "fully_planned_count": fully_planned_count,
         "plans": plans,
     }
     report = build_entry_report(result, six_tf=None, market_context=market_context)
@@ -429,7 +447,7 @@ def send_entry_points_report() -> None:
         f"منبع نامزدها: همان خروجی ۲۰تایی موتور دوم | زمان انتخاب: {status.get('source_engine2_generated_at', 'نامشخص')}\n"
         f"آخرین snapshot موتور اول: {latest_engine1_at or 'نامشخص'}\n"
         f"تعداد ردیف‌های ذخیره‌شده: {len(plans)} از {expected_count if expected_count is not None else 'نامشخص'}\n"
-        f"ورود+حدضرر: {status.get('planned_level_count', 0)} از {len(plans)} | هدف ساختاری: {status.get('structural_target_count', 0)} از {len(plans)} | برنامه کامل: {status.get('fully_planned_count', 0)} از {len(plans)}\n"
+        f"ورود+حدضرر: {planned_level_count} از {len(plans)} | هدف ساختاری: {structural_target_count} از {len(plans)} | برنامه کامل: {fully_planned_count} از {len(plans)}\n"
         f"چکر تازگی: {'تازه ✓' if age_seconds <= freshness_limit and age_seconds >= -60 else 'قدیمی ✗'} | "
         f"وضعیت تکمیل: {'کامل ✓' if len(plans) == expected_count else 'ناقص ✗'}\n"
     )
