@@ -68,12 +68,26 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     if not isinstance(live_price, (int, float)) or isinstance(live_price, bool) or live_price <= 0:
         rejects.append("live_proposal_price_unavailable")
 
-    # Weekly path quality receives the strongest historical weight.
-    # ER measures net directional travel / total path, so choppy zig-zags score poorly.
-    daily_strength = 8 * _clamp(adx / 35.0)
-    efficiency = 16 * _clamp((0.70 * er7 + 0.30 * er14) / 0.55)
-    persistence = 16 * _clamp((consistency - 0.40) / 0.60)
-    daily_quality = daily_strength + efficiency + persistence  # /40
+    # Exactly 25/100 points reward daily directional trend quality and
+    # multi-day movement. Counter-direction returns contribute zero.
+    daily_adx_points = 8.0 * _clamp(adx / 35.0)
+    daily_er_points = 10.0 * _clamp((0.70 * er7 + 0.30 * er14) / 0.55)
+    daily_persistence_points = 3.0 * _clamp((consistency - 0.40) / 0.60)
+    direction_sign = 1.0 if direction == "bullish" else -1.0
+    return_3d = daily.get("return_3d_pct")
+    return_5d = daily.get("return_5d_pct")
+    return_7d = daily.get("return_7d_pct")
+    aligned_3d = direction_sign * float(return_3d) if isinstance(return_3d, (int, float)) else 0.0
+    aligned_5d = direction_sign * float(return_5d) if isinstance(return_5d, (int, float)) else 0.0
+    aligned_7d = direction_sign * float(return_7d) if isinstance(return_7d, (int, float)) else 0.0
+    daily_movement_points = (
+        1.0 * _clamp(aligned_3d / 6.0)
+        + 1.5 * _clamp(aligned_5d / 10.0)
+        + 1.5 * _clamp(aligned_7d / 15.0)
+    )
+    daily_directional_momentum_score = (
+        daily_adx_points + daily_er_points + daily_persistence_points + daily_movement_points
+    )  # /25
 
     aligned_1h = h1dir == direction
     aligned_4h = h4dir == direction
@@ -81,6 +95,38 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     h1_score = h1.get("trend_score") or 0
     directional_h1 = h1_score if direction == "bullish" else -h1_score
     beginning_of_trend = aligned_1h and aligned_4h and 25 <= directional_h1 < 65
+
+    # Entry location must be either an aligned hourly breakout or a fresh
+    # reversal from the favourable edge of the hourly range after a pullback.
+    structure = h1.get("structure") or {}
+    breakout_aligned = structure.get("breakout") == ("up" if direction == "bullish" else "down")
+    range_low, range_high = structure.get("range_low"), structure.get("range_high")
+    price_position = None
+    if (isinstance(live_price, (int, float)) and isinstance(range_low, (int, float))
+            and isinstance(range_high, (int, float)) and range_high > range_low):
+        price_position = (live_price - range_low) / (range_high - range_low)
+    favourable_zone = (price_position is not None and
+                       (price_position <= 0.35 if direction == "bullish" else price_position >= 0.65))
+    rsi_1h = h1.get("rsi14")
+    macd_1h = h1.get("macd_12_26_9") or {}
+    hist = macd_1h.get("histogram")
+    previous_hist = macd_1h.get("histogram_previous")
+    macd_aligned = isinstance(hist, (int, float)) and hist * direction_sign > 0
+    macd_turning = (isinstance(hist, (int, float)) and isinstance(previous_hist, (int, float))
+                    and (hist - previous_hist) * direction_sign > 0)
+    rsi_recovery_zone = (isinstance(rsi_1h, (int, float)) and
+                         (38 <= rsi_1h <= 58 if direction == "bullish" else 42 <= rsi_1h <= 62))
+    pullback_reversal_ready = favourable_zone and rsi_recovery_zone and macd_turning
+    breakout_ready = breakout_aligned and directional_h1 >= 25 and (macd_aligned or rsi_recovery_zone)
+    entry_location_ready = breakout_ready or pullback_reversal_ready
+    entry_readiness_score = (
+        (10.0 if breakout_aligned else 0.0)
+        + (8.0 if favourable_zone else 0.0)
+        + (4.0 if rsi_recovery_zone else 0.0)
+        + (6.0 if macd_turning else 0.0)
+        + (2.0 if macd_aligned else 0.0)
+    )
+    entry_readiness_score = min(20.0, entry_readiness_score)
     # A mature candidate is admitted only when the daily lifecycle itself says
     # persistent and objective quality/extension checks still support continuation.
     healthy_mid_trend = (
@@ -90,11 +136,11 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         and consistency >= 0.65
         and (extension is None or extension <= 2.0)
     )
-    if beginning_of_trend:
+    if beginning_of_trend and entry_location_ready:
         timing = 20.0 if not emerging else 17.0
         phase = "emerging_trend" if emerging else "early_trend"
         reasons.append("fresh_1h_trend_at_beginning_with_4h_confirmation")
-    elif healthy_mid_trend:
+    elif healthy_mid_trend and entry_location_ready:
         timing = 16.0
         phase = "healthy_mid_trend"
         reasons.append("exceptionally_healthy_persistent_mid_trend_with_1h_4h_alignment")
@@ -109,6 +155,8 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             rejects.append("mid_trend_requires_persistent_daily_lifecycle")
         elif directional_h1 >= 65:
             rejects.append("mid_trend_quality_or_extension_checks_failed")
+        elif (beginning_of_trend or healthy_mid_trend) and not entry_location_ready:
+            rejects.append("hourly_price_not_at_favourable_edge_or_aligned_breakout_not_ready")
         else:
             rejects.append("1h_trend_has_not_reached_directional_start_threshold")
     if daily_leader:
@@ -142,19 +190,13 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     aligned_3d = direction_sign * float(return_3d) if isinstance(return_3d, (int, float)) else 0.0
     aligned_5d = direction_sign * float(return_5d) if isinstance(return_5d, (int, float)) else 0.0
     aligned_7d = direction_sign * float(return_7d) if isinstance(return_7d, (int, float)) else 0.0
-    daily_directional_momentum_score = (
-        2.0 * _clamp(aligned_3d / 6.0)
-        + 2.5 * _clamp(aligned_5d / 10.0)
-        + 3.5 * _clamp(aligned_7d / 15.0)
-    )
-
     # Scanner 7.6 / TradingView Recommend.All is an additional multi-timeframe
     # ranking input, not a hard gate. Missing or neutral ratings receive neutral
     # midpoint credit so an external-source outage cannot reject a valid setup.
     rating_map = ((asset.get("technical_rating") or {}).get("ratings") or {})
     expected_rating = "BULLISH" if direction == "bullish" else "BEARISH"
     opposite_rating = "BEARISH" if direction == "bullish" else "BULLISH"
-    rating_weights = {"1h": 4.0, "4h": 4.0, "1d": 3.0}
+    rating_weights = {"1h": 5.0, "4h": 5.0, "1d": 5.0}
     technical_rating_score = 0.0
     for timeframe, weight in rating_weights.items():
         rating = str(rating_map.get(timeframe) or "").upper()
@@ -166,9 +208,13 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             technical_rating_score += weight / 2.0
 
     wave2_bonus = 5.0 if daily_leader and phase == "leader_wave2_early" else 0.0
-    total = max(0.0, min(100.0, daily_quality + timing + smoothness + liquidity + rs_score
-                         + technical_rating_score + daily_directional_momentum_score
-                         + wave2_bonus - volatility_penalty - extension_penalty))
+    # Weighted ranking: daily ADX/ER/multi-day alignment 25%, setup timing 20%,
+    # entry location/reversal readiness 20%, smoothness 8%, liquidity 7%,
+    # relative strength 5%, and multi-timeframe rating 15%.
+    total = max(0.0, min(100.0, daily_directional_momentum_score + timing
+                         + entry_readiness_score + smoothness + liquidity + rs_score
+                         + technical_rating_score + wave2_bonus
+                         - volatility_penalty - extension_penalty))
     if direction in ("bullish", "bearish") and not rejects:
         reasons.insert(0, "daily_directional_trend_is_eligible")
         if daily.get("trend_stage") == "persistent":
@@ -177,8 +223,17 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         "symbol": symbol, "direction": direction, "phase": phase, "score": round(total, 2),
         "eligible": not rejects, "rejection_reasons": rejects, "evidence": reasons,
         "components": {
-            "weekly_directional_quality": round(daily_quality, 2),
-            "early_wave_timing": round(timing, 2), "weekly_smoothness": round(smoothness, 2),
+            "daily_adx_er_and_directional_movement_25pct": round(daily_directional_momentum_score, 2),
+            "daily_adx_points": round(daily_adx_points, 2),
+            "daily_er_points": round(daily_er_points, 2),
+            "daily_persistence_points": round(daily_persistence_points, 2),
+            "daily_directional_movement_points": round(daily_movement_points, 2),
+            "early_wave_timing": round(timing, 2),
+            "hourly_entry_location_and_reversal_readiness": round(entry_readiness_score, 2),
+            "hourly_price_position_in_range": round(price_position, 3) if price_position is not None else None,
+            "hourly_breakout_ready": breakout_ready,
+            "hourly_pullback_reversal_ready": pullback_reversal_ready,
+            "weekly_smoothness": round(smoothness, 2),
             "liquidity": round(liquidity, 2), "relative_strength": round(rs_score, 2),
             "technical_rating_confluence": round(technical_rating_score, 2),
             "daily_directional_momentum": round(daily_directional_momentum_score, 2),
@@ -189,7 +244,16 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         "daily": {k: daily.get(k) for k in (
             "adx14", "efficiency_ratio_7d", "efficiency_ratio_14d",
             "directional_consistency_7d", "directional_days_last_7", "return_3d_pct", "return_5d_pct",
-            "return_7d_pct", "atr_pct", "extension_from_ema20_atr", "trend_stage")},
+            "return_7d_pct", "atr_pct", "extension_from_ema20_atr", "trend_stage",
+            "rsi14")},
+        "entry_setup": {"ready": entry_location_ready,
+                        "type": "aligned_hourly_breakout" if breakout_ready else
+                                "pullback_reversal_from_favourable_hourly_zone" if pullback_reversal_ready else "not_ready",
+                        "hourly_price_position": price_position,
+                        "hourly_rsi14": rsi_1h,
+                        "hourly_macd_histogram": hist,
+                        "hourly_macd_histogram_previous": previous_hist,
+                        "hourly_breakout": structure.get("breakout")},
         "hourly": {"direction": h1dir, "trend_score": h1_score,
                    "return_1h_pct": ((asset.get("timeframes") or {}).get("1h") or {}).get("momentum_pct", {}).get("1bar"),
                    "four_hour_direction": h4dir},
@@ -346,7 +410,9 @@ class TrendIntelligenceEngine:
                 "ranking_priority": [
                     "early_1h_asset_trend_aligned_with_btc_or_exceptionally_healthy_persistent_mid_trend",
                     "4h_directional_confirmation",
-                    "daily_ADX_ER_quality_and_persistence",
+                    "daily_ADX_ER_and_directional_3d_5d_7d_movement_25_percent",
+                    "hourly_favourable_price_location_or_aligned_breakout",
+                    "hourly_pullback_reversal_RSI_MACD_confirmation",
                     "multi_day_smoothness",
                     "24h_quote_volume_liquidity",
                     "relative_strength_vs_btc",
@@ -356,7 +422,13 @@ class TrendIntelligenceEngine:
                     "asset_not_at_beginning_or_healthy_persistent_mid_trend", "late_or_overextended",
                     "range_or_choppy", "insufficient_data",
                 ],
-                "note": "The top-twenty list includes only fresh early trends and objectively healthy persistent middle trends aligned with the single BTC daily direction. It is a watchlist/handoff only, not a trade signal. Fewer than twenty are returned when fewer qualify.",
+                "score_weights": {"daily_adx_er_and_directional_movement": 25,
+                                  "early_or_mid_trend_timing": 20,
+                                  "hourly_entry_location_and_reversal_readiness": 20,
+                                  "multi_day_smoothness": 8, "liquidity": 7,
+                                  "relative_strength_vs_btc": 5,
+                                  "technical_rating_confluence": 15},
+                "note": "The top-twenty list includes only early or healthy middle-stage trends aligned with BTC daily direction, and requires either an aligned 1H breakout or an RSI/MACD-confirmed reversal from the favourable edge of the 1H range. Daily ADX/ER and direction-aligned 3d/5d/7d movement contribute exactly 25 points. This is a watchlist/handoff, not a trade signal. Fewer than twenty are returned when fewer qualify.",
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
@@ -371,7 +443,7 @@ class TrendIntelligenceEngine:
             },
             "all_asset_evaluations": evaluations,
             "handoff_to_engine3": {
-                "instruction": "Continuously monitor only active candidates. Emit a final signal only after Engine 3 confirms its entry trigger, volume, live price touch, and valid structural risk levels.",
+                "instruction": "Continuously monitor only active candidates. Engine 3 final signal requires the 15m trigger, 5m alignment, 1m MACD confirmation, and final BTC daily direction alignment; do not add target, reward/risk, live-price-touch or structural-risk gates.",
                 "candidate_symbols": [x["symbol"] for x in selected],
                 "wave2_review_symbols": [x["symbol"] for x in selected if x.get("wave2_review")],
             },
