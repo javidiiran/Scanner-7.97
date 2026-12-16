@@ -426,7 +426,7 @@ class FinalSignalGeometryTests(unittest.TestCase):
     def test_signal_is_rejected_when_leveraged_stop_risk_exceeds_thirty_percent(self):
         geometry = runner._final_signal_geometry(
             {
-                "stop_loss": 104.0,
+                "stop_loss": 96.0,
                 "targets": {"tp1": 110.0},
                 "recommended_leverage": 10.0,
             },
