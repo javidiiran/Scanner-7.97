@@ -252,6 +252,150 @@ def _structure(c: list[dict], n: int = 20) -> dict[str, Any]:
     }
 
 
+
+
+def _linear_regression_last(values: list[float], n: int) -> float | None:
+    if len(values) < n:
+        return None
+    y = values[-n:]
+    x_mean = (n - 1) / 2.0
+    y_mean = sum(y) / n
+    denominator = sum((i - x_mean) ** 2 for i in range(n))
+    if denominator <= 0:
+        return y[-1]
+    slope = sum((i - x_mean) * (y[i] - y_mean) for i in range(n)) / denominator
+    return y_mean + slope * (n - 1 - x_mean)
+
+
+def _sqzmom(c: list[dict], n: int = 20) -> dict[str, Any]:
+    """LazyBear-style squeeze momentum: BB/KC squeeze plus regression momentum."""
+    if len(c) < 2 * n:
+        return {"histogram": None, "histogram_previous": None, "squeeze_on": None}
+    closes = [x["close"] for x in c]
+    source = []
+    for end in range(n - 1, len(c)):
+        window = c[end - n + 1:end + 1]
+        highest = max(x["high"] for x in window)
+        lowest = min(x["low"] for x in window)
+        mean_close = sum(x["close"] for x in window) / n
+        source.append(closes[end] - ((highest + lowest) / 2.0 + mean_close) / 2.0)
+    histogram = _linear_regression_last(source, n)
+    previous = _linear_regression_last(source[:-1], n)
+    close_window = closes[-n:]
+    middle = sum(close_window) / n
+    deviation = pstdev(close_window)
+    true_ranges = _true_ranges(c)
+    range_mean = sum(true_ranges[-n:]) / n if len(true_ranges) >= n else None
+    squeeze_on = None
+    if range_mean is not None:
+        bb_upper, bb_lower = middle + 2.0 * deviation, middle - 2.0 * deviation
+        kc_upper, kc_lower = middle + 1.5 * range_mean, middle - 1.5 * range_mean
+        squeeze_on = bb_lower > kc_lower and bb_upper < kc_upper
+    return {"histogram": histogram, "histogram_previous": previous,
+            "slope": histogram - previous if histogram is not None and previous is not None else None,
+            "squeeze_on": squeeze_on}
+
+
+def _swing_trigger_15m(c: list[dict], direction: str, live_price: float | None = None) -> dict[str, Any]:
+    """Find a confirmed 15m counter-swing pivot and measure trend-direction trigger evidence."""
+    if len(c) < 50 or direction not in ("bullish", "bearish"):
+        return {"status": "insufficient_history", "direction": direction,
+                "swing_trigger": {"qualified": False, "ready": False}}
+    window = c[-96:]
+    raw = []
+    for i in range(2, len(window) - 2):
+        bar = window[i]
+        if bar["high"] > max(window[j]["high"] for j in (i-2, i-1, i+1, i+2)):
+            raw.append({"type": "high", "price": bar["high"], "index": i})
+        if bar["low"] < min(window[j]["low"] for j in (i-2, i-1, i+1, i+2)):
+            raw.append({"type": "low", "price": bar["low"], "index": i})
+    raw.sort(key=lambda p: p["index"])
+    pivots = []
+    for pivot in raw:
+        if pivots and pivots[-1]["type"] == pivot["type"]:
+            more_extreme = (pivot["price"] > pivots[-1]["price"] if pivot["type"] == "high"
+                            else pivot["price"] < pivots[-1]["price"])
+            if more_extreme:
+                pivots[-1] = pivot
+        else:
+            pivots.append(pivot)
+    expected_type = "low" if direction == "bullish" else "high"
+    latest = pivots[-1] if pivots else None
+    relevant = [p for p in pivots if p["type"] == expected_type]
+    prior_relevant = relevant[-2] if len(relevant) >= 2 else None
+    age = len(window) - 1 - latest["index"] if latest else None
+    atr = _atr(c, 14)
+    price = live_price if isinstance(live_price, (int, float)) and live_price > 0 else c[-1]["close"]
+    distance = None
+    if latest and atr and atr > 0:
+        distance = ((price - latest["price"]) / atr if direction == "bullish"
+                    else (latest["price"] - price) / atr)
+    pivot_shape = (
+        "higher_low" if direction == "bullish" and prior_relevant and latest
+        and latest["price"] > prior_relevant["price"] else
+        "lower_high" if direction == "bearish" and prior_relevant and latest
+        and latest["price"] < prior_relevant["price"] else "first_or_unconfirmed_sequence"
+    )
+    pivot_qualified = bool(
+        latest and latest["type"] == expected_type
+        and age is not None and 2 <= age <= 12
+        and distance is not None and 0.0 <= distance <= 1.5
+    )
+    closes = [x["close"] for x in c]
+    macd = _macd(closes)
+    macd_hist, macd_prev = macd.get("histogram"), macd.get("histogram_previous")
+    sign = 1.0 if direction == "bullish" else -1.0
+    macd_turning = bool(
+        isinstance(macd_hist, (int, float)) and isinstance(macd_prev, (int, float))
+        and (macd_hist - macd_prev) * sign > 0
+    )
+    sqz = _sqzmom(c)
+    sqz_hist, sqz_prev = sqz.get("histogram"), sqz.get("histogram_previous")
+    sqz_turning = bool(
+        isinstance(sqz_hist, (int, float)) and isinstance(sqz_prev, (int, float))
+        and (sqz_hist - sqz_prev) * sign > 0
+    )
+    volume = _volume_stats(c)
+    volume_ratio, obv_slope = volume.get("volume_ratio"), volume.get("obv_slope_20")
+    volume_confirmed = bool(
+        isinstance(volume_ratio, (int, float)) and volume_ratio >= 1.10
+        and isinstance(obv_slope, (int, float)) and obv_slope * sign > 0
+    )
+    confirmations = {
+        "macd_histogram_turning_toward_trend": macd_turning,
+        "sqzmom_turning_toward_trend": sqz_turning,
+        "volume_and_obv_confirming": volume_confirmed,
+    }
+    confirmation_count = sum(1 for value in confirmations.values() if value)
+    recent = c[-32:]
+    recent_low = min(x["low"] for x in recent)
+    recent_high = max(x["high"] for x in recent)
+    price_position = ((price - recent_low) / (recent_high - recent_low)
+                      if recent_high > recent_low else None)
+    ready = bool(pivot_qualified and confirmation_count >= 2)
+    return {
+        "status": "ok", "direction": direction,
+        "last_closed_candle_time": c[-1].get("time"),
+        "atr14": atr, "macd_12_26_9": macd, "sqzmom_20": sqz, "volume": volume,
+        "swing_trigger": {
+            "qualified": pivot_qualified, "ready": ready,
+            "pivot_type": latest["type"] if latest else None,
+            "pivot_price": latest["price"] if latest else None,
+            "pivot_age_bars": age, "pivot_age_minutes": age * 15 if age is not None else None,
+            "pivot_confirmation_bars": 2, "pivot_shape": pivot_shape,
+            "distance_to_pivot_atr": round(distance, 4) if distance is not None else None,
+            "max_distance_atr": 1.5, "price_position_32bars": price_position,
+            "momentum_confirmations": confirmations,
+            "momentum_confirmation_count": confirmation_count,
+            "required_momentum_confirmations": 2,
+            "trigger_policy": "15m confirmed counter-swing pivot plus any two of MACD histogram slope, SQZMOM slope, and directional volume/OBV; this is candidate discovery/readiness, not a final trade signal",
+            "recent_pivot_sequence": [
+                {"type": p["type"], "price": p["price"],
+                 "age_bars": len(window) - 1 - p["index"]} for p in pivots[-6:]
+            ],
+        },
+    }
+
 def _correlation(a: list[float], b: list[float], limit: int = 48) -> float | None:
     size = min(len(a), len(b), limit)
     if size < 12:
@@ -518,6 +662,54 @@ class MarketIntelligenceEngine:
             BTC_SYMBOL, btc1, btc4, btc_ret, btc_mom,
             ticker_map.get(BTC_SYMBOL, {}), btc1d,
         )
+        btc_scan_direction = btc_state.get("daily_trend", {}).get("direction")
+        btc_scan_stage = btc_state.get("daily_trend", {}).get("trend_stage")
+        swing_scan_symbols = []
+        if btc_scan_direction in ("bullish", "bearish") and btc_scan_stage in ("developing", "persistent"):
+            for sym, asset in assets.items():
+                daily = asset.get("daily_trend") or {}
+                tfs = asset.get("timeframes") or {}
+                h1dir = (tfs.get("1h") or {}).get("direction")
+                h4dir = (tfs.get("4h") or {}).get("direction")
+                if daily.get("direction") in ("bullish", "bearish"):
+                    candidate_direction = daily.get("direction")
+                elif (h1dir in ("bullish", "bearish") and h4dir == h1dir
+                      and (daily.get("efficiency_ratio_7d") or 0.0) >= 0.30):
+                    candidate_direction = h1dir
+                else:
+                    candidate_direction = "unknown"
+                if (candidate_direction == btc_scan_direction
+                        and h1dir in (candidate_direction, "neutral")
+                        and h4dir in (candidate_direction, "neutral")):
+                    swing_scan_symbols.append(sym)
+        candles15, fail15 = {}, []
+        if swing_scan_symbols and hasattr(self.client, "get_many_15m"):
+            try:
+                candles15, fail15 = self.client.get_many_15m(swing_scan_symbols, lookback_hours=72)
+            except Exception:
+                fail15 = list(swing_scan_symbols)
+        else:
+            fail15 = list(swing_scan_symbols)
+        for sym, asset in assets.items():
+            daily = asset.get("daily_trend") or {}
+            tfs = asset.get("timeframes") or {}
+            h1dir = (tfs.get("1h") or {}).get("direction")
+            h4dir = (tfs.get("4h") or {}).get("direction")
+            candidate_direction = daily.get("direction") if daily.get("direction") in ("bullish", "bearish") else (
+                h1dir if h1dir in ("bullish", "bearish") and h4dir == h1dir
+                and (daily.get("efficiency_ratio_7d") or 0.0) >= 0.30 else "unknown"
+            )
+            if sym in swing_scan_symbols and sym not in fail15:
+                c15 = _closed_candles(candles15.get(sym, []), 15 * 60, now_ms)
+                asset["timeframes"]["15m"] = _swing_trigger_15m(
+                    c15, candidate_direction, asset.get("last_price")
+                )
+            else:
+                asset["timeframes"]["15m"] = {
+                    "status": "not_requested" if sym not in swing_scan_symbols else "fetch_error",
+                    "direction": candidate_direction,
+                    "swing_trigger": {"qualified": False, "ready": False},
+                }
         # This multi-factor BTC regime is authoritative for the directional scan gate.
         # Legacy timeframe metrics remain as auxiliary market-breadth/report context.
         from .btc_regime import analyze_btc_market_regime
