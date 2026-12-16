@@ -9,7 +9,8 @@ on:
         type: boolean
         default: false
   schedule:
-    # Independent backup cadence: refresh the market universe every 10 minutes (UTC).
+    # Continuous refresh cadence: each Engine 1 session runs for five minutes,
+    # then hands off to Engine 2; start the next pair every 10 minutes (UTC).
     - cron: '*/10 * * * *'
 
 permissions:
