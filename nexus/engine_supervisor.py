@@ -405,15 +405,33 @@ def ensure_telegram_listener(
         run_id = run.get("id")
         if not run_id:
             return
-        # Telegram long-poll jobs can remain stuck in progress after a normal
-        # cancellation request. Force-cancel stale/duplicate pollers so the
-        # single current-main listener can acquire the concurrency slot.
-        cancel = requests.post(
-            f"{API}/repos/{repository}/actions/runs/{run_id}/force-cancel",
-            headers=_headers(token), timeout=25,
+        cancel_url = f"{API}/repos/{repository}/actions/runs/{run_id}"
+        normal = requests.post(
+            f"{cancel_url}/cancel", headers=_headers(token), timeout=25,
         )
-        if cancel.status_code not in (202, 409, 404, 422):
-            cancel.raise_for_status()
+        if normal.status_code not in (202, 204, 409, 404):
+            raise RuntimeError(
+                f"Could not cancel Telegram listener run {run_id}: "
+                f"HTTP {normal.status_code} {normal.text[:300]}"
+            )
+        force_status = "not-needed"
+        if normal.status_code != 404:
+            # Long-poll jobs can remain stuck after SIGINT/SIGTERM. Force-cancel
+            # only stale/duplicate runs; the retained current listener is untouched.
+            forced = requests.post(
+                f"{cancel_url}/force-cancel", headers=_headers(token), timeout=25,
+            )
+            force_status = str(forced.status_code)
+            if forced.status_code not in (202, 204, 409, 404):
+                raise RuntimeError(
+                    f"Could not force-cancel Telegram listener run {run_id}: "
+                    f"HTTP {forced.status_code} {forced.text[:300]}"
+                )
+        print(
+            f"Telegram listener cleanup: run {run_id} normal_cancel="
+            f"{normal.status_code} force_cancel={force_status}",
+            flush=True,
+        )
         cancelled.append(int(run_id))
 
     current_active = [run for run in active_listener_runs if same_version(run)]
