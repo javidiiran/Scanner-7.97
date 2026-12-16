@@ -1120,7 +1120,7 @@ def _load_ticker_prices(client: KrakenPublicClient, symbols: list[str]) -> dict[
 
 
 def _send_signal_chart_images(event: dict[str, Any]) -> bool:
-    """Deliver BTC, XAUT and signalled-asset charts after the automatic signal text."""
+    """Deliver BTC, XAUT and signal-asset charts without resending successful photos."""
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
     if not token or not chat_id:
@@ -1129,8 +1129,12 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
     symbols = list(dict.fromkeys([
         BTC_SYMBOL, "PF_XAUTUSD", str(event.get("symbol") or "").upper()
     ]))
-    images, failures = fetch_asset_charts(symbols)
-    for symbol in symbols:
+    delivered = set(str(item).upper() for item in (event.get("chart_delivered_symbols") or []))
+    remaining = [symbol for symbol in symbols if symbol not in delivered]
+    if not remaining:
+        return True
+    images, failures = fetch_asset_charts(remaining)
+    for symbol in remaining:
         payload = images.get(symbol)
         if not payload:
             print(f"engine3: signal chart unavailable for {symbol}: {failures.get(symbol, 'no chart')}", flush=True)
@@ -1145,6 +1149,8 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
         result = response.json()
         if not result.get("ok"):
             raise RuntimeError(f"Telegram sendPhoto failed for {symbol}: {result}")
+        delivered.add(symbol)
+        event["chart_delivered_symbols"] = [symbol for symbol in symbols if symbol in delivered]
     return True
 
 
@@ -1171,14 +1177,17 @@ def _deliver_pending_signal_events(
                 )
                 continue
         if delivery_status == "charts_pending":
+            previously_delivered_charts = list(event.get("chart_delivered_symbols") or [])
             try:
                 if not _send_signal_chart_images(event):
+                    changed = changed or event.get("chart_delivered_symbols", []) != previously_delivered_charts
                     continue
                 event["delivery_status"] = "delivered"
                 event["delivered_at"] = utc_now().isoformat()
                 delivered_count += 1
                 changed = True
             except Exception as exc:
+                changed = changed or event.get("chart_delivered_symbols", []) != previously_delivered_charts
                 print(
                     f"engine3: signal charts remain pending: {type(exc).__name__}: {exc}",
                     flush=True,
