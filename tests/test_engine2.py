@@ -2,7 +2,7 @@ import time
 import unittest
 
 from nexus.engine2 import (TrendIntelligenceEngine, _asset_score, _e2_atr, _e2_dmi_adx,
-                           _e2_efficiency_ratio, _e2_macd, _e2_rsi)
+                           _e2_efficiency_ratio, _e2_macd, _e2_rsi, _hourly_reversal)
 
 
 def raw_hourly(direction):
@@ -234,6 +234,17 @@ class Engine2DiscoveryTests(unittest.TestCase):
         item = _asset_score(asset, 1_000_000)
         self.assertFalse(item["eligible"])
         self.assertIn("1h_correction_end_trigger_not_confirmed", item["rejection_reasons"])
+
+    def test_early_bearish_rejection_does_not_need_three_bar_low_break(self):
+        asset = candidate(direction="bearish")
+        # Keep the last red candle and its lower close, but place the previous
+        # three lows below it so a late three-bar breakdown is impossible.
+        for candle in asset["discovery_1h_candles"][-4:-1]:
+            candle["low"] = 97.0
+        trigger = _hourly_reversal(asset, "bearish")
+        self.assertTrue(trigger["correction_qualified"])
+        self.assertTrue(trigger["closed_1h_reversal_candle"])
+        self.assertTrue(trigger["qualified"], trigger)
 
     def test_btc_permission_uses_hourly_direction_confirmed_by_four_hour(self):
         assets = {"PF_BUYUSD": candidate("PF_BUYUSD", "bullish"),
