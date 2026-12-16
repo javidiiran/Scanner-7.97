@@ -34,9 +34,9 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         and daily_stage in ("neutral", "developing")
         and h1dir in ("bullish", "bearish") and h4dir == h1dir and er7 >= 0.30
     )
-    direction = daily_direction if daily_direction in ("bullish", "bearish") else (
-        h1dir if emerging else "unknown"
-    )
+    # Primary direction comes from 1h and must be confirmed by 4h.
+    # Daily ADX/ER remains a ranking factor; it does not override intraday direction.
+    direction = h1dir if h1dir in ("bullish", "bearish") and h4dir == h1dir else "unknown"
     direction_sign = 1.0 if direction == "bullish" else -1.0
 
     # Keep the existing directional/data protections. The old trend-stage,
@@ -46,20 +46,14 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         rejects.append("insufficient_daily_or_hourly_history")
     if direction not in ("bullish", "bearish"):
         rejects.append("no_daily_or_emerging_aligned_direction")
-    if daily.get("range_like") or daily_stage in ("range_or_choppy", "range"):
-        rejects.append("daily_market_is_range_or_choppy")
     if daily.get("late_or_extended") or daily_stage in ("late_or_extended", "late"):
         rejects.append("daily_trend_is_late_or_overextended")
-    if daily_stage == "neutral" and not emerging:
-        rejects.append("daily_trend_is_range_or_neutral")
-    if daily_direction in ("bullish", "bearish") and daily_stage not in ("developing", "persistent"):
-        rejects.append("daily_directional_trend_stage_is_not_early_or_middle")
     if h1.get("status") != "ok" or h4.get("status") != "ok":
         rejects.append("insufficient_1h_or_4h_confirmation")
-    if h1dir not in (direction, "neutral"):
-        rejects.append("1h_direction_conflicts_with_daily_trend")
-    if h4dir not in (direction, "neutral"):
-        rejects.append("4h_structure_conflicts_with_daily_trend")
+    if h1dir != direction:
+        rejects.append("1h_direction_does_not_match_btc_aligned_trend")
+    if h4dir != direction:
+        rejects.append("4h_confirmation_missing_or_conflicting")
     if quote_volume is None or quote_volume <= 0:
         rejects.append("quote_volume_unavailable_or_zero")
     if not isinstance(live_price, (int, float)) or isinstance(live_price, bool) or live_price <= 0:
@@ -350,15 +344,13 @@ class TrendIntelligenceEngine:
             daily = asset.get("daily_trend") or {}
             tfs = asset.get("timeframes") or {}
             h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
-            daily_direction = daily.get("direction")
-            if daily_direction in ("bullish", "bearish"):
-                return daily_direction
-            emerging = (
-                h1.get("direction") in ("bullish", "bearish")
-                and h4.get("direction") == h1.get("direction")
-                and (daily.get("efficiency_ratio_7d") or 0.0) >= 0.30
+            h1_direction = h1.get("direction")
+            h4_direction = h4.get("direction")
+            return (
+                h1_direction
+                if h1_direction in ("bullish", "bearish") and h4_direction == h1_direction
+                else "unknown"
             )
-            return h1.get("direction") if emerging else "unknown"
 
         scoring_assets = {
             sym: asset for sym, asset in assets.items()
@@ -504,7 +496,7 @@ class TrendIntelligenceEngine:
                                   "volume_and_liquidity": 5,
                                   "relative_strength_vs_btc": 5,
                                   "technical_rating_confluence": 5},
-                "note": "A confirmed 15m counter-swing low in a bullish trend (BUY) or counter-swing high in a bearish trend (SELL) remains the location requirement. MACD histogram, SQZMOM, directional volume/OBV and a closed-candle SMC break of the prior opposing 15m pivot contribute equally to a four-part trigger score; any two mark a ready watchlist item. SMC is a soft confirmation, not a hard candidate gate. Engine 3 still owns final entry confirmation; BTC daily and 1h/4h direction protections remain unchanged.",
+                "note": "Direction is defined by the asset 1h trend, confirmed by matching 4h direction and aligned with the existing BTC regime gate. Daily ADX/ER, persistence and directional multi-day movement rank the candidates. A confirmed 15m or 30m counter-swing pivot is required; MACD histogram, SQZMOM, directional volume/OBV and a closed-candle SMC break rank trigger readiness. Engine 3 retains final entry confirmation.",
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
@@ -525,7 +517,7 @@ class TrendIntelligenceEngine:
                 ),
                 "15m_data_status_counts": fifteen_minute_status_counts,
                 "selection_cap": MAX_CANDIDATES,
-                "selection_note": "Fewer than 20 means fewer assets passed the unchanged BTC/direction/data gates and the confirmed 15m counter-swing pivot/ATR-zone test; 1h range position and 15m trigger strength rank candidates but do not hard-block them. See rejection_counts.",
+                "selection_note": "Fewer than 20 means fewer assets passed the existing BTC regime gate, matching 1h/4h trend direction, data checks and confirmed 15m/30m counter-swing pivot/ATR-zone test. Daily ADX/ER and multi-day directional movement rank candidates; see rejection_counts.",
             },
             "selected_top_20": selected,
             "daily_leader_review": {
