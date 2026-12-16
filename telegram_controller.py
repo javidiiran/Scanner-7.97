@@ -243,19 +243,27 @@ def send_top20_candidates() -> None:
         send_report("📊 NEXUS FUTURES | لیست ۲۰ ارز\nخروجی موتور دوم با قرارداد فهرست یگانهٔ ۲۰تایی یا مجوز جهت روزانه سازگار نیست؛ فهرست ناقص/بازسازی‌شده نمایش داده نشد.")
         return
     direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(permitted_direction, "نامشخص")
+    try:
+        selected_at = datetime.fromisoformat(str(document.get("generated_at") or "").replace("Z", "+00:00"))
+        if selected_at.tzinfo is None:
+            selected_at = selected_at.replace(tzinfo=timezone.utc)
+        selected_at_tehran = selected_at.astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError):
+        selected_at_tehran = "نامشخص"
     from main import format_market_asset_summary
     btc_context = engine1_context.get("btc") or {}
     xaut_context = (engine1_context.get("assets") or {}).get("PF_XAUTUSD") or {}
     from main import format_btc_regime_report_lines
     lines = [
         "📊 NEXUS FUTURES | لیست ۲۰ ارز | آخرین انتخاب موتور دوم",
+        f"زمان تشکیل فهرست و آماده‌سازی ستاپ‌ها: {selected_at_tehran} (وقت تهران)",
         *format_btc_regime_report_lines(btc_context, include_smc=False),
         "وضعیت بیت‌کوین:",
         format_market_asset_summary("PF_XBTUSD", btc_context),
         "روند طلا / XAUT:",
         format_market_asset_summary("PF_XAUTUSD", xaut_context),
         f"جهت مجاز نهایی BTC: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
-        f"زمان آخرین انتخاب: {document.get('generated_at', document.get('updated_at', 'نامشخص'))}",
+        f"زمان ثبت UTC انتخاب: {document.get('generated_at', 'نامشخص')}",
         f"سن فهرست: {list_age_text} | سقف اعتبار درخواستی: ۳۰ دقیقه",
         f"تعداد نامزدهای نمایش‌داده‌شده: {len(candidates)} از حداکثر ۲۰",
         "چکر تازگی: " + (
