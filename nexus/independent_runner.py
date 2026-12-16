@@ -543,8 +543,14 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
     btc_context = market_context.get("btc") or {}
     xaut_context = (market_context.get("assets") or {}).get("PF_XAUTUSD") or {}
     from main import format_market_asset_summary, format_btc_regime_report_lines
+    generated_at = parse_time(document.get("generated_at"))
+    generated_at_tehran = (
+        generated_at.astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S")
+        if generated_at else "نامشخص"
+    )
     lines = [
         "🧠 NEXUS FUTURES | موتور دوم — فهرست نامزدهای هم‌جهت با BTC",
+        f"زمان تشکیل و محاسبه امتیاز فهرست (تهران): {generated_at_tehran}",
         *format_btc_regime_report_lines(btc_context, include_smc=False),
         "وضعیت بیت‌کوین:",
         format_market_asset_summary(BTC_SYMBOL, btc_context),
