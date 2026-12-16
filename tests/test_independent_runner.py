@@ -204,7 +204,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.TrendIntelligenceEngine")
     @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
     @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
-    def test_engine2_keeps_triggered_candidate_even_when_it_falls_below_top20(
+    def test_engine2_drops_triggered_candidate_when_it_falls_outside_latest_top20(
         self, fresh_check, supplement, engine_class, save, send
     ):
         now = datetime.now(timezone.utc)
@@ -251,10 +251,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
         documents = [call.args[1] for call in save.call_args_list
                      if call.args[0] == "data/engine2_candidates.json"]
         self.assertTrue(documents)
-        self.assertEqual(documents[-1]["selected_count"], 1)
-        self.assertEqual(documents[-1]["selected_top_20"][0]["candidate_id"],
-                         "triggered-outside-top20")
-        self.assertEqual(documents[-1]["selected_top_20"][0]["symbol"], "PF_TRIGGERUSD")
+        self.assertEqual(documents[-1]["selected_count"], 0)
+        self.assertEqual(documents[-1]["selected_top_20"], [])
+        self.assertEqual(documents[-1]["active_candidates"], [])
 
     def test_triggered_candidate_stays_active_outside_top20_only_for_one_hour(self):
         started = datetime.now(timezone.utc) - timedelta(minutes=20)
