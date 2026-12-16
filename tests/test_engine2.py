@@ -62,9 +62,9 @@ class EngineTwoTests(unittest.TestCase):
         for index in range(25):
             symbol = f"PF_COIN{index:02d}USD"
             assets[f"daily_basket_{index}"] = candidate(symbol, "bullish", 30 + index)
-        for index in range(5):
+        for index in range(20, 25):
             assets[f"weekly_basket_alias_{index}"] = candidate(
-                f"PF_COIN{index:02d}USD", "bullish", 5, volume=2_000_000
+                f"PF_COIN{index:02d}USD", "bullish", 29 + index, volume=2_000_000
             )
         result = TrendIntelligenceEngine().run(context(assets, "bullish"))
         selected_symbols = [x["symbol"] for x in result["selected_top_20"]]
@@ -72,11 +72,11 @@ class EngineTwoTests(unittest.TestCase):
         self.assertEqual(result["eligible_count"], 30)
         self.assertLess(len(set(selected_symbols)), len(selected_symbols))
         duplicate_rows = [x for x in result["selected_top_20"]
-                          if x["symbol"] == "PF_COIN00USD"]
+                          if x["symbol"] == "PF_COIN20USD"]
         self.assertEqual(len(duplicate_rows), 2)
         self.assertEqual(
             {x["source_key"] for x in duplicate_rows},
-            {"daily_basket_0", "weekly_basket_alias_0"},
+            {"daily_basket_20", "weekly_basket_alias_20"},
         )
         self.assertTrue(all(x["eligible"] for x in result["selected_top_20"]))
 
