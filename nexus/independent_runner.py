@@ -1820,6 +1820,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         and isinstance(plan.get("stop_loss"), (int, float))
         and bool(plan.get("targets"))
     )
+    signal_count = sum(1 for plan in published_plans if plan.get("status") == "signal_issued")
+    # "Ready" means every gate has passed and a final signal was recorded in
+    # this same cycle; a merely technical-ready plan is still waiting.
+    setup_ready_count = signal_count
     status = {
         "schema_version": "nexus.engine3.status.v1",
         "checked_at": utc_now().isoformat(),
@@ -1841,12 +1845,12 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         "btc_gate": btc_gate,
         "market_context": market_context,
         "candidate_count": len(candidates),
-        "setup_ready_count": sum(1 for x in published_plans if x.get("status") == "setup_ready"),
+        "setup_ready_count": setup_ready_count,
         "waiting_confirmation_count": sum(1 for x in published_plans if x.get("status") == "waiting_confirmation"),
         "planned_level_count": planned_level_count,
         "structural_target_count": structural_target_count,
         "fully_planned_count": fully_planned_count,
-        "signal_count": sum(1 for x in published_plans if x.get("status") == "signal_issued"),
+        "signal_count": signal_count,
         "new_signal_count": len(new_events),
         "pending_delivery_count": sum(1 for event in events if event.get("delivery_status") == "pending"),
         "plans": published_plans,
