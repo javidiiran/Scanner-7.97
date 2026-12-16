@@ -296,8 +296,35 @@ def _sqzmom(c: list[dict], n: int = 20) -> dict[str, Any]:
             "squeeze_on": squeeze_on}
 
 
-def _swing_trigger_15m(c: list[dict], direction: str, live_price: float | None = None) -> dict[str, Any]:
-    """Find a confirmed 15m counter-swing pivot and measure trend-direction trigger evidence."""
+def _aggregate_15m_to_30m(candles: list[dict]) -> list[dict]:
+    """Aggregate only complete pairs of closed 15m candles into 30m candles."""
+    buckets: dict[int, list[dict]] = {}
+    for candle in candles:
+        stamp = candle.get("time")
+        if not isinstance(stamp, (int, float)):
+            continue
+        bucket = int(stamp // 1_800_000)
+        buckets.setdefault(bucket, []).append(candle)
+    aggregated = []
+    for bucket, rows in sorted(buckets.items()):
+        rows.sort(key=lambda item: item["time"])
+        if len(rows) != 2:
+            continue
+        first, last = rows
+        aggregated.append({
+            "time": bucket * 1_800_000,
+            "open": first["open"],
+            "high": max(row["high"] for row in rows),
+            "low": min(row["low"] for row in rows),
+            "close": last["close"],
+            "volume": sum(float(row.get("volume") or 0.0) for row in rows),
+        })
+    return aggregated
+
+
+def _swing_trigger_15m(c: list[dict], direction: str, live_price: float | None = None,
+                       timeframe_minutes: int = 15) -> dict[str, Any]:
+    """Find a confirmed intraday counter-swing pivot and measure directional trigger evidence."""
     if len(c) < 50 or direction not in ("bullish", "bearish"):
         return {"status": "insufficient_history", "direction": direction,
                 "swing_trigger": {"qualified": False, "ready": False}}
@@ -451,7 +478,8 @@ def _swing_trigger_15m(c: list[dict], direction: str, live_price: float | None =
             "qualified": pivot_qualified, "ready": ready,
             "pivot_type": latest["type"] if latest else None,
             "pivot_price": latest["price"] if latest else None,
-            "pivot_age_bars": age, "pivot_age_minutes": age * 15 if age is not None else None,
+            "pivot_age_bars": age, "pivot_age_minutes": age * timeframe_minutes if age is not None else None,
+            "pivot_timeframe": f"{timeframe_minutes}m",
             "pivot_confirmation_bars": 2, "pivot_shape": pivot_shape,
             "distance_to_pivot_atr": round(distance, 4) if distance is not None else None,
             "max_distance_atr": 1.5, "price_position_32bars": price_position,
@@ -461,7 +489,7 @@ def _swing_trigger_15m(c: list[dict], direction: str, live_price: float | None =
             "required_momentum_confirmations": 2,
             "required_trigger_confirmations": 2,
             "smc_break": smc_break,
-            "trigger_policy": "15m confirmed counter-swing pivot plus any two of MACD histogram slope, SQZMOM slope, directional volume/OBV, and a closed-candle SMC break of the prior opposing pivot; SMC is a soft confirmation, not a separate hard universe gate",
+            "trigger_policy": f"{timeframe_minutes}m confirmed counter-swing pivot plus any two of MACD histogram slope, SQZMOM slope, directional volume/OBV, and a closed-candle SMC break of the prior opposing pivot; SMC is a soft confirmation, not a separate hard universe gate",
             "recent_pivot_sequence": [
                 {"type": p["type"], "price": p["price"],
                  "age_bars": len(window) - 1 - p["index"]} for p in pivots[-6:]
@@ -775,14 +803,20 @@ class MarketIntelligenceEngine:
             if sym in swing_scan_symbols and sym not in fail15:
                 c15 = _closed_candles(candles15.get(sym, []), 15 * 60, now_ms)
                 asset["timeframes"]["15m"] = _swing_trigger_15m(
-                    c15, candidate_direction, asset.get("last_price")
+                    c15, candidate_direction, asset.get("last_price"), timeframe_minutes=15
+                )
+                c30 = _aggregate_15m_to_30m(c15)
+                asset["timeframes"]["30m"] = _swing_trigger_15m(
+                    c30, candidate_direction, asset.get("last_price"), timeframe_minutes=30
                 )
             else:
-                asset["timeframes"]["15m"] = {
+                unavailable = {
                     "status": "not_requested" if sym not in swing_scan_symbols else "fetch_error",
                     "direction": candidate_direction,
                     "swing_trigger": {"qualified": False, "ready": False},
                 }
+                asset["timeframes"]["15m"] = unavailable
+                asset["timeframes"]["30m"] = dict(unavailable)
         # This multi-factor BTC regime is authoritative for the directional scan gate.
         # Legacy timeframe metrics remain as auxiliary market-breadth/report context.
         from .btc_regime import analyze_btc_market_regime
@@ -886,6 +920,10 @@ class MarketIntelligenceEngine:
                 "perpetual_universe_count":len(universe),"asset_records_emitted":len(assets),
                 "candle_1h_failures":fail1,"candle_4h_failures":fail4,"candle_1d_failures":fail1d,
                 "candle_15m_failures":fail15,"15m_swing_scan_symbol_count":len(swing_scan_symbols),
+                "30m_swing_aggregate_symbol_count":sum(
+                    1 for a in assets.values()
+                    if (a.get("timeframes") or {}).get("30m", {}).get("status") == "ok"
+                ),
                 "15m_smc_break_count":sum(
                     1 for a in assets.values()
                     if (((a.get("timeframes") or {}).get("15m") or {}).get("swing_trigger") or {}).get("smc_break", {}).get("confirmed")
