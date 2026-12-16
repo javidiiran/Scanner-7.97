@@ -25,10 +25,22 @@ class EngineHandoffTests(unittest.TestCase):
     def _run_engine2(self, previous, engine3_state, raw_result):
         context = {
             "generated_at": datetime.now(timezone.utc).isoformat(),
-            "assets": {"PF_TESTUSD": {"technical_rating": {
-                "ratings": {"5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
-                            "1h": "BULLISH", "4h": "BEARISH", "1d": "NEUTRAL"},
-            }}},
+            "assets": {"PF_TESTUSD": {
+                "symbol": "PF_TESTUSD", "last_price": 101.0,
+                "daily_trend": {"direction": "bullish"},
+                "timeframes": {"1h": {
+                    "atr14": 2.0, "direction": "bullish",
+                    "structure": {"swing": {
+                        "trend_state": "higher_highs_higher_lows",
+                        "latest_swing_low": 100.0, "latest_swing_high": 104.0,
+                        "swing_low_age_bars": 2, "swing_high_age_bars": 1,
+                    }},
+                }},
+                "technical_rating": {
+                    "ratings": {"5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+                                "1h": "BULLISH", "4h": "BEARISH", "1d": "NEUTRAL"},
+                },
+            }},
         }
         def fake_load(path, token, repository, default=None):
             if path == runner.ENGINE1_PATH:
@@ -242,7 +254,7 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(document["active_candidates"], [])
         self.assertNotIn("PF_TESTUSD|bullish", document["resolved_blocks"])
 
-    def test_reselection_migrates_legacy_deadline_to_fixed_five_hour_window(self):
+    def test_reselection_keeps_candidate_without_any_five_hour_deadline(self):
         now = datetime.now(timezone.utc)
         first_seen = now - timedelta(minutes=25)
         old = candidate()
@@ -269,11 +281,10 @@ class EngineHandoffTests(unittest.TestCase):
         kept = document["active_candidates"][0]
         self.assertEqual(kept["candidate_id"], old["candidate_id"])
         self.assertEqual(kept["first_seen_at"], first_seen.isoformat())
-        self.assertGreater(kept["expires_at"], old["expires_at"])
-        self.assertAlmostEqual(kept["expires_at"], first_seen.timestamp() + 5 * 60 * 60, delta=3)
+        self.assertNotIn("expires_at", kept)
         self.assertIn("last_selected_at", kept)
 
-    def test_candidate_remains_active_until_five_hour_deadline_when_still_selected(self):
+    def test_candidate_remains_active_without_five_hour_deadline_when_swing_is_valid(self):
         now = datetime.now(timezone.utc)
         old = candidate()
         old["selected_at"] = (now - timedelta(minutes=31)).isoformat()
@@ -298,7 +309,7 @@ class EngineHandoffTests(unittest.TestCase):
         self.assertEqual(len(document["active_candidates"]), 1)
         kept = document["active_candidates"][0]
         self.assertEqual(kept["candidate_id"], old["candidate_id"])
-        self.assertGreater(kept["expires_at"], now.timestamp())
+        self.assertNotIn("expires_at", kept)
 
     def test_legacy_retained_candidate_is_cleared_when_btc_gate_is_closed(self):
         now = datetime.now(timezone.utc)
