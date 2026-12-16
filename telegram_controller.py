@@ -411,6 +411,9 @@ def send_entry_points_report() -> None:
         "candidate_count": expected_count if isinstance(expected_count, int) else len(plans),
         "setup_ready_count": status.get("setup_ready_count", sum(1 for p in plans if p.get("status") == "setup_ready")),
         "waiting_confirmation_count": status.get("waiting_confirmation_count", sum(1 for p in plans if p.get("status") == "waiting_confirmation")),
+        "planned_level_count": status.get("planned_level_count", 0),
+        "structural_target_count": status.get("structural_target_count", 0),
+        "fully_planned_count": status.get("fully_planned_count", 0),
         "plans": plans,
     }
     report = build_entry_report(result, six_tf=None, market_context=market_context)
@@ -418,7 +421,8 @@ def send_entry_points_report() -> None:
         f"آخرین چرخه موتور سوم: {checked_at or 'نامشخص'}\n"
         f"منبع نامزدها: همان خروجی ۲۰تایی موتور دوم | زمان انتخاب: {status.get('source_engine2_generated_at', 'نامشخص')}\n"
         f"آخرین snapshot موتور اول: {latest_engine1_at or 'نامشخص'}\n"
-        f"تعداد برنامه‌های ذخیره‌شده: {len(plans)} از {expected_count if expected_count is not None else 'نامشخص'}\n"
+        f"تعداد ردیف‌های ذخیره‌شده: {len(plans)} از {expected_count if expected_count is not None else 'نامشخص'}\n"
+        f"ورود+حدضرر: {status.get('planned_level_count', 0)} از {len(plans)} | هدف ساختاری: {status.get('structural_target_count', 0)} از {len(plans)} | برنامه کامل: {status.get('fully_planned_count', 0)} از {len(plans)}\n"
         f"چکر تازگی: {'تازه ✓' if age_seconds <= freshness_limit and age_seconds >= -60 else 'قدیمی ✗'} | "
         f"وضعیت تکمیل: {'کامل ✓' if len(plans) == expected_count else 'ناقص ✗'}\n"
     )
