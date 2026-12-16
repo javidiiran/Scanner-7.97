@@ -1553,6 +1553,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         elif plan.get("signal_gate_status") in (
             "waiting_for_15m_trigger", "waiting_for_5m_alignment",
             "waiting_for_1m_macd_alignment", "waiting_for_final_btc_gate",
+            "waiting_for_structural_target", "waiting_for_15m_swing",
+            "waiting_for_valid_live_entry_price", "live_ticker_unavailable",
             "rejected_reward_to_risk_below_minimum", "rejected_risk_too_wide"
         ):
             signal_gate_status = plan.get("signal_gate_status")
