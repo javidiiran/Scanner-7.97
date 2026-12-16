@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from nexus.independent_runner import (
     CANDIDATE_TTL_SECONDS,
+    TRIGGERED_BASKET_TTL_SECONDS,
     MAX_ACTIVE_CANDIDATES,
     MAX_ENGINE1_AGE_SECONDS,
     INTERVALS,
@@ -138,6 +139,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
     def test_engine3_candidate_lifetime_is_five_hours(self):
         self.assertEqual(CANDIDATE_TTL_SECONDS, 5 * 60 * 60)
+
+    def test_15m_triggered_confirmation_basket_lifetime_is_one_hour(self):
+        self.assertEqual(TRIGGERED_BASKET_TTL_SECONDS, 60 * 60)
 
     def test_retained_candidates_are_reranked_after_score_refresh(self):
         candidates = [
