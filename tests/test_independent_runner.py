@@ -483,11 +483,20 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(statuses[-1]["paused_candidate_count"], 1)
         self.assertEqual(statuses[-1]["plans"], [])
 
+    @patch("nexus.independent_runner._load_ticker_prices", return_value={})
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
-    def test_engine3_pauses_existing_candidates_when_btc_gate_is_closed(self, send, save, planner_class):
+    def test_engine3_keeps_planning_all_candidates_when_btc_gate_is_closed(self, send, save, planner_class, prices):
         candidate = {"candidate_id": "paused-1", "symbol": "PF_TESTUSD", "direction": "bearish"}
+        planner_class.return_value.run.return_value = {"plans": [{
+            "symbol": "PF_TESTUSD", "direction": "bearish",
+            "status": "waiting_confirmation",
+            "signal_gate_status": "waiting_for_15m_trigger",
+            "15m_trigger": {"confirmed": False},
+            "5m_alignment": {"confirmed": False},
+            "1m_macd_alignment": {"confirmed": False},
+        }]}
         with patch(
             "nexus.independent_runner.load_json",
             side_effect=[
@@ -497,18 +506,19 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "btc_gate": {"active": False, "direction": None, "stage": "range"}},
                  "engine2-sha"),
                 ({"events": []}, "archive-sha"),
+                ({"resolved_candidates": {}}, "state-sha"),
             ],
         ):
             run_engine3_cycle("token", "owner/repo")
-        planner_class.assert_not_called()
+        planner_class.return_value.run.assert_called_once()
         saved_status = [
             call.args[1] for call in save.call_args_list
             if call.args[0] == "data/engine3_status.json"
         ]
         self.assertEqual(len(saved_status), 1)
-        self.assertEqual(saved_status[0]["reason"], "btc_gate_closed_monitoring_paused")
-        self.assertEqual(saved_status[0]["paused_candidate_count"], 1)
-        self.assertEqual(saved_status[0]["plans"], [])
+        self.assertEqual(saved_status[0]["candidate_count"], 1)
+        self.assertEqual(len(saved_status[0]["plans"]), 1)
+        self.assertFalse(saved_status[0]["plans"][0]["condition_status"]["btc_daily_gate_active"])
 
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
