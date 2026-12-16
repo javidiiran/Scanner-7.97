@@ -115,7 +115,8 @@ class EngineThreeTests(unittest.TestCase):
         # specifically a continuation-pullback entry, not a breakout.
         m5[-1] = {"time": self.now - 300000, "open": 106.76, "high": 106.90,
                   "low": 106.68, "close": 106.85, "volume": 900}
-        result = _plan_one(self.candidate, h1, m5, self.now)
+        with patch("nexus.engine3._hourly_swing_levels", return_value=(106.0, {"tp1": 108.0})):
+            result = _plan_one(self.candidate, h1, m5, self.now)
         self.assertEqual(result["status"], "setup_ready", result.get("reason"))
         self.assertEqual(result["trigger"], "healthy_pullback_continuation")
         self.assertLess(result["entry"], result["current_reference_price"])
@@ -178,7 +179,8 @@ class EngineThreeTests(unittest.TestCase):
             "dmi_adx": {}, "structure": {},
         }
         with patch("nexus.engine3._entry_confluence", return_value=confluence):
-            result = _plan_one(self.candidate, h1, m5, self.now)
+            with patch("nexus.engine3._hourly_swing_levels", return_value=(106.0, {"tp1": 108.0})):
+                result = _plan_one(self.candidate, h1, m5, self.now)
         self.assertEqual(result["status"], "setup_ready", result.get("reason"))
         self.assertEqual(result["trigger"], "smc_order_block_retest")
         self.assertEqual(result["entry_basis"], "smc_order_block_retest")
