@@ -1648,10 +1648,65 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         resolved_item = resolved.get(candidate_id) if candidate_id else None
         if isinstance(resolved_item, dict):
             resolution_reason = resolved_item.get("reason")
-            if resolution_reason == "signal_issued" or resolution_reason == "signal_already_archived":
+            if resolution_reason in ("signal_issued", "signal_already_archived"):
                 published["status"] = "signal_issued"
                 published["signal_gate_status"] = "signal_issued"
                 published["signal_gate_reason"] = "تمام شروط ورود و مجوز نهایی برقرار شد؛ سیگنال در آرشیو ثبت شده است."
+                # A previously issued candidate is deliberately skipped by the
+                # live evaluator. Rehydrate its final execution facts from the
+                # immutable archive so the report does not show a fresh
+                # provisional plan as if it were the issued signal.
+                archived_event = next(
+                    (event for event in events
+                     if str(event.get("candidate_id") or "") == candidate_id),
+                    None,
+                )
+                if isinstance(archived_event, dict):
+                    archived_targets = archived_event.get("targets") or {}
+                    archived_stop = archived_event.get("stop_loss")
+                    archived_entry = archived_event.get("entry_price")
+                    published["signal_at"] = archived_event.get("signal_at")
+                    published["signal_delivery_status"] = archived_event.get("delivery_status")
+                    published["signal_live_price"] = archived_event.get("live_price")
+                    published["signal_entry_price"] = archived_entry
+                    published["live_entry_confirmed"] = True
+                    published["entry_status"] = (
+                        "live_market_entry_confirmed"
+                        if archived_event.get("entry_basis") == "live_market_price_when_all_conditions_confirmed"
+                        else "archived_final_signal"
+                    )
+                    published["entry_basis"] = archived_event.get("entry_basis", published.get("entry_basis"))
+                    if isinstance(archived_entry, (int, float)):
+                        published["entry"] = archived_entry
+                        published["live_entry_price"] = archived_entry
+                    if isinstance(archived_stop, (int, float)):
+                        published["stop_loss"] = archived_stop
+                    if archived_targets:
+                        published["targets"] = archived_targets
+                    for field in (
+                        "risk_pct_price", "recommended_leverage",
+                        "margin_loss_pct_at_recommended_leverage",
+                    ):
+                        if archived_event.get(field) is not None:
+                            published[field] = archived_event[field]
+                    condition = dict(published.get("condition_status") or {})
+                    archived_btc_gate = archived_event.get("btc_gate") or {}
+                    archived_btc_check = archived_event.get("btc_final_check") or {}
+                    condition.update({
+                        "15m_trigger": bool((archived_event.get("15m_trigger") or {}).get("confirmed")),
+                        "5m_alignment": bool((archived_event.get("5m_alignment") or {}).get("confirmed")),
+                        "1m_macd_alignment": bool((archived_event.get("1m_macd_alignment") or {}).get("confirmed")),
+                        "btc_daily_gate_active": bool(archived_btc_gate.get("active")),
+                        "btc_daily_gate_direction": archived_btc_gate.get("direction"),
+                        "btc_direction_matches": bool(archived_btc_check.get("allowed")),
+                        "structural_target_available": bool(archived_targets),
+                        "protective_stop_available": isinstance(archived_stop, (int, float)),
+                        "live_market_entry_validated": True,
+                    })
+                    published["condition_status"] = condition
+                    current_price = published.get("live_price")
+                    if isinstance(current_price, (int, float)) and isinstance(archived_entry, (int, float)) and archived_entry > 0:
+                        published["distance_live_to_entry_pct"] = abs(current_price / archived_entry - 1.0) * 100.0
             elif "expired" in str(resolution_reason or ""):
                 published["status"] = "expired"
             elif resolution_reason == "engine3_invalidated":
@@ -1694,7 +1749,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         "setup_ready_count": sum(1 for x in published_plans if x.get("status") == "setup_ready"),
         "waiting_confirmation_count": sum(1 for x in published_plans if x.get("status") == "waiting_confirmation"),
         "planned_level_count": sum(1 for x in published_plans if x.get("entry") is not None and x.get("stop_loss") is not None),
-        "signal_count": len(new_events),
+        "signal_count": sum(1 for x in published_plans if x.get("status") == "signal_issued"),
+        "new_signal_count": len(new_events),
         "pending_delivery_count": sum(1 for event in events if event.get("delivery_status") == "pending"),
         "plans": published_plans,
     }
