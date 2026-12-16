@@ -287,7 +287,7 @@ def _hourly_reversal(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     if atr is None or atr <= 0:
         return {"qualified": False, "reason": "hourly_atr_unavailable"}
 
-    correction = candles[-9:-1]
+    correction = candles[-13:-1]
     correction_closes = [row["close"] for row in correction]
     net_counter_move = correction_closes[-1] - correction_closes[0]
     counter_steps = sum(
@@ -300,7 +300,7 @@ def _hourly_reversal(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     correction_qualified = (
         net_counter_move >= 0.35 * atr and counter_steps >= 3
         if direction == "bearish"
-        else net_counter_move <= -0.35 * atr and counter_steps >= 3
+        else net_counter_move <= -0.35 * atr and counter_steps >= 4
     )
 
     last, previous = candles[-1], candles[-2]
@@ -357,14 +357,18 @@ def _hourly_reversal(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         rsi is not None and (38 <= rsi <= 72 if direction == "bearish" else 28 <= rsi <= 62)
     )
     indicator_turn = bool(rsi_cross or rsi_turn or macd_turn)
-    qualified = bool(correction_qualified and candle_break and indicator_turn and rsi_zone)
+    # A confirmed 1h turn may be shown by price rejection/break OR by a
+    # directional RSI/MACD turn. Requiring both would routinely delay discovery
+    # until after the move, leaving Engine 3 no room to time the 15m entry.
+    turn_confirmation = bool(candle_break or indicator_turn)
+    qualified = bool(correction_qualified and turn_confirmation and rsi_zone)
     return {
         "qualified": qualified,
         "correction_qualified": bool(correction_qualified),
         "countertrend_move_atr": round(abs(net_counter_move) / atr, 3),
         "countertrend_direction": "up" if net_counter_move > 0 else "down" if net_counter_move < 0 else "flat",
         "countertrend_steps": counter_steps,
-        "closed_1h_reversal_candle": bool(candle_break),
+        "closed_1h_reversal_candle": bool(candle_break),\n        "indicator_turn": bool(indicator_turn),\n        "turn_confirmation": bool(turn_confirmation),
         "rsi_signal_cross": bool(rsi_cross),
         "rsi_signal_turn": bool(rsi_turn),
         "macd_histogram_turn": bool(macd_turn),
