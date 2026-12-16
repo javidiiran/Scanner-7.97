@@ -91,6 +91,16 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         and isinstance(swing_age, (int, float)) and 0 <= swing_age <= 12
         and isinstance(live_swing_distance, (int, float)) and 0.0 <= live_swing_distance <= 1.5
     )
+    swing_box_low = swing_box_high = None
+    if (isinstance(swing_level, (int, float)) and not isinstance(swing_level, bool)
+            and isinstance(hourly_atr, (int, float)) and not isinstance(hourly_atr, bool)
+            and hourly_atr > 0):
+        if direction == "bullish":
+            swing_box_low = float(swing_level)
+            swing_box_high = float(swing_level) + 1.5 * float(hourly_atr)
+        else:
+            swing_box_low = float(swing_level) - 1.5 * float(hourly_atr)
+            swing_box_high = float(swing_level)
     if not swing_qualified:
         rejects.append("hourly_trend_swing_low_or_high_condition_not_met")
 
@@ -235,6 +245,10 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         "swing_setup": {
             "qualified": swing_qualified,
             "required_location": "confirmed_swing_low" if direction == "bullish" else "confirmed_swing_high",
+            "price_box_rule": "inclusive_1_5_hourly_ATR_from_pivot_in_trend_direction",
+            "allowed_price_box_low": round(swing_box_low, 10) if swing_box_low is not None else None,
+            "allowed_price_box_high": round(swing_box_high, 10) if swing_box_high is not None else None,
+            "current_price": live_price,
             "trend_state": swing_state, "swing_high": swing.get("latest_swing_high"),
             "swing_low": swing.get("latest_swing_low"),
             "distance_to_swing_high_atr": swing.get("distance_to_swing_high_atr"),
