@@ -504,7 +504,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
 
     m15_atr = _atr(m15, 14)
     h1_atr = _atr(h1, 14)
-    market_reference = float(m15[-1]["close"])
+    market_reference = float(m1[-1]["close"])
     if m15_atr is None or h1_atr is None or m15_atr <= 0 or h1_atr <= 0:
         result.update({"status": "insufficient_data", "reason": "15M/1H ATR is unavailable."})
         return result
