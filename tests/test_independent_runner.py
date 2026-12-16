@@ -619,5 +619,33 @@ class AutomaticSignalGateTests(unittest.TestCase):
         save.assert_called_once()
 
 
+    def test_new_engine3_market_entry_uses_live_price_without_waiting_for_pullback_zone(self):
+        plan = {
+            "status": "setup_ready",
+            "entry_basis": "live_market_price_when_all_conditions_confirmed",
+            "side": "long",
+            "entry": 99.0,
+            "stop_loss": 97.0,
+            "targets": {"tp1": 102.0, "tp2": 105.0},
+        }
+        self.assertTrue(live_entry_confirmed(plan, 100.25))
+        self.assertEqual(plan["entry"], 100.25)
+        self.assertEqual(plan["live_entry_price"], 100.25)
+        self.assertAlmostEqual(plan["risk_pct_price"], (100.25-97.0)/100.25*100.0)
+        self.assertNotIn("entry_zone", plan)
+
+    def test_new_engine3_market_entry_rejects_live_price_beyond_structural_target_or_risk_cap(self):
+        beyond_target = {
+            "status": "setup_ready", "entry_basis": "live_market_price_when_all_conditions_confirmed",
+            "side": "long", "entry": 99.0, "stop_loss": 97.0, "targets": {"tp1": 100.0},
+        }
+        self.assertFalse(live_entry_confirmed(beyond_target, 101.0))
+        too_wide = {
+            "status": "setup_ready", "entry_basis": "live_market_price_when_all_conditions_confirmed",
+            "side": "long", "entry": 99.0, "stop_loss": 95.0, "targets": {"tp1": 110.0},
+        }
+        self.assertFalse(live_entry_confirmed(too_wide, 100.0))
+
+
 if __name__ == "__main__":
     unittest.main()
