@@ -1556,7 +1556,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             and isinstance(zone.get("high"), (int, float))
             and zone["low"] <= live_price <= zone["high"]
         )
-        if live_price is None or live_price <= 0:
+        if plan.get("signal_gate_status") == "one_hour_duplicate_signal_cooldown":
+            signal_gate_status = "one_hour_duplicate_signal_cooldown"
+            signal_gate_reason = plan.get("reason") or "برای همین ارز و جهت در یک ساعت اخیر سیگنال صادر شده است."
+        elif live_price is None or live_price <= 0:
             signal_gate_status = "live_ticker_unavailable"
             signal_gate_reason = "قیمت زنده از Kraken دریافت نشده است."
         elif plan.get("entry_basis") == "live_market_price_when_all_conditions_confirmed" and plan.get("status") == "setup_ready":
