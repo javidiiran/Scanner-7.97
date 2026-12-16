@@ -6,6 +6,7 @@ import json
 import os
 import time
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from typing import Any
 
 import requests
@@ -91,6 +92,39 @@ def send_report(text: str) -> None:
         telegram("sendMessage", payload)
 
 
+def _timestamp_age_seconds(value: str | None) -> float | None:
+    if not value:
+        return None
+    try:
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        return (datetime.now(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds()
+    except (TypeError, ValueError):
+        return None
+
+
+def _tehran_signal_time_and_age(value: str | None) -> tuple[str, str]:
+    age = _timestamp_age_seconds(value)
+    if age is None:
+        return "نامشخص", "سن نامشخص"
+    stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    local = stamp.astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S")
+    seconds = max(0, int(age))
+    hours, remainder = divmod(seconds, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    age_text = (f"{hours} ساعت و {minutes} دقیقه و {seconds} ثانیه" if hours
+                else f"{minutes} دقیقه و {seconds} ثانیه" if minutes
+                else f"{seconds} ثانیه")
+    if age > 30 * 60:
+        age_text += " | ⚠️ قدیمی؛ بیش از ۳۰ دقیقه"
+    else:
+        age_text += " | تازه"
+    return local, age_text
+
+
 def _fresh_engine2_handoff(document: dict[str, Any]) -> bool:
     if document.get("source_engine1_fresh") is not True:
         return False
@@ -166,6 +200,11 @@ def send_top20_candidates() -> None:
         pass
     consumed_engine1_at = document.get("source_engine1_generated_at")
     engine1_handoff_matches = bool(latest_engine1_at and consumed_engine1_at == latest_engine1_at)
+    list_age_seconds = _timestamp_age_seconds(document.get("generated_at"))
+    list_age_text = (
+        f"{max(0, int(list_age_seconds))} ثانیه"
+        if list_age_seconds is not None else "نامشخص"
+    )
     if engine1_context is None:
         # Keep the read-only list button responsive even if the matching Engine 1
         # context is temporarily unavailable; the warning below blocks actionability.
@@ -210,6 +249,7 @@ def send_top20_candidates() -> None:
         format_market_asset_summary("PF_XAUTUSD", xaut_context),
         f"جهت مجاز نهایی BTC: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
         f"زمان آخرین انتخاب: {document.get('generated_at', document.get('updated_at', 'نامشخص'))}",
+        f"سن فهرست: {list_age_text} | سقف اعتبار درخواستی: ۳۰ دقیقه",
         f"تعداد نامزدهای نمایش‌داده‌شده: {len(candidates)} از حداکثر ۲۰",
         "چکر تازگی: " + (
             "تازه ✓" if (_fresh_engine2_handoff(document) and engine1_handoff_matches)
@@ -460,7 +500,8 @@ def send_signal_archive_report() -> None:
         ) or "ناموجود"
         lines.extend([
             format_asset_summary(display_item),
-            f"   زمان سیگنال: {event.get('signal_at', 'زمان نامشخص')} | قیمت زنده: {event.get('live_price', 'ناموجود')} | ورود بازار: {event.get('entry_price', 'ناموجود')}",
+            f"   زمان سیگنال (تهران): {_tehran_signal_time_and_age(event.get('signal_at'))[0]} | مدت از تأیید نهایی: {_tehran_signal_time_and_age(event.get('signal_at'))[1]}",
+            f"   قیمت زنده: {event.get('live_price', 'ناموجود')} | ورود بازار: {event.get('entry_price', 'ناموجود')}",
             f"   ورود برنامه‌ریزی اولیه: {event.get('planned_entry', 'ناموجود')} | محدوده مرجع اولیه: {zone_text}",
             f"   حد ضرر: {event.get('stop_loss', 'ناموجود')} | {target_text} | RR: {rr_text}",
             f"   حجم تریگر 15M: {volume_15m_text} | حجم 5M: {volume_5m_text}",
