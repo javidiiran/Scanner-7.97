@@ -1367,6 +1367,7 @@ def main() -> int:
     interval = INTERVALS[args.engine]
     session_limit = SESSION_SECONDS[args.engine]
     session_started = time.monotonic()
+    last_engine1_supervision = 0.0
     cycle_number = 0
     while True:
         cycle_number += 1
@@ -1378,6 +1379,23 @@ def main() -> int:
                 f"{args.engine} cycle #{cycle_number} failed: {type(exc).__name__}: {exc}",
                 flush=True,
             )
+
+        # The continuous Engine 3 monitor is the reliable cadence keeper for
+        # Engine 1. GitHub scheduled events are a backup, not the only trigger.
+        # Engine 1 runs once, then its workflow hands the fresh snapshot to
+        # Engine 2; Engine 3 consumes that handoff on its next one-minute pass.
+        if args.engine == "engine3" and time.monotonic() - last_engine1_supervision >= 60:
+            last_engine1_supervision = time.monotonic()
+            try:
+                from .engine_supervisor import ensure_engine_workflow
+                state = ensure_engine_workflow(repository, token, "nexus-engine1.yml")
+                print(f"engine3: 15-minute Engine 1 cadence check: {state}", flush=True)
+            except Exception as exc:
+                print(
+                    f"engine3: Engine 1 cadence check failed: {type(exc).__name__}: {exc}",
+                    flush=True,
+                )
+
         if args.once or time.monotonic() - session_started >= session_limit:
             break
         elapsed = time.monotonic() - started
