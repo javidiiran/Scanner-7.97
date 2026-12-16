@@ -112,6 +112,32 @@ class EngineSupervisorTests(unittest.TestCase):
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
+    def test_large_data_commit_history_uses_runtime_tree_comparison(self, get, post):
+        get.side_effect = [
+            response({"workflow_runs": [{
+                "id": 26, "run_number": 26, "head_branch": "main",
+                "head_sha": "runner-sha", "status": "in_progress",
+                "created_at": "2026-12-15T10:00:00Z",
+            }]}),
+            response({
+                "status": "ahead", "total_commits": 420,
+                "files": [{"filename": "data/engine1_state.json"}],
+            }),
+            response({"truncated": False, "tree": [
+                {"path": "main.py", "type": "blob", "sha": "runtime-same"},
+                {"path": "data/engine1_state.json", "type": "blob", "sha": "data-old"},
+            ]}),
+            response({"truncated": False, "tree": [
+                {"path": "main.py", "type": "blob", "sha": "runtime-same"},
+                {"path": "data/engine1_state.json", "type": "blob", "sha": "data-new"},
+            ]}),
+        ]
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine3.yml", "new-data-sha")
+        self.assertIn("current main in_progress run #26", result)
+        post.assert_not_called()
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
     def test_supervisor_runtime_change_restarts_engine3_runner(self, get, post):
         get.side_effect = [
             response({"workflow_runs": [{
