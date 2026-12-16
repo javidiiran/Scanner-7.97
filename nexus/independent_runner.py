@@ -644,8 +644,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     if fresh and current_gate.get("active"):
         eligible_pool = raw_result.get("all_asset_evaluations")
         if isinstance(eligible_pool, list):
+            all_evaluations = eligible_pool
             eligible_pool = []
-            for item in eligible_pool:
+            for item in all_evaluations:
                 symbol = str(item.get("symbol") or "").strip().upper()
                 if (not symbol or not item.get("eligible")
                         or item.get("direction") != current_gate.get("direction")):
