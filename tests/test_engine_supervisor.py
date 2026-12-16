@@ -117,6 +117,24 @@ class EngineSupervisorTests(unittest.TestCase):
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
+    def test_guardian_only_code_change_does_not_restart_market_engine(self, get, post):
+        get.side_effect = [
+            response({"workflow_runs": [{
+                "id": 25, "run_number": 25, "head_branch": "main",
+                "head_sha": "runner-sha", "status": "in_progress",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }]}),
+            response({"status": "ahead", "files": [
+                {"filename": "nexus/engine_supervisor.py"},
+            ]}),
+            snapshot_response(datetime.now(timezone.utc).isoformat(), "checked_at"),
+        ]
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine3.yml", "current-sha")
+        self.assertIn("current main in_progress run #25", result)
+        post.assert_not_called()
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
     def test_large_data_commit_history_uses_runtime_tree_comparison(self, get, post):
         get.side_effect = [
             response({"workflow_runs": [{
