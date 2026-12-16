@@ -1194,6 +1194,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             }
             candidate_windows[cid] = window
         first_seen = parse_time(window.get("first_seen_at")) or now
+        window.setdefault("first_seen_at", first_seen.isoformat())
         # Engine 2 is authoritative for the fixed five-hour candidate deadline;
         # Engine 3 refreshes setup evidence without resetting that deadline.
         candidate_deadline = candidate.get("expires_at")
