@@ -215,7 +215,7 @@ class TelegramReportTests(unittest.TestCase):
             }]}, market_context={"btc": {"daily_trend": {"direction": "bearish"}}})
         self.assertIn("سبد تأیید پس از تریگر ۱۵M: تریگر ۱۵M وارد سبد یک‌ساعته شده", report)
         self.assertIn("زمان باقی‌مانده: 1800 ثانیه", report)
-        self.assertIn("MACD یک‌دقیقه ✓", report)
+        self.assertIn("تأیید یک‌دقیقه ✓", report)
 
     def test_engine3_reports_missing_structural_target_as_wait_state(self):
         report = build_entry_report({"candidate_count": 1, "setup_ready_count": 0,
