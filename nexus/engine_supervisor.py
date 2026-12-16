@@ -60,6 +60,7 @@ def _same_code_version(repository: str, run_sha: str, current_sha: str, token: s
         "scripts/verify_master_ready.py",
         ".github/workflows/nexus-guardian.yml",
         ".github/workflows/nexus-master-package.yml",
+        ".github/workflows/nexus-futures.yml",
     }
             return all(
                 str(item.get("filename") or "").startswith(non_runtime_prefixes)
