@@ -55,6 +55,7 @@ def _runtime_tree(repository: str, commit_sha: str, token: str) -> dict[str, str
     non_runtime_prefixes = ("data/", "tests/", "docs/", "README")
     non_runtime_files = {
         "scripts/verify_master_ready.py",
+        "nexus/engine_supervisor.py",
         ".github/workflows/nexus-guardian.yml",
         ".github/workflows/nexus-master-package.yml",
         ".github/workflows/nexus-futures.yml",
@@ -89,6 +90,7 @@ def _same_code_version(repository: str, run_sha: str, current_sha: str, token: s
             non_runtime_prefixes = ("data/", "tests/", "docs/", "README")
             non_runtime_files = {
                 "scripts/verify_master_ready.py",
+        "nexus/engine_supervisor.py",
                 ".github/workflows/nexus-guardian.yml",
                 ".github/workflows/nexus-master-package.yml",
                 ".github/workflows/nexus-futures.yml",
