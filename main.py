@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from typing import Any
 
 
@@ -9,6 +10,17 @@ from typing import Any
 
 TECHNICAL_TIMEFRAMES = ("5m", "15m", "30m", "1h", "4h", "1d")
 
+
+def tehran_timestamp(value: str | None) -> str:
+    if not value:
+        return "نامشخص"
+    try:
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        return stamp.astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError):
+        return "نامشخص"
 
 def selected_list_age_minutes(scan_at: str | None, now: datetime | None = None) -> float | None:
     if not scan_at:
@@ -243,7 +255,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         f"جهت غالب بازار: {('صعودی قدرتمند' if market.get('market_state', market.get('regime')) == 'strong_bullish' else 'نزولی قدرتمند' if market.get('market_state', market.get('regime')) == 'strong_bearish' else 'بدون جهت غالب / رنج')}",
         f"مرحله روند بازار: {('روند صعودی قدرتمند' if market.get('market_phase') == 'strong_bullish_trend' else 'روند نزولی قدرتمند' if market.get('market_phase') == 'strong_bearish_trend' else 'رنج یا گذار')}",
         f"پهنای بازار: صعودی {market.get('bullish_count', 0)} ({market.get('bullish_pct', 0)}%) | نزولی {market.get('bearish_count', 0)} ({market.get('bearish_pct', 0)}%) | خنثی {market.get('neutral_count', 0)}",
-        f"زمان تشکیل فهرست جدید: {ranked.get('generated_at', 'نامشخص')}",
+        f"زمان تشکیل فهرست جدید (تهران): {tehran_timestamp(ranked.get('generated_at'))}",
         (
             f"⚠️ فهرست قبلی {selected_list_age_minutes(previous_scan_at):.0f} دقیقه عمر داشت و از حد ۳۰ دقیقه عبور کرده بود؛ در این چرخه از نو اسکن و جایگزین شد."
             if selected_list_age_minutes(previous_scan_at) is not None and selected_list_age_minutes(previous_scan_at) > 30
@@ -282,6 +294,7 @@ def build_entry_report(
                            daily.get("direction"), "نامشخص")
     lines = build_market_context_header(market_context, six_tf) + [
         "🎯 NEXUS FUTURES | موتور سوم: ستاپ معاملاتی همه نامزدها",
+        f"زمان محاسبه و به‌روزرسانی ستاپ‌ها (تهران): {result.get('checked_at_tehran') or tehran_timestamp(result.get('checked_at'))}",
         f"نامزدهای بررسی‌شده: {result.get('candidate_count', len(plans))} | ردیف‌های برنامه: {len(plans)} | ورود+حدضرر: {result.get('planned_level_count', 0)}/{len(plans)} | هدف ساختاری: {result.get('structural_target_count', 0)}/{len(plans)} | برنامه کامل: {result.get('fully_planned_count', 0)}/{len(plans)} | ستاپ‌های آماده نهایی: {result.get('setup_ready_count', 0)}",
         f"جهت روزانه BTC: {daily_direction} | فقط پس از تکمیل تمام شروط و عبور از مجوز BTC سیگنال صادر می‌شود.",
         "برای هر نامزد، نقطه ورود بهینه، محدوده برنامه‌ریزی، حد ضرر ساختاری ۱۵ دقیقه و اهداف ساختاری ۱ ساعته پیش از تریگر محاسبه می‌شوند.",
