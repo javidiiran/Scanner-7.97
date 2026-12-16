@@ -360,7 +360,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
 
     # These are secondary tie-breakers after eligibility, not discovery gates.
     zone_quality = 12.0 * _clamp(1.0 - zone_distance / 1.5)
-    freshness = 6.0 * _clamp(1.0 - max(0.0, zone_age - 2.0) / 10.0)
+    freshness = 6.0 * _clamp(1.0 - max(0.0, zone_age - 3.0) / 93.0)
     trend_alignment = 6.0 * _clamp(trend_strength / 100.0) + 4.0 * _clamp(h4_strength / 100.0)
     di_points = 3.0 if di_aligned is True else 1.0 if di_aligned is None else 0.0
     liquidity_points = (
