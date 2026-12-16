@@ -255,8 +255,10 @@ def verify_once() -> dict:
 
 def main() -> int:
     last_error = None
-    # Engine 3 refreshes once per minute; allow the handoff to settle after a green test run.
-    for attempt in range(40):
+    # Engine 3 refreshes continuously, while the verifier also waits to observe
+    # one complete 15-minute Engine 1 refresh interval after the active monitor starts.
+    # Allow for the next scheduled 15-minute boundary plus GitHub queue delays.
+    for attempt in range(60):
         try:
             result = verify_once()
             rendered = json.dumps(result, ensure_ascii=False, indent=2)
@@ -268,7 +270,7 @@ def main() -> int:
         except Exception as exc:
             last_error = exc
             print(f"Readiness attempt {attempt + 1}/40: {type(exc).__name__}: {exc}", flush=True)
-            if attempt < 39:
+            if attempt < 59:
                 time.sleep(30)
     print(f"MASTER PACKAGE BLOCKED: {type(last_error).__name__}: {last_error}", file=sys.stderr)
     return 1
