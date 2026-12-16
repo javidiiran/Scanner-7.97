@@ -961,7 +961,7 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"حجم تریگر 15M: {volume_15m_text}",
         f"حجم 5M: {volume_5m_text}",
         f"وضعیت تأیید ستاپ موتور سوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
-        f"وضعیت BTC (اطلاعاتی و غیرمسدودکننده): {event.get('btc_final_check', {}).get('reason', 'صرفاً زمینه بازار')}",
+        f"مجوز نهایی BTC بر اساس جهت روزانه: {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت BTC: {event.get('btc_final_check', {}).get('btc_daily_direction', 'نامشخص')}",
     ]
     lines.extend(_format_market_snapshot("بیت‌کوین", event.get("btc_market") or {}))
     lines.extend(_format_market_snapshot("طلا / XAUT", event.get("gold_market") or {}))
@@ -1575,7 +1575,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         elif plan.get("signal_gate_status") in (
             "waiting_for_15m_trigger", "waiting_for_5m_alignment",
             "waiting_for_1m_macd_alignment", "waiting_for_final_btc_gate",
-            "waiting_for_structural_target", "waiting_for_15m_swing",
+            "waiting_for_btc_daily_direction", "waiting_for_structural_target", "waiting_for_15m_swing",
             "waiting_for_valid_live_entry_price", "live_ticker_unavailable",
             "rejected_reward_to_risk_below_minimum", "rejected_risk_too_wide"
         ):
@@ -1617,7 +1617,9 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "structural_target_available": bool(plan.get("targets")),
                 "protective_stop_available": isinstance(plan.get("stop_loss"), (int, float)),
                 "live_price_available": isinstance(live_price, (int, float)) and live_price > 0,
-                "live_market_entry_validated": bool(plan.get("live_entry_confirmed")),
+                "technical_confirmations_complete": bool(plan.get("live_entry_confirmed")),
+                "live_market_entry_validated": False,
+                "live_entry_gate_required": False,
                 "candidate_expires_at": datetime.fromtimestamp(float(candidate_deadline), timezone.utc).isoformat()
                     if isinstance(candidate_deadline, (int, float)) else None,
                 "candidate_seconds_remaining": max(0, int(float(candidate_deadline) - utc_now().timestamp()))
