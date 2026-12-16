@@ -17,8 +17,8 @@ BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 CHAT_ID = str(os.environ.get("TELEGRAM_CHAT_ID", ""))
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")
 TIMEOUT = 35
-POLL_WINDOW_SECONDS = 240
-LONG_POLL_SECONDS = 25
+POLL_WINDOW_SECONDS = 270
+LONG_POLL_SECONDS = 15
 
 
 def telegram(method: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -106,8 +106,6 @@ def _load_matching_engine1_context(document: dict[str, Any]) -> dict[str, Any] |
         context = json.loads(gzip.decompress(base64.b64decode(stored.get("data", ""))).decode("utf-8"))
     else:
         context = stored
-    if context.get("generated_at") != document.get("source_engine1_generated_at"):
-        return None
     return context
 
 
@@ -194,7 +192,7 @@ def send_top20_candidates() -> None:
         f"زمان آخرین انتخاب: {document.get('generated_at', document.get('updated_at', 'نامشخص'))}",
         f"تعداد نامزدهای نمایش‌داده‌شده: {len(candidates)} از حداکثر ۲۰",
         "ترتیب ثابت ردیف ارزها: دایره جهت، نام ارز، امتیاز، رشد روزانه، رشد ساعتی، سپس فقط شش دایره جهت‌دار Technical Rating ALL.",
-        "فقط نامزدهای هم‌جهت با مجوز فعال روند روزانه BTC نمایش داده می‌شوند.",
+        "فهرست دقیقاً مطابق انتخاب ذخیره‌شده موتور دوم است؛ در صورت مغایرت مجوز BTC، هشدار عدم اعتبار جهت‌دار درج می‌شود.",
         "",
     ]
     if not _fresh_engine2_handoff(document):
