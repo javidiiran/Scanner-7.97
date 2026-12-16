@@ -133,6 +133,16 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertFalse(item["eligible"])
         self.assertIn("1h_correction_end_trigger_not_confirmed", item["rejection_reasons"])
 
+    def test_rsi_signal_line_cross_can_confirm_hourly_correction_turn(self):
+        asset = candidate()
+        h1 = asset["timeframes"]["1h"]
+        h1["macd_12_26_9"]["histogram_previous"] = 2.0
+        h1.update({"rsi14": 54, "rsi14_previous": 48,
+                   "rsi_signal": 51, "rsi_signal_previous": 50})
+        item = _asset_score(asset, 1_000_000)
+        self.assertTrue(item["eligible"], item["rejection_reasons"])
+        self.assertTrue(item["discovery_setup"]["correction_end_trigger"]["rsi_signal_cross"])
+
     def test_btc_permission_gate_controls_direction(self):
         assets = {"PF_BUYUSD": candidate("PF_BUYUSD", "bullish"),
                   "PF_SELLUSD": candidate("PF_SELLUSD", "bearish")}
@@ -151,6 +161,8 @@ class Engine2DiscoveryTests(unittest.TestCase):
     def test_6h_quality_source_is_explicit_about_hourly_proxy(self):
         item = _asset_score(candidate(), 1_000_000)
         self.assertEqual(item["trend_quality"]["6h"]["source"], "derived_1h_six_bar_proxy")
+        self.assertEqual(item["trend_quality"]["1h"]["source"],
+                         "derived_from_1h_six_bar_return_and_atr")
 
     def test_engine2_policy_reserves_fifteen_minute_for_engine3(self):
         result = TrendIntelligenceEngine().run(context({"PF_TESTUSD": candidate()}))
