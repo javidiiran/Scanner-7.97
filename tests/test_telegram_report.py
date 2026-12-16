@@ -207,6 +207,9 @@ class TelegramReportTests(unittest.TestCase):
                  "targets": {"tp1": 11.0}, "current_reference_price": 12.7,
                  "entry_zone": {"low": 12.4, "high": 12.6}, "risk_pct_price": 5.6,
                  "five_minute_trend_confirmed": False, "five_minute_volume_confirmed": True,
+                 "volume_ratio_5m": 1.25, "volume_confirmation_floor": 0.75,
+                 "signal_gate_status": "waiting_for_live_entry_zone",
+                 "signal_gate_reason": "قیمت هنوز وارد محدوده نشده است.",
                  "trigger": "pullback_reclaim"},
                 {"symbol": "PF_READYUSD", "side": "long", "direction": "bullish", "status": "setup_ready",
                  "reason": "confirmed"},
@@ -227,6 +230,10 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("قیمت زنده فعلی: 12.6", entry)
         self.assertIn("فاصله قیمت زنده تا ورود: 0.800%", entry)
         self.assertIn("داخل محدوده ورود: بله", entry)
+        self.assertIn("حجم 5M: 1.25x میانگین | حداقل لازم: 0.75x | وضعیت: تأیید شد", entry)
+        self.assertIn("وضعیت تأیید ستاپ موتور سوم: در انتظار تکمیل", entry)
+        self.assertIn("وضعیت دروازه سیگنال: ستاپ آماده؛ منتظر رسیدن قیمت زنده به محدوده ورود", entry)
+        self.assertIn("قیمت هنوز وارد محدوده نشده است", entry)
 
     def test_main_report_warns_if_previous_top_ten_was_older_than_30_minutes(self):
         now = datetime.now(timezone.utc)

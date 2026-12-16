@@ -847,7 +847,15 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"اهداف ساختاری 1H: {target_text}",
         f"ریسک قیمتی تا حد ضرر: {event.get('risk_pct_price', 0):.2f}%",
         f"اهرم محاسباتی: {event.get('recommended_leverage', 10)}x | زیان مارجین برآوردی تا SL: {event.get('margin_loss_pct_at_recommended_leverage', 0):.1f}%",
-        f"وضعیت تأیید ورود 5M: {'تکمیل شده' if event.get('five_minute_trend_confirmed') and event.get('five_minute_volume_confirmed') else 'در انتظار تکمیل'}",
+        (
+            f"حجم 5M هنگام سیگنال: {event.get('volume_ratio_5m'):.2f}x میانگین"
+            + (f" | حداقل لازم: {event.get('volume_confirmation_floor'):.2f}x"
+               if isinstance(event.get('volume_confirmation_floor'), (int, float)) else "")
+            + f" | تأیید حجم: {'بله' if event.get('five_minute_volume_confirmed') else 'خیر'}"
+            if isinstance(event.get('volume_ratio_5m'), (int, float))
+            else "حجم 5M هنگام سیگنال: ناموجود"
+        ),
+        f"وضعیت تأیید ستاپ موتور سوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
         f"مجوز روند روزانه BTC: {'فعال' if event.get('btc_final_check', {}).get('allowed') else 'غیرفعال'} | جهت: {event.get('btc_final_check', {}).get('btc_daily_direction', 'نامشخص')} | مرحله: {event.get('btc_final_check', {}).get('btc_daily_stage', 'نامشخص')} | زمان بررسی: {event.get('btc_final_check', {}).get('checked_at', 'نامشخص')}",
     ]
     lines.extend(_format_market_snapshot("بیت‌کوین", event.get("btc_market") or {}))
@@ -1230,6 +1238,9 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "margin_loss_pct_at_recommended_leverage": plan.get("margin_loss_pct_at_recommended_leverage"),
             "trigger": plan.get("trigger"),
             "volume_ratio_5m": plan.get("volume_ratio_5m"),
+            "volume_confirmation_floor": plan.get("volume_confirmation_floor"),
+            "five_minute_volume_confirmed": bool(plan.get("five_minute_volume_confirmed")),
+            "entry_setup_confirmed": plan.get("status") == "setup_ready",
             "entry_basis": plan.get("entry_basis"),
             "source_engine2_generated_at": document.get("generated_at"),
             "source_engine1_generated_at": document.get("source_engine1_generated_at"),

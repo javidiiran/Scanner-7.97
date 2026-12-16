@@ -344,7 +344,30 @@ def build_entry_report(
                 lines.append(f"بازده مارجین در اهرم پیشنهادی: TP1 {gains.get('tp1', 0):.1f}% | TP2 {gains.get('tp2', 0):.1f}% | TP3 {gains.get('tp3', 0):.1f}%")
             if margin:
                 lines.append(f"بازده مارجین در اهرم ثابت 10x: TP1 {margin.get('tp1', 0):.1f}% | TP2 {margin.get('tp2', 0):.1f}% | TP3 {margin.get('tp3', 0):.1f}%")
-            lines.append(f"وضعیت تأیید ورود 5M: {'تکمیل شده' if plan.get('five_minute_trend_confirmed') and plan.get('five_minute_volume_confirmed') else 'در انتظار تکمیل'}")
+            volume_ratio = plan.get("volume_ratio_5m")
+            volume_floor = plan.get("volume_confirmation_floor")
+            if isinstance(volume_ratio, (int, float)):
+                floor_text = f"{volume_floor:.2f}x" if isinstance(volume_floor, (int, float)) else "نامشخص"
+                volume_status = "تأیید شد" if plan.get("five_minute_volume_confirmed") else "تأیید نشد"
+                lines.append(f"حجم 5M: {volume_ratio:.2f}x میانگین | حداقل لازم: {floor_text} | وضعیت: {volume_status}")
+            else:
+                lines.append("حجم 5M: ناموجود | وضعیت: تأیید نشده")
+            setup_status = "تکمیل شده" if status == "setup_ready" else "در انتظار تکمیل"
+            lines.append(f"وضعیت تأیید ستاپ موتور سوم: {setup_status}")
+            signal_gate_labels = {
+                "signal_issued": "سیگنال نهایی صادر شده",
+                "live_entry_zone_touched_checking_btc": "محدوده ورود لمس شده؛ بررسی نهایی BTC",
+                "waiting_for_live_entry_zone": "ستاپ آماده؛ منتظر رسیدن قیمت زنده به محدوده ورود",
+                "waiting_for_5m_setup_confirmation": "منتظر تأیید ستاپ و حجم 5M",
+                "waiting_for_safe_pullback_zone": "منتظر تشکیل محدوده اصلاحی ایمن",
+                "live_ticker_unavailable": "قیمت زنده در دسترس نیست",
+                "invalidated": "ستاپ نامعتبر شده",
+            }
+            gate_status = plan.get("signal_gate_status")
+            if gate_status:
+                lines.append(f"وضعیت دروازه سیگنال: {signal_gate_labels.get(str(gate_status), str(gate_status))}")
+            if plan.get("signal_gate_reason"):
+                lines.append(f"دلیل وضعیت سیگنال: {plan['signal_gate_reason']}")
             if plan.get("risk_warning"):
                 lines.append("⚠️ در اهرم 10x، فاصله حد ضرر از بودجه ریسک برنامه‌ریزی بیشتر است اما از سقف رد عبور نکرده؛ کارمزد، لغزش قیمت و مارجین نگهداری در این برآورد لحاظ نشده‌اند.")
             if planned:
