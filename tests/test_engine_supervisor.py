@@ -289,20 +289,20 @@ class EngineSupervisorTests(unittest.TestCase):
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
-    def test_recent_completed_engine1_cycle_survives_data_only_commit(self, get, post):
+    def test_engine1_restarts_after_recent_success_even_if_snapshot_is_fresh(self, get, post):
         completed = datetime.now(timezone.utc).isoformat()
         get.side_effect = [
             response({"workflow_runs": [{
                 "id": 22, "run_number": 22, "head_branch": "main",
-                "head_sha": "runner-sha", "status": "completed",
+                "head_sha": "current-sha", "status": "completed",
                 "conclusion": "success", "updated_at": completed,
             }]}),
-            response({"status": "ahead", "files": [{"filename": "data/engine1_latest.json"}]}),
-            snapshot_response(datetime.now(timezone.utc).isoformat()),
+            snapshot_response(completed),
         ]
-        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine1.yml", "new-data-sha")
-        self.assertIn("latest cycle and published snapshot are fresh", result)
-        post.assert_not_called()
+        post.return_value = response(status=204)
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine1.yml", "current-sha")
+        self.assertIn("dispatched current main", result)
+        self.assertIn("/actions/workflows/nexus-engine1.yml/dispatches", post.call_args.args[0])
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
