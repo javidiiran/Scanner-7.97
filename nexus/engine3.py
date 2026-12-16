@@ -66,6 +66,88 @@ def _sqzmom_series(candles: list[dict], length: int = 20) -> list[float]:
     return result
 
 
+
+def _macd_histogram_series(candles: list[dict]) -> list[float]:
+    """Efficient MACD histogram history calculated from closed candles."""
+    closes = [float(x["close"]) for x in candles]
+    fast, slow = _ema_series(closes, 12), _ema_series(closes, 26)
+    if not fast or not slow:
+        return []
+    fast_aligned = fast[-len(slow):]
+    line = [a - b for a, b in zip(fast_aligned, slow)]
+    signal = _ema_series(line, 9)
+    if not signal:
+        return []
+    offset = len(line) - len(signal)
+    return [line[offset + i] - signal[i] for i in range(len(signal))]
+
+
+def _momentum_turn(values: list[float], side: str, lookback: int = 8) -> bool:
+    """Detect counter-momentum followed by two closed bars turning toward the trade."""
+    if len(values) < 5:
+        return False
+    a, b, c = values[-1], values[-2], values[-3]
+    if side == "long":
+        turned = a > b and b > c
+        counter_move = any(values[i] < values[i - 1]
+                           for i in range(max(1, len(values) - lookback - 1), len(values) - 3))
+    else:
+        turned = a < b and b < c
+        counter_move = any(values[i] > values[i - 1]
+                           for i in range(max(1, len(values) - lookback - 1), len(values) - 3))
+    return turned and counter_move
+
+
+def _macd_directional_cross(candles: list[dict], side: str) -> bool:
+    """A real MACD-line / signal-line cross on the last closed candle."""
+    closes = [float(x["close"]) for x in candles]
+    if len(closes) < 36:
+        return False
+    previous, current = _macd(closes[:-1]), _macd(closes)
+    if None in (previous.get("line"), previous.get("signal"),
+                current.get("line"), current.get("signal")):
+        return False
+    if side == "long":
+        return previous["line"] <= previous["signal"] and current["line"] > current["signal"]
+    return previous["line"] >= previous["signal"] and current["line"] < current["signal"]
+
+
+def _timeframe_support(candles: list[dict], side: str) -> dict[str, Any]:
+    """Independent confirmation: RSI recovery, EMA9 direction, DMI and volume."""
+    closes = [float(x["close"]) for x in candles]
+    rsi_now, rsi_prev = _rsi(closes, 14), _rsi(closes[:-1], 14)
+    rsi_ok = (rsi_now is not None and rsi_prev is not None and
+              (rsi_now > rsi_prev and 25 <= rsi_now <= 70 if side == "long" else
+               rsi_now < rsi_prev and 30 <= rsi_now <= 75))
+    ema9 = _ema_series(closes, 9)
+    ema_ok = bool(ema9 and len(ema9) >= 2 and
+                  (closes[-1] > ema9[-1] and ema9[-1] >= ema9[-2] if side == "long" else
+                   closes[-1] < ema9[-1] and ema9[-1] <= ema9[-2]))
+    dmi = _dmi_adx(candles, 14)
+    dmi_ok = (dmi.get("adx") is not None and dmi["adx"] >= 12 and
+              (dmi.get("plus_di", 0) > dmi.get("minus_di", 0) if side == "long" else
+               dmi.get("minus_di", 0) > dmi.get("plus_di", 0)))
+    prior = [x.get("volume") for x in candles[-21:-1] if x.get("volume") is not None]
+    last = candles[-1].get("volume")
+    volume_ratio = (last / (sum(prior) / len(prior))
+                    if last is not None and prior and sum(prior) > 0 else None)
+    volume_ok = volume_ratio is not None and volume_ratio >= 0.75
+    checks = {"rsi_recovery": rsi_ok, "ema9_direction": ema_ok,
+              "dmi_adx_direction": dmi_ok, "volume_participation": volume_ok}
+    return {"score": sum(bool(v) for v in checks.values()), "checks": checks,
+            "rsi14": rsi_now, "dmi_adx": dmi, "volume_ratio": volume_ratio}
+
+
+def _smc_15m_breakout(candles: list[dict], side: str) -> dict[str, Any]:
+    """Require a closed 15M candle to displace beyond a fresh directional order block."""
+    atr = _atr(candles, 14)
+    box = _smc_order_block(candles, side, atr or 0.0)
+    if box.get("status") != "valid":
+        return {"confirmed": False, "box": box}
+    close = float(candles[-1]["close"])
+    confirmed = close > float(box["high"]) if side == "long" else close < float(box["low"])
+    return {"confirmed": confirmed, "box": box, "close": close}
+
 def _smc_order_block(candles: list[dict], side: str, atr: float) -> dict[str, Any]:
     """Find the latest opposite candle before a confirmed 5M structure displacement."""
     if len(candles) < 16 or atr <= 0:
@@ -245,7 +327,7 @@ def _hourly_swing_levels(candles: list[dict], side: str, entry: float, atr: floa
 
 
 def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
-              now_ms: int) -> dict[str, Any]:
+              now_ms: int, raw_15m: list[dict] | None = None) -> dict[str, Any]:
     symbol = candidate.get("symbol", "unknown")
     direction = candidate.get("direction")
     side = "long" if direction == "bullish" else "short" if direction == "bearish" else None
@@ -258,8 +340,10 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         return result
 
     h1 = _closed_candles(raw_1h, 3600, now_ms)
+    m15 = _closed_candles(raw_15m or [], 900, now_ms)
     m5 = _closed_candles(raw_5m, 300, now_ms)
     result["closed_1h_candles"] = len(h1)
+    result["closed_15m_candles"] = len(m15)
     result["closed_5m_candles"] = len(m5)
     if len(h1) < 55 or len(m5) < 60:
         result["status"] = "insufficient_data"
@@ -300,6 +384,30 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         return result
 
     confluence = _entry_confluence(m5, side, atr)
+
+    # Reversal path: the counter-move turns on 15M first, then 5M confirms.
+    m15_ready = len(m15) >= 40
+    m15_sqz = _sqzmom_series(m15) if m15_ready else []
+    m15_macd_hist = _macd_histogram_series(m15) if m15_ready else []
+    m5_sqz = _sqzmom_series(m5)
+    m5_macd_hist = _macd_histogram_series(m5)
+    m15_sqz_turn = _momentum_turn(m15_sqz, side)
+    m15_macd_hist_turn = _momentum_turn(m15_macd_hist, side)
+    m5_sqz_turn = _momentum_turn(m5_sqz, side)
+    m5_macd_hist_turn = _momentum_turn(m5_macd_hist, side)
+    m15_macd_cross = _macd_directional_cross(m15, side) if m15_ready else False
+    m5_macd_cross = _macd_directional_cross(m5, side)
+    m15_support = _timeframe_support(m15, side) if m15_ready else {
+        "score": 0, "checks": {}, "rsi14": None, "dmi_adx": {}, "volume_ratio": None}
+    m5_support = _timeframe_support(m5, side)
+    m15_smc = _smc_15m_breakout(m15, side) if m15_ready else {
+        "confirmed": False, "box": {"status": "insufficient_15m_history"}}
+    m15_momentum_turn = m15_sqz_turn or m15_macd_hist_turn or m15_macd_cross
+    m5_momentum_turn = m5_sqz_turn or m5_macd_hist_turn or m5_macd_cross
+    mtf_reversal_entry = (m15_momentum_turn and m5_momentum_turn
+                          and m15_support["score"] >= 1 and m5_support["score"] >= 1)
+    smc_15m_entry = (m15_smc["confirmed"] and
+                     (m5_momentum_turn or m5_macd_cross or trend_5m))
     prior_high = max(highs[-13:-1])
     prior_low = min(lows[-13:-1])
     breakout = last_close > prior_high if side == "long" else last_close < prior_low
@@ -351,11 +459,16 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
 
     # Breakouts need normal/strong participation. Controlled continuation and
     # genuine SMC retests may use the modest 0.80x participation floor.
-    trigger = ("breakout" if breakout else
+    trigger = ("smc_15m_order_block_breakout" if smc_15m_entry else
+               "15m_to_5m_momentum_reversal" if mtf_reversal_entry else
+               "breakout" if breakout else
                "pullback_reclaim" if reclaim else
                "smc_order_block_retest" if smc_retest else
                "healthy_pullback_continuation" if pullback_continuation else None)
-    volume_floor = 0.80 if trigger in ("healthy_pullback_continuation", "smc_order_block_retest") else 1.0
+    volume_floor = 0.75 if trigger in ("smc_15m_order_block_breakout",
+                                      "15m_to_5m_momentum_reversal",
+                                      "healthy_pullback_continuation",
+                                      "smc_order_block_retest") else 1.0
     volume_ok = volume_ratio is not None and volume_ratio >= volume_floor
     result.update({
         "last_closed_5m_ms": m5[-1]["time"],
@@ -364,6 +477,17 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         "volume_ratio_5m": volume_ratio,
         "breakout_confirmed": breakout, "pullback_reclaim_confirmed": reclaim,
         "healthy_pullback_continuation_confirmed": pullback_continuation,
+        "15m_sqzmom_turn": m15_sqz_turn,
+        "15m_macd_histogram_turn": m15_macd_hist_turn,
+        "15m_macd_line_signal_cross": m15_macd_cross,
+        "5m_sqzmom_turn": m5_sqz_turn,
+        "5m_macd_histogram_turn": m5_macd_hist_turn,
+        "5m_macd_line_signal_cross": m5_macd_cross,
+        "15m_reversal_support": m15_support,
+        "5m_reversal_support": m5_support,
+        "15m_smc_breakout": m15_smc,
+        "mtf_reversal_entry_confirmed": mtf_reversal_entry,
+        "smc_15m_entry_confirmed": smc_15m_entry,
         "volume_confirmation_floor": volume_floor,
         "entry_confluence_score": confluence["score"],
         "entry_confluence_checks": confluence["checks"],
@@ -381,10 +505,10 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
         "structure_5m": confluence["structure"],
     })
     confirmation_reasons = []
-    if not trend_5m:
-        confirmation_reasons.append("5M EMA20/EMA50 trend alignment is not confirmed")
+    if not trend_5m and not mtf_reversal_entry and not smc_15m_entry:
+        confirmation_reasons.append("5M EMA20/EMA50 alignment or a valid 15M-to-5M reversal/SMC path is not confirmed")
     if trigger is None:
-        confirmation_reasons.append("no 5M breakout, pullback-reclaim, or confirmed SMC order-block retest trigger")
+        confirmation_reasons.append("no confirmed 15M-to-5M reversal, 15M SMC breakout, or existing 5M entry trigger")
     if not volume_ok:
         confirmation_reasons.append("5M volume is unavailable or below its confirmation threshold")
 
@@ -497,8 +621,13 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
     # A zone is touched only when price is inside both structural boundaries.
     # A one-sided comparison incorrectly marked prices far beyond the zone as reached.
     entry_reached = entry_zone["low"] <= last_close <= entry_zone["high"]
-    confluence_ok = confluence["score"] >= 3
-    confirmation_ok = trend_5m and trigger is not None and volume_ok and confluence_ok
+    # New multi-timeframe routes carry their own independent confluence.
+    # Existing 5M-only routes retain the original 3-of-8 threshold.
+    confluence_ok = (confluence["score"] >= 3 or
+                     (mtf_reversal_entry and confluence["score"] >= 1) or
+                     (smc_15m_entry and confluence["score"] >= 1))
+    confirmation_ok = (trigger is not None and volume_ok and
+                       (trend_5m or mtf_reversal_entry or smc_15m_entry) and confluence_ok)
     result.update({
         "status": "setup_ready" if confirmation_ok else "waiting_confirmation",
         "plan_status": "confirmed_5m_trigger" if confirmation_ok else "provisional_structural_plan",
@@ -537,18 +666,20 @@ class EntryTradePlanner:
         symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
         raw_1h, fail_1h = self.client.get_many_1h(symbols, lookback_hours=240)
+        raw_15m, fail_15m = self.client.get_many_15m(symbols, lookback_hours=72)
         raw_5m, fail_5m = self.client.get_many_5m(symbols, lookback_hours=24)
         plans = []
         for candidate in candidates:
             symbol = candidate.get("symbol", "unknown")
-            if symbol in fail_1h or symbol in fail_5m:
+            if symbol in fail_1h or symbol in fail_15m or symbol in fail_5m:
                 plans.append({
                     "symbol": symbol, "direction": candidate.get("direction"),
                     "status": "data_fetch_failed",
                     "reason": "Kraken candle data could not be fetched; no trade plan generated.",
                 })
                 continue
-            plan = _plan_one(candidate, raw_1h.get(symbol, []), raw_5m.get(symbol, []), now_ms)
+            plan = _plan_one(candidate, raw_1h.get(symbol, []), raw_5m.get(symbol, []), now_ms,
+                              raw_15m.get(symbol, []))
             plan["candidate_score"] = candidate.get("score")
             plan["candidate_phase"] = candidate.get("phase")
             plan["technical_rating"] = candidate.get("technical_rating")
@@ -568,7 +699,9 @@ class EntryTradePlanner:
             "waiting_confirmation_count": sum(1 for x in plans if x.get("status") == "waiting_confirmation"),
             "plans": plans,
             "policy": {
-                "entry_timeframe": "5m", "trend_validation_timeframe": "1h",
+                "entry_timeframe": "15m_then_5m", "trend_validation_timeframe": "1h",
+                "reversal_confirmation": "closed_15m_counter_move_turn_then_closed_5m_confirmation_using_SQZMOM_or_MACD_histogram_or_MACD_cross",
+                "smc_confirmation": "closed_15m_directional_order_block_displacement_then_5m_confirmation",
                 "entry_setups": ["breakout", "pullback_reclaim", "healthy_pullback_continuation", "calculated_pullback_limit", "SMC_order_block_retest"],
                 "entry_confluence_minimum": "3_of_8_MACD_SQZMOM_RSI_SMC_volume_Bollinger_DMI_structure",
                 "entry_extreme_policy": "prefer the nearest valid 5M SMC order-block retest price; otherwise use closed-candle swing and EMA/ATR pullback structure; no exact absolute low/high is claimed",
