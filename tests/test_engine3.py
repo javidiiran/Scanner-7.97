@@ -346,8 +346,9 @@ class EngineThreeTests(unittest.TestCase):
 
 
     def test_planner_keeps_provisional_plan_when_5m_and_1m_fetches_fail(self):
-        h1 = [candle(self.now - (100-i)*3600000, 100+i*0.1) for i in range(90)]
-        m15 = [candle(self.now - (90-i)*900000, 100+i*0.12, 1200) for i in range(80)]
+        now_ms = int(__import__("time").time() * 1000)
+        h1 = [candle(now_ms - (100-i)*3600000, 100+i*0.1) for i in range(90)]
+        m15 = [candle(now_ms - (90-i)*900000, 100+i*0.12, 1200) for i in range(80)]
 
         class FakeClient:
             def get_many_1h(self, symbols, lookback_hours):
