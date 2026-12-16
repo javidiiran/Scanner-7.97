@@ -135,7 +135,7 @@ class EngineSupervisorTests(unittest.TestCase):
                 "created_at": datetime.now(timezone.utc).isoformat(),
             }]}),
             response({"status": "ahead", "files": [
-                {"filename": "nexus/engine_supervisor.py"},
+                {"filename": "nexus/engine3.py"},
             ]}),
             snapshot_response(datetime.now(timezone.utc).isoformat(), "checked_at"),
         ]
