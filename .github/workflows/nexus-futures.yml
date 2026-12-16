@@ -32,7 +32,7 @@ jobs:
     needs: tests
     if: always() && (needs.tests.result == 'success' || needs.tests.result == 'skipped')
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 6
     permissions:
       actions: write
       contents: read
