@@ -22,6 +22,53 @@ def _valid_entry_zone(zone: dict[str, Any] | None) -> bool:
     )
 
 
+def _recent_volume_ratio(candles: list[dict], baseline_bars: int = 20,
+                         recent_bars: int = 3) -> float | None:
+    """Compare the mean of the last three closed bars with the prior 20-bar mean.
+
+    A single zero-volume final candle can be a Kraken feed/aggregation outlier;
+    smoothing across three closed bars avoids suppressing an otherwise valid setup.
+    """
+    if len(candles) < baseline_bars + recent_bars:
+        return None
+    prior = [float(x.get("volume") or 0.0)
+             for x in candles[-(baseline_bars + recent_bars):-recent_bars]]
+    recent = [float(x.get("volume") or 0.0) for x in candles[-recent_bars:]]
+    if any(not isfinite(v) or v < 0 for v in prior + recent):
+        return None
+    baseline = sum(prior) / len(prior) if prior else 0.0
+    current = sum(recent) / len(recent) if recent else 0.0
+    return current / baseline if baseline > 0 else None
+
+
+def _limit_entry_zone(last_close: float, swing: float, atr: float,
+                      side: str, preferred_entry: float) -> tuple[float, dict[str, float]] | None:
+    """Build a pullback limit zone with a real buffer from market and swing.
+
+    Return None when price has no room for a safe retracement; that is a waiting
+    state, not a permanently invalid candidate.
+    """
+    if not all(isfinite(float(v)) and float(v) > 0
+               for v in (last_close, swing, atr, preferred_entry)) or atr <= 0:
+        return None
+    buffer = 0.10 * atr
+    if side == "long":
+        lower, upper = swing + buffer, last_close - buffer
+        if lower > upper:
+            return None
+        entry = min(max(preferred_entry, lower), upper)
+        zone = {"low": max(swing, entry - buffer), "high": min(last_close, entry + buffer)}
+    elif side == "short":
+        lower, upper = last_close + buffer, swing - buffer
+        if lower > upper:
+            return None
+        entry = min(max(preferred_entry, lower), upper)
+        zone = {"low": max(last_close, entry - buffer), "high": min(swing, entry + buffer)}
+    else:
+        return None
+    return (entry, zone) if _valid_entry_zone(zone) else None
+
+
 def _ema_series(values: list[float], period: int) -> list[float]:
     if len(values) < period:
         return []
@@ -129,10 +176,7 @@ def _timeframe_support(candles: list[dict], side: str) -> dict[str, Any]:
     dmi_ok = (dmi.get("adx") is not None and dmi["adx"] >= 12 and
               (dmi.get("plus_di", 0) > dmi.get("minus_di", 0) if side == "long" else
                dmi.get("minus_di", 0) > dmi.get("plus_di", 0)))
-    prior = [x.get("volume") for x in candles[-21:-1] if x.get("volume") is not None]
-    last = candles[-1].get("volume")
-    volume_ratio = (last / (sum(prior) / len(prior))
-                    if last is not None and prior and sum(prior) > 0 else None)
+    volume_ratio = _recent_volume_ratio(candles)
     volume_ok = volume_ratio is not None and volume_ratio >= 0.75
     checks = {"rsi_recovery": rsi_ok, "ema9_direction": ema_ok,
               "dmi_adx_direction": dmi_ok, "volume_participation": volume_ok}
@@ -444,10 +488,7 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
     smc_15m_entry = (m15_smc["confirmed"] and
                      (m5_momentum_turn or m5_macd_cross or trend_5m))
 
-    recent_volumes = [v for v in volumes[-21:-1] if v is not None]
-    last_volume = volumes[-1]
-    volume_ratio = (last_volume / (sum(recent_volumes) / len(recent_volumes))
-                    if last_volume is not None and recent_volumes and sum(recent_volumes) > 0 else None)
+    volume_ratio = _recent_volume_ratio(m5)
     # A retest is valid only when the latest closed candle actually overlaps
     # the directional 5M order block and closes back in the trend direction.
     smc_box = confluence["smc_order_block"]
@@ -522,35 +563,40 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
     entry_basis = "calculated_structural_pullback_limit"
     if side == "long":
         swing = min(structure_lows)
-        raw_entry = min(e20 - 0.15 * atr, last_close - 0.10 * atr)
-        entry = max(swing + 0.20 * atr, raw_entry)
-        # Keep the proposed buy limit below market and above structural invalidation.
-        entry = min(entry, last_close - 0.10 * atr)
+        preferred_entry = min(e20 - 0.15 * atr, last_close - 0.10 * atr)
         smc_box = confluence["smc_order_block"]
         if (smc_box.get("status") == "valid" and swing < smc_box["high"]
                 and smc_box["low"] < last_close):
             smc_entry = min(smc_box["high"], last_close - 0.10 * atr)
             if swing < smc_entry < last_close:
-                entry = smc_entry
+                preferred_entry = smc_entry
                 entry_basis = "smc_order_block_retest"
-        entry_zone = {"low": max(swing, entry - 0.15 * atr), "high": entry + 0.10 * atr}
     else:
         swing = max(structure_highs)
-        raw_entry = max(e20 + 0.15 * atr, last_close + 0.10 * atr)
-        entry = min(swing - 0.20 * atr, raw_entry)
-        entry = max(entry, last_close + 0.10 * atr)
+        preferred_entry = max(e20 + 0.15 * atr, last_close + 0.10 * atr)
         smc_box = confluence["smc_order_block"]
         if (smc_box.get("status") == "valid" and smc_box["high"] > swing
                 and last_close < smc_box["high"]):
             smc_entry = max(smc_box["low"], last_close + 0.10 * atr)
             if last_close < smc_entry < swing:
-                entry = smc_entry
+                preferred_entry = smc_entry
                 entry_basis = "smc_order_block_retest"
-        entry_zone = {"low": entry - 0.10 * atr, "high": min(swing, entry + 0.15 * atr)}
-    if not _valid_entry_zone(entry_zone):
-        result["status"] = "invalidated"
-        result["reason"] = "Calculated structural limit-entry zone is inverted or non-positive; no valid entry area exists."
+    entry_plan = _limit_entry_zone(last_close, swing, atr, side, preferred_entry)
+    if entry_plan is None:
+        result.update({
+            "status": "waiting_confirmation",
+            "plan_status": "waiting_for_structural_pullback",
+            "entry_status": "waiting_for_valid_pullback_zone",
+            "swing_reference": swing,
+            "current_reference_price": last_close,
+            "atr14_5m": atr,
+            "reason": (
+                "Price is too close to the recent swing to define a valid buffered pullback limit zone. "
+                "Keep monitoring for a new structure; do not invalidate or permanently block this candidate."
+            ),
+        })
         return result
+    entry, entry_zone = entry_plan
     if (side == "long" and entry >= last_close) or (side == "short" and entry <= last_close):
         result["status"] = "invalidated"
         result["reason"] = "Could not calculate a structurally valid limit entry below/above market."
