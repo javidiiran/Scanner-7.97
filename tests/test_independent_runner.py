@@ -623,6 +623,58 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
+    @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    def test_one_hour_cooldown_runs_only_after_live_entry_and_btc_checks(
+        self, planner_class, prices, confirmed, send, save
+    ):
+        now = datetime.now(timezone.utc)
+        candidate = {
+            "candidate_id": "cooldown-candidate", "symbol": "PF_TESTUSD",
+            "direction": "bullish", "expires_at": now.timestamp() + 3600,
+        }
+        planner_class.return_value.run.return_value = {"plans": [{
+            "symbol": "PF_TESTUSD", "direction": "bullish", "side": "long",
+            "status": "waiting_confirmation", "entry_setup_confirmed": True,
+            "signal_gate_status": "waiting_for_final_btc_gate",
+            "entry_basis": "live_market_price_when_all_conditions_confirmed",
+            "entry": 100.0, "stop_loss": 98.0, "targets": {"tp1": 103.0},
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
+        }]}
+        recent_event = {
+            "symbol": "PF_TESTUSD", "direction": "bullish",
+            "signal_at": (now - timedelta(minutes=30)).isoformat(),
+            "delivery_status": "delivered",
+        }
+        snapshots = []
+        def capture_save(path, document, *args, **kwargs):
+            snapshots.append((path, copy.deepcopy(document)))
+        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True}):
+            with patch("nexus.independent_runner.load_json", side_effect=[
+                ({"generated_at": now.isoformat(),
+                  "source_engine1_generated_at": now.isoformat(),
+                  "source_engine1_fresh": True, "selected_top_20": [candidate],
+                  "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
+                ({"events": [recent_event]}, "archive"),
+                ({"resolved_candidates": {}}, "state"),
+            ]):
+                with patch("nexus.independent_runner.save_json", side_effect=capture_save):
+                    run_engine3_cycle("token", "owner/repo")
+        confirmed.assert_called_once()
+        prices.assert_called_once()
+        send.assert_not_called()
+        status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
+        self.assertEqual(status_docs[-1]["signal_count"], 0)
+        plan = status_docs[-1]["plans"][0]
+        self.assertTrue(plan["condition_status"]["live_market_entry_validated"])
+        self.assertEqual(plan["signal_gate_status"], "one_hour_duplicate_signal_cooldown")
+        self.assertEqual(plan["status"], "waiting_confirmation")
+
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner.EntryTradePlanner")
     def test_new_signal_is_sent_in_the_same_engine3_cycle(self, planner_class, confirmed, send, save):
         candidate = {
