@@ -10,6 +10,9 @@ from nexus.independent_runner import (
     MAX_ENGINE1_AGE_SECONDS,
     INTERVALS,
     _rank_active_candidates,
+    _candidate_key,
+    _signal_key,
+    _signal_cooldown_active,
     _is_final_signal_resolution,
     _pending_trigger_basket_is_active,
     _dispatch_engine2_refill,
@@ -32,6 +35,23 @@ from nexus.independent_runner import (
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
+    def test_candidate_rows_use_source_key_and_allow_duplicate_symbols(self):
+        first = {"symbol": "PF_DUPUSD", "source_key": "daily_basket", "direction": "bullish"}
+        second = {"symbol": "PF_DUPUSD", "source_key": "weekly_basket", "direction": "bullish"}
+        self.assertNotEqual(_candidate_key(first), _candidate_key(second))
+        self.assertEqual(_signal_key(first), _signal_key(second))
+
+    def test_duplicate_signal_cooldown_is_exactly_one_hour_and_directional(self):
+        now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+        events = [{
+            "symbol": "PF_DUPUSD", "direction": "bullish",
+            "signal_at": (now - timedelta(minutes=59)).isoformat(),
+        }]
+        self.assertTrue(_signal_cooldown_active(events, "PF_DUPUSD", "bullish", now))
+        self.assertFalse(_signal_cooldown_active(events, "PF_DUPUSD", "bearish", now))
+        events[0]["signal_at"] = (now - timedelta(hours=1)).isoformat()
+        self.assertFalse(_signal_cooldown_active(events, "PF_DUPUSD", "bullish", now))
+
     def test_only_final_signal_resolution_blocks_same_symbol_and_direction(self):
         self.assertTrue(_is_final_signal_resolution({
             "symbol": "PF_TESTUSD", "direction": "bullish", "reason": "signal_issued",
