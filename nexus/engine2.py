@@ -716,6 +716,8 @@ class TrendIntelligenceEngine:
             "rsi_in_correction_zone": 0,
             "qualified": 0,
         }
+        zone_qualified_trigger_checks = {key: 0 for key in trigger_checks}
+        zone_qualified_count = 0
         for item in evaluations:
             for reason in item.get("rejection_reasons") or []:
                 rejection_counts[reason] = rejection_counts.get(reason, 0) + 1
@@ -726,9 +728,14 @@ class TrendIntelligenceEngine:
                 reason = str(zone.get("reason") or "unknown_zone_failure")
                 zone_rejection_counts[reason] = zone_rejection_counts.get(reason, 0) + 1
             trigger = ((item.get("discovery_setup") or {}).get("correction_end_trigger") or {})
+            zone_is_qualified = bool(zone.get("qualified"))
+            if zone_is_qualified:
+                zone_qualified_count += 1
             for key in trigger_checks:
                 if trigger.get(key):
                     trigger_checks[key] += 1
+                    if zone_is_qualified:
+                        zone_qualified_trigger_checks[key] += 1
 
         selected = eligible[:MAX_CANDIDATES]
         for rank, item in enumerate(selected, 1):
@@ -789,6 +796,8 @@ class TrendIntelligenceEngine:
                 "rejection_counts": rejection_counts,
                 "zone_rejection_counts": zone_rejection_counts,
                 "correction_end_trigger_checks": trigger_checks,
+                "zone_qualified_count": zone_qualified_count,
+                "zone_qualified_correction_end_trigger_checks": zone_qualified_trigger_checks,
                 "selection_cap": MAX_CANDIDATES,
                 "selection_note": "Fewer than 20 means fewer assets passed all directional, 1h zone and 1h correction-end conditions. ADX/ER and smoothness only rank eligible assets.",
             },
