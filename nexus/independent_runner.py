@@ -795,7 +795,13 @@ def run_engine2_cycle(token: str, repository: str) -> None:
 
 def live_entry_confirmed(plan: dict[str, Any], live_price: float | None) -> bool:
     """Validate the live market entry after all staged technical confirmations."""
-    if plan.get("status") != "setup_ready" or live_price is None or live_price <= 0:
+    technically_ready = (
+        plan.get("status") == "setup_ready"
+        or (plan.get("status") == "waiting_confirmation"
+            and plan.get("entry_setup_confirmed") is True
+            and plan.get("signal_gate_status") == "waiting_for_final_btc_gate")
+    )
+    if not technically_ready or live_price is None or live_price <= 0:
         return False
     targets = plan.get("targets") or {}
     stop = plan.get("stop_loss")
@@ -1219,11 +1225,11 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 macd1 = plan.get("1m_macd_alignment") or {}
                 if align5.get("confirmed") and macd1.get("confirmed"):
                     plan.update({
-                        "status": "setup_ready",
-                        "signal_gate_status": "all_technical_conditions_confirmed",
-                        "plan_status": "all_entry_conditions_confirmed",
+                        "status": "waiting_confirmation",
+                        "signal_gate_status": "waiting_for_final_btc_gate",
+                        "plan_status": "technical_conditions_confirmed_waiting_btc",
                         "entry_setup_confirmed": True,
-                        "reason": "تریگر ۱۵ دقیقه قبلاً آغاز شده و هنوز باطل نشده؛ هم‌جهتی ۵ دقیقه و MACD یک‌دقیقه نیز کامل است.",
+                        "reason": "تریگر ۱۵ دقیقه قبلاً آغاز شده و هنوز باطل نشده؛ هم‌جهتی ۵ دقیقه و MACD یک‌دقیقه کامل است؛ منتظر کنترل نهایی BTC.",
                     })
                 elif not align5.get("confirmed"):
                     plan.update({"status": "waiting_confirmation",
@@ -1291,6 +1297,12 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             candidate_windows.pop(candidate_id, None)
             print(f"engine3: BTC final gate cancelled {symbol}: {btc_check.get('reason')}", flush=True)
             continue
+        # A setup becomes READY only after the BTC daily direction/phase gate
+        # also passes; before this point it remains a technical-ready wait state.
+        plan["status"] = "setup_ready"
+        plan["signal_gate_status"] = "all_entry_conditions_confirmed"
+        plan["plan_status"] = "all_entry_conditions_confirmed"
+        plan["entry_setup_confirmed"] = True
         signal_id = hashlib.sha256(candidate_id.encode()).hexdigest()[:24]
         event = {
             "signal_id": signal_id,
@@ -1419,7 +1431,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             signal_gate_status = "waiting_for_structural_target"
             signal_gate_reason = plan.get("reason") or "هدف ساختاری معتبر 1H هنوز موجود نیست."
         elif plan.get("signal_gate_status") in (
-            "waiting_for_15m_trigger", "waiting_for_5m_alignment", "waiting_for_1m_macd_alignment"
+            "waiting_for_15m_trigger", "waiting_for_5m_alignment",
+            "waiting_for_1m_macd_alignment", "waiting_for_final_btc_gate"
         ):
             signal_gate_status = plan.get("signal_gate_status")
             signal_gate_reason = plan.get("reason") or "شرط مرحله‌ای ورود هنوز کامل نشده است."
