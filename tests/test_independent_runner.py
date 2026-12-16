@@ -203,7 +203,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         self.assertTrue(engine2_handoff_is_fresh(fresh, now))
         self.assertFalse(engine2_handoff_is_fresh({**fresh, "source_engine1_fresh": False}, now))
-        self.assertFalse(engine2_handoff_is_fresh({**fresh, "generated_at": (now - timedelta(minutes=16)).isoformat()}, now))
+        self.assertTrue(engine2_handoff_is_fresh({**fresh, "generated_at": (now - timedelta(minutes=29)).isoformat()}, now))
+        self.assertFalse(engine2_handoff_is_fresh({**fresh, "generated_at": (now - timedelta(minutes=31)).isoformat()}, now))
         self.assertTrue(engine2_handoff_is_fresh({
             **fresh,
             "generated_at": (now + timedelta(minutes=1)).isoformat(),
