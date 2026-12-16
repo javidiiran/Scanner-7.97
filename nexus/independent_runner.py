@@ -1147,35 +1147,40 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
     delivered = set(str(item).upper() for item in (event.get("chart_delivered_symbols") or []))
     remaining = [symbol for symbol in symbols if symbol not in delivered]
     if not remaining:
-        return True
+        return signal_symbol in delivered
     images, failures = fetch_asset_charts(remaining)
     available = [symbol for symbol in remaining if images.get(symbol)]
+    upload_failures: dict[str, str] = {}
     for index, symbol in enumerate(available):
         payload = images[symbol]
         data = {"chat_id": chat_id, "caption": f"NEXUS FUTURES | سیگنال {signal_symbol} | {symbol}"}
-        # Keep the menu on the final signal-asset image. A later warning owns it
-        # whenever any required image is unavailable.
-        if not failures and images.get(signal_symbol) and index == len(available) - 1:
+        # The keyboard stays on the last report part; if any upload fails, the
+        # final warning message below carries it instead.
+        if not failures and not upload_failures and index == len(available) - 1:
             data["reply_markup"] = _telegram_inline_keyboard()
-        response = requests.post(
-            f"{API}/bot{token}/sendPhoto",
-            data=data,
-            files={"photo": (f"{symbol}.png", BytesIO(payload), "image/png")},
-            timeout=90,
-        )
-        response.raise_for_status()
-        result = response.json()
-        if not result.get("ok"):
-            raise RuntimeError(f"Telegram sendPhoto failed for {symbol}: {result}")
-        delivered.add(symbol)
-        event["chart_delivered_symbols"] = [item for item in symbols if item in delivered]
-    if failures or not images.get(signal_symbol):
-        failed_text = " | ".join(
-            f"{symbol}: {reason}" for symbol, reason in failures.items()
-        )
-        detail = failed_text or f"{signal_symbol}: تصویر ارز سیگنال دریافت نشد"
+        try:
+            response = requests.post(
+                f"{API}/bot{token}/sendPhoto",
+                data=data,
+                files={"photo": (f"{symbol}.png", BytesIO(payload), "image/png")},
+                timeout=90,
+            )
+            response.raise_for_status()
+            result = response.json()
+            if not result.get("ok"):
+                raise RuntimeError(f"Telegram sendPhoto failed for {symbol}: {result}")
+            delivered.add(symbol)
+            event["chart_delivered_symbols"] = [item for item in symbols if item in delivered]
+        except Exception as exc:
+            upload_failures[symbol] = f"{type(exc).__name__}: {exc}"
+    all_failures = {**failures, **upload_failures}
+    signal_photo_delivered = signal_symbol in delivered
+    if all_failures or not signal_photo_delivered:
+        if not signal_photo_delivered and signal_symbol not in all_failures:
+            all_failures[signal_symbol] = "تصویر ارز سیگنال دریافت یا ارسال نشد"
+        failed_text = " | ".join(f"{symbol}: {reason}" for symbol, reason in all_failures.items())
         send_telegram(
-            "⚠️ تصاویر نموداری سیگنال کامل ارسال نشدند؛ ارسال در چرخه بعدی ادامه می‌یابد.\n" + detail
+            "⚠️ تصاویر نموداری سیگنال کامل ارسال نشدند؛ ارسال در چرخه بعدی ادامه می‌یابد.\n" + failed_text
         )
         return False
     if not available and remaining:
