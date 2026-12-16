@@ -280,16 +280,18 @@ class EngineTwoTests(unittest.TestCase):
         buy["timeframes"]["1h"]["atr14"] = 2.0
         buy_result = _asset_score(buy, 1_000_000)
         self.assertTrue(buy_result["eligible"], buy_result["rejection_reasons"])
-        self.assertEqual(buy_result["swing_setup"]["allowed_price_box_low"], 90.0)
-        self.assertEqual(buy_result["swing_setup"]["allowed_price_box_high"], 93.0)
+        self.assertEqual(buy_result["swing_setup"]["allowed_price_box_low"], 94.5)
+        self.assertEqual(buy_result["swing_setup"]["allowed_price_box_high"], 96.0)
+        self.assertEqual(buy_result["swing_setup"]["price_box_atr_timeframe"], "15m")
 
         sell = candidate(direction="bearish")
         sell["last_price"] = 108.0
         sell["timeframes"]["1h"]["atr14"] = 2.0
         sell_result = _asset_score(sell, 1_000_000)
         self.assertTrue(sell_result["eligible"], sell_result["rejection_reasons"])
-        self.assertEqual(sell_result["swing_setup"]["allowed_price_box_low"], 107.0)
-        self.assertEqual(sell_result["swing_setup"]["allowed_price_box_high"], 110.0)
+        self.assertEqual(sell_result["swing_setup"]["allowed_price_box_low"], 104.0)
+        self.assertEqual(sell_result["swing_setup"]["allowed_price_box_high"], 105.5)
+        self.assertEqual(sell_result["swing_setup"]["price_box_atr_timeframe"], "15m")
 
     def test_early_fresh_reversal_can_qualify_with_low_seven_day_persistence(self):
         asset = candidate(score=45)
@@ -405,7 +407,7 @@ class EngineTwoTests(unittest.TestCase):
         asset["timeframes"]["15m"]["swing_trigger"]["qualified"] = False
         result = _asset_score(asset, 1_000_000)
         self.assertFalse(result["eligible"])
-        self.assertIn("hourly_trend_swing_low_or_high_condition_not_met", result["rejection_reasons"])
+        self.assertIn("15m_confirmed_swing_pivot_not_found_or_out_of_zone", result["rejection_reasons"])
 
     def test_sell_candidate_in_lower_half_of_range_is_rejected(self):
         asset = candidate(direction="bearish")
@@ -413,7 +415,7 @@ class EngineTwoTests(unittest.TestCase):
         asset["timeframes"]["15m"]["swing_trigger"]["qualified"] = False
         result = _asset_score(asset, 1_000_000)
         self.assertFalse(result["eligible"])
-        self.assertIn("hourly_trend_swing_low_or_high_condition_not_met", result["rejection_reasons"])
+        self.assertIn("15m_confirmed_swing_pivot_not_found_or_out_of_zone", result["rejection_reasons"])
 
     def test_missing_15m_swing_trigger_is_not_silently_replaced_by_hourly_pivot(self):
         asset = candidate()
