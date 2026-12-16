@@ -61,11 +61,29 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
 
     structure = h1.get("structure") or {}
     swing = structure.get("swing") or {}
-    m15 = tfs.get("15m") or {}
-    m15_trigger = m15.get("swing_trigger") or {}
+    # Use the stronger confirmed setup from 15m or 30m. A 30m pivot is
+    # built from complete 15m candle pairs in Engine 1, so no partial bar leaks in.
+    swing_options = []
+    for timeframe, frame_data in (("15m", tfs.get("15m") or {}),
+                                  ("30m", tfs.get("30m") or {})):
+        trigger_data = frame_data.get("swing_trigger") or {}
+        distance_value = trigger_data.get("distance_to_pivot_atr")
+        age_minutes = trigger_data.get("pivot_age_minutes")
+        swing_options.append((
+            1 if trigger_data.get("qualified") is True else 0,
+            1 if trigger_data.get("ready") is True else 0,
+            int(trigger_data.get("trigger_confirmation_count") or 0),
+            1 if (trigger_data.get("smc_break") or {}).get("confirmed") else 0,
+            -(float(distance_value) if isinstance(distance_value, (int, float)) else 99.0),
+            -(float(age_minutes) if isinstance(age_minutes, (int, float)) else 9999.0),
+            1 if timeframe == "30m" else 0,
+            timeframe, frame_data, trigger_data,
+        ))
+    _, _, _, _, _, _, _, swing_timeframe, m15, m15_trigger = max(
+        swing_options, key=lambda row: row[:7]
+    )
     swing_state = swing.get("trend_state")
-    # 1H structure remains contextual; the confirmed 15m counter-swing pivot
-    # supplies the local entry-area detector so the scan is not overconstrained.
+    # 1H/4H define direction; 15m/30m defines the local counter-swing area.
     swing_level = m15_trigger.get("pivot_price")
     swing_age = m15_trigger.get("pivot_age_bars")
     intraday_atr = m15.get("atr14")
@@ -96,7 +114,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             swing_box_low = float(swing_level) - 1.5 * float(intraday_atr)
             swing_box_high = float(swing_level)
     if not swing_qualified:
-        rejects.append("15m_confirmed_swing_pivot_not_found_or_out_of_zone")
+        rejects.append("15m_or_30m_confirmed_swing_pivot_not_found_or_out_of_zone")
 
     # Primary rank: directional daily ADX + ER + persistence + aligned
     # multi-day movement. Missing DI is neutral; opposing DI sharply reduces
@@ -184,7 +202,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
         phase = "emerging_" + phase
         reasons.append("emerging_1h_4h_trend_allowed_before_daily_confirmation")
     if swing_qualified:
-        reasons.append("confirmed_15m_swing_location_qualified")
+        reasons.append(f"confirmed_{swing_timeframe}_swing_location_qualified")
     if daily_leader:
         reasons.append("daily_leader_is_secondary_context_only")
     if daily_direction in ("bullish", "bearish") and not rejects:
@@ -240,9 +258,11 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             "smc_break_confirmed": bool(smc_break.get("confirmed")),
             "smc_break": smc_break,
             "15m_trigger": m15_trigger,
+            "swing_trigger": m15_trigger,
+            "swing_timeframe": swing_timeframe,
             "reversal_confirmation_required_for_final_entry": True,
             "type": "confirmed_swing_low_pullback" if direction == "bullish" else "confirmed_swing_high_pullback",
-            "pivot_timeframe": "15m",
+            "pivot_timeframe": swing_timeframe,
             "hourly_price_position": price_position, "hourly_rsi14": rsi_1h,
             "15m_macd_histogram": hist, "15m_macd_histogram_previous": previous_hist,
             "15m_sqzmom_histogram": (m15.get("sqzmom_20") or {}).get("histogram"),
@@ -262,21 +282,25 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             "qualified": swing_qualified,
             "favourable_range_zone": favourable_zone,
             "initial_admission_max_distance_atr": 1.5,
-            "pivot_timeframe": "15m",
-            "15m_data_status": m15.get("status"),
+            "swing_timeframe": swing_timeframe,
+            "pivot_timeframe": swing_timeframe,
+            "swing_data_status": m15.get("status"),
+            "15m_data_status": (tfs.get("15m") or {}).get("status"),
             "15m_trigger_ready": bool(m15_trigger.get("ready")),
             "pivot_shape": pivot_shape,
             "pivot_age_minutes": m15_trigger.get("pivot_age_minutes"),
             "momentum_confirmation_count": momentum_confirmation_count,
             "momentum_confirmations": m15_trigger.get("momentum_confirmations") or {},
-            "required_location": "confirmed_15m_swing_low" if direction == "bullish" else "confirmed_15m_swing_high",
-            "price_box_rule": "initial_admission_requires_confirmed_15m_counter_swing_pivot_within_1_5_15m_ATR; 1h_range_is_rank_only",
+            "required_location": f"confirmed_{swing_timeframe}_swing_low" if direction == "bullish" else f"confirmed_{swing_timeframe}_swing_high",
+            "price_box_rule": f"initial_admission_requires_confirmed_{swing_timeframe}_counter_swing_pivot_within_1_5_{swing_timeframe}_ATR; 1h_range_is_rank_only",
             "allowed_price_box_low": round(swing_box_low, 10) if swing_box_low is not None else None,
             "allowed_price_box_high": round(swing_box_high, 10) if swing_box_high is not None else None,
-            "price_box_atr_timeframe": "15m",
+            "price_box_atr_timeframe": swing_timeframe,
             "current_price": live_price,
             "trend_state": swing_state, "swing_high": swing.get("latest_swing_high"),
             "swing_low": swing.get("latest_swing_low"),
+            "intraday_pivot_price": swing_level, "intraday_pivot_type": m15_trigger.get("pivot_type"),
+            "intraday_pivot_age_bars": swing_age, "intraday_pivot_distance_atr": live_swing_distance,
             "15m_pivot_price": swing_level, "15m_pivot_type": m15_trigger.get("pivot_type"),
             "15m_pivot_age_bars": swing_age, "15m_pivot_distance_atr": live_swing_distance,
             "distance_to_swing_high_atr": swing.get("distance_to_swing_high_atr"),
@@ -489,10 +513,10 @@ class TrendIntelligenceEngine:
                     "range_or_choppy", "insufficient_data",
                 ],
                 "score_weights": {"daily_directional_adx_er_and_movement": 35,
-                                  "15m_swing_structure_distance_freshness": 25,
+                                  "15m_30m_swing_structure_distance_freshness": 25,
                                   "1h_4h_trend_alignment": 5,
                                   "15m_swing_zone_quality": 10,
-                                  "15m_MACD_SQZMOM_volume_and_SMC_trigger": 10,
+                                  "15m_30m_MACD_SQZMOM_volume_and_SMC_trigger": 10,
                                   "volume_and_liquidity": 5,
                                   "relative_strength_vs_btc": 5,
                                   "technical_rating_confluence": 5},
