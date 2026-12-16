@@ -163,6 +163,39 @@ def ensure_engine_workflow(
     stale_runs = [run for run in active if not same_version(run)]
 
     cancelled = []
+    # An active workflow is not proof that its published market/entry report
+    # is still advancing. Recover a stuck runner when its own output is stale.
+    freshness_checks = {
+        "nexus-engine1.yml": ("data/engine1_latest.json", "generated_at", 15 * 60, 10 * 60),
+        "nexus-engine2.yml": ("data/engine2_candidates.json", "generated_at", 15 * 60, 5 * 60),
+        "nexus-engine3.yml": ("data/engine3_status.json", "checked_at", 5 * 60, 8 * 60),
+    }
+    if current_runs and workflow in freshness_checks:
+        snapshot_path, timestamp_key, max_age, startup_grace = freshness_checks[workflow]
+        if not _snapshot_is_fresh(
+            repository, token, snapshot_path,
+            timestamp_key=timestamp_key, max_age_seconds=max_age,
+        ):
+            newest_current = max(current_runs, key=lambda x: x.get("created_at") or "")
+            try:
+                created = datetime.fromisoformat(
+                    str(newest_current.get("created_at") or "").replace("Z", "+00:00")
+                )
+                if created.tzinfo is None:
+                    created = created.replace(tzinfo=timezone.utc)
+                runner_age = (datetime.now(timezone.utc) - created).total_seconds()
+            except (TypeError, ValueError):
+                runner_age = startup_grace + 1
+            if runner_age < startup_grace:
+                state = newest_current.get("status")
+                return (
+                    f"{workflow}: current main {state} run "
+                    f"#{newest_current.get('run_number')} is still within startup grace; "
+                    f"waiting for {snapshot_path} to publish"
+                )
+            stale_runs.extend(current_runs)
+            current_runs = []
+
     for run in stale_runs:
         run_id = run.get("id")
         if not run_id:
