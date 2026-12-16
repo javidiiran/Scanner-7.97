@@ -175,7 +175,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
     def test_engine2_snapshot_freshness_matches_fifteen_minute_agreement(self):
         self.assertEqual(MAX_ENGINE1_AGE_SECONDS, 15 * 60)
-        self.assertEqual(INTERVALS["engine1"], 10 * 60)
+        self.assertEqual(INTERVALS["engine1"], 60)
 
     def test_engine1_snapshot_freshness_allows_small_clock_skew_only(self):
         now = datetime.now(timezone.utc)
