@@ -534,7 +534,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     def test_engine3_never_plans_from_a_stale_engine2_handoff(self, send, save, planner_class):
         candidate = {"candidate_id": "stale-1", "symbol": "PF_TESTUSD", "direction": "bearish"}
-        stale = (datetime.now(timezone.utc) - timedelta(minutes=16)).isoformat()
+        stale = (datetime.now(timezone.utc) - timedelta(minutes=31)).isoformat()
         with patch("nexus.independent_runner.load_json", side_effect=[
             ({
                 "selected_top_20": [candidate],
