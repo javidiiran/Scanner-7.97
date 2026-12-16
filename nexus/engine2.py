@@ -15,7 +15,7 @@ def _clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
 
 
 def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: bool = False) -> dict[str, Any]:
-    """Rank 1h/4h trend-aligned candidates at confirmed 15m counter-swing pivots."""
+    """Rank BTC-aligned 1h/4h trends at confirmed 15m/30m counter-swings."""
     symbol = asset.get("symbol", "unknown")
     daily = asset.get("daily_trend") or {}
     tfs = asset.get("timeframes") or {}
@@ -511,29 +511,28 @@ class TrendIntelligenceEngine:
                                 "btc_bearish_directional" if btc_direction == "bearish" and gate_active else "btc_gate_closed",
                 "dominant_direction": btc_direction if gate_active else None,
                 "excluded_before_scoring_count": len(skipped),
-                "policy": "Engine 2 scans only when BTC daily_trend direction is bullish or bearish and daily trend_stage is developing (early) or persistent (middle). Daily neutral/range, late, stale or unknown data closes the gate. BTC 1H/4H do not grant or revoke scan permission. All selected assets must match the single BTC daily direction.",
+                "policy": "The existing BTC daily regime gate remains unchanged and must be active. Each asset direction is taken from 1h and must be confirmed by the same 4h direction; both must match the BTC gate direction. Asset daily ADX/ER is ranking evidence, not the directional source. Daily late/overextended profiles are rejected; daily range/choppy profiles remain eligible with reduced ADX/ER weight if the intraday trend and swing are valid.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
                 "ranking_priority": [
-                    "mandatory_confirmed_15m_swing_low_for_buy_or_swing_high_for_sell",
-                    "daily_directional_ADX_ER_and_multi_day_movement_ranked_first_after_swing_qualification",
-                    "hourly_asset_direction_and_existing_4h_alignment_protection",
-                    "15m_swing_distance_and_pivot_freshness",
-                    "15m_MACD_SQZMOM_and_directional_volume_trigger_quality",
-                    "volume_and_quote_liquidity",
-                    "relative_strength_vs_btc",
-                    "technical_rating_confluence",
+                    "existing_BTC_daily_regime_gate_then_asset_1h_direction_confirmed_by_matching_4h",
+                    "mandatory_confirmed_15m_or_30m_counter_swing_low_for_buy_or_high_for_sell",
+                    "swing_trigger_readiness_confirmation_count_and_SMC_break",
+                    "swing_structure_distance_and_normalized_freshness",
+                    "daily_directional_ADX_ER_persistence_and_multi_day_movement",
+                    "1h_4h_trend_strength",
+                    "total_setup_score_liquidity_relative_strength_and_technical_rating",
                 ],
                 "excluded_conditions": [
                     "btc_gate_closed", "asset_direction_opposes_btc",
-                    "asset_hourly_direction_conflicts", "no_qualified_15m_swing_location", "late_or_overextended",
-                    "range_or_choppy", "insufficient_data",
+                    "asset_1h_4h_direction_mismatch", "no_qualified_15m_or_30m_swing_location",
+                    "late_or_overextended", "insufficient_data",
                 ],
                 "score_weights": {"daily_directional_adx_er_and_movement": 35,
                                   "15m_30m_swing_structure_distance_freshness": 25,
                                   "1h_4h_trend_alignment": 5,
-                                  "15m_swing_zone_quality": 10,
+                                  "hourly_pullback_location_and_RSI_context": 10,
                                   "15m_30m_MACD_SQZMOM_volume_and_SMC_trigger": 10,
                                   "volume_and_liquidity": 5,
                                   "relative_strength_vs_btc": 5,
