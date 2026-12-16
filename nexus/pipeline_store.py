@@ -55,7 +55,21 @@ def load_json(path: str, token: str, repository: str,
     payload = response.json()
     encoded = payload.get("content") or ""
     if not encoded.strip():
-        raise RuntimeError(f"GitHub returned no inline content for NEXUS handoff {path}.")
+        # GitHub's Contents API omits inline content for files larger than 1 MB.
+        # Engine 1's compressed OHLCV snapshot can exceed that limit, so fetch
+        # the same immutable blob by SHA rather than treating it as missing.
+        blob_sha = payload.get("sha")
+        if not blob_sha:
+            raise RuntimeError(f"GitHub returned neither inline content nor a blob SHA for NEXUS handoff {path}.")
+        blob_response = requests.get(
+            f"{API}/repos/{repository}/git/blobs/{blob_sha}",
+            headers=_headers(token), timeout=TIMEOUT,
+        )
+        blob_response.raise_for_status()
+        blob_payload = blob_response.json()
+        encoded = blob_payload.get("content") or ""
+        if not encoded.strip():
+            raise RuntimeError(f"GitHub returned no blob content for NEXUS handoff {path}.")
     raw = base64.b64decode(encoded).decode("utf-8")
     return decode_value(json.loads(raw)), payload.get("sha")
 
