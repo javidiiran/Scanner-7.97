@@ -264,128 +264,89 @@ def build_entry_report(
     six_tf: dict[str, dict[str, Any]] | None = None,
     market_context: dict[str, Any] | None = None,
 ) -> str:
+    plans = list(result.get("plans") or [])
+    daily = (((market_context or {}).get("btc") or {}).get("daily_trend") or {})
+    daily_direction = {"bullish": "صعودی", "bearish": "نزولی",
+                       "neutral": "خنثی", "صعودی": "صعودی", "نزولی": "نزولی"}.get(
+                           daily.get("direction"), "نامشخص")
     lines = build_market_context_header(market_context, six_tf) + [
-        "🎯 NEXUS FUTURES | موتور سوم: برنامه ورود و معامله",
-        f"نامزدهای بررسی‌شده از موتور دوم: {result.get('candidate_count', 0)} | ستاپ‌های آماده ورود: {result.get('setup_ready_count', 0)} | موارد منتظر تأیید 5M: {result.get('waiting_confirmation_count', 0)}",
-        "این گزارش دستی خروجی آخرین چرخه موتور سوم را برای تمام نامزدهای فهرست موتور دوم نشان می‌دهد؛ وضعیت آماده/منتظر/نامعتبر جداگانه درج شده و به رسیدن قیمت به محدوده ورود وابسته نیست.",
-        "ترتیب گزارش دقیقاً مطابق فهرست canonical موتور دوم است؛ وضعیت و جزئیات هر ستاپ کنار همان ارز نمایش داده می‌شود.",
-        "سطوح ساختاری بر پایه آخرین کندل بسته‌شده محاسبه می‌شوند؛ قیمت زنده جداگانه درج شده و باید هنگام اجرا دوباره بررسی شود.",
-        "اهرم پایه برنامه 10x است؛ اگر فاصله حد ضرر ریسک مارجین را از سقف 30٪ عبور دهد، ستاپ در 10x رد می‌شود.",
-        "خرید: حد ضرر زیر کف ساختاری 1H؛ فروش: حد ضرر بالای سقف ساختاری 1H. TPها از سقف‌ها/کف‌های پیش‌روی تأییدشده در 1H استخراج می‌شوند و ضریب ثابت ندارند.",
+        "🎯 NEXUS FUTURES | موتور سوم: ستاپ معاملاتی همه نامزدها",
+        f"نامزدهای بررسی‌شده: {result.get('candidate_count', len(plans))} | برنامه‌های محاسبه‌شده: {len(plans)} | ستاپ‌های آماده نهایی: {result.get('setup_ready_count', 0)}",
+        f"جهت روزانه BTC: {daily_direction} | فقط پس از تکمیل تمام شروط و عبور از مجوز BTC سیگنال صادر می‌شود.",
+        "برای هر نامزد، نقطه ورود بهینه، محدوده برنامه‌ریزی، حد ضرر ساختاری ۱۵ دقیقه و اهداف ساختاری ۱ ساعته پیش از تریگر محاسبه می‌شوند.",
+        "قیمت و محدوده اولیه صرفاً برنامه‌ریزی هستند؛ با تکمیل تریگر ۱۵M، هم‌جهتی ۵M و MACD یک‌دقیقه، قیمت لحظه‌ای بازار جایگزین ورود شده و ستاپ نهایی با همان قیمت بازبینی می‌شود.",
+        "حد ضرر خرید پشت کف معتبر ۱۵ دقیقه و حد ضرر فروش پشت سقف معتبر ۱۵ دقیقه است؛ اهداف از ساختار معتبر ۱ ساعته استخراج می‌شوند. اهرم محاسباتی 10x و سقف زیان مارجین 30٪ است.",
+        "ترتیب ارزها دقیقاً مطابق فهرست موتور دوم است؛ اگر کمتر از ۲۰ ارز واجد شرایط باشند، فهرست با ارز نامعتبر پُر نمی‌شود.",
         "",
     ]
-    all_plans = result.get("plans") or []
-    daily_gate_direction = ((market_context or {}).get("btc") or {}).get("daily_trend", {}).get("direction")
-    daily_gate_direction = {"صعودی": "bullish", "نزولی": "bearish"}.get(daily_gate_direction, daily_gate_direction)
-    if daily_gate_direction in ("bullish", "bearish"):
-        all_plans = [
-            p for p in all_plans
-            if p.get("direction", "bullish" if p.get("side") == "long" else "bearish" if p.get("side") == "short" else None)
-            == daily_gate_direction
-        ]
-    else:
-        all_plans = []
-    # Preserve the exact canonical Engine 2 order in the manual Engine 3 report.
-    plans = list(all_plans)
-    if not all_plans:
-        lines.append("موتور دوم نامزدی برای بررسی ورود انتخاب نکرده است.")
-    elif not any(plan.get("status") == "setup_ready" for plan in all_plans):
-        lines.append("همهٔ نامزدها به همان ترتیب فهرست موتور دوم نمایش داده می‌شوند؛ وضعیت هر ستاپ کنار نام ارز درج شده است.")
-    else:
-        lines.append("📋 برنامهٔ ورود همهٔ نامزدها | دقیقاً به ترتیب فهرست موتور دوم")
-    for plan in plans:
-        symbol = plan.get("symbol", "نامشخص")
+    if not plans:
+        lines.append("در آخرین snapshot موتور سوم برنامه‌ای برای نمایش وجود ندارد؛ وضعیت مجوز BTC و تازگی handoff موتور دوم را بررسی کنید.")
+        return "\n".join(lines)
+
+    lines.append("📋 برنامه معاملاتی اولیه و وضعیت تأیید هر ارز")
+    status_labels = {
+        "setup_ready": "تمام شروط فنی تکمیل؛ منتظر مجوز نهایی BTC",
+        "waiting_confirmation": "در انتظار مرحله بعدی تأیید",
+        "insufficient_data": "داده ناکافی",
+        "data_fetch_failed": "خطای دریافت داده از Kraken",
+        "invalidated": "شرط ساختاری/جهتی نامعتبر",
+        "expired": "منقضی",
+        "signal_issued": "سیگنال نهایی صادر شده",
+        "no_setup": "ستاپ تشکیل نشده",
+    }
+    gate_labels = {
+        "waiting_for_15m_trigger": "منتظر تریگر ۱۵ دقیقه",
+        "waiting_for_5m_alignment": "تریگر ۱۵ دقیقه فعال؛ منتظر هم‌جهتی ۵ دقیقه",
+        "waiting_for_1m_macd_alignment": "۱۵ و ۵ دقیقه تأیید؛ منتظر MACD یک دقیقه",
+        "waiting_for_final_btc_gate": "تمام شروط فنی تکمیل؛ منتظر تأیید نهایی روند روزانه BTC",
+        "waiting_for_structural_target": "هدف ساختاری معتبر هنوز پیدا نشده",
+        "waiting_for_15m_swing": "کف/سقف حفاظتی معتبر ۱۵ دقیقه هنوز در دسترس نیست",
+        "invalidated": "شرط ساختاری یا جهت بازار نقض شده",
+        "signal_issued": "سیگنال نهایی صادر شده",
+    }
+    for index, plan in enumerate(plans, 1):
         status = str(plan.get("status") or "unknown")
-        status_fa = {
-            "setup_ready": "ستاپ آماده؛ منتظر لمس محدوده ورود",
-            "waiting_confirmation": "در انتظار تأیید",
-            "insufficient_data": "داده ناکافی",
-            "data_fetch_failed": "خطای دریافت داده از Kraken",
-            "invalidated": "شرایط فعلی نامعتبر",
-            "expired": "منقضی",
-            "signal_issued": "سیگنال قبلاً صادر شده",
-            "no_setup": "ستاپ تشکیل نشده",
-        }.get(status, "در حال پایش")
-        lines.append(format_asset_summary(plan, six_tf) + f" | وضعیت ستاپ: {status_fa}")
-        if plan.get("entry") is not None and plan.get("stop_loss") is not None:
-            live_distance = plan.get("distance_live_to_entry_pct")
-            live_distance_text = f"{live_distance:.3f}%" if isinstance(live_distance, (int, float)) else "ناموجود"
-            targets = plan.get("targets") or {}
-            margin = plan.get("estimated_margin_gain_pct_at_10x") or {}
-            plan_status = str(plan.get("plan_status") or "calculated")
-            planned = plan_status == "provisional_structural_plan"
-            plan_status_fa = {
-                "provisional_structural_plan": "برنامه اولیه؛ منتظر تأیید ورود",
-                "confirmed_5m_trigger": "تأیید ستاپ 5M تکمیل شده؛ منتظر لمس قیمت",
-                "risk_too_wide_for_10x": "ریسک حد ضرر بیش از سقف مجاز",
-                "calculated": "سطوح محاسبه شده",
-                "setup_ready": "آماده ورود",
-                "waiting_confirmation": "در انتظار تأیید",
-                "insufficient_data": "داده ناکافی",
-                "invalidated": "نامعتبر",
-                "expired": "منقضی",
-            }.get(plan_status, "سطوح محاسبه شده")
-            target_text = " | ".join(f"TP{i} {targets[f'tp{i}']:.8g}" for i in range(1, 5) if f"tp{i}" in targets)
-            lines.extend([
-                f"وضعیت برنامه: {plan_status_fa}",
-                f"قیمت مرجع آخرین کندل 5M: {plan.get('current_reference_price', 0):.8g}",
-                f"قیمت زنده فعلی: {plan.get('live_price') if plan.get('live_price') is not None else 'ناموجود'} | فاصله قیمت زنده تا ورود: {live_distance_text} | داخل محدوده ورود: {'بله' if plan.get('live_price_inside_entry_zone') else 'خیر/نامشخص'}",
-                f"کف/سقف ۵دقیقه‌ای محاسبه‌شده: کف {plan.get('swing_low_5m', plan.get('swing_reference', 0)):.8g} | سقف {plan.get('swing_high_5m', plan.get('swing_reference', 0)):.8g} | سطح مرجع ورود: {plan.get('swing_reference', 0):.8g}",
-                f"کف/سقف ساختاری ۱ساعته: کف {plan.get('hourly_structural_floor_1h', 0):.8g} | سقف {plan.get('hourly_structural_ceiling_1h', 0):.8g}",
-                f"ورود Limit بهینه: {plan['entry']:.8g} | محدوده: {plan.get('entry_zone', {}).get('low', plan['entry']):.8g} تا {plan.get('entry_zone', {}).get('high', plan['entry']):.8g}",
-                f"فاصله ورود از کف/سقف ساختاری: {plan.get('distance_entry_from_swing_pct', 0):.3f}% | فاصله قیمت مرجع 5M تا ورود: {plan.get('distance_to_entry_pct', 0):.3f}%",
-                f"حد ضرر بر اساس کف/سقف 1H: {plan['stop_loss']:.8g} (ساختار 1H) | فاصله SL: {plan.get('risk_pct_price', 0):.2f}%",
-                f"حد سودهای ساختاری 1H: {target_text if target_text else 'مقاومت/حمایت تأییدشدهٔ پیش‌رو پیدا نشد؛ هدف عددی جعل نشد.'}",
-                f"فاصله ساختاری اهداف از ورود: {' | '.join(f'{key.upper()} {value:.2f}%' for key, value in (plan.get('target_distances_pct') or {}).items()) or 'ناموجود؛ بدون ضریب ثابت'}",
-            ])
-            if plan.get("recommended_leverage") is not None:
-                lines.append(f"اهرم پیشنهادی: {plan['recommended_leverage']}x | زیان مارجین تا SL: {plan.get('margin_loss_pct_at_recommended_leverage', 0):.1f}%")
-            if plan.get("estimated_margin_gain_pct_at_recommended_leverage"):
-                gains = plan["estimated_margin_gain_pct_at_recommended_leverage"]
-                lines.append(f"بازده مارجین در اهرم پیشنهادی: TP1 {gains.get('tp1', 0):.1f}% | TP2 {gains.get('tp2', 0):.1f}% | TP3 {gains.get('tp3', 0):.1f}%")
-            if margin:
-                lines.append(f"بازده مارجین در اهرم ثابت 10x: TP1 {margin.get('tp1', 0):.1f}% | TP2 {margin.get('tp2', 0):.1f}% | TP3 {margin.get('tp3', 0):.1f}%")
-            volume_ratio = plan.get("volume_ratio_5m")
-            volume_floor = plan.get("volume_confirmation_floor")
-            if isinstance(volume_ratio, (int, float)):
-                floor_text = f"{volume_floor:.2f}x" if isinstance(volume_floor, (int, float)) else "نامشخص"
-                volume_status = "تأیید شد" if plan.get("five_minute_volume_confirmed") else "تأیید نشد"
-                lines.append(f"حجم 5M: {volume_ratio:.2f}x میانگین | حداقل لازم: {floor_text} | وضعیت: {volume_status}")
-            else:
-                lines.append("حجم 5M: ناموجود | وضعیت: تأیید نشده")
-            setup_status = "تکمیل شده" if status in ("setup_ready", "signal_issued") else "در انتظار تکمیل"
-            lines.append(f"وضعیت تأیید ستاپ موتور سوم: {setup_status}")
-            signal_gate_labels = {
-                "signal_issued": "سیگنال نهایی صادر شده",
-                "live_entry_zone_touched_checking_btc": "محدوده ورود لمس شده؛ بررسی نهایی BTC",
-                "waiting_for_live_entry_zone": "ستاپ آماده؛ منتظر رسیدن قیمت زنده به محدوده ورود",
-                "waiting_for_5m_setup_confirmation": "منتظر تأیید ستاپ و حجم 5M",
-                "waiting_for_safe_pullback_zone": "منتظر تشکیل محدوده اصلاحی ایمن",
-                "waiting_for_structural_target": "منتظر هدف ساختاری معتبر 1H",
-                "live_ticker_unavailable": "قیمت زنده در دسترس نیست",
-                "invalidated": "ستاپ نامعتبر شده",
-            }
-            gate_status = plan.get("signal_gate_status")
-            if gate_status:
-                lines.append(f"وضعیت دروازه سیگنال: {signal_gate_labels.get(str(gate_status), str(gate_status))}")
-            if plan.get("signal_gate_reason"):
-                lines.append(f"دلیل وضعیت سیگنال: {plan['signal_gate_reason']}")
-            if plan.get("risk_warning"):
-                lines.append("⚠️ در اهرم 10x، فاصله حد ضرر از بودجه ریسک برنامه‌ریزی بیشتر است اما از سقف رد عبور نکرده؛ کارمزد، لغزش قیمت و مارجین نگهداری در این برآورد لحاظ نشده‌اند.")
-            if planned:
-                lines.append("⏳ این سطوح برنامه‌ریزی اولیه‌اند؛ تا تأیید 5M و رسیدن قیمت به محدوده Limit، ورود قطعی نیست.")
-        else:
-            reason_fa = {
-                "insufficient_data": "دادهٔ کافی برای محاسبهٔ معتبر سطوح ورود موجود نیست.",
-                "data_fetch_failed": "داده کندل از Kraken دریافت نشد؛ در این چرخه ستاپ محاسبه نشده است.",
-                "invalidated": "شرایط فعلی با جهت نامزد هم‌سو نیست.",
-                "expired": "مهلت پایش ورود پایان یافته است.",
-                "waiting_confirmation": "در انتظار تکمیل شرایط تأیید ورود.",
-                "no_setup": "هنوز ستاپ معتبر ورود تشکیل نشده است.",
-                "signal_issued": "برای این نامزد قبلاً سیگنال صادر شده است.",
-                "setup_ready": "شرایط ستاپ آماده است؛ هنوز لمس محدودهٔ ورود لازم است.",
-            }.get(status, "نامزد همچنان پایش می‌شود؛ شرایط ورود کامل نشده است.")
-            lines.append("وضعیت: " + reason_fa)
+        side = "خرید (BUY)" if plan.get("side") == "long" else "فروش (SELL)" if plan.get("side") == "short" else "بدون جهت"
         lines.append("")
-    lines.append("این گزارش پیشنهاد اجرایی خودکار یا ارسال سفارش نیست؛ فقط برنامه تحلیلی است.")
+        lines.append(f"{index}) {format_asset_summary(plan, six_tf)}")
+        lines.append(f"جهت برنامه: {side} | وضعیت: {status_labels.get(status, 'در حال پایش')}")
+        planned_entry = plan.get("planned_entry", plan.get("entry"))
+        zone = plan.get("planned_entry_zone") or plan.get("entry_zone") or {}
+        if isinstance(planned_entry, (int, float)):
+            zone_low = zone.get("low", planned_entry)
+            zone_high = zone.get("high", planned_entry)
+            lines.append(f"ورود بهینه اولیه: {planned_entry:.8g} | محدوده برنامه‌ریزی: {zone_low:.8g} تا {zone_high:.8g}")
+        reference = plan.get("current_reference_price")
+        live = plan.get("live_price")
+        if isinstance(reference, (int, float)):
+            lines.append(f"قیمت مرجع کندل بسته‌شده ۱۵M: {reference:.8g}" +
+                         (f" | قیمت زنده فعلی: {live:.8g}" if isinstance(live, (int, float)) else ""))
+        stop = plan.get("stop_loss")
+        stop_level = plan.get("stop_structure_level_15m")
+        if isinstance(stop, (int, float)):
+            lines.append(f"حد ضرر ساختاری ۱۵M: {stop:.8g}" +
+                         (f" | سطح کف/سقف مبنا: {stop_level:.8g}" if isinstance(stop_level, (int, float)) else ""))
+        else:
+            lines.append("حد ضرر: هنوز کف/سقف معتبر ۱۵ دقیقه قابل محاسبه نیست.")
+        targets = plan.get("targets") or {}
+        target_text = " | ".join(
+            f"TP{i}: {targets[key]:.8g}" for i, key in enumerate(("tp1", "tp2", "tp3", "tp4"), 1)
+            if isinstance(targets.get(key), (int, float))
+        )
+        lines.append(f"اهداف ساختاری ۱H: {target_text or 'هدف ساختاری معتبر در سمت معامله هنوز شناسایی نشده است.'}")
+        if isinstance(plan.get("risk_pct_price"), (int, float)):
+            lines.append(f"ریسک تا حد ضرر: {plan['risk_pct_price']:.3f}% قیمت | زیان مارجین در 10x: {plan.get('margin_loss_pct_at_recommended_leverage', 0):.2f}%")
+        rr = plan.get("risk_reward") or {}
+        if rr:
+            lines.append("نسبت سود به ریسک: " + " | ".join(f"{key.upper()} {value:.2f}R" for key, value in rr.items()))
+        lines.append(f"وضعیت تریگر: {gate_labels.get(str(plan.get('signal_gate_status')), str(plan.get('signal_gate_status') or plan.get('reason') or 'در انتظار بررسی'))}")
+        lines.append(
+            "تأییدهای مرحله‌ای: ۱۵M " + ("✓" if (plan.get("15m_trigger") or {}).get("confirmed") else "…")
+            + " | ۵M " + ("✓" if (plan.get("5m_alignment") or {}).get("confirmed") else "…")
+            + " | MACD یک‌دقیقه " + ("✓" if (plan.get("1m_macd_alignment") or {}).get("confirmed") else "…")
+        )
+        if plan.get("entry_status") == "live_market_entry_confirmed":
+            lines.append(f"قیمت ورود نهایی بازار: {plan.get('live_entry_price', plan.get('entry'))}")
+        if plan.get("reason"):
+            lines.append(f"توضیح: {plan['reason']}")
     return "\n".join(lines)
