@@ -318,6 +318,20 @@ class EngineThreeTests(unittest.TestCase):
         self.assertTrue(result["5m_alignment"]["confirmed"])
         self.assertTrue(result["1m_macd_alignment"]["confirmed"])
 
+    def test_provisional_plan_survives_missing_5m_and_1m_confirmation_feeds(self):
+        h1 = [candle(self.now - (100-i)*3600000, 100+i*0.1) for i in range(90)]
+        m15 = [candle(self.now - (90-i)*900000, 100+i*0.12, 1200) for i in range(80)]
+        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(98.0, 99.0)), \
+             patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})):
+            result = _plan_one(self.candidate, h1, [], self.now, m15, [])
+        self.assertEqual(result["status"], "waiting_confirmation")
+        self.assertEqual(result["signal_gate_status"], "waiting_for_5m_alignment")
+        self.assertGreater(result["planned_entry"], 0)
+        self.assertIsNotNone(result["stop_loss"])
+        self.assertIn("tp1", result["targets"])
+        self.assertFalse(result["5m_alignment"]["confirmed"])
+        self.assertFalse(result["1m_macd_alignment"]["confirmed"])
+
     def test_new_staged_entry_waits_for_5m_after_15m_trigger(self):
         h1 = [candle(self.now - (100-i)*3600000, 100+i*0.1) for i in range(90)]
         m15 = [candle(self.now - (90-i)*900000, 100+i*0.12, 1200) for i in range(80)]
