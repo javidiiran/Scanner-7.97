@@ -72,20 +72,24 @@ def github_get(path: str) -> dict[str, Any]:
     return response.json()
 
 
-def send_asset_chart_photos(symbols: list[str], title: str = "گزارش نموداری") -> None:
-    """Send one combined multi-timeframe chart image for each reported asset."""
+def send_asset_chart_photos(
+    symbols: list[str], title: str = "گزارش نموداری", include_menu: bool = True
+) -> None:
+    """Send chart images and keep the menu on the final report part."""
     if not BOT_TOKEN or not CHAT_ID:
         return
     from nexus.telegram_charts import fetch_asset_charts
     unique = list(dict.fromkeys(str(symbol).upper() for symbol in symbols if symbol))
     images, failures = fetch_asset_charts(unique)
-    for symbol in unique:
-        payload = images.get(symbol)
-        if not payload:
-            continue
+    available = [symbol for symbol in unique if images.get(symbol)]
+    for index, symbol in enumerate(available):
+        payload = images[symbol]
+        data = {"chat_id": CHAT_ID, "caption": f"{title} | {symbol}"}
+        if include_menu and not failures and index == len(available) - 1:
+            data["reply_markup"] = keyboard()
         response = requests.post(
             f"{API}/bot{BOT_TOKEN}/sendPhoto",
-            data={"chat_id": CHAT_ID, "caption": f"{title} | {symbol}"},
+            data=data,
             files={"photo": (f"{symbol}.png", BytesIO(payload), "image/png")},
             timeout=90,
         )
@@ -96,10 +100,12 @@ def send_asset_chart_photos(symbols: list[str], title: str = "گزارش نمو�
     if failures:
         failed_text = " | ".join(f"{symbol}: {reason}" for symbol, reason in failures.items())
         send_report("⚠️ برای بعضی ارزها تصویر ساخته نشد؛ داده کندل معتبر دریافت نشد:\n" + failed_text)
+    elif not available and unique:
+        send_report("⚠️ برای ارزهای گزارش تصویری قابل ارسال ساخته نشد.")
 
 
-def send_report(text: str) -> None:
-    """Send a complete report in Telegram-safe chunks, keeping the menu on the final part."""
+def send_report(text: str, include_menu: bool = True) -> None:
+    """Send a complete report in Telegram-safe chunks, keeping the menu on its final part."""
     chunks = []
     remaining = text
     while len(remaining) > 3800:
@@ -114,7 +120,7 @@ def send_report(text: str) -> None:
         chunks.append(remaining)
     for index, chunk in enumerate(chunks):
         payload = {"chat_id": CHAT_ID, "text": chunk, "disable_web_page_preview": True}
-        if index == len(chunks) - 1:
+        if include_menu and index == len(chunks) - 1:
             payload["reply_markup"] = keyboard()
         telegram("sendMessage", payload)
 
@@ -321,7 +327,7 @@ def send_top20_candidates() -> None:
     for item in candidates:
         lines.append(format_asset_summary(item))
     lines.extend(["", f"جهت مجاز نهایی برای کل فهرست: {direction_fa} | مجوز روزانه BTC: {'فعال' if gate.get('active') else 'بسته'}"])
-    send_report("\n".join(lines))
+    send_report("\n".join(lines), include_menu=False)
     # The report remains a read-only snapshot; charts are fetched separately from Kraken.
     send_asset_chart_photos(["PF_XBTUSD", "PF_XAUTUSD"] + [item.get("symbol") for item in candidates],
                             "لیست ۲۰ ارز | ۵۰ کندل ۱ساعته و اندیکاتورها")
@@ -663,7 +669,7 @@ def handle_update(update: dict[str, Any]) -> bool:
         elif action == "market_report":
             send_market_report()
         elif action == "full_scan":
-            telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ اسکن کامل بازار به موتور اول سپرده شد.", "reply_markup": keyboard()})
+            telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ اسکن کامل بازار به موتور اول سپرده شد."})
             trigger_full_scan()
             telegram("sendMessage", {
                 "chat_id": CHAT_ID,
