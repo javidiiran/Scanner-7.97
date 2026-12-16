@@ -78,7 +78,6 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     live_swing_distance = m15_trigger.get("distance_to_pivot_atr")
     if not isinstance(live_swing_distance, (int, float)):
         live_swing_distance = None
-    hourly_atr = h1.get("atr14")
     range_low, range_high = structure.get("range_low"), structure.get("range_high")
     price_position = None
     if (isinstance(live_price, (int, float)) and isinstance(range_low, (int, float))
@@ -146,12 +145,6 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     pullback_points += 3.0 if rsi_recovery_zone else 0.0
     macd = m15.get("macd_12_26_9") or {}
     hist, previous_hist = macd.get("histogram"), macd.get("histogram_previous")
-    macd_turning = bool((m15_trigger.get("momentum_confirmations") or {}).get(
-        "macd_histogram_turning_toward_trend"))
-    sqzmom_turning = bool((m15_trigger.get("momentum_confirmations") or {}).get(
-        "sqzmom_turning_toward_trend"))
-    volume_turning = bool((m15_trigger.get("momentum_confirmations") or {}).get(
-        "volume_and_obv_confirming"))
     momentum_confirmation_count = int(m15_trigger.get("momentum_confirmation_count") or 0)
     momentum_score = 10.0 * momentum_confirmation_count / 3.0
 
@@ -257,6 +250,8 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             "favourable_range_zone": favourable_zone,
             "initial_admission_max_distance_atr": 1.5,
             "pivot_timeframe": "15m",
+            "15m_data_status": m15.get("status"),
+            "15m_trigger_ready": bool(m15_trigger.get("ready")),
             "pivot_shape": pivot_shape,
             "pivot_age_minutes": m15_trigger.get("pivot_age_minutes"),
             "momentum_confirmation_count": momentum_confirmation_count,
@@ -417,14 +412,30 @@ class TrendIntelligenceEngine:
         rejection_counts = {}
         stage_counts = {}
         swing_location_counts = {"qualified": 0, "rejected": 0}
+        trigger_ready_count = 0
+        trigger_waiting_count = 0
+        momentum_confirmation_distribution = {"0": 0, "1": 0, "2": 0, "3": 0}
+        fifteen_minute_status_counts = {}
         for item in evaluations:
             stage = (item.get("daily") or {}).get("trend_stage", "not_scored")
             stage_counts[stage] = stage_counts.get(stage, 0) + 1
             if item.get("evaluation_status") == "scored":
-                if (item.get("swing_setup") or {}).get("qualified"):
+                setup = item.get("swing_setup") or {}
+                entry = item.get("entry_setup") or {}
+                status = str(setup.get("15m_data_status") or "unknown")
+                fifteen_minute_status_counts[status] = fifteen_minute_status_counts.get(status, 0) + 1
+                if setup.get("qualified"):
                     swing_location_counts["qualified"] += 1
                 else:
                     swing_location_counts["rejected"] += 1
+                if entry.get("ready"):
+                    trigger_ready_count += 1
+                elif setup.get("qualified"):
+                    trigger_waiting_count += 1
+                confirmations = int((item.get("components") or {}).get(
+                    "15m_momentum_confirmation_count", 0) or 0)
+                bucket = str(max(0, min(3, confirmations)))
+                momentum_confirmation_distribution[bucket] += 1
             for reason in item.get("rejection_reasons") or []:
                 rejection_counts[reason] = rejection_counts.get(reason, 0) + 1
 
@@ -466,7 +477,7 @@ class TrendIntelligenceEngine:
                 ],
                 "score_weights": {"daily_directional_adx_er_and_movement": 35,
                                   "15m_swing_structure_distance_freshness": 30,
-                                  "hourly_pullback_quality": 10,
+                                  "15m_swing_zone_quality": 10,
                                   "15m_MACD_SQZMOM_momentum_turn": 10,
                                   "volume_and_liquidity": 5,
                                   "relative_strength_vs_btc": 5,
@@ -483,12 +494,16 @@ class TrendIntelligenceEngine:
                 "rejection_counts": rejection_counts,
                 "daily_stage_counts": stage_counts,
                 "swing_location_counts": swing_location_counts,
+                "15m_trigger_ready_count": trigger_ready_count,
+                "15m_watchlist_waiting_trigger_count": trigger_waiting_count,
+                "15m_momentum_confirmation_distribution": momentum_confirmation_distribution,
+                "15m_data_status_counts": fifteen_minute_status_counts,
                 "selection_cap": MAX_CANDIDATES,
                 "selection_note": "Fewer than 20 means fewer assets passed the unchanged BTC/direction/data gates and the confirmed 15m counter-swing pivot/ATR-zone test; 1h range position and 15m trigger strength rank candidates but do not hard-block them. See rejection_counts.",
             },
             "selected_top_20": selected,
             "daily_leader_review": {
-                "policy": "Daily leaders are secondary ranking context only; they cannot bypass the unchanged BTC direction gate or the mandatory hourly swing qualification.",
+                "policy": "Daily leaders are secondary ranking context only; they cannot bypass the unchanged BTC direction gate or the mandatory confirmed 15m swing-pivot qualification.",
                 "gainers": [{"symbol": sym, "return_24h_pct": ret} for sym, ret in top_gainers],
                 "losers": [{"symbol": sym, "return_24h_pct": ret} for sym, ret in top_losers],
                 "wave2_watchlist": [x for x in selected if x.get("phase") == "leader_wave2_early"],
