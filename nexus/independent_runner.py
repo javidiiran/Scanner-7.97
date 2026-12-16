@@ -1054,6 +1054,12 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         paused_status = {
             "schema_version": "nexus.engine3.status.v1",
             "checked_at": utc_now().isoformat(),
+            "report_freshness": {
+                "status": "source_stale", "max_age_seconds": 300,
+                "checked_at": utc_now().isoformat(),
+                "expected_candidate_count": len(candidates),
+                "published_plan_count": 0, "complete": False,
+            },
             "candidate_count": 0,
             "paused_candidate_count": len(candidates),
             "signal_count": 0,
