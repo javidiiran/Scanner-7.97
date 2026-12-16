@@ -461,6 +461,7 @@ def send_entry_points_report() -> None:
     }
     report = build_entry_report(result, six_tf=None, market_context=market_context)
     prefix = (
+        "این برنامه‌ها بر پایه همان خروجی ۲۰تایی موتور دوم در snapshot موتور سوم محاسبه شده‌اند؛ هشدارهای همگام‌سازی نسخه در ادامه آمده‌اند.\n"
         f"زمان تهیه اطلاعات ستاپ و آخرین محاسبه موتور سوم: {_tehran_report_time(checked_at)} (وقت تهران)\n"
         f"زمان انتخاب فهرست موتور دوم: {_tehran_report_time(status.get('source_engine2_generated_at'))} (وقت تهران)\n"
         f"آخرین snapshot موتور اول: {_tehran_report_time(latest_engine1_at)} (وقت تهران)\n"
