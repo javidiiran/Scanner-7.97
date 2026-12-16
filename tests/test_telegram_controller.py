@@ -391,6 +391,21 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("/actions/workflows/nexus-futures.yml/dispatches", post.call_args.args[0])
         self.assertEqual(post.call_args.kwargs["json"], {"ref": "main"})
 
+    @patch("telegram_controller.send_report")
+    @patch("telegram_controller.requests.post")
+    @patch("nexus.telegram_charts.fetch_asset_charts")
+    def test_chart_upload_failure_moves_menu_to_final_warning(self, fetch_charts, post, send_report):
+        from telegram_controller import send_asset_chart_photos
+        fetch_charts.return_value = ({"PF_XBTUSD": b"btc", "PF_TESTUSD": b"coin"}, {})
+        post.side_effect = [RuntimeError("upload failed"), Mock(
+            raise_for_status=Mock(return_value=None), json=Mock(return_value={"ok": True})
+        )]
+        with patch("telegram_controller.BOT_TOKEN", "token"), patch("telegram_controller.CHAT_ID", "123"):
+            send_asset_chart_photos(["PF_XBTUSD", "PF_TESTUSD"])
+        self.assertNotIn("reply_markup", post.call_args_list[-1].kwargs["data"])
+        send_report.assert_called_once()
+        self.assertIn("تصویر ارسال نشد", send_report.call_args.args[0])
+
 
 if __name__ == "__main__":
     unittest.main()
