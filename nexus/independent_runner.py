@@ -1234,6 +1234,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
 
         opposite_count = int(trigger.get("opposite_momentum_count") or 0)
         if isinstance(pending, dict):
+            # Migrate already-open legacy two-hour baskets to one hour from
+            # their original trigger timestamp; never extend an existing basket.
+            trigger_started = parse_time(pending.get("started_at"))
+            if trigger_started is not None:
+                one_hour_deadline = trigger_started.timestamp() + TRIGGERED_BASKET_TTL_SECONDS
+                current_deadline = float(pending.get("expires_at") or one_hour_deadline)
+                pending["expires_at"] = min(current_deadline, one_hour_deadline)
+            pending.setdefault("basket", "triggered_15m_confirmation_basket")
             expires_at = float(pending.get("expires_at") or 0)
             if (expires_at <= now.timestamp()
                     or pending.get("direction") != plan.get("direction")
