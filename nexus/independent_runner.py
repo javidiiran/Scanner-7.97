@@ -794,27 +794,54 @@ def run_engine2_cycle(token: str, repository: str) -> None:
 
 
 def live_entry_confirmed(plan: dict[str, Any], live_price: float | None) -> bool:
-    """Require a confirmed 5M trigger plus a live ticker inside the planned entry zone."""
+    """Validate the live market entry after all staged technical confirmations."""
     if plan.get("status") != "setup_ready" or live_price is None or live_price <= 0:
         return False
-    # The 5M setup is already confirmed; the live ticker itself decides whether
-    # the limit zone has been touched. Do not require the last candle close to
-    # have entered the zone, or live touches can be missed indefinitely.
+    targets = plan.get("targets") or {}
+    stop = plan.get("stop_loss")
+    if not targets or not isinstance(stop, (int, float)):
+        return False
+    if plan.get("entry_basis") == "live_market_price_when_all_conditions_confirmed":
+        entry = float(live_price)
+        if plan.get("side") == "long":
+            targets = {k: float(v) for k, v in targets.items() if float(v) > entry}
+            if not targets or not float(stop) < entry < min(targets.values()):
+                return False
+        elif plan.get("side") == "short":
+            targets = {k: float(v) for k, v in targets.items() if float(v) < entry}
+            if not targets or not max(targets.values()) < entry < float(stop):
+                return False
+        else:
+            return False
+        risk_pct = abs(entry - float(stop)) / entry * 100.0
+        if risk_pct * 10.0 > 30.0:
+            return False
+        plan["entry"] = entry
+        plan["live_entry_price"] = entry
+        plan["targets"] = targets
+        plan["risk_distance"] = abs(entry - float(stop))
+        plan["risk_pct_price"] = risk_pct
+        plan["margin_loss_pct_at_recommended_leverage"] = risk_pct * 10.0
+        plan["estimated_margin_loss_pct_at_10x"] = risk_pct * 10.0
+        plan["target_distances_pct"] = {
+            key: abs(float(value) / entry - 1.0) * 100.0
+            for key, value in targets.items()
+        }
+        plan["entry_status"] = "live_market_entry_confirmed"
+        return True
+
+    # Legacy plan compatibility for archived/manual records only.
     zone = plan.get("entry_zone") or {}
-    low, high = zone.get("low"), zone.get("high")
     if not _valid_entry_zone(zone):
         return False
-    targets = plan.get("targets") or {}
-    if not targets:
+    entry = plan.get("entry")
+    if not isinstance(entry, (int, float)):
         return False
-    entry, stop = plan.get("entry"), plan.get("stop_loss")
-    if not isinstance(entry, (int, float)) or not isinstance(stop, (int, float)):
+    if plan.get("side") == "long" and not float(stop) < entry < min(targets.values()):
         return False
-    if plan.get("side") == "long" and not stop < entry < min(targets.values()):
+    if plan.get("side") == "short" and not max(targets.values()) < entry < float(stop):
         return False
-    if plan.get("side") == "short" and not max(targets.values()) < entry < stop:
-        return False
-    return float(low) <= live_price <= float(high)
+    return float(zone["low"]) <= live_price <= float(zone["high"])
 
 
 def _signal_message(event: dict[str, Any]) -> str:
@@ -838,8 +865,9 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"وضعیت سیگنال: نهایی | جهت: {side}",
         f"زمان تحقق شرایط: {event.get('signal_at')}",
         f"قیمت زنده هنگام تأیید: {event.get('live_price', 0):.8g}",
-        f"قیمت ورود محاسبه‌شده: {event.get('entry_price', 0):.8g}",
-        f"محدوده ورود: {event.get('entry_zone', {}).get('low', 0):.8g} تا {event.get('entry_zone', {}).get('high', 0):.8g}",
+        f"قیمت ورود: {event.get('entry_price', 0):.8g}",
+        (f"محدوده ورود: {event.get('entry_zone', {}).get('low', 0):.8g} تا {event.get('entry_zone', {}).get('high', 0):.8g}"
+         if event.get("entry_zone") else "نوع ورود: قیمت بازار در لحظه تکمیل تمام شروط"),
         f"کف/سقف محاسبه‌شده 5M: کف {(event.get('swing_low_5m') or 0):.8g} | سقف {(event.get('swing_high_5m') or 0):.8g}",
         f"کف/سقف ساختاری 1H: کف {(event.get('hourly_structural_floor_1h') or 0):.8g} | سقف {(event.get('hourly_structural_ceiling_1h') or 0):.8g}",
         f"قیمت مرجع محاسبه: {(event.get('current_reference_price') or 0):.8g} | فاصله تا ورود: {(event.get('distance_to_entry_pct') or 0):.3f}%",
@@ -1311,9 +1339,12 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         if live_price is None or live_price <= 0:
             signal_gate_status = "live_ticker_unavailable"
             signal_gate_reason = "قیمت زنده از Kraken دریافت نشده است."
+        elif plan.get("entry_basis") == "live_market_price_when_all_conditions_confirmed" and plan.get("status") == "setup_ready":
+            signal_gate_status = "live_market_entry_checking_btc"
+            signal_gate_reason = "تریگر ۱۵ دقیقه، هم‌جهتی ۵ دقیقه و MACD یک‌دقیقه کامل است؛ قیمت زنده برای ورود بررسی می‌شود."
         elif plan.get("status") == "setup_ready" and not live_inside_zone:
             signal_gate_status = "waiting_for_live_entry_zone"
-            signal_gate_reason = "محرک ۵ دقیقه تأیید شده، اما قیمت زنده هنوز داخل محدوده ورود نیست."
+            signal_gate_reason = "محرک قبلی تأیید شده، اما قیمت زنده هنوز داخل محدوده ورود نیست."
         elif plan.get("status") == "setup_ready" and live_inside_zone:
             signal_gate_status = "live_entry_zone_touched_checking_btc"
             signal_gate_reason = "قیمت به محدوده ورود رسیده؛ بررسی نهایی روند روزانه BTC لازم است."
