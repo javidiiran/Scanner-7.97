@@ -271,7 +271,7 @@ def build_entry_report(
                            daily.get("direction"), "نامشخص")
     lines = build_market_context_header(market_context, six_tf) + [
         "🎯 NEXUS FUTURES | موتور سوم: ستاپ معاملاتی همه نامزدها",
-        f"نامزدهای بررسی‌شده: {result.get('candidate_count', len(plans))} | برنامه‌های محاسبه‌شده: {len(plans)} | ستاپ‌های آماده نهایی: {result.get('setup_ready_count', 0)}",
+        f"نامزدهای بررسی‌شده: {result.get('candidate_count', len(plans))} | ردیف‌های برنامه: {len(plans)} | ورود+حدضرر: {result.get('planned_level_count', 0)}/{len(plans)} | هدف ساختاری: {result.get('structural_target_count', 0)}/{len(plans)} | برنامه کامل: {result.get('fully_planned_count', 0)}/{len(plans)} | ستاپ‌های آماده نهایی: {result.get('setup_ready_count', 0)}",
         f"جهت روزانه BTC: {daily_direction} | فقط پس از تکمیل تمام شروط و عبور از مجوز BTC سیگنال صادر می‌شود.",
         "برای هر نامزد، نقطه ورود بهینه، محدوده برنامه‌ریزی، حد ضرر ساختاری ۱۵ دقیقه و اهداف ساختاری ۱ ساعته پیش از تریگر محاسبه می‌شوند.",
         "با بسته‌شدن تریگر ۱۵M، ارز وارد سبد تأیید اختصاصی یک‌ساعته می‌شود؛ در این مهلت هم‌جهتی ۵M و تأیید یک‌دقیقه فرصت تکمیل دارند. با تکمیل هر دو، ورود با قیمت لحظه‌ای انجام می‌شود؛ انقضا یا برگشت قطعی مومنتوم سبد را باطل می‌کند.",
