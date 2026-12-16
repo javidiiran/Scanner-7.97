@@ -37,6 +37,7 @@ INTERVALS = {"engine1": 15 * 60, "engine2": 1, "engine3": 60}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ACTIVE_CANDIDATES = 20
 CANDIDATE_TTL_SECONDS = 5 * 60 * 60
+TRIGGERED_BASKET_TTL_SECONDS = 60 * 60
 BTC_SYMBOL = "PF_XBTUSD"
 API = "https://api.telegram.org"
 
@@ -1231,7 +1232,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             if not isinstance(pending, dict) and not window.get("15m_trigger_latched"):
                 pending = {
                     "started_at": now.isoformat(),
-                    "expires_at": now.timestamp() + 60 * 60,
+                    "expires_at": now.timestamp() + TRIGGERED_BASKET_TTL_SECONDS,
                     "direction": plan.get("direction"),
                     "basket": "triggered_15m_confirmation_basket",
                 }
