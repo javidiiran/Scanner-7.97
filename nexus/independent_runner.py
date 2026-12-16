@@ -11,6 +11,7 @@ import hashlib
 from math import isfinite
 import json
 import os
+from io import BytesIO
 import time
 import uuid
 from datetime import datetime, timezone
@@ -1118,34 +1119,77 @@ def _load_ticker_prices(client: KrakenPublicClient, symbols: list[str]) -> dict[
     return prices
 
 
+def _send_signal_chart_images(event: dict[str, Any]) -> bool:
+    """Deliver BTC, XAUT and signalled-asset charts after the automatic signal text."""
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
+    if not token or not chat_id:
+        return True
+    from .telegram_charts import fetch_asset_charts
+    symbols = list(dict.fromkeys([
+        BTC_SYMBOL, "PF_XAUTUSD", str(event.get("symbol") or "").upper()
+    ]))
+    images, failures = fetch_asset_charts(symbols)
+    for symbol in symbols:
+        payload = images.get(symbol)
+        if not payload:
+            print(f"engine3: signal chart unavailable for {symbol}: {failures.get(symbol, 'no chart')}", flush=True)
+            return False
+        response = requests.post(
+            f"{API}/bot{token}/sendPhoto",
+            data={"chat_id": chat_id, "caption": f"NEXUS FUTURES | سیگنال {event.get('symbol')} | {symbol}"},
+            files={"photo": (f"{symbol}.png", BytesIO(payload), "image/png")},
+            timeout=90,
+        )
+        response.raise_for_status()
+        result = response.json()
+        if not result.get("ok"):
+            raise RuntimeError(f"Telegram sendPhoto failed for {symbol}: {result}")
+    return True
+
+
 def _deliver_pending_signal_events(
     events: list[dict[str, Any]], token: str, repository: str
 ) -> int:
-    """Deliver archived signals with retry semantics; persist successful deliveries."""
+    """Deliver signal text once, then retry its three required chart images independently."""
     delivered_count = 0
     changed = False
     for event in events:
-        if event.get("delivery_status") != "pending":
-            continue
-        try:
-            if send_telegram(_signal_message(event)):
+        delivery_status = event.get("delivery_status")
+        if delivery_status == "pending":
+            try:
+                if not send_telegram(_signal_message(event)):
+                    continue
+                event["delivery_status"] = "charts_pending"
+                event["text_delivered_at"] = utc_now().isoformat()
+                changed = True
+                delivery_status = "charts_pending"
+            except Exception as exc:
+                print(
+                    f"engine3: signal text delivery remains pending: {type(exc).__name__}: {exc}",
+                    flush=True,
+                )
+                continue
+        if delivery_status == "charts_pending":
+            try:
+                if not _send_signal_chart_images(event):
+                    continue
                 event["delivery_status"] = "delivered"
                 event["delivered_at"] = utc_now().isoformat()
                 delivered_count += 1
                 changed = True
-        except Exception as exc:
-            print(
-                f"engine3: signal delivery remains pending: {type(exc).__name__}: {exc}",
-                flush=True,
-            )
+            except Exception as exc:
+                print(
+                    f"engine3: signal charts remain pending: {type(exc).__name__}: {exc}",
+                    flush=True,
+                )
     if changed:
         save_json(
             ENGINE3_ARCHIVE_PATH,
             {"schema_version": "nexus.engine3.signals.v1", "events": events},
-            token, repository, "Mark NEXUS Engine 3 signal delivery status",
+            token, repository, "Mark NEXUS Engine 3 signal text and chart delivery status",
         )
     return delivered_count
-
 
 
 def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[str, Any]:
