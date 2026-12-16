@@ -616,14 +616,18 @@ def _swing_persistence_setup(
     if not isinstance(asset, dict):
         return None
     timeframes = asset.get("timeframes") or {}
-    m15 = timeframes.get("15m") or {}
+    preferred_tf = str(stored.get("pivot_timeframe") or stored.get("swing_timeframe") or "15m")
+    if preferred_tf not in ("15m", "30m"):
+        preferred_tf = "15m"
+    m15 = timeframes.get(preferred_tf) or {}
     trigger = m15.get("swing_trigger") or {}
     pivot = trigger.get("pivot_price")
-    age = trigger.get("pivot_age_bars")
+    age_minutes = trigger.get("pivot_age_minutes")
     atr, price = m15.get("atr14"), asset.get("last_price")
     if (m15.get("status") != "ok" or trigger.get("qualified") is not True
             or not isinstance(pivot, (int, float)) or isinstance(pivot, bool)
-            or not isinstance(age, (int, float)) or isinstance(age, bool) or not 2 <= age <= 12
+            or not isinstance(age_minutes, (int, float)) or isinstance(age_minutes, bool)
+            or not 30 <= age_minutes <= 180
             or not isinstance(atr, (int, float)) or isinstance(atr, bool) or atr <= 0
             or not isinstance(price, (int, float)) or isinstance(price, bool) or price <= 0):
         return None
@@ -633,10 +637,10 @@ def _swing_persistence_setup(
         return None
     return {
         "qualified": True,
-        "required_location": "confirmed_15m_swing_low" if direction == "bullish" else "confirmed_15m_swing_high",
-        "pivot_timeframe": "15m",
-        "price_box_atr_timeframe": "15m",
-        "price_box_rule": "fixed_admission_15m_swing_box_until_live_price_exit",
+        "required_location": f"confirmed_{preferred_tf}_swing_low" if direction == "bullish" else f"confirmed_{preferred_tf}_swing_high",
+        "pivot_timeframe": preferred_tf,
+        "price_box_atr_timeframe": preferred_tf,
+        "price_box_rule": "fixed_admission_swing_box_until_live_price_exit",
         "allowed_price_box_low": round(low, 10), "allowed_price_box_high": round(high, 10),
         "current_price": float(price), "pivot_shape": trigger.get("pivot_shape"),
         "15m_pivot_price": float(pivot), "15m_pivot_age_bars": int(age),
@@ -735,14 +739,19 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 eligible_pool.append(item)
             eligible_pool.sort(
                 key=lambda item: (
-                    1 if (item.get("daily") or {}).get("trend_stage") == "developing" else 0,
                     1 if (item.get("entry_setup") or {}).get("ready") else 0,
-                    float((item.get("components") or {}).get("swing_quality_30pct", 0.0) or 0.0),
-                    float(item.get("score") or 0.0),
+                    int((item.get("entry_setup") or {}).get("trigger_confirmation_count") or 0),
+                    1 if (item.get("entry_setup") or {}).get("smc_break_confirmed") else 0,
+                    float((item.get("components") or {}).get(
+                        "swing_quality_25pct",
+                        (item.get("components") or {}).get("swing_quality_30pct", 0.0)
+                    ) or 0.0),
                     float((item.get("components") or {}).get(
                         "daily_adx_er_and_directional_movement_35pct",
                         (item.get("components") or {}).get("daily_adx_er_and_directional_movement_25pct", 0.0)
                     ) or 0.0),
+                    float((item.get("components") or {}).get("1h_4h_trend_alignment_5pct", 0.0) or 0.0),
+                    float(item.get("score") or 0.0),
                     float(item.get("quote_volume_24h") or 0.0),
                 ),
                 reverse=True,
