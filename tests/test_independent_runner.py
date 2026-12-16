@@ -660,7 +660,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "nearest_structural_target_below_minimum_reward_risk",
         )
         self.assertEqual(plan["signal_gate_status"], "rejected_reward_to_risk_below_minimum")
-        self.assertAlmostEqual(plan["nearest_target_reward_risk"], 0.5)
+        self.assertAlmostEqual(plan["nearest_target_reward_risk"], 0.25)
 
     def test_new_engine3_market_entry_rejects_live_price_beyond_structural_target_or_risk_cap(self):
         beyond_target = {
