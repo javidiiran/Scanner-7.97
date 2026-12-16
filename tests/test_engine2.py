@@ -221,6 +221,20 @@ class EngineTwoTests(unittest.TestCase):
         self.assertFalse(result["eligible"])
         self.assertIn("trend_is_too_extended_for_safe_continuation_entry", result["rejection_reasons"])
 
+    def test_daily_momentum_bonus_only_rewards_returns_aligned_with_candidate_direction(self):
+        bullish = candidate(direction="bullish")
+        bearish = candidate(direction="bearish")
+        bullish_result = _asset_score(bullish, 1_000_000)
+        bearish_result = _asset_score(bearish, 1_000_000)
+        self.assertGreater(bullish_result["components"]["daily_directional_momentum"], 0)
+        self.assertGreater(bearish_result["components"]["daily_directional_momentum"], 0)
+
+        bullish["daily_trend"].update({
+            "return_3d_pct": -8, "return_5d_pct": -14, "return_7d_pct": -20,
+        })
+        countertrend_result = _asset_score(bullish, 1_000_000)
+        self.assertEqual(countertrend_result["components"]["daily_directional_momentum"], 0)
+
     def test_tradingview_ratings_add_weighted_confluence_without_becoming_a_gate(self):
         aligned = candidate()
         aligned["technical_rating"] = {
