@@ -421,7 +421,7 @@ def run_engine1_cycle(token: str, repository: str) -> None:
         except Exception as exc:
             print(f"engine1: BTC status notification failed: {type(exc).__name__}: {exc}", flush=True)
     state.update({
-        "last_btc_regime_key": three_state if three_state in ("bullish", "bearish", "range") and delivered else previous,
+        "last_btc_regime_key": three_state if three_state in ("bullish", "bearish", "neutral", "range") and delivered else previous,
         "last_btc_three_state": three_state if three_state in ("bullish", "bearish", "range") and delivered else state.get("last_btc_three_state", previous_state),
         "last_btc_summary": summary,
         "last_notification_delivered": bool(delivered),
