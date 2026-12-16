@@ -95,13 +95,16 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(MAX_ENGINE1_AGE_SECONDS, 15 * 60)
         self.assertEqual(INTERVALS["engine1"], 15 * 60)
 
-    def test_engine2_rejects_future_dated_engine1_snapshot(self):
+    def test_engine1_snapshot_freshness_allows_small_clock_skew_only(self):
         now = datetime.now(timezone.utc)
         self.assertTrue(engine1_snapshot_is_fresh(
             {"generated_at": (now - timedelta(minutes=14)).isoformat()}, now
         ))
+        self.assertTrue(engine1_snapshot_is_fresh(
+            {"generated_at": (now + timedelta(minutes=1)).isoformat()}, now
+        ))
         self.assertFalse(engine1_snapshot_is_fresh(
-            {"generated_at": (now + timedelta(seconds=1)).isoformat()}, now
+            {"generated_at": (now + timedelta(minutes=6)).isoformat()}, now
         ))
         self.assertFalse(engine1_snapshot_is_fresh(
             {"generated_at": (now - timedelta(minutes=16)).isoformat()}, now
@@ -119,7 +122,15 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(engine2_handoff_is_fresh(fresh, now))
         self.assertFalse(engine2_handoff_is_fresh({**fresh, "source_engine1_fresh": False}, now))
         self.assertFalse(engine2_handoff_is_fresh({**fresh, "generated_at": (now - timedelta(minutes=16)).isoformat()}, now))
-        self.assertFalse(engine2_handoff_is_fresh({**fresh, "source_engine1_generated_at": (now + timedelta(seconds=1)).isoformat()}, now))
+        self.assertTrue(engine2_handoff_is_fresh({
+            **fresh,
+            "generated_at": (now + timedelta(minutes=1)).isoformat(),
+            "source_engine1_generated_at": (now + timedelta(minutes=1)).isoformat(),
+        }, now))
+        self.assertFalse(engine2_handoff_is_fresh({
+            **fresh,
+            "generated_at": (now + timedelta(minutes=6)).isoformat(),
+        }, now))
         self.assertFalse(engine2_handoff_is_fresh({"generated_at": current}, now))
 
     def test_engine3_candidate_lifetime_is_five_hours(self):
