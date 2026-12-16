@@ -142,6 +142,8 @@ class EngineOneTests(unittest.TestCase):
         self.assertIn("dmi_adx14",snap["timeframes"]["1h"])
         self.assertEqual(snap["data_status"],"ok")
         self.assertEqual(snap["derivatives"]["funding_context"],"positive")
+        self.assertEqual(len(snap["discovery_1h_candles"]), 90)
+        self.assertEqual(snap["discovery_1h_candles"][-1]["close"], c1[-1]["close"])
 
     def test_daily_efficiency_ratio_rewards_smooth_trend(self):
         smooth=[100+i for i in range(20)]
