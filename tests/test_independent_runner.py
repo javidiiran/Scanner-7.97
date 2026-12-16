@@ -941,6 +941,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "trigger": "breakout",
             "volume_ratio_5m": 1.2,
             "entry_basis": "test",
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
         }]}
         planner.client.get_perpetual_tickers.return_value = [
             {"symbol": "PF_TESTUSD", "last": 100.0}
