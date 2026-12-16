@@ -131,8 +131,8 @@ def verify_once() -> dict:
         raise RuntimeError("Engine 3 has no active continuous monitor.")
     engine3_run = max(engine3_runs, key=lambda item: item.get("created_at") or "")
     engine3_uptime = age_seconds(engine3_run.get("created_at"))
-    if engine3_uptime < 16 * 60:
-        raise RuntimeError("Engine 3 has not yet completed a full 15-minute Engine 1 refresh interval.")
+    if engine3_uptime < 11 * 60:
+        raise RuntimeError("Engine 3 has not yet completed a full 10-minute Engine 1 refresh interval.")
     if engine3_uptime > 340 * 60:
         raise RuntimeError("Engine 3 continuous monitor exceeded its configured session window.")
     engine3_started_at = parse_time(engine3_run.get("created_at"))
@@ -155,8 +155,8 @@ def verify_once() -> dict:
     previous_engine1_run = max(previous_engine1_runs, key=lambda item: item.get("created_at") or "")
     previous_engine1_completed_at = parse_time(previous_engine1_run.get("completed_at") or previous_engine1_run.get("updated_at"))
     engine1_refresh_interval = (engine1_started_at - previous_engine1_completed_at).total_seconds()
-    if not 14 * 60 <= engine1_refresh_interval <= 18 * 60:
-        raise RuntimeError(f"Engine 1 refresh interval is {int(engine1_refresh_interval)}s, outside the accepted 14-18 minute window.")
+    if not 8 * 60 <= engine1_refresh_interval <= 14 * 60:
+        raise RuntimeError(f"Engine 1 refresh interval is {int(engine1_refresh_interval)}s, outside the accepted 8-14 minute window.")
     engine2_started_at = parse_time(engine2_run.get("created_at"))
     if engine2_started_at < engine1_started_at:
         raise RuntimeError("Engine 2 run predates the verified Engine 1 refresh cycle.")
@@ -257,8 +257,8 @@ def verify_once() -> dict:
 def main() -> int:
     last_error = None
     # Engine 3 refreshes continuously, while the verifier also waits to observe
-    # one complete 15-minute Engine 1 refresh interval after the active monitor starts.
-    # Allow for the next scheduled 15-minute boundary plus GitHub queue delays.
+    # one complete 10-minute Engine 1 refresh interval after the active monitor starts.
+    # Allow for the next scheduled 10-minute boundary plus GitHub queue delays.
     for attempt in range(60):
         try:
             result = verify_once()
