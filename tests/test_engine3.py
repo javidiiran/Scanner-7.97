@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch
-from nexus.engine3 import (EntryTradePlanner, LEVERAGE, _hourly_swing_levels, _limit_entry_zone, _plan_one, _recent_volume_ratio, _sqzmom_series, _smc_order_block, _valid_entry_zone)
+from nexus.engine3 import (EntryTradePlanner, LEVERAGE, _directional_momentum_state, _hourly_swing_levels, _limit_entry_zone, _plan_one, _recent_volume_ratio, _sqzmom_series, _smc_order_block, _valid_entry_zone)
 
 
 def candle(ts, value, volume=1000):
@@ -292,6 +292,24 @@ class EngineThreeTests(unittest.TestCase):
         result = _plan_one(self.candidate, [], [], self.now)
         self.assertEqual(result["status"], "insufficient_data")
 
+
+    def test_15m_trigger_requires_counter_move_then_directional_turn(self):
+        candles = [candle(i * 900000, 100+i*0.1, 1200) for i in range(60)]
+        with patch("nexus.engine3._macd_histogram_series", return_value=[0.1, 0.2, 0.3, 0.4]), \\
+             patch("nexus.engine3._sqzmom_series", return_value=[0.1, 0.2, 0.3, 0.4]):
+            no_reversal = _directional_momentum_state(
+                candles, "long", require_counter_move=True
+            )
+        self.assertFalse(no_reversal["confirmed"])
+        self.assertEqual(no_reversal["momentum_count"], 0)
+
+        with patch("nexus.engine3._macd_histogram_series", return_value=[0.5, 0.4, 0.3, 0.31]), \\
+             patch("nexus.engine3._sqzmom_series", return_value=[0.6, 0.5, 0.4, 0.41]):
+            reversal = _directional_momentum_state(
+                candles, "long", require_counter_move=True
+            )
+        self.assertTrue(reversal["confirmed"])
+        self.assertEqual(reversal["momentum_count"], 2)
 
     def test_new_staged_entry_requires_15m_trigger_then_5m_alignment_and_1m_macd(self):
         h1 = [candle(self.now - (100-i)*3600000, 100+i*0.1) for i in range(90)]
