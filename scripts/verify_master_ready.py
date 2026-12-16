@@ -131,8 +131,26 @@ def verify_once() -> dict:
         raise RuntimeError("Engine 3 continuous monitor exceeded its configured session window.")
     engine3_started_at = parse_time(engine3_run.get("created_at"))
     engine1_started_at = parse_time(engine1_run.get("created_at"))
-    if (engine1_started_at - engine3_started_at).total_seconds() < 15 * 60:
-        raise RuntimeError("Engine 1 has not completed a refresh cycle after 15 minutes of the active Engine 3 session.")
+    if engine1_started_at <= engine3_started_at:
+        raise RuntimeError("Engine 1 has not refreshed during the active Engine 3 session.")
+    successful_engine1_runs = [
+        item for item in runs
+        if item.get("name") == "NEXUS Engine 1 - Market Intelligence"
+        and item.get("head_branch") == "main"
+        and item.get("status") == "completed"
+        and item.get("conclusion") == "success"
+    ]
+    previous_engine1_runs = [
+        item for item in successful_engine1_runs
+        if (item.get("created_at") or "") < (engine1_run.get("created_at") or "")
+    ]
+    if not previous_engine1_runs:
+        raise RuntimeError("A previous successful Engine 1 cycle is required to verify the 15-minute refresh interval.")
+    previous_engine1_run = max(previous_engine1_runs, key=lambda item: item.get("created_at") or "")
+    previous_engine1_completed_at = parse_time(previous_engine1_run.get("completed_at") or previous_engine1_run.get("updated_at"))
+    engine1_refresh_interval = (engine1_started_at - previous_engine1_completed_at).total_seconds()
+    if not 14 * 60 <= engine1_refresh_interval <= 18 * 60:
+        raise RuntimeError(f"Engine 1 refresh interval is {int(engine1_refresh_interval)}s, outside the accepted 14-18 minute window.")
     engine2_started_at = parse_time(engine2_run.get("created_at"))
     if engine2_started_at < engine1_started_at:
         raise RuntimeError("Engine 2 run predates the verified Engine 1 refresh cycle.")
@@ -214,7 +232,8 @@ def verify_once() -> dict:
         "engine2_run_id": engine2_run.get("id"),
         "engine3_active_run_id": engine3_run.get("id"),
         "engine3_uptime_seconds": int(engine3_uptime),
-        "engine1_refreshed_after_15m_of_engine3_session": True,
+        "engine1_refreshed_during_engine3_session": True,
+        "engine1_refresh_interval_seconds": int(engine1_refresh_interval),
         "engine2_started_after_engine1_cycle_started": True,
         "engine1_generated_at": engine1_at,
         "engine2_generated_at": engine2_at,
