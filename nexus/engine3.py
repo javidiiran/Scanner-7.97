@@ -374,19 +374,27 @@ def _hourly_swing_levels(candles: list[dict], side: str, entry: float, atr: floa
 
 
 
-def _directional_momentum_state(candles: list[dict], side: str) -> dict[str, Any]:
-    """Permissive closed-candle directional evidence for the 15M trigger / 5M alignment."""
+def _directional_momentum_state(candles: list[dict], side: str,
+                               require_counter_move: bool = False) -> dict[str, Any]:
+    """Closed-candle momentum evidence; the 15M trigger must turn after a counter-move."""
     closes = [float(x["close"]) for x in candles]
     macd = _macd(closes)
     macd_prev = _macd(closes[:-1])
     macd_now_hist, macd_prev_hist = macd.get("histogram"), macd_prev.get("histogram")
-    macd_ok = (
-        macd_now_hist is not None and macd_prev_hist is not None
-        and (macd_now_hist > macd_prev_hist if side == "long" else macd_now_hist < macd_prev_hist)
-    )
     sqz = _sqzmom_series(candles)
-    sqz_ok = bool(len(sqz) >= 2 and
-                  (sqz[-1] > sqz[-2] if side == "long" else sqz[-1] < sqz[-2]))
+    if require_counter_move:
+        # A directional slope alone is not a reversal trigger. Require recent
+        # counter-momentum followed by a closed-bar turn in the trade direction.
+        macd_history = _macd_histogram_series(candles)
+        macd_ok = _momentum_turn(macd_history, side, lookback=8)
+        sqz_ok = _momentum_turn(sqz, side, lookback=8)
+    else:
+        macd_ok = (
+            macd_now_hist is not None and macd_prev_hist is not None
+            and (macd_now_hist > macd_prev_hist if side == "long" else macd_now_hist < macd_prev_hist)
+        )
+        sqz_ok = bool(len(sqz) >= 2 and
+                      (sqz[-1] > sqz[-2] if side == "long" else sqz[-1] < sqz[-2]))
     rsi_now, rsi_prev = _rsi(closes, 14), _rsi(closes[:-1], 14)
     rsi_ok = bool(
         rsi_now is not None and rsi_prev is not None
@@ -563,7 +571,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     risk_pct = risk / planned_entry * 100.0 if risk is not None and risk > 0 else None
     margin_loss = risk_pct * LEVERAGE if risk_pct is not None else None
 
-    trigger15 = _directional_momentum_state(m15, side)
+    trigger15 = _directional_momentum_state(m15, side, require_counter_move=True)
     align5 = (
         _directional_momentum_state(m5, side) if len(m5) >= 40 else
         {"confirmed": False, "score": 0, "checks": {}, "volume_ratio": None,
