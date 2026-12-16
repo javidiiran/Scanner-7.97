@@ -728,12 +728,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 run_engine3_cycle("token", "owner/repo")
 
         planned = planner_class.return_value.run.call_args.args[0]["selected_top_20"]
-        self.assertEqual({item["candidate_id"] for item in planned}, {"still-selected", old_id})
-        retained_old = next(item for item in planned if item["candidate_id"] == old_id)
-        self.assertTrue(retained_old["retained_in_engine3_five_hour_window"])
+        self.assertEqual([item["candidate_id"] for item in planned], ["still-selected"])
         state_docs = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
         self.assertTrue(state_docs)
-        self.assertIn(old_id, state_docs[-1]["candidate_windows"])
+        self.assertNotIn(old_id, state_docs[-1]["candidate_windows"])
         self.assertIn("still-selected", state_docs[-1]["candidate_windows"])
 
     @patch("nexus.independent_runner._load_ticker_prices", return_value={})
@@ -784,9 +782,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         fresh_window = state_docs[-1]["candidate_windows"]["reused-id"]
         self.assertEqual(fresh_window["symbol"], "PF_NEWUSD")
         self.assertNotIn("pending_15m_trigger", fresh_window)
-        self.assertAlmostEqual(
-            fresh_window["expires_at"], now.timestamp() + 5 * 60 * 60, delta=2
-        )
+        self.assertNotIn("expires_at", fresh_window)
 
     @patch("nexus.independent_runner._load_ticker_prices", return_value={})
     @patch("nexus.independent_runner.EntryTradePlanner")
@@ -826,14 +822,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
             with patch("nexus.independent_runner.save_json", side_effect=capture_save):
                 run_engine3_cycle("token", "owner/repo")
 
-        planned = planner_class.return_value.run.call_args.args[0]["selected_top_20"]
-        self.assertEqual([item["candidate_id"] for item in planned], ["retained-window"])
-        self.assertTrue(planned[0]["retained_in_engine3_five_hour_window"])
+        planner_class.return_value.run.assert_not_called()
         state_docs = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
-        self.assertAlmostEqual(
-            state_docs[-1]["candidate_windows"]["retained-window"]["expires_at"],
-            first_seen.timestamp() + 5 * 60 * 60, delta=2,
-        )
+        self.assertTrue(state_docs)
+        self.assertEqual(state_docs[-1]["candidate_windows"], {})
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
