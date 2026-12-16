@@ -471,7 +471,7 @@ def _recent_15m_protective_stop(candles: list[dict], side: str) -> tuple[float |
 
 def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: list[dict],
                         raw_5m: list[dict], raw_1m: list[dict], now_ms: int) -> dict[str, Any]:
-    """New Engine 3 path: build levels first, then 15M trigger -> 5M alignment -> 1M MACD."""
+    """Build a provisional structural plan for every candidate, then gate live entry."""
     direction = candidate.get("direction")
     side = "long" if direction == "bullish" else "short" if direction == "bearish" else None
     result: dict[str, Any] = {
@@ -482,6 +482,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     if side is None:
         result["reason"] = "Engine 2 did not provide a directional candidate."
         return result
+
     h1 = _closed_candles(raw_1h, 3600, now_ms)
     m15 = _closed_candles(raw_15m, 900, now_ms)
     m5 = _closed_candles(raw_5m, 300, now_ms)
@@ -492,61 +493,90 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         result.update({"status": "insufficient_data",
                        "reason": "Closed 1H/15M/5M/1M history is insufficient."})
         return result
+
     h1_closes = [x["close"] for x in h1]
     h1_e20, h1_e50 = _ema(h1_closes, 20), _ema(h1_closes, 50)
     h1_momentum = h1_closes[-1] / h1_closes[-7] - 1.0 if h1_closes[-7] else 0.0
     hourly_ok = (h1_e20 > h1_e50 and h1_momentum > 0) if side == "long" else (
         h1_e20 < h1_e50 and h1_momentum < 0)
     h4_direction = (candidate.get("hourly") or {}).get("four_hour_direction", "unknown")
-    if not hourly_ok or h4_direction != direction:
-        result.update({"status": "invalidated",
-                       "reason": "1H trend or inherited 4H context no longer supports this direction."})
-        return result
+    higher_timeframe_ok = bool(hourly_ok and h4_direction == direction)
 
-    # Structural plan is formed for every candidate before the entry trigger fires.
     m15_atr = _atr(m15, 14)
     h1_atr = _atr(h1, 14)
-    reference_entry = float(m1[-1]["close"])
+    market_reference = float(m15[-1]["close"])
     if m15_atr is None or h1_atr is None or m15_atr <= 0 or h1_atr <= 0:
         result.update({"status": "insufficient_data", "reason": "15M/1H ATR is unavailable."})
         return result
+
     stop, stop_level = _recent_15m_protective_stop(m15, side)
-    _, raw_targets = _hourly_swing_levels(h1, side, reference_entry, h1_atr)
+    # Choose the closest meaningful 15M pullback reference: a fresh OB midpoint,
+    # otherwise EMA20. This is a planning reference only, never the final signal price.
+    m15_closes = [float(x["close"]) for x in m15]
+    ema20_values = _ema_series(m15_closes, 20)
+    ema20 = ema20_values[-1] if ema20_values else None
+    ob = _smc_order_block(m15, side, m15_atr)
+    preferred_levels = []
+    if isinstance(ema20, (int, float)):
+        preferred_levels.append(float(ema20))
+    if ob.get("status") == "valid":
+        preferred_levels.append((float(ob["low"]) + float(ob["high"])) / 2.0)
+    if side == "long":
+        supports = [x for x in preferred_levels if x < market_reference]
+        preferred = max(supports) if supports else market_reference - 0.15 * m15_atr
+    else:
+        resistances = [x for x in preferred_levels if x > market_reference]
+        preferred = min(resistances) if resistances else market_reference + 0.15 * m15_atr
+
+    planned_entry = preferred
+    planned_zone = None
+    if stop_level is not None:
+        optimized = _limit_entry_zone(market_reference, float(stop_level), m15_atr, side, preferred)
+        if optimized:
+            planned_entry, planned_zone = optimized
+    if planned_zone is None:
+        # Keep a visible, bounded planning range even when price is too close to
+        # the structural swing for a safe retracement zone.
+        half_width = 0.05 * m15_atr
+        if side == "long":
+            low = max(float(stop or 0.0) + 0.01 * m15_atr, planned_entry - half_width)
+            high = min(market_reference, planned_entry + half_width)
+        else:
+            low = max(market_reference, planned_entry - half_width)
+            high = min(float(stop or (planned_entry + half_width)) - 0.01 * m15_atr,
+                       planned_entry + half_width)
+        if low > high:
+            low = high = planned_entry
+        planned_zone = {"low": float(low), "high": float(high)}
+
+    raw_targets = _hourly_swing_levels(h1, side, planned_entry, h1_atr)[1]
     targets = {
         key: float(value) for key, value in raw_targets.items()
-        if (float(value) > reference_entry if side == "long" else float(value) < reference_entry)
+        if (float(value) > planned_entry if side == "long" else float(value) < planned_entry)
     }
-    if stop is None or stop_level is None:
-        result.update({"status": "waiting_confirmation", "plan_status": "waiting_for_15m_swing",
-                       "reason": "A valid 15M protective swing is not yet available."})
-        return result
-    risk = reference_entry - stop if side == "long" else stop - reference_entry
-    if risk <= 0:
-        result.update({"status": "invalidated", "reason": "15M protective stop is on the wrong side of entry."})
-        return result
-    if not targets:
-        result.update({"status": "waiting_confirmation", "plan_status": "waiting_for_structural_target",
-                       "reason": "No intact 1H structural target exists beyond the current price."})
-        return result
-    risk_pct = risk / reference_entry * 100.0
-    margin_loss = risk_pct * LEVERAGE
-    if margin_loss > 30.0:
-        result.update({"status": "invalidated", "plan_status": "risk_too_wide_for_10x",
-                       "reason": "15M structural stop exceeds the 30% margin-risk ceiling at 10x."})
-        return result
+    risk = (planned_entry - float(stop) if side == "long" else
+            float(stop) - planned_entry) if stop is not None else None
+    risk_pct = risk / planned_entry * 100.0 if risk is not None and risk > 0 else None
+    margin_loss = risk_pct * LEVERAGE if risk_pct is not None else None
 
     trigger15 = _directional_momentum_state(m15, side)
     align5 = _directional_momentum_state(m5, side)
     macd1 = _macd_line_aligned(m1, side)
     result.update({
-        "entry": reference_entry, "current_reference_price": reference_entry,
-        "stop_loss": stop, "stop_reference": "below_15m_swing_low" if side == "long" else "above_15m_swing_high",
+        "entry": float(planned_entry), "planned_entry": float(planned_entry),
+        "entry_zone": planned_zone, "planned_entry_zone": planned_zone,
+        "optimal_entry_method": "15m_order_block_midpoint_or_ema20_bounded_by_15m_swing_and_atr",
+        "current_reference_price": market_reference,
+        "stop_loss": float(stop) if stop is not None else None,
+        "stop_reference": "below_15m_swing_low" if side == "long" else "above_15m_swing_high",
         "stop_structure_timeframe": "15m", "stop_structure_level_15m": stop_level,
         "stop_atr_buffer_15m": 0.25 * m15_atr, "stop_atr_15m": m15_atr,
         "targets": targets, "target_timeframe": "1h",
         "target_method": "previous_intact_1h_supply_demand_zone_first_touch_edges",
         "risk_distance": risk, "risk_pct_price": risk_pct,
-        "target_distances_pct": {k: abs(v/reference_entry-1.0)*100.0 for k,v in targets.items()},
+        "target_distances_pct": {k: abs(v/planned_entry-1.0)*100.0 for k, v in targets.items()},
+        "risk_reward": ({k: abs(v-planned_entry)/risk for k, v in targets.items()}
+                        if risk is not None and risk > 0 else {}),
         "leverage_assumption": LEVERAGE, "recommended_leverage": LEVERAGE,
         "margin_loss_pct_at_recommended_leverage": margin_loss,
         "estimated_margin_loss_pct_at_10x": margin_loss,
@@ -562,11 +592,40 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
                                     "1m_macd": macd1["confirmed"]},
         "swing_low_15m": min(float(x["low"]) for x in m15[-20:]),
         "swing_high_15m": max(float(x["high"]) for x in m15[-20:]),
-        "entry_status": "market_entry_on_all_confirmations",
+        "entry_status": "provisional_plan_until_all_confirmations_then_live_market_entry",
+        "plan_status": "provisional_structural_plan",
+        "higher_timeframe_direction_confirmed": higher_timeframe_ok,
     })
+
+    # Never discard the provisional entry/SL/TP calculation merely because a
+    # confirmation gate is still closed. It remains visible in the manual report.
+    if stop is None or stop_level is None:
+        result.update({"status": "waiting_confirmation", "plan_status": "waiting_for_15m_swing",
+                       "signal_gate_status": "waiting_for_15m_swing",
+                       "reason": "A valid 15M protective swing is not yet available."})
+        return result
+    if risk is None or risk <= 0:
+        result.update({"status": "invalidated", "plan_status": "invalid_structural_risk",
+                       "signal_gate_status": "invalidated",
+                       "reason": "The provisional entry is not safely beyond the 15M protective stop."})
+        return result
+    if not targets:
+        result.update({"status": "waiting_confirmation", "plan_status": "waiting_for_structural_target",
+                       "signal_gate_status": "waiting_for_structural_target",
+                       "reason": "No intact 1H structural target exists beyond the provisional entry."})
+        return result
+    if margin_loss is not None and margin_loss > 30.0:
+        result.update({"status": "invalidated", "plan_status": "risk_too_wide_for_10x",
+                       "signal_gate_status": "invalidated",
+                       "reason": "15M structural stop exceeds the 30% margin-risk ceiling at 10x."})
+        return result
+    if not higher_timeframe_ok:
+        result.update({"status": "invalidated", "signal_gate_status": "invalidated",
+                       "reason": "1H trend or inherited 4H context no longer supports this direction."})
+        return result
     if not trigger15["confirmed"]:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_trigger",
-                       "reason": "منتظر شروع تریگر ۱۵ دقیقه‌ای؛ MACD/SQZMOM/RSI/حجم و کندل در حال پایش هستند."})
+                       "reason": "منتظر شروع تریگر ۱۵ دقیقه‌ای؛ برنامه ورود، حد ضرر و اهداف از قبل محاسبه شده‌اند."})
     elif not align5["confirmed"]:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_5m_alignment",
                        "reason": "تریگر ۱۵ دقیقه شروع شده؛ منتظر هم‌جهتی ۵ دقیقه هستیم."})
