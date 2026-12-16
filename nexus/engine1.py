@@ -361,11 +361,81 @@ def _swing_trigger_15m(c: list[dict], direction: str, live_price: float | None =
         isinstance(volume_ratio, (int, float)) and volume_ratio >= 1.10
         and isinstance(obv_slope, (int, float)) and obv_slope * sign > 0
     )
+    # SMC continuation confirmation: a CLOSED 15m candle must break the
+    # last confirmed opposing pivot after the current counter-swing pivot.
+    # This contributes to trigger ranking/readiness but never hard-blocks the universe.
+    offset = len(c) - len(window)
+    prior_structure = next(
+        (p for p in reversed(pivots[:-1])
+         if p["type"] == ("high" if direction == "bullish" else "low")),
+        None,
+    ) if latest and latest["type"] == expected_type else None
+    break_level = prior_structure.get("price") if prior_structure else None
+    pivot_abs_index = offset + latest["index"] if latest else -1
+    smc_break = {
+        "confirmed": False, "side": direction, "break_level": break_level,
+        "break_time": None, "age_bars": None, "displacement_atr": None,
+        "volume_ratio": None, "order_block": None,
+    }
+    if break_level is not None and atr and atr > 0:
+        first_break_index = max(pivot_abs_index + 2, len(c) - 4, 1)
+        for break_index in range(len(c) - 1, first_break_index - 1, -1):
+            current_bar, previous_bar = c[break_index], c[break_index - 1]
+            crossed = (
+                previous_bar["close"] <= break_level < current_bar["close"]
+                if direction == "bullish"
+                else previous_bar["close"] >= break_level > current_bar["close"]
+            )
+            if not crossed:
+                continue
+            displacement_atr = abs(current_bar["close"] - current_bar["open"]) / atr
+            prior_volumes = [
+                float(x.get("volume") or 0.0)
+                for x in c[max(0, break_index - 20):break_index]
+                if isinstance(x.get("volume"), (int, float))
+            ]
+            current_volume = current_bar.get("volume")
+            volume_ratio_break = (
+                float(current_volume) / (sum(prior_volumes) / len(prior_volumes))
+                if prior_volumes and isinstance(current_volume, (int, float))
+                and sum(prior_volumes) > 0 else None
+            )
+            order_block = None
+            for source_index in range(break_index - 1, max(-1, break_index - 6), -1):
+                source = c[source_index]
+                if direction == "bullish" and source["close"] < source["open"]:
+                    order_block = {
+                        "time": source.get("time"), "side": "bullish",
+                        "low": source["low"], "high": source["open"],
+                    }
+                    break
+                if direction == "bearish" and source["close"] > source["open"]:
+                    order_block = {
+                        "time": source.get("time"), "side": "bearish",
+                        "low": source["open"], "high": source["high"],
+                    }
+                    break
+            smc_break = {
+                "confirmed": displacement_atr >= 0.25,
+                "side": direction, "break_level": float(break_level),
+                "break_time": current_bar.get("time"),
+                "age_bars": len(c) - 1 - break_index,
+                "displacement_atr": round(displacement_atr, 4),
+                "volume_ratio": round(volume_ratio_break, 4) if volume_ratio_break is not None else None,
+                "order_block": order_block,
+            }
+            break
+
     confirmations = {
         "macd_histogram_turning_toward_trend": macd_turning,
         "sqzmom_turning_toward_trend": sqz_turning,
         "volume_and_obv_confirming": volume_confirmed,
+        "smc_structure_break": smc_break["confirmed"],
     }
+    momentum_confirmation_count = sum(
+        1 for key, value in confirmations.items()
+        if key != "smc_structure_break" and value
+    )
     confirmation_count = sum(1 for value in confirmations.values() if value)
     recent = c[-32:]
     recent_low = min(x["low"] for x in recent)
@@ -386,9 +456,12 @@ def _swing_trigger_15m(c: list[dict], direction: str, live_price: float | None =
             "distance_to_pivot_atr": round(distance, 4) if distance is not None else None,
             "max_distance_atr": 1.5, "price_position_32bars": price_position,
             "momentum_confirmations": confirmations,
-            "momentum_confirmation_count": confirmation_count,
+            "momentum_confirmation_count": momentum_confirmation_count,
+            "trigger_confirmation_count": confirmation_count,
             "required_momentum_confirmations": 2,
-            "trigger_policy": "15m confirmed counter-swing pivot plus any two of MACD histogram slope, SQZMOM slope, and directional volume/OBV; this is candidate discovery/readiness, not a final trade signal",
+            "required_trigger_confirmations": 2,
+            "smc_break": smc_break,
+            "trigger_policy": "15m confirmed counter-swing pivot plus any two of MACD histogram slope, SQZMOM slope, directional volume/OBV, and a closed-candle SMC break of the prior opposing pivot; SMC is a soft confirmation, not a separate hard universe gate",
             "recent_pivot_sequence": [
                 {"type": p["type"], "price": p["price"],
                  "age_bars": len(window) - 1 - p["index"]} for p in pivots[-6:]
@@ -813,6 +886,10 @@ class MarketIntelligenceEngine:
                 "perpetual_universe_count":len(universe),"asset_records_emitted":len(assets),
                 "candle_1h_failures":fail1,"candle_4h_failures":fail4,"candle_1d_failures":fail1d,
                 "candle_15m_failures":fail15,"15m_swing_scan_symbol_count":len(swing_scan_symbols),
+                "15m_smc_break_count":sum(
+                    1 for a in assets.values()
+                    if (((a.get("timeframes") or {}).get("15m") or {}).get("swing_trigger") or {}).get("smc_break", {}).get("confirmed")
+                ),
                 "btc_1h_closed_candles":len(btc1),"btc_4h_closed_candles":len(btc4),"btc_1d_closed_candles":len(btc1d),
                 "funding_available_count":sum(a["derivatives"]["funding_rate"] is not None for a in assets.values()),
                 "open_interest_available_count":sum(a["derivatives"]["open_interest"] is not None for a in assets.values()),
