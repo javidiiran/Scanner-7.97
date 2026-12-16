@@ -10,7 +10,9 @@ def candidate(symbol="PF_TESTUSD", direction="bullish", score=None, volume=1_000
         "symbol": symbol, "data_status": "ok", "last_price": 100.0,
         "daily_trend": {
             "status": "ok", "direction": direction, "trend_stage": "persistent",
-            "adx14": 30, "efficiency_ratio_7d": 0.55, "efficiency_ratio_14d": 0.48,
+            "adx14": 30, "plus_di14": 28 if direction == "bullish" else 12,
+            "minus_di14": 12 if direction == "bullish" else 28,
+            "efficiency_ratio_7d": 0.55, "efficiency_ratio_14d": 0.48,
             "directional_consistency_7d": 0.85, "return_3d_pct": 3, "return_5d_pct": 5,
             "return_7d_pct": 7, "atr_pct": 2.5, "extension_from_ema20_atr": 0.8,
             "range_like": False, "late_or_extended": False,
@@ -247,7 +249,9 @@ class EngineTwoTests(unittest.TestCase):
             "return_3d_pct": -8, "return_5d_pct": -14, "return_7d_pct": -20,
         })
         countertrend_result = _asset_score(bullish, 1_000_000)
-        self.assertEqual(countertrend_result["components"]["daily_directional_momentum"], 0)
+        self.assertEqual(countertrend_result["components"]["daily_directional_movement_points"], 0)
+        self.assertEqual(countertrend_result["components"]["daily_directional_momentum"],
+                         countertrend_result["components"]["daily_adx_er_and_directional_movement_25pct"])
 
     def test_tradingview_ratings_add_weighted_confluence_without_becoming_a_gate(self):
         aligned = candidate()
@@ -264,14 +268,14 @@ class EngineTwoTests(unittest.TestCase):
         opposed_result = _asset_score(opposed, 1_000_000)
         self.assertTrue(aligned_result["eligible"])
         self.assertTrue(opposed_result["eligible"])
-        self.assertEqual(aligned_result["components"]["technical_rating_confluence"], 11.0)
+        self.assertEqual(aligned_result["components"]["technical_rating_confluence"], 15.0)
         self.assertEqual(opposed_result["components"]["technical_rating_confluence"], 0.0)
-        self.assertAlmostEqual(aligned_result["score"] - opposed_result["score"], 11.0)
+        self.assertAlmostEqual(aligned_result["score"] - opposed_result["score"], 15.0)
 
     def test_missing_tradingview_ratings_receive_neutral_credit(self):
         result = _asset_score(candidate(), 1_000_000)
         self.assertTrue(result["eligible"])
-        self.assertEqual(result["components"]["technical_rating_confluence"], 5.5)
+        self.assertEqual(result["components"]["technical_rating_confluence"], 7.5)
 
     def test_all_six_recommend_all_values_are_carried_without_changing_score_weights(self):
         asset = candidate()
@@ -284,7 +288,7 @@ class EngineTwoTests(unittest.TestCase):
             "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
             "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH",
         })
-        self.assertEqual(result["components"]["technical_rating_confluence"], 8.0)
+        self.assertEqual(result["components"]["technical_rating_confluence"], 10.0)
 
     def test_candidate_without_price_is_rejected(self):
         asset = candidate()
