@@ -370,7 +370,10 @@ class TrendIntelligenceEngine:
         # those candidates, daily directional ADX/ER leads the ranking; the
         # remaining setup-quality score breaks ties and refines the order.
         eligible.sort(key=lambda x: (
-            (x.get("components") or {}).get("daily_adx_er_and_directional_movement_25pct", 0.0),
+            (x.get("components") or {}).get(
+                "daily_adx_er_and_directional_movement_35pct",
+                (x.get("components") or {}).get("daily_adx_er_and_directional_movement_25pct", 0.0),
+            ),
             x.get("score", 0.0), x.get("quote_volume_24h") or 0.0,
         ), reverse=True)
         selected = eligible[:MAX_CANDIDATES]
