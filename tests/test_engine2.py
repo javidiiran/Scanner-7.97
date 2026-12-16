@@ -283,6 +283,16 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertEqual(result["selection_policy"]["timeframe_15m_policy"],
                          "not_read_by_engine2_discovery_or_ranking; reserved for engine3 entry timing")
 
+    def test_selection_diagnostics_expose_each_correction_end_confirmation(self):
+        result = TrendIntelligenceEngine().run(context({"PF_TESTUSD": candidate()}))
+        diagnostics = result["selection_diagnostics"]
+        self.assertIn("zone_rejection_counts", diagnostics)
+        checks = diagnostics["correction_end_trigger_checks"]
+        for key in ("correction_qualified", "closed_1h_reversal_candle",
+                    "rsi_signal_cross", "rsi_signal_turn",
+                    "macd_histogram_turn", "rsi_in_correction_zone", "qualified"):
+            self.assertIn(key, checks)
+
 
 if __name__ == "__main__":
     unittest.main()
