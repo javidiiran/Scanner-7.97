@@ -301,7 +301,9 @@ class EngineThreeTests(unittest.TestCase):
         with patch("nexus.engine3._recent_15m_protective_stop", return_value=(98.0, 99.0)), \
              patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})):
             result = _plan_one(self.candidate, h1, m5, self.now, m15, m1)
-        self.assertEqual(result["status"], "setup_ready", result.get("reason"))
+        self.assertEqual(result["status"], "waiting_confirmation", result.get("reason"))
+        self.assertEqual(result["signal_gate_status"], "waiting_for_final_btc_gate")
+        self.assertTrue(result["entry_setup_confirmed"])
         self.assertEqual(result["stop_structure_timeframe"], "15m")
         self.assertEqual(result["stop_loss"], 98.0)
         self.assertEqual(result["entry_basis"], "live_market_price_when_all_conditions_confirmed")
