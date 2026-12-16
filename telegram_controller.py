@@ -147,9 +147,11 @@ def send_top20_candidates() -> None:
     document = json.loads(raw)
     gate = document.get("btc_gate") or {}
     engine1_context = _load_matching_engine1_context(document)
+    context_available = engine1_context is not None
     if engine1_context is None:
-        send_report(f"📊 NEXUS FUTURES | {report_size} ارز برتر\nدادهٔ موتور اول تازه و منطبق با آخرین خروجی موتور دوم در دسترس نیست؛ برای جلوگیری از نمایش فهرست قدیمی، گزارش جهت‌دار متوقف شد.")
-        return
+        # Keep the read-only list button responsive even if the matching Engine 1
+        # context is temporarily unavailable; the warning below blocks actionability.
+        engine1_context = {"btc": {}, "assets": {}}
     permitted_direction = gate.get("direction") if gate.get("active") else None
     source_candidates = document.get("selected_top_20") or []
     # Do not re-rank, filter, or reconstruct this list in Telegram:
@@ -195,6 +197,8 @@ def send_top20_candidates() -> None:
         "فهرست دقیقاً مطابق انتخاب ذخیره‌شده موتور دوم است؛ در صورت مغایرت مجوز BTC، هشدار عدم اعتبار جهت‌دار درج می‌شود.",
         "",
     ]
+    if not context_available:
+        lines.append("⚠️ snapshot منطبق موتور اول در دسترس نیست؛ فهرست زیر فقط آخرین انتخاب ذخیره‌شده است و هیچ مجوز سیگنال از آن استنباط نمی‌شود.")
     if not _fresh_engine2_handoff(document):
         lines.append("⚠️ snapshot موتور دوم/منبع موتور اول تازه نیست؛ فهرست زیر آخرین انتخاب ذخیره‌شده است و سیگنال قابل اقدام محسوب نمی‌شود.")
     if (not gate_open or permitted_direction not in ("bullish", "bearish")
