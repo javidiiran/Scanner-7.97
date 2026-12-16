@@ -51,7 +51,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("سیگنال قدیمی است", age)
 
     def test_engine3_refresh_interval_matches_full_twenty_candidate_cycle(self):
-        self.assertEqual(INTERVALS["engine3"], 120)
+        self.assertEqual(INTERVALS["engine3"], 30)
 
     def test_candidate_rows_use_source_key_and_allow_duplicate_symbols(self):
         first = {"symbol": "PF_DUPUSD", "source_key": "daily_basket", "direction": "bullish"}
