@@ -1013,15 +1013,25 @@ class EntryTradePlanner:
         plans = []
         for candidate in candidates:
             symbol = candidate.get("symbol", "unknown")
-            if symbol in fail_1h or symbol in fail_15m or symbol in fail_5m or symbol in fail_1m:
+            # A provisional entry/SL/TP plan depends on closed 1H and 15M
+            # structure only. Missing 5M/1M feeds must keep confirmation pending,
+            # not erase the setup; _plan_one_triggered records those gates as false.
+            if symbol in fail_1h or symbol in fail_15m:
                 plans.append({
                     "symbol": symbol, "direction": candidate.get("direction"),
                     "status": "data_fetch_failed",
-                    "reason": "Kraken candle data could not be fetched; no trade plan generated.",
+                    "reason": "Kraken 1H/15M structural candle data could not be fetched; no provisional plan generated.",
+                    "structural_data_fetch_failed": True,
+                    "lower_timeframe_data_fetch_failed": {
+                        "5m": symbol in fail_5m, "1m": symbol in fail_1m,
+                    },
                 })
                 continue
             plan = _plan_one(candidate, raw_1h.get(symbol, []), raw_5m.get(symbol, []), now_ms,
                               raw_15m.get(symbol, []), raw_1m.get(symbol, []))
+            plan["lower_timeframe_data_fetch_failed"] = {
+                "5m": symbol in fail_5m, "1m": symbol in fail_1m,
+            }
             plan["candidate_score"] = candidate.get("score")
             plan["candidate_phase"] = candidate.get("phase")
             plan["technical_rating"] = candidate.get("technical_rating")
