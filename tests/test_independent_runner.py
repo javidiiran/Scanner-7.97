@@ -1134,6 +1134,22 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "waiting_for_btc_daily_direction")
 
     @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.requests.post")
+    @patch("nexus.telegram_charts.fetch_asset_charts")
+    def test_signal_chart_retry_skips_photos_already_delivered(self, fetch_charts, post):
+        from nexus.independent_runner import _send_signal_chart_images
+        event = {"symbol": "PF_TESTUSD", "chart_delivered_symbols": ["PF_XBTUSD"]}
+        fetch_charts.return_value = (
+            {"PF_XAUTUSD": b"xaut", "PF_TESTUSD": b"asset"}, {}
+        )
+        post.return_value.raise_for_status.return_value = None
+        post.return_value.json.return_value = {"ok": True}
+        with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "token", "TELEGRAM_CHAT_ID": "123"}):
+            self.assertTrue(_send_signal_chart_images(event))
+        self.assertEqual(fetch_charts.call_args.args[0], ["PF_XAUTUSD", "PF_TESTUSD"])
+        self.assertEqual(event["chart_delivered_symbols"], ["PF_XBTUSD", "PF_XAUTUSD", "PF_TESTUSD"])
+        self.assertEqual(post.call_count, 2)
+
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     def test_pending_signal_helper_persists_delivery_confirmation(self, send, save):
         events = [{
