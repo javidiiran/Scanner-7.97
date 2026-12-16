@@ -484,7 +484,7 @@ def main() -> int:
         except Exception as exc:
             results.append(f"{workflow}: supervisor error {type(exc).__name__}: {exc}")
     try:
-        results.append(ensure_telegram_listener(repository, token))
+        results.append(ensure_telegram_listener(repository, token, current_sha))
     except Exception as exc:
         results.append(f"telegram-listener supervisor error {type(exc).__name__}: {exc}")
     for line in results:
