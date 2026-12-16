@@ -297,9 +297,10 @@ def build_entry_report(
         symbol = plan.get("symbol", "نامشخص")
         status = str(plan.get("status") or "unknown")
         status_fa = {
-            "setup_ready": "آمادهٔ بررسی ورود",
+            "setup_ready": "ستاپ آماده؛ منتظر لمس محدوده ورود",
             "waiting_confirmation": "در انتظار تأیید",
             "insufficient_data": "داده ناکافی",
+            "data_fetch_failed": "خطای دریافت داده از Kraken",
             "invalidated": "شرایط فعلی نامعتبر",
             "expired": "منقضی",
             "signal_issued": "سیگنال قبلاً صادر شده",
@@ -315,7 +316,7 @@ def build_entry_report(
             planned = plan_status == "provisional_structural_plan"
             plan_status_fa = {
                 "provisional_structural_plan": "برنامه اولیه؛ منتظر تأیید ورود",
-                "confirmed_5m_trigger": "تأیید ورود تکمیل شده",
+                "confirmed_5m_trigger": "تأیید ستاپ 5M تکمیل شده؛ منتظر لمس قیمت",
                 "risk_too_wide_for_10x": "ریسک حد ضرر بیش از سقف مجاز",
                 "calculated": "سطوح محاسبه شده",
                 "setup_ready": "آماده ورود",
@@ -375,6 +376,7 @@ def build_entry_report(
         else:
             reason_fa = {
                 "insufficient_data": "دادهٔ کافی برای محاسبهٔ معتبر سطوح ورود موجود نیست.",
+                "data_fetch_failed": "داده کندل از Kraken دریافت نشد؛ در این چرخه ستاپ محاسبه نشده است.",
                 "invalidated": "شرایط فعلی با جهت نامزد هم‌سو نیست.",
                 "expired": "مهلت پایش ورود پایان یافته است.",
                 "waiting_confirmation": "در انتظار تکمیل شرایط تأیید ورود.",

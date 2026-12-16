@@ -191,7 +191,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("PF_WAITUSD", entry)
         self.assertIn("📋 برنامهٔ ورود همهٔ نامزدها", entry)
         self.assertLess(entry.index("PF_READYUSD"), entry.index("PF_WAITUSD"))
-        self.assertIn("وضعیت ستاپ: آمادهٔ بررسی ورود", entry)
+        self.assertIn("وضعیت ستاپ: ستاپ آماده؛ منتظر لمس محدوده ورود", entry)
         self.assertIn("وضعیت ستاپ: در انتظار تأیید", entry)
         self.assertNotIn("MACD", entry)
         self.assertNotIn("RSI", entry)
@@ -223,6 +223,14 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("TP1 11", entry)
         self.assertNotIn("pullback_reclaim", entry)
         self.assertIn("دادهٔ کافی برای محاسبهٔ معتبر سطوح ورود موجود نیست.", entry)
+        fetch_failed = build_entry_report({"candidate_count": 1, "setup_ready_count": 0,
+            "waiting_confirmation_count": 0, "plans": [{
+                "symbol": "PF_FETCHUSD", "direction": "bullish", "side": "long",
+                "status": "data_fetch_failed",
+                "reason": "Kraken candle data could not be fetched; no trade plan generated.",
+            }]}, market_context={"btc": {"daily_trend": {"direction": "bullish"}}})
+        self.assertIn("وضعیت ستاپ: خطای دریافت داده از Kraken", fetch_failed)
+        self.assertIn("داده کندل از Kraken دریافت نشد", fetch_failed)
         self.assertIn("ورود Limit بهینه", entry)
         self.assertIn("🟢 PF_WAIT1USD | امتیاز: 77.0 | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", entry)
         self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🔴🟡🟢🟢🔴", entry)
