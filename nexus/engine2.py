@@ -472,7 +472,15 @@ class TrendIntelligenceEngine:
         """Use BTC 1h direction confirmed by 4h as the market-wide permission."""
         btc = context.get("btc") or {}
         frames = btc.get("timeframes") or {}
-        h1, h4 = frames.get("1h") or {}, frames.get("4h") or {}
+        regime_frames = ((btc.get("regime_analysis") or {}).get("timeframes") or {})
+        regime_h1, regime_h4 = regime_frames.get("1h") or {}, regime_frames.get("4h") or {}
+        if regime_h1.get("status") == "ok" and regime_h4.get("status") == "ok":
+            # Prefer Engine 1's dedicated confirmed BTC regime analysis when it
+            # has valid 1h+4h results; raw summaries can be neutral while the
+            # full structure/EMA/DI model has a clear directional conclusion.
+            h1, h4 = regime_h1, regime_h4
+        else:
+            h1, h4 = frames.get("1h") or {}, frames.get("4h") or {}
         direction = h1.get("direction")
         reasons: list[str] = []
         if h1.get("status") != "ok":
@@ -492,14 +500,14 @@ class TrendIntelligenceEngine:
         if age_ms is None or age_ms < 0 or age_ms > 2 * 3600 * 1000:
             reasons.append("btc_1h_data_stale_or_unavailable")
         reasons = list(dict.fromkeys(reasons))
-        stage = h1.get("trend_lifecycle_stage") or "directional_confirmed"
-        stage_fa = h1.get("trend_lifecycle_stage_fa") or "روند یک‌ساعته با تأیید چهارساعته"
+        stage = h1.get("trend_lifecycle_stage") or h1.get("stage") or "directional_confirmed"
+        stage_fa = h1.get("trend_lifecycle_stage_fa") or h1.get("stage_fa") or "روند یک‌ساعته با تأیید چهارساعته"
         return {
             "active": not reasons,
             "direction": direction if direction in ("bullish", "bearish") else None,
             "stage": stage,
             "stage_fa": stage_fa,
-            "confidence": h1.get("trend_confidence"),
+            "confidence": h1.get("trend_confidence", h1.get("confidence")),
             "timeframe": "1h_confirmed_by_4h",
             "last_closed_candle_time": last_closed,
             "rejection_reasons": reasons,
