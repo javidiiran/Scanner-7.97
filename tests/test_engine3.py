@@ -30,6 +30,7 @@ class EngineThreeTests(unittest.TestCase):
                 return ({symbol: [] for symbol in symbols}, set())
 
             def get_many_1m(self, symbols, lookback_hours):
+                lookbacks["1m"] = lookback_hours
                 return ({symbol: [] for symbol in symbols}, set())
 
         candidates = [
@@ -47,6 +48,7 @@ class EngineThreeTests(unittest.TestCase):
             result = EntryTradePlanner(client=FakeClient()).run({"selected_top_20": candidates})
         self.assertEqual(result["candidate_count"], 20)
         self.assertEqual(lookbacks["1h"], 600)
+        self.assertEqual(lookbacks["1m"], 10)
         self.assertEqual(len(result["plans"]), 20)
         self.assertEqual([item["symbol"] for item in result["plans"]],
                          [item["symbol"] for item in candidates])
