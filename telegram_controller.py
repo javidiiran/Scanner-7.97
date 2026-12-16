@@ -75,34 +75,38 @@ def github_get(path: str) -> dict[str, Any]:
 def send_asset_chart_photos(
     symbols: list[str], title: str = "گزارش نموداری", include_menu: bool = True
 ) -> None:
-    """Send chart images and keep the menu on the final report part."""
+    """Send chart images and keep the menu on the final report part, including failures."""
     if not BOT_TOKEN or not CHAT_ID:
         return
     from nexus.telegram_charts import fetch_asset_charts
     unique = list(dict.fromkeys(str(symbol).upper() for symbol in symbols if symbol))
     images, failures = fetch_asset_charts(unique)
     available = [symbol for symbol in unique if images.get(symbol)]
+    upload_failures: dict[str, str] = {}
     for index, symbol in enumerate(available):
         payload = images[symbol]
         data = {"chat_id": CHAT_ID, "caption": f"{title} | {symbol}"}
-        if include_menu and not failures and index == len(available) - 1:
+        if include_menu and not failures and not upload_failures and index == len(available) - 1:
             data["reply_markup"] = keyboard()
-        response = requests.post(
-            f"{API}/bot{BOT_TOKEN}/sendPhoto",
-            data=data,
-            files={"photo": (f"{symbol}.png", BytesIO(payload), "image/png")},
-            timeout=90,
-        )
-        response.raise_for_status()
-        result = response.json()
-        if not result.get("ok"):
-            raise RuntimeError(f"Telegram sendPhoto failed for {symbol}: {result}")
-    if failures:
-        failed_text = " | ".join(f"{symbol}: {reason}" for symbol, reason in failures.items())
-        send_report("⚠️ برای بعضی ارزها تصویر ساخته نشد؛ داده کندل معتبر دریافت نشد:\n" + failed_text)
+        try:
+            response = requests.post(
+                f"{API}/bot{BOT_TOKEN}/sendPhoto",
+                data=data,
+                files={"photo": (f"{symbol}.png", BytesIO(payload), "image/png")},
+                timeout=90,
+            )
+            response.raise_for_status()
+            result = response.json()
+            if not result.get("ok"):
+                raise RuntimeError(f"Telegram sendPhoto failed: {result}")
+        except Exception as exc:
+            upload_failures[symbol] = f"{type(exc).__name__}: {exc}"
+    all_failures = {**failures, **upload_failures}
+    if all_failures:
+        failed_text = " | ".join(f"{symbol}: {reason}" for symbol, reason in all_failures.items())
+        send_report("⚠️ برای بعضی ارزها تصویر ارسال نشد؛ گزارش در چرخه بعدی قابل بررسی است:\n" + failed_text)
     elif not available and unique:
         send_report("⚠️ برای ارزهای گزارش تصویری قابل ارسال ساخته نشد.")
-
 
 def send_report(text: str, include_menu: bool = True) -> None:
     """Send a complete report in Telegram-safe chunks, keeping the menu on its final part."""
