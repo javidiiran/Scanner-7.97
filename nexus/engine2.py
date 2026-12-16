@@ -45,7 +45,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
     if asset.get("data_status") != "ok" or daily.get("status") != "ok":
         rejects.append("insufficient_daily_or_hourly_history")
     if direction not in ("bullish", "bearish"):
-        rejects.append("no_daily_or_emerging_aligned_direction")
+        rejects.append("no_matching_1h_and_4h_direction")
     if daily.get("late_or_extended") or daily_stage in ("late_or_extended", "late"):
         rejects.append("daily_trend_is_late_or_overextended")
     if h1.get("status") != "ok" or h4.get("status") != "ok":
@@ -272,6 +272,9 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             "type": "confirmed_swing_low_pullback" if direction == "bullish" else "confirmed_swing_high_pullback",
             "pivot_timeframe": swing_timeframe,
             "hourly_price_position": price_position, "hourly_rsi14": rsi_1h,
+            "swing_macd_histogram": hist, "swing_macd_histogram_previous": previous_hist,
+            "swing_sqzmom_histogram": (m15.get("sqzmom_20") or {}).get("histogram"),
+            "swing_volume_ratio": volume_ratio,
             "15m_macd_histogram": hist, "15m_macd_histogram_previous": previous_hist,
             "15m_sqzmom_histogram": (m15.get("sqzmom_20") or {}).get("histogram"),
             "15m_volume_ratio": volume_ratio,
@@ -294,6 +297,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float, daily_leader: b
             "pivot_timeframe": swing_timeframe,
             "swing_data_status": m15.get("status"),
             "15m_data_status": (tfs.get("15m") or {}).get("status"),
+            "swing_trigger_ready": bool(m15_trigger.get("ready")),
             "15m_trigger_ready": bool(m15_trigger.get("ready")),
             "pivot_shape": pivot_shape,
             "pivot_age_minutes": m15_trigger.get("pivot_age_minutes"),
@@ -438,9 +442,8 @@ class TrendIntelligenceEngine:
                 continue
             item["symbol"] = symbol
         eligible = [x for x in evaluations if x["eligible"]]
-        # Swing location is the mandatory first-stage qualification. Among
-        # those candidates, daily directional ADX/ER leads the ranking; the
-        # remaining setup-quality score breaks ties and refines the order.
+        # A confirmed 15m/30m swing is mandatory. Rank swing trigger quality
+        # first, then daily directional ADX/ER history, then total score.
         eligible.sort(key=lambda x: (
             1 if (x.get("entry_setup") or {}).get("ready") else 0,
             int((x.get("entry_setup") or {}).get("trigger_confirmation_count") or 0),
