@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch
-from nexus.engine3 import EntryTradePlanner, LEVERAGE, _hourly_swing_levels, _plan_one, _sqzmom_series, _smc_order_block, _valid_entry_zone
+from nexus.engine3 import (EntryTradePlanner, LEVERAGE, _hourly_swing_levels, _limit_entry_zone, _plan_one, _recent_volume_ratio, _sqzmom_series, _smc_order_block, _valid_entry_zone)
 
 
 def candle(ts, value, volume=1000):
@@ -51,6 +51,23 @@ class EngineThreeTests(unittest.TestCase):
         self.assertFalse(_valid_entry_zone({"low": 0.0, "high": 0.1}))
         self.assertTrue(_valid_entry_zone({"low": 0.9, "high": 0.9}))
         self.assertTrue(_valid_entry_zone({"low": 0.9, "high": 1.0}))
+
+    def test_volume_confirmation_smooths_a_single_zero_volume_closed_bar(self):
+        bars = [candle(i * 300000, 100 + i * 0.01, 1000) for i in range(23)]
+        bars[-3]["volume"] = 1500
+        bars[-2]["volume"] = 1500
+        bars[-1]["volume"] = 0
+        self.assertAlmostEqual(_recent_volume_ratio(bars), 1.0)
+
+    def test_short_limit_zone_waits_when_there_is_not_enough_room(self):
+        self.assertIsNone(_limit_entry_zone(100.0, 100.15, 1.0, "short", 101.0))
+        plan = _limit_entry_zone(100.0, 102.0, 1.0, "short", 101.0)
+        self.assertIsNotNone(plan)
+        entry, zone = plan
+        self.assertGreater(zone["low"], 100.0)
+        self.assertLess(zone["high"], 102.0)
+        self.assertLessEqual(zone["low"], entry)
+        self.assertGreaterEqual(zone["high"], entry)
 
     def test_refuses_when_hourly_trend_is_invalidated(self):
         h1 = [candle(self.now - (100-i)*3600000, 200-i) for i in range(90)]
