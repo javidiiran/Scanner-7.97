@@ -38,6 +38,7 @@ class EngineSupervisorTests(unittest.TestCase):
                     "created_at": "2026-12-15T10:01:00Z",
                 },
             ]}),
+            response({"status": "ahead", "files": [{"filename": "nexus/engine1.py"}]}),
             snapshot_response(datetime.now(timezone.utc).isoformat()),
         ]
         post.return_value = response(status=202)
