@@ -317,6 +317,36 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(live_entry_confirmed(plan, 100.2))
         self.assertFalse(live_entry_confirmed(plan, 101.0))
 
+    def test_live_entry_uses_farther_qualified_target_when_nearest_target_is_below_rr_floor(self):
+        plan = self.plan(
+            status="waiting_confirmation",
+            signal_gate_status="waiting_for_final_btc_gate",
+            entry_setup_confirmed=True,
+            entry_basis="live_market_price_when_all_conditions_confirmed",
+            side="short",
+            entry=100.0,
+            stop_loss=102.0,
+            targets={"tp1": 99.9, "tp2": 96.0},
+        )
+        self.assertTrue(live_entry_confirmed(plan, 100.1))
+        self.assertEqual(plan["targets"], {"tp2": 96.0})
+        self.assertIn("tp1", plan["excluded_targets_below_minimum_reward_risk"])
+        self.assertGreaterEqual(plan["nearest_target_reward_risk"], 1.0)
+
+    def test_live_entry_still_rejects_when_no_target_meets_rr_floor(self):
+        plan = self.plan(
+            status="waiting_confirmation",
+            signal_gate_status="waiting_for_final_btc_gate",
+            entry_setup_confirmed=True,
+            entry_basis="live_market_price_when_all_conditions_confirmed",
+            side="short",
+            entry=100.0,
+            stop_loss=102.0,
+            targets={"tp1": 99.9, "tp2": 99.5},
+        )
+        self.assertFalse(live_entry_confirmed(plan, 100.1))
+        self.assertEqual(plan["signal_gate_status"], "rejected_reward_to_risk_below_minimum")
+
     def test_no_signal_without_trigger_targets_or_live_confirmation(self):
         self.assertFalse(live_entry_confirmed(self.plan(status="waiting_confirmation"), 100.0))
         self.assertFalse(live_entry_confirmed(self.plan(targets={}), 100.0))
