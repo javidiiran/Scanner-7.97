@@ -635,10 +635,21 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     if fresh and current_gate.get("active"):
         eligible_pool = raw_result.get("all_asset_evaluations")
         if isinstance(eligible_pool, list):
-            eligible_pool = [
-                item for item in eligible_pool
-                if item.get("eligible") and item.get("direction") == current_gate.get("direction")
-            ]
+            best_by_symbol: dict[str, dict[str, Any]] = {}
+            for item in eligible_pool:
+                symbol = str(item.get("symbol") or "").strip().upper()
+                if (not symbol or not item.get("eligible")
+                        or item.get("direction") != current_gate.get("direction")):
+                    continue
+                item["symbol"] = symbol
+                previous_item = best_by_symbol.get(symbol)
+                rank = (float(item.get("score") or 0.0),
+                        float(item.get("quote_volume_24h") or 0.0))
+                previous_rank = (float((previous_item or {}).get("score") or 0.0),
+                                 float((previous_item or {}).get("quote_volume_24h") or 0.0))
+                if previous_item is None or rank > previous_rank:
+                    best_by_symbol[symbol] = item
+            eligible_pool = list(best_by_symbol.values())
             eligible_pool.sort(
                 key=lambda item: (float(item.get("score") or 0.0),
                                   float(item.get("quote_volume_24h") or 0.0)),
