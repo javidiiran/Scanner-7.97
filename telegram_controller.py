@@ -17,8 +17,19 @@ BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 CHAT_ID = str(os.environ.get("TELEGRAM_CHAT_ID", ""))
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")
 TIMEOUT = 35
-POLL_WINDOW_SECONDS = 270
+# GitHub-hosted runners are finite. The listener runs for 5h40m, chains a new
+# workflow_dispatch before exit, and is independently recovered by the guardian.
+POLL_WINDOW_SECONDS = 5 * 60 * 60 + 40 * 60
 LONG_POLL_SECONDS = 15
+LISTENER_WORKFLOW = "nexus-futures.yml"
+
+
+class TelegramAPIError(RuntimeError):
+    def __init__(self, method: str, error_code: int, description: str):
+        self.method = method
+        self.error_code = error_code
+        self.description = description
+        super().__init__(f"Telegram {method} failed ({error_code}): {description}")
 
 
 def telegram(method: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -35,7 +46,10 @@ def telegram(method: str, payload: dict[str, Any]) -> dict[str, Any]:
             response.raise_for_status()
             data = response.json()
             if not data.get("ok"):
-                raise RuntimeError(f"Telegram {method} failed: {data}")
+                raise TelegramAPIError(
+                    method, int(data.get("error_code") or response.status_code or 0),
+                    str(data.get("description") or data),
+                )
             return data["result"]
         except requests.RequestException as exc:
             last_error = exc
@@ -472,6 +486,42 @@ def keyboard() -> dict[str, Any]:
     ]}
 
 
+
+def dispatch_listener_restart() -> None:
+    """Chain the next bounded GitHub Actions listener before this runner exits."""
+    url = f"{GITHUB_API}/repos/{REPO}/actions/workflows/{LISTENER_WORKFLOW}/dispatches"
+    headers = {
+        "Authorization": f"Bearer {GITHUB_TOKEN}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    last_error: Exception | None = None
+    for attempt in range(5):
+        try:
+            response = requests.post(
+                url, headers=headers, json={"ref": "main"}, timeout=TIMEOUT,
+            )
+            if response.status_code in (201, 204):
+                print("Telegram listener: next runner dispatched successfully.", flush=True)
+                return
+            if response.status_code >= 500 or response.status_code == 429:
+                last_error = RuntimeError(
+                    f"GitHub workflow dispatch returned HTTP {response.status_code}: {response.text[:300]}"
+                )
+            else:
+                response.raise_for_status()
+                raise RuntimeError(
+                    f"GitHub workflow dispatch returned unexpected HTTP {response.status_code}: {response.text[:300]}"
+                )
+        except requests.RequestException as exc:
+            last_error = exc
+        if attempt < 4:
+            delay = min(30, 2 ** (attempt + 1))
+            print(f"Telegram listener: restart dispatch retry in {delay}s: {last_error}", flush=True)
+            time.sleep(delay)
+    raise RuntimeError(f"Could not chain the next Telegram listener runner: {last_error}")
+
+
 def main() -> None:
     if not BOT_TOKEN or not CHAT_ID or not GITHUB_TOKEN:
         raise RuntimeError("Missing TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, or GITHUB_TOKEN")
@@ -492,9 +542,24 @@ def main() -> None:
                 "allowed_updates": allowed_updates,
             })
             consecutive_errors = 0
+        except TelegramAPIError as exc:
+            # Telegram returns HTTP 200 with ok=false for API conflicts. In
+            # particular, error 409 means another getUpdates poller owns this bot.
+            # Do not terminate the listener: back off and reclaim polling when it exits.
+            if exc.method != "getUpdates" or exc.error_code not in (409, 429, 500, 502, 503, 504):
+                raise
+            consecutive_errors += 1
+            delay = 5 if exc.error_code == 409 else min(30, 2 ** min(consecutive_errors, 5))
+            print(
+                f"Telegram getUpdates API error ({consecutive_errors}, {exc.error_code}); "
+                f"retrying in {delay}s: {exc.description}",
+                flush=True,
+            )
+            time.sleep(delay)
+            continue
         except requests.RequestException as exc:
             consecutive_errors += 1
-            delay = min(10, 2 ** min(consecutive_errors, 3))
+            delay = min(30, 2 ** min(consecutive_errors, 5))
             print(
                 f"Telegram getUpdates network error ({consecutive_errors}); "
                 f"retrying in {delay}s: {type(exc).__name__}: {exc}",
@@ -523,8 +588,12 @@ def main() -> None:
         telegram("getUpdates", {
             "offset": offset, "timeout": 0, "allowed_updates": allowed_updates,
         })
-    except requests.RequestException as exc:
+    except (requests.RequestException, TelegramAPIError) as exc:
         print(f"Telegram final offset confirmation failed: {exc}", flush=True)
+
+    # A successful bounded run always schedules its successor. If dispatch fails,
+    # exit non-zero; the independent five-minute guardian will repair the gap.
+    dispatch_listener_restart()
 
 
 if __name__ == "__main__":
