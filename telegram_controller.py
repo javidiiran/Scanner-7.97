@@ -97,8 +97,6 @@ def _fresh_engine2_handoff(document: dict[str, Any]) -> bool:
 
 
 def _load_matching_engine1_context(document: dict[str, Any]) -> dict[str, Any] | None:
-    if not _fresh_engine2_handoff(document):
-        return None
     embedded = document.get("market_context")
     if isinstance(embedded, dict) and isinstance(embedded.get("btc"), dict):
         return embedded
@@ -216,145 +214,100 @@ def send_top20_candidates() -> None:
 
 
 def send_entry_points_report() -> None:
-    """Show the exact latest complete Engine 3 plan snapshot for Engine 2's twenty candidates."""
+    """Render the latest complete Engine 3 plan snapshot; never start a scan from a report button."""
     try:
         payload = github_get(f"/repos/{REPO}/contents/data/engine3_status.json?ref=main")
         status = json.loads(base64.b64decode(payload.get("content", "")).decode("utf-8"))
     except Exception as exc:
         send_report(
             "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\n"
-            f"خروجی ذخیره‌شده موتور سوم در دسترس نیست؛ گزارش قدیمی یا محاسبه جداگانه نمایش داده نشد. علت: {type(exc).__name__}"
+            f"دریافت snapshot موتور سوم ناموفق بود: {type(exc).__name__}: {str(exc)[:300]}"
         )
         return
 
     checked_at = status.get("checked_at")
+    age_seconds = float("inf")
     try:
         stamp = datetime.fromisoformat(str(checked_at).replace("Z", "+00:00"))
         if stamp.tzinfo is None:
             stamp = stamp.replace(tzinfo=timezone.utc)
         age_seconds = (datetime.now(timezone.utc) - stamp).total_seconds()
     except (TypeError, ValueError):
-        age_seconds = float("inf")
-    if age_seconds < -5 * 60 or age_seconds > 15 * 60:
-        send_report(
-            "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\n"
-            f"آخرین snapshot موتور سوم تازه نیست یا زمان آن معتبر نیست: {checked_at or 'نامشخص'}\n"
-            "برای جلوگیری از نمایش نقطه ورود قدیمی، گزارش متوقف شد."
-        )
-        return
+        pass
 
     if status.get("reason") in ("btc_gate_closed_monitoring_paused", "engine2_handoff_stale"):
         gate = status.get("btc_gate") or {}
         direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(gate.get("direction"), "نامشخص")
         stage = gate.get("stage_fa", gate.get("stage", "نامشخص"))
-        if status.get("reason") == "engine2_handoff_stale":
-            message = (
-                "🎯 NEXUS FUTURES | موتور سوم در انتظار خروجی تازه موتور دوم\\n"
-                f"زمان آخرین خروجی موتور دوم: {status.get('source_engine2_generated_at', 'نامشخص')}\\n"
-                "به‌دلیل قدیمی‌بودن داده موتور اول/دوم، هیچ ستاپ یا سیگنال قدیمی استفاده نمی‌شود. پس از انتشار handoff تازه، برنامه ورود دوباره محاسبه خواهد شد."
-            )
-        else:
-            message = (
-                "🎯 NEXUS FUTURES | موتور سوم متوقف به‌علت بسته‌شدن مجوز BTC روزانه\\n"
-                f"جهت BTC: {direction} | مرحله: {stage}\\n"
-                "هیچ ستاپ قدیمی برای ورود یا سیگنال جدید استفاده نمی‌شود. پس از بازشدن مجدد مجوز روزانه، موتور سوم از آخرین فهرست موتور دوم به‌روزرسانی خواهد شد."
-            )
-        send_report(message)
-        return
-
-    plans = status.get("plans") or []
-    expected_count = status.get("candidate_count")
-    if not isinstance(expected_count, int) or expected_count != len(plans):
+        reason = ("خروجی موتور دوم قدیمی است" if status.get("reason") == "engine2_handoff_stale"
+                  else "مجوز جهت روزانه BTC بسته است")
         send_report(
-            "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\n"
-            f"snapshot موتور سوم کامل نیست: تعداد نامزد اعلام‌شده {expected_count or 'نامشخص'}، تعداد برنامه ذخیره‌شده {len(plans)}.\n"
-            "تا تکمیل snapshot، گزارش ناقص نمایش داده نمی‌شود."
+            "🎯 NEXUS FUTURES | وضعیت موتور سوم\n"
+            f"{reason} | جهت BTC: {direction} | مرحله: {stage}\n"
+            f"آخرین بررسی: {checked_at or 'نامشخص'}\n"
+            "هیچ سیگنال جدیدی صادر نمی‌شود؛ پس از بازشدن مجوز و handoff تازه، برنامه‌ها دوباره محاسبه می‌شوند."
         )
         return
+
+    plans = list(status.get("plans") or [])
+    expected_count = status.get("candidate_count")
+    if not plans:
+        send_report(
+            "🎯 NEXUS FUTURES | گزارش نقطه ورود ۲۰ ارز\n"
+            f"در آخرین snapshot موتور سوم برنامه‌ای ذخیره نشده است. تعداد اعلام‌شده: {expected_count or 0} | زمان بررسی: {checked_at or 'نامشخص'}"
+        )
+        return
+
+    warnings = []
+    if age_seconds > 15 * 60 or age_seconds < -5 * 60:
+        warnings.append("⚠️ snapshot موتور سوم از نظر زمانی تازه نیست؛ اطلاعات زیر فقط برای مشاهده است و مبنای ورود لحظه‌ای نیست.")
+    if not isinstance(expected_count, int) or expected_count != len(plans):
+        warnings.append(
+            f"⚠️ snapshot ناقص است: {len(plans)} برنامه ذخیره شده از {expected_count if expected_count is not None else 'تعداد نامشخص'} نامزد."
+        )
+
+    engine2_document = None
     try:
         engine2_payload = github_get(f"/repos/{REPO}/contents/data/engine2_candidates.json?ref=main")
         engine2_document = json.loads(base64.b64decode(engine2_payload.get("content", "")).decode("utf-8"))
-    except Exception:
-        send_report("🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\nآخرین خروجی موتور دوم در دسترس نیست؛ تا تطبیق دو موتور، گزارش ارسال نشد.")
-        return
-    engine2_generated_at = engine2_document.get("generated_at")
-    engine3_source_at = status.get("source_engine2_generated_at")
-    engine2_candidates = engine2_document.get("selected_top_20") or []
-    engine2_identity = [
-        (str(item.get("candidate_id") or ""), str(item.get("symbol") or "").upper(),
-         str(item.get("direction") or ""))
-        for item in engine2_candidates
-    ]
-    engine2_active_identity = [
-        (str(item.get("candidate_id") or ""), str(item.get("symbol") or "").upper(),
-         str(item.get("direction") or ""))
-        for item in (engine2_document.get("active_candidates") or [])
-    ]
-    engine2_gate = engine2_document.get("btc_gate") or {}
-    status_gate = status.get("btc_gate") or {}
-    engine3_identity = [
-        (str(item.get("candidate_id") or ""), str(item.get("symbol") or "").upper(),
-         str(item.get("direction") or ""))
-        for item in plans
-    ]
-    engine2_source_at = status.get("source_engine2_generated_at")
-    if (
-        not engine2_generated_at
-        # The Engine 2 refresh timestamp may advance while the same canonical
-        # candidate IDs remain selected. Identity/order and the Engine 3 snapshot
-        # freshness are authoritative; timestamp equality alone must not disable
-        # the Telegram report button.
-        or not engine3_source_at
-        or not engine2_source_at
-        or not _fresh_engine2_handoff(engine2_document)
-        or len(engine2_candidates) > 20
-        or engine2_document.get("selected_count") != len(engine2_candidates)
-        or engine2_identity != engine2_active_identity
-        or engine2_identity != engine3_identity
-        or len(engine2_identity) != len(engine3_identity)
-        or engine2_gate.get("active") != status_gate.get("active")
-        or engine2_gate.get("direction") != status_gate.get("direction")
-        or any(not item[0] for item in engine2_identity)
-    ):
-        send_report(
-            "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\n"
-            "موتور دوم فهرست جدیدی منتشر کرده و موتور سوم هنوز ستاپ همان ۲۰ ارز را کامل به‌روزرسانی نکرده است.\n"
-            "این گزارش پس از همگام‌شدن دو موتور در چرخه بعدی آماده می‌شود."
-        )
-        return
+    except Exception as exc:
+        warnings.append(f"⚠️ دریافت فهرست جاری موتور دوم ممکن نشد ({type(exc).__name__})؛ ترتیب زیر مربوط به آخرین snapshot کامل موتور سوم است.")
+
+    if engine2_document:
+        engine2_candidates = engine2_document.get("selected_top_20") or []
+        identity = lambda items: [
+            (str(item.get("candidate_id") or ""), str(item.get("symbol") or "").upper(),
+             str(item.get("direction") or "")) for item in items
+        ]
+        if (identity(engine2_candidates) != identity(plans)
+                or engine2_document.get("selected_count") != len(engine2_candidates)
+                or identity(engine2_candidates) != identity(engine2_document.get("active_candidates") or [])):
+            warnings.append("⚠️ فهرست موتور دوم پس از snapshot موتور سوم تغییر کرده است؛ این گزارش آخرین برنامه‌های محاسبه‌شدهٔ موتور سوم را نشان می‌دهد، نه نامزدهای هنوز پردازش‌نشدهٔ چرخه جدید.")
 
     market_context = status.get("market_context") or {}
     btc_daily = ((market_context.get("btc") or {}).get("daily_trend") or {})
     gate = status.get("btc_gate") or {}
     permitted_direction = gate.get("direction") if gate.get("active") else None
     if permitted_direction not in ("bullish", "bearish") or btc_daily.get("direction") != permitted_direction:
-        send_report(
-            "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\n"
-            "مجوز جهت روزانه BTC در snapshot موتور سوم معتبر یا هم‌جهت نیست؛ هیچ گزارش جهت‌داری صادر نشد."
-        )
-        return
-    if any(plan.get("direction") != permitted_direction for plan in plans):
-        send_report(
-            "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\n"
-            "در snapshot موتور سوم ارز با جهت مخالف مجوز روزانه BTC وجود دارد؛ گزارش برای جلوگیری از خروجی متناقض متوقف شد."
-        )
-        return
+        warnings.append("⚠️ جهت روزانه BTC در snapshot با مجوز ذخیره‌شده کاملاً منطبق نیست؛ هیچ‌یک از برنامه‌ها به‌معنای مجوز سیگنال نیست.")
+    elif any(plan.get("direction") != permitted_direction for plan in plans):
+        warnings.append("⚠️ دست‌کم یک نامزد با جهت مجاز BTC هم‌جهت نیست؛ گزارش برای مشاهده حفظ شده ولی سیگنال صادر نمی‌شود.")
 
     from main import build_entry_report
     result = {
-        "candidate_count": expected_count,
+        "candidate_count": expected_count if isinstance(expected_count, int) else len(plans),
         "setup_ready_count": status.get("setup_ready_count", sum(1 for p in plans if p.get("status") == "setup_ready")),
         "waiting_confirmation_count": status.get("waiting_confirmation_count", sum(1 for p in plans if p.get("status") == "waiting_confirmation")),
         "plans": plans,
     }
     report = build_entry_report(result, six_tf=None, market_context=market_context)
-    report = (
-        f"آخرین چرخه موتور سوم: {checked_at}\n"
-        f"منبع نامزدها: همان خروجی ۲۰تایی موتور دوم | زمان انتخاب: {status.get('source_engine2_generated_at', 'نامشخص')}\n"
-        f"تعداد ستاپ‌های ذخیره‌شده: {len(plans)} از {expected_count}\n\n"
-        + report
+    prefix = (
+        f"آخرین چرخه موتور سوم: {checked_at or 'نامشخص'}\n"
+        f"تعداد برنامه‌های ذخیره‌شده: {len(plans)} از {expected_count if expected_count is not None else 'نامشخص'}\n"
     )
-    send_report(report)
+    if warnings:
+        prefix += "\n".join(warnings) + "\n"
+    send_report(prefix + "\n" + report)
 
 def send_signal_archive_report() -> None:
     try:
