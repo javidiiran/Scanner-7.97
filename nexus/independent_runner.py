@@ -957,7 +957,7 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"قیمت ورود نهایی: {fmt_number(event.get('entry_price'))} | مبنای ورود: قیمت بازار هنگام تکمیل شروط",
         (f"حد ضرر پشت ساختار 15M: {fmt_number(event.get('stop_loss'))} | کف/سقف مبنا: {fmt_number(event.get('stop_structure_level_15m'))}"
          if event.get("stop_structure_timeframe") == "15m"
-         else f"حد ضرر ساختاری 1H: {event.get('stop_loss', 0):.8g} | سطح مبنا: {event.get('stop_structure_level_1h', 0):.8g}"),
+         else f"حد ضرر ساختاری 1H: {fmt_number(event.get('stop_loss'))} | سطح مبنا: {fmt_number(event.get('stop_structure_level_1h'))}"),
         f"اهداف ساختاری 1H: {target_text}",
         f"ریسک قیمتی تا حد ضرر: {fmt_number(event.get('risk_pct_price'), '.2f')}%",
         f"نسبت سود به ریسک هدف‌ها: {risk_reward_text or 'ناموجود'} | نزدیک‌ترین هدف: {nearest_rr if nearest_rr is not None else 'ناموجود'}R | حداقل لازم: {event.get('minimum_signal_reward_risk', 'ناموجود')}R",
