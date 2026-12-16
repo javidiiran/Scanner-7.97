@@ -515,6 +515,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
         self.assertEqual(status_docs[-1]["plans"][0]["technical_rating"], candidate["technical_rating"])
         self.assertTrue(status_docs[-1]["plans"][0]["live_price_inside_entry_zone"])
+        self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "signal_issued")
+        self.assertIn("سیگنال در آرشیو ثبت شده", status_docs[-1]["plans"][0]["signal_gate_reason"])
         archived_calls = [doc for path, doc in snapshots if path == "data/engine3_signal_archive.json"]
         self.assertEqual(len(archived_calls), 2)
         self.assertEqual(archived_calls[0]["events"][0]["delivery_status"], "pending")
