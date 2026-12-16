@@ -843,107 +843,12 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     }, ensure_ascii=False), flush=True)
 
 
-def live_entry_confirmed(plan: dict[str, Any], live_price: float | None) -> bool:
-    """Validate the live market entry after all staged technical confirmations."""
-    technically_ready = (
-        plan.get("status") == "setup_ready"
-        or (plan.get("status") == "waiting_confirmation"
-            and plan.get("entry_setup_confirmed") is True
-            and plan.get("signal_gate_status") == "waiting_for_final_btc_gate")
+def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) -> bool:
+    """The final signal gate is exactly the three requested technical confirmations."""
+    return all(
+        isinstance(plan.get(key), dict) and plan[key].get("confirmed") is True
+        for key in ("15m_trigger", "5m_alignment", "1m_macd_alignment")
     )
-    if not technically_ready or live_price is None or live_price <= 0:
-        return False
-    targets = plan.get("targets") or {}
-    stop = plan.get("stop_loss")
-    if not targets or not isinstance(stop, (int, float)):
-        return False
-    if plan.get("entry_basis") == "live_market_price_when_all_conditions_confirmed":
-        entry = float(live_price)
-        if plan.get("side") == "long":
-            targets = {k: float(v) for k, v in targets.items() if float(v) > entry}
-            if not targets or not float(stop) < entry < min(targets.values()):
-                return False
-        elif plan.get("side") == "short":
-            targets = {k: float(v) for k, v in targets.items() if float(v) < entry}
-            if not targets or not max(targets.values()) < entry < float(stop):
-                return False
-        else:
-            return False
-        risk_distance = abs(entry - float(stop))
-        risk_pct = risk_distance / entry * 100.0
-        if risk_pct * 10.0 > 30.0:
-            plan["live_entry_rejection_reason"] = "stop_risk_exceeds_30pct_margin_ceiling"
-            plan["signal_gate_status"] = "rejected_risk_too_wide"
-            plan["reason"] = "فاصله حد ضرر در قیمت ورود زنده از سقف ریسک ۳۰٪ مارجین در اهرم ۱۰ برابر بیشتر است."
-            return False
-        live_rr_all = {
-            key: abs(float(value) - entry) / risk_distance
-            for key, value in targets.items()
-        }
-        # A nearby structural target may be too close to justify the trade,
-        # while a later intact target can still offer an acceptable reward/risk.
-        # Exclude only the sub-threshold target(s); do not reject the whole setup
-        # when at least one directionally valid structural target meets the floor.
-        qualified_targets = {
-            key: float(targets[key]) for key, ratio in live_rr_all.items()
-            if ratio >= MINIMUM_SIGNAL_REWARD_RISK
-        }
-        excluded_targets = {
-            key: ratio for key, ratio in live_rr_all.items()
-            if ratio < MINIMUM_SIGNAL_REWARD_RISK
-        }
-        plan["minimum_signal_reward_risk"] = MINIMUM_SIGNAL_REWARD_RISK
-        plan["excluded_targets_below_minimum_reward_risk"] = excluded_targets
-        if not qualified_targets:
-            nearest_target_rr = max(live_rr_all.values()) if live_rr_all else 0.0
-            plan["live_entry_risk_reward"] = live_rr_all
-            plan["nearest_target_reward_risk"] = nearest_target_rr
-            plan["live_entry_rejection_reason"] = "no_structural_target_meets_minimum_reward_risk"
-            plan["signal_gate_status"] = "rejected_reward_to_risk_below_minimum"
-            plan["reason"] = (
-                f"سیگنال صادر نشد: هیچ هدف ساختاری نسبت سود به زیان حداقل "
-                f"{MINIMUM_SIGNAL_REWARD_RISK:.2f}R را ندارد؛ بهترین هدف "
-                f"{nearest_target_rr:.2f}R است."
-            )
-            return False
-        targets = qualified_targets
-        live_rr = {key: live_rr_all[key] for key in qualified_targets}
-        nearest_target_rr = min(live_rr.values())
-        plan["live_entry_risk_reward"] = live_rr
-        plan["nearest_target_reward_risk"] = nearest_target_rr
-        plan["planned_entry"] = plan.get("planned_entry", plan.get("entry"))
-        plan["planned_entry_zone"] = plan.get("planned_entry_zone", plan.get("entry_zone"))
-        plan["entry"] = entry
-        plan["live_entry_price"] = entry
-        # The provisional limit zone is reference information only. The final
-        # signal is an immediate market entry and must not imply a limit fill.
-        plan.pop("entry_zone", None)
-        plan["targets"] = targets
-        plan["risk_distance"] = abs(entry - float(stop))
-        plan["risk_pct_price"] = risk_pct
-        plan["margin_loss_pct_at_recommended_leverage"] = risk_pct * 10.0
-        plan["estimated_margin_loss_pct_at_10x"] = risk_pct * 10.0
-        plan["target_distances_pct"] = {
-            key: abs(float(value) / entry - 1.0) * 100.0
-            for key, value in targets.items()
-        }
-        plan["risk_reward"] = live_rr
-        plan["entry_status"] = "live_market_entry_confirmed"
-        return True
-
-    # Legacy plan compatibility for archived/manual records only.
-    zone = plan.get("entry_zone") or {}
-    if not _valid_entry_zone(zone):
-        return False
-    entry = plan.get("entry")
-    if not isinstance(entry, (int, float)):
-        return False
-    if plan.get("side") == "long" and not float(stop) < entry < min(targets.values()):
-        return False
-    if plan.get("side") == "short" and not max(targets.values()) < entry < float(stop):
-        return False
-    return float(zone["low"]) <= live_price <= float(zone["high"])
-
 
 def _signal_time_details(signal_at: str | None) -> tuple[str, str]:
     """Render the immutable final-confirmation time in Tehran and its live age."""
@@ -1482,19 +1387,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             # Keep resolved candidates in the manual twenty-plan report, but
             # never reopen their automatic signal lifecycle.
             continue
-        expires_at = candidate.get("expires_at")
         candidate_window = candidate_windows.get(candidate_id) or {}
-        triggered_basket_active = _pending_trigger_basket_is_active(
-            candidate_window, str(candidate.get("direction") or ""), utc_now().timestamp()
-        )
-        if (expires_at is not None and float(expires_at) <= utc_now().timestamp()
-                and not triggered_basket_active):
-            resolved[candidate_id] = {
-                "symbol": symbol, "direction": candidate.get("direction"),
-                "reason": "five_hour_entry_window_expired", "resolved_at": utc_now().isoformat(),
-            }
-            candidate_windows.pop(candidate_id, None)
-            continue
         if plan.get("direction") != candidate.get("direction"):
             continue
         if plan.get("status") == "invalidated":
@@ -1518,58 +1411,31 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         plan["live_price"] = live_price
         plan["live_entry_confirmed"] = entry_confirmed_live
         if not entry_confirmed_live:
-            # Distinguish the three technical confirmations from the separate
-            # live-price/structure validation needed before the BTC final gate.
-            if plan.get("signal_gate_status") not in (
-                "rejected_reward_to_risk_below_minimum", "rejected_risk_too_wide"
-            ):
-                if live_price is None or live_price <= 0:
-                    plan["signal_gate_status"] = "live_ticker_unavailable"
-                    plan["reason"] = "قیمت زنده از Kraken دریافت نشده است؛ ورود بازار تأیید نشد."
-                elif not isinstance(plan.get("stop_loss"), (int, float)):
-                    plan["signal_gate_status"] = "waiting_for_15m_swing"
-                    plan["reason"] = "کف/سقف حفاظتی معتبر ۱۵ دقیقه برای ورود زنده موجود نیست."
-                elif not (plan.get("targets") or {}):
-                    plan["signal_gate_status"] = "waiting_for_structural_target"
-                    plan["reason"] = "تأییدهای زمانی کامل است، اما هدف ساختاری معتبر برای قیمت ورود زنده وجود ندارد."
-                elif plan.get("side") == "long" and not (
-                    float(plan["stop_loss"]) < float(live_price)
-                    < min(float(v) for v in (plan.get("targets") or {}).values())
-                ):
-                    plan["signal_gate_status"] = "waiting_for_valid_live_entry_price"
-                    plan["reason"] = "قیمت زنده از محدوده معتبر بین حد ضرر و هدف ساختاری خرید خارج شده است؛ ورود بازار فعلاً معتبر نیست."
-                elif plan.get("side") == "short" and not (
-                    max(float(v) for v in (plan.get("targets") or {}).values())
-                    < float(live_price) < float(plan["stop_loss"])
-                ):
-                    plan["signal_gate_status"] = "waiting_for_valid_live_entry_price"
-                    plan["reason"] = "قیمت زنده از محدوده معتبر بین هدف ساختاری و حد ضرر فروش عبور کرده است؛ ورود بازار فعلاً معتبر نیست."
+            missing = [
+                label for key, label in (
+                    ("15m_trigger", "تریگر ۱۵ دقیقه"),
+                    ("5m_alignment", "تأیید ۵ دقیقه"),
+                    ("1m_macd_alignment", "هم‌جهتی MACD یک‌دقیقه"),
+                )
+                if not ((plan.get(key) or {}).get("confirmed") is True)
+            ]
+            plan["signal_gate_status"] = "waiting_for_three_technical_confirmations"
+            plan["reason"] = "در انتظار: " + "، ".join(missing)
             continue
         direction = str(candidate.get("direction") or "")
-        if direction not in btc_final_checks:
-            btc_final_checks[direction] = _btc_final_signal_gate(planner.client, direction)
-        btc_check = btc_final_checks[direction]
-        if not btc_check.get("allowed"):
-            resolved[candidate_id] = {
-                "symbol": symbol, "direction": direction,
-                "reason": "btc_final_direction_mismatch",
-                "btc_final_check": btc_check,
-                "resolved_at": utc_now().isoformat(),
-            }
-            candidate_windows.pop(candidate_id, None)
-            print(f"engine3: BTC final gate cancelled {symbol}: {btc_check.get('reason')}", flush=True)
-            continue
-        # The one-hour same-symbol+direction cooldown is the last gate before
-        # emitting a final signal; it never blocks planning or readiness checks.
-        if _signal_cooldown_active(events + new_events, symbol, direction, utc_now()):
-            plan["signal_gate_status"] = "one_hour_duplicate_signal_cooldown"
-            plan["reason"] = "در یک ساعت اخیر برای همین ارز و جهت سیگنال صادر شده؛ بررسی ورود پس از پایان محدودیت ادامه می‌یابد."
-            continue
+        # BTC, live price, entry-zone touch, stop/target geometry, reward/risk,
+        # risk ceiling and duplicate cooldown are informational only. They do
+        # not delay a signal after the three explicitly required confirmations.
+        btc_check = {
+            "allowed": None,
+            "reason": "informational_only_three_technical_confirmations_are_the_signal_gate",
+            "checked_at": utc_now().isoformat(),
+        }
         # A setup becomes READY only after the BTC daily direction/phase gate
         # also passes; before this point it remains a technical-ready wait state.
         plan["status"] = "setup_ready"
-        plan["signal_gate_status"] = "all_entry_conditions_confirmed"
-        plan["plan_status"] = "all_entry_conditions_confirmed"
+        plan["signal_gate_status"] = "three_technical_confirmations_complete"
+        plan["plan_status"] = "three_technical_confirmations_complete"
         plan["entry_setup_confirmed"] = True
         signal_id = hashlib.sha256(candidate_id.encode()).hexdigest()[:24]
         event = {
@@ -1586,7 +1452,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "signal_at": utc_now().isoformat(),
             "signal_at_tehran": utc_now().astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S"),
             "live_price": live_price,
-            "entry_price": plan.get("entry"),
+            "entry_price": (live_price if isinstance(live_price, (int, float)) and live_price > 0
+                            else plan.get("entry", plan.get("planned_entry"))),
             "entry_zone": plan.get("entry_zone"),
             "planned_entry": plan.get("planned_entry"),
             "planned_entry_zone": plan.get("planned_entry_zone"),
@@ -1621,7 +1488,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "volume_participation_15m_confirmed": bool(
                 ((plan.get("15m_trigger") or {}).get("checks") or {}).get("volume_participation")
             ),
-            "entry_setup_confirmed": plan.get("status") == "setup_ready",
+            "entry_setup_confirmed": True,
             "entry_basis": plan.get("entry_basis"),
             "source_engine2_generated_at": document.get("generated_at"),
             "source_engine1_generated_at": document.get("source_engine1_generated_at"),
