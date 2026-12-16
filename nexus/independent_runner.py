@@ -577,6 +577,9 @@ def _swing_persistence_setup(asset: dict[str, Any] | None, direction: str) -> di
     """Validate an admitted asset using only its confirmed 1H swing box."""
     if not isinstance(asset, dict) or direction not in ("bullish", "bearish"):
         return None
+    daily_direction = ((asset.get("daily_trend") or {}).get("direction"))
+    if daily_direction in ("bullish", "bearish") and daily_direction != direction:
+        return None
     h1 = (asset.get("timeframes") or {}).get("1h") or {}
     swing = ((h1.get("structure") or {}).get("swing") or {})
     expected = "higher_highs_higher_lows" if direction == "bullish" else "lower_highs_lower_lows"
@@ -657,6 +660,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 and value.get("reason") in ("signal_issued", "signal_already_archived"))
     }
     current_gate = raw_result.get("btc_gate") or {}
+    force_reselect = os.environ.get("NEXUS_FORCE_RESELECT", "").strip().lower() in ("1", "true", "yes")
     source_snapshot_at = parse_time(context.get("generated_at"))
     reconsiderable_reasons = {
         "five_hour_engine3_entry_window_expired", "five_hour_entry_window_expired",
@@ -719,7 +723,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     gate_open = bool((raw_result.get("btc_gate") or {}).get("active"))
     # A closed daily BTC gate clears directional candidates so Engine 3 cannot
     # continue monitoring assets under a permission that no longer exists.
-    previous_active = list(previous.get("active_candidates") or []) if gate_open and fresh else []
+    previous_active = list(previous.get("active_candidates") or []) if gate_open and fresh and not force_reselect else []
+    if force_reselect:
+        blocked = {}
     active: list[dict[str, Any]] = []
     active_keys: set[str] = set()
     now = utc_now()
@@ -819,6 +825,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "source_engine1_generated_at": context.get("generated_at"),
         "source_engine1_fresh": fresh,
         "btc_gate": gate,
+        "force_reselect": force_reselect,
         "btc_daily_direction": (context.get("btc") or {}).get("daily_trend", {}).get("direction"),
         "market_context": {
             "btc": context.get("btc") or {},
@@ -1151,11 +1158,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         resolved_at = parse_time((record or {}).get("resolved_at")) if isinstance(record, dict) else None
         if resolved_at and resolved_at.timestamp() < resolved_cutoff:
             resolved.pop(cid, None)
-    window_cutoff = now_ts - 24 * 60 * 60
-    for cid, window in list(candidate_windows.items()):
-        expires_at = (window or {}).get("expires_at") if isinstance(window, dict) else None
-        if cid not in current_candidate_ids and isinstance(expires_at, (int, float)) and expires_at < window_cutoff:
-            candidate_windows.pop(cid, None)
     active_for_entry: list[dict[str, Any]] = []
     for candidate in candidates:
         cid = str(candidate.get("candidate_id") or "")
@@ -1165,32 +1167,13 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         active_for_entry.append(candidate)
     # Keep the complete Engine 2 handoff for planning/reporting. The active
     # subset controls only whether a candidate may emit a new automatic signal.
-    removed_from_handoff = max(0, handoff_candidate_count - len(active_for_entry))
-    last_refill_request = parse_time(state.get("last_engine2_refill_request_at"))
-    refill_allowed = (
-        removed_from_handoff > 0
-        and len(active_for_entry) < MAX_ACTIVE_CANDIDATES
-        and (last_refill_request is None or (now - last_refill_request).total_seconds() >= 300)
-    )
-    if refill_allowed:
-        try:
-            if _dispatch_engine2_refill(token, repository):
-                state["last_engine2_refill_request_at"] = now.isoformat()
-                print(
-                    f"engine3: requested Engine 2 refill after {removed_from_handoff} candidates left the five-hour watchlist.",
-                    flush=True,
-                )
-        except Exception as exc:
-            print(f"engine3: Engine 2 refill request failed: {type(exc).__name__}: {exc}", flush=True)
-
     if not candidates:
         save_json(ENGINE3_STATE_PATH, {
             "schema_version": "nexus.engine3.state.v1",
             "updated_at": utc_now().isoformat(),
             "resolved_candidates": resolved,
             "candidate_windows": candidate_windows,
-            "last_engine2_refill_request_at": state.get("last_engine2_refill_request_at"),
-        }, token, repository, "Persist NEXUS Engine 3 expired candidate windows")
+            }, token, repository, "Persist empty NEXUS Engine 3 watchlist")
         save_json(ENGINE3_STATUS_PATH, {
             "schema_version": "nexus.engine3.status.v1",
             "checked_at": utc_now().isoformat(),
@@ -1212,7 +1195,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         "resolved_candidates": resolved,
         "candidate_windows": candidate_windows,
         "last_engine2_refill_request_at": state.get("last_engine2_refill_request_at"),
-    }, token, repository, "Start and persist NEXUS Engine 3 five-hour candidate windows")
+    }, token, repository, "Persist current NEXUS Engine 3 watchlist")
 
     planner = EntryTradePlanner()
     ranked = {"selected_top_20": candidates, "generated_at": document.get("generated_at")}
