@@ -589,6 +589,80 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(statuses[-1]["candidate_count"], 1)
         self.assertEqual(statuses[-1]["plans"][0]["status"], "invalidated")
 
+    @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 102.0})
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    def test_archived_signal_keeps_final_entry_and_confirmation_facts_in_latest_report(
+        self, send, save, planner_class, prices
+    ):
+        now = datetime.now(timezone.utc)
+        candidate = {
+            "candidate_id": "archived-signal-1", "symbol": "PF_TESTUSD",
+            "direction": "bullish", "expires_at": now.timestamp() + 3600,
+        }
+        planner_class.return_value.run.return_value = {"plans": [{
+            "symbol": "PF_TESTUSD", "direction": "bullish", "side": "long",
+            "status": "waiting_confirmation",
+            "signal_gate_status": "waiting_for_15m_trigger",
+            "entry_basis": "live_market_price_when_all_conditions_confirmed",
+            "entry": 99.0, "planned_entry": 99.0,
+            "entry_zone": {"low": 98.8, "high": 99.2},
+            "stop_loss": 97.0, "targets": {"tp1": 101.0},
+            "15m_trigger": {"confirmed": False},
+            "5m_alignment": {"confirmed": False},
+            "1m_macd_alignment": {"confirmed": False},
+        }]}
+        archived = {
+            "candidate_id": "archived-signal-1",
+            "symbol": "PF_TESTUSD", "direction": "bullish",
+            "signal_at": (now - timedelta(minutes=5)).isoformat(),
+            "delivery_status": "delivered",
+            "entry_basis": "live_market_price_when_all_conditions_confirmed",
+            "entry_price": 100.0, "live_price": 100.0,
+            "stop_loss": 98.0, "targets": {"tp1": 104.0},
+            "risk_pct_price": 2.0, "recommended_leverage": 10.0,
+            "margin_loss_pct_at_recommended_leverage": 20.0,
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
+            "btc_gate": {"active": True, "direction": "bullish"},
+            "btc_final_check": {"allowed": True},
+        }
+        snapshots = []
+        def capture_save(path, document, *args, **kwargs):
+            snapshots.append((path, copy.deepcopy(document)))
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            ({"generated_at": now.isoformat(),
+              "source_engine1_generated_at": now.isoformat(),
+              "source_engine1_fresh": True, "selected_top_20": [candidate],
+              "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
+            ({"events": [archived]}, "archive"),
+            ({"resolved_candidates": {"archived-signal-1": {
+                "symbol": "PF_TESTUSD", "direction": "bullish",
+                "reason": "signal_issued", "resolved_at": now.isoformat(),
+            }}}, "state"),
+        ]):
+            with patch("nexus.independent_runner.save_json", side_effect=capture_save):
+                run_engine3_cycle("token", "owner/repo")
+        send.assert_not_called()
+        prices.assert_called_once()
+        status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
+        plan = status_docs[-1]["plans"][0]
+        self.assertEqual(plan["status"], "signal_issued")
+        self.assertEqual(plan["entry"], 100.0)
+        self.assertEqual(plan["live_entry_price"], 100.0)
+        self.assertEqual(plan["stop_loss"], 98.0)
+        self.assertEqual(plan["targets"], {"tp1": 104.0})
+        self.assertTrue(plan["condition_status"]["15m_trigger"])
+        self.assertTrue(plan["condition_status"]["5m_alignment"])
+        self.assertTrue(plan["condition_status"]["1m_macd_alignment"])
+        self.assertTrue(plan["condition_status"]["btc_direction_matches"])
+        self.assertTrue(plan["condition_status"]["live_market_entry_validated"])
+        self.assertEqual(plan["signal_delivery_status"], "delivered")
+        self.assertEqual(status_docs[-1]["signal_count"], 1)
+        self.assertEqual(status_docs[-1]["new_signal_count"], 0)
+
     @patch("nexus.independent_runner.save_json")
     def test_engine3_does_not_fall_back_to_noncanonical_active_candidates(self, save):
         candidate = {"candidate_id": "legacy-only", "symbol": "PF_TESTUSD", "direction": "bullish"}
