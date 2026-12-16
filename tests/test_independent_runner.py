@@ -10,6 +10,7 @@ from nexus.independent_runner import (
     MAX_ENGINE1_AGE_SECONDS,
     INTERVALS,
     _rank_active_candidates,
+    _swing_persistence_setup,
     _candidate_key,
     _signal_key,
     _signal_cooldown_active,
@@ -36,6 +37,27 @@ from nexus.independent_runner import (
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
+    def test_legacy_candidate_swing_box_uses_confirmed_15m_pivot(self):
+        asset = {
+            "last_price": 101.0,
+            "timeframes": {
+                "15m": {"status": "ok", "atr14": 2.0, "swing_trigger": {
+                    "qualified": True, "pivot_price": 100.0,
+                    "pivot_age_bars": 4, "pivot_shape": "higher_low",
+                }},
+                "1h": {"atr14": 10.0, "structure": {"swing": {
+                    "trend_state": "mixed_or_range",
+                    "latest_swing_low": 50.0, "swing_low_age_bars": 8,
+                }}},
+            },
+        }
+        result = _swing_persistence_setup(asset, "bullish")
+        self.assertIsNotNone(result)
+        self.assertEqual(result["allowed_price_box_low"], 100.0)
+        self.assertEqual(result["allowed_price_box_high"], 103.0)
+        self.assertEqual(result["pivot_timeframe"], "15m")
+
+
     @patch("nexus.independent_runner.utc_now", return_value=datetime(2026, 12, 16, 12, 5, tzinfo=timezone.utc))
     def test_final_signal_time_is_rendered_in_tehran_with_elapsed_age(self, now):
         local_time, age = _signal_time_details("2026-12-16T12:00:00+00:00")
