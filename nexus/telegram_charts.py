@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
 from io import BytesIO
 from math import isfinite
 from typing import Any
@@ -203,9 +204,11 @@ def render_asset_chart(
 
 def fetch_asset_chart(symbol: str, client: KrakenPublicClient | None = None) -> bytes:
     client = client or KrakenPublicClient(timeout=20, workers=3)
-    h1 = client.get_candles(symbol, "1h", 72)
-    m30 = client.get_candles(symbol, "30m", 36)
-    m15 = client.get_candles(symbol, "15m", 18)
+    from .engine1 import _closed_candles
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    h1 = _closed_candles(client.get_candles(symbol, "1h", 72), 3600, now_ms)
+    m30 = _closed_candles(client.get_candles(symbol, "30m", 36), 1800, now_ms)
+    m15 = _closed_candles(client.get_candles(symbol, "15m", 18), 900, now_ms)
     return render_asset_chart(symbol, h1, m30, m15)
 
 
