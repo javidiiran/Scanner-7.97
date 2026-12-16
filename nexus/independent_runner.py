@@ -615,15 +615,15 @@ def _swing_persistence_setup(
     # from the current confirmed 1H swing; subsequent cycles will keep it fixed.
     if not isinstance(asset, dict):
         return None
-    h1 = (asset.get("timeframes") or {}).get("1h") or {}
-    swing = ((h1.get("structure") or {}).get("swing") or {})
-    expected = "higher_highs_higher_lows" if direction == "bullish" else "lower_highs_lower_lows"
-    pivot = swing.get("latest_swing_low" if direction == "bullish" else "latest_swing_high")
-    age = swing.get("swing_low_age_bars" if direction == "bullish" else "swing_high_age_bars")
-    atr, price = h1.get("atr14"), asset.get("last_price")
-    if (swing.get("trend_state") != expected
+    timeframes = asset.get("timeframes") or {}
+    m15 = timeframes.get("15m") or {}
+    trigger = m15.get("swing_trigger") or {}
+    pivot = trigger.get("pivot_price")
+    age = trigger.get("pivot_age_bars")
+    atr, price = m15.get("atr14"), asset.get("last_price")
+    if (m15.get("status") != "ok" or trigger.get("qualified") is not True
             or not isinstance(pivot, (int, float)) or isinstance(pivot, bool)
-            or not isinstance(age, (int, float)) or isinstance(age, bool) or not 0 <= age <= 12
+            or not isinstance(age, (int, float)) or isinstance(age, bool) or not 2 <= age <= 12
             or not isinstance(atr, (int, float)) or isinstance(atr, bool) or atr <= 0
             or not isinstance(price, (int, float)) or isinstance(price, bool) or price <= 0):
         return None
@@ -633,14 +633,14 @@ def _swing_persistence_setup(
         return None
     return {
         "qualified": True,
-        "required_location": "confirmed_swing_low" if direction == "bullish" else "confirmed_swing_high",
-        "price_box_rule": "fixed_admission_swing_box_until_live_price_exit",
+        "required_location": "confirmed_15m_swing_low" if direction == "bullish" else "confirmed_15m_swing_high",
+        "pivot_timeframe": "15m",
+        "price_box_atr_timeframe": "15m",
+        "price_box_rule": "fixed_admission_15m_swing_box_until_live_price_exit",
         "allowed_price_box_low": round(low, 10), "allowed_price_box_high": round(high, 10),
-        "current_price": float(price), "trend_state": swing.get("trend_state"),
-        "swing_high": swing.get("latest_swing_high"), "swing_low": swing.get("latest_swing_low"),
-        "swing_high_age_bars": swing.get("swing_high_age_bars"),
-        "swing_low_age_bars": swing.get("swing_low_age_bars"),
-        "live_distance_to_relevant_swing_atr": round(
+        "current_price": float(price), "pivot_shape": trigger.get("pivot_shape"),
+        "15m_pivot_price": float(pivot), "15m_pivot_age_bars": int(age),
+        "15m_pivot_distance_atr": round(
             (float(price)-float(pivot))/float(atr) if direction == "bullish"
             else (float(pivot)-float(price))/float(atr), 4),
     }
@@ -735,11 +735,14 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 eligible_pool.append(item)
             eligible_pool.sort(
                 key=lambda item: (
+                    1 if (item.get("daily") or {}).get("trend_stage") == "developing" else 0,
+                    1 if (item.get("entry_setup") or {}).get("ready") else 0,
+                    float((item.get("components") or {}).get("swing_quality_30pct", 0.0) or 0.0),
+                    float(item.get("score") or 0.0),
                     float((item.get("components") or {}).get(
                         "daily_adx_er_and_directional_movement_35pct",
                         (item.get("components") or {}).get("daily_adx_er_and_directional_movement_25pct", 0.0)
                     ) or 0.0),
-                    float(item.get("score") or 0.0),
                     float(item.get("quote_volume_24h") or 0.0),
                 ),
                 reverse=True,
@@ -878,9 +881,10 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "resolved_blocks": blocked,
         "universe_count": raw_result.get("universe_count", len(context.get("assets") or {})),
         "raw_eligible_count": raw_result.get("eligible_count", 0),
+        "selection_diagnostics": raw_result.get("selection_diagnostics") or {},
         "futures_fallback": raw_result.get("futures_fallback") or context.get("futures_fallback") or {},
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "Initial selection uses the full Engine 2 ranking and quality filters. After admission, an incumbent remains while its live 1H price stays inside its directional swing box and BTC daily direction remains aligned; quality/ranking filters are not re-applied to incumbents. Engine 3 monitors only this current handoff without a five-hour candidate expiry.",
+        "policy": "Initial selection uses the full Engine 2 ranking and 15m confirmed swing-pivot qualification. After admission, an incumbent remains while live price stays inside its immutable admission-time 15m swing box and BTC daily direction remains aligned; quality/ranking filters are not re-applied to incumbents. Engine 3 monitors only this current handoff without a five-hour candidate expiry.",
     }
     old_hash = previous.get("candidate_set_hash")
     changed = document["candidate_set_hash"] != old_hash
