@@ -191,7 +191,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("PF_WAITUSD", entry)
         self.assertIn("📋 برنامه معاملاتی اولیه و وضعیت تأیید هر ارز", entry)
         self.assertLess(entry.index("PF_READYUSD"), entry.index("PF_WAITUSD"))
-        self.assertIn("وضعیت: تمام شروط فنی تکمیل؛ منتظر مجوز نهایی BTC", entry)
+        self.assertIn("وضعیت: تمام شروط فنی و مجوز نهایی BTC تکمیل؛ آماده صدور سیگنال", entry)
         self.assertIn("وضعیت: در انتظار مرحله بعدی تأیید", entry)
         self.assertNotIn("MACD", entry)
         self.assertNotIn("RSI", entry)
