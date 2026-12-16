@@ -343,10 +343,14 @@ def build_entry_report(
         lines.append(
             "تأییدهای مرحله‌ای: ۱۵M " + ("✓" if (plan.get("15m_trigger") or {}).get("confirmed") else "…")
             + " | ۵M " + ("✓" if (plan.get("5m_alignment") or {}).get("confirmed") else "…")
-            + " | MACD یک‌دقیقه " + ("✓" if (plan.get("1m_macd_alignment") or {}).get("confirmed") else "…")
+            + " | هم‌جهتی ۱ دقیقه " + ("✓" if (plan.get("1m_macd_alignment") or {}).get("confirmed") else "…")
         )
         if plan.get("entry_status") == "live_market_entry_confirmed":
             lines.append(f"قیمت ورود نهایی بازار: {plan.get('live_entry_price', plan.get('entry'))}")
+        if status == "insufficient_data":
+            lines.append("دادهٔ کافی برای محاسبهٔ معتبر سطوح ورود موجود نیست.")
+        elif status == "data_fetch_failed":
+            lines.append("داده کندل از Kraken دریافت نشد؛ در این چرخه ستاپ محاسبه نشده است.")
         if plan.get("reason"):
             lines.append(f"توضیح: {plan['reason']}")
     return "\n".join(lines)
