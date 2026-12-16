@@ -1215,16 +1215,28 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     candidate_windows = dict(state.get("candidate_windows") or {})
     now = utc_now()
     now_ts = now.timestamp()
-    current_candidate_ids = {
-        str(candidate.get("candidate_id") or "") for candidate in candidates
-        if candidate.get("candidate_id")
+    current_candidate_symbols = {
+        str(candidate.get("symbol") or "").strip().upper()
+        for candidate in candidates if candidate.get("symbol")
     }
+    current_candidate_symbols_by_id = {
+        str(candidate.get("candidate_id")): str(candidate.get("symbol") or "").strip().upper()
+        for candidate in candidates if candidate.get("candidate_id")
+    }
+    current_candidate_ids = set(current_candidate_symbols_by_id)
     # The latest fresh Engine 2 handoff is the sole Engine 3 monitoring
-    # universe. Five-hour windows and pending 15M baskets never retain a
-    # candidate after its ID disappears from this list.
-    removed_candidate_ids = set(candidate_windows) - current_candidate_ids
-    for removed_id in removed_candidate_ids:
-        candidate_windows.pop(removed_id, None)
+    # universe. Neither a five-hour window nor a pending 15M basket may keep
+    # an asset alive after it leaves the list. Check both ID and symbol so a
+    # reused/stale candidate ID cannot carry an old asset's trigger state.
+    removed_candidate_ids = set()
+    for window_id, window in list(candidate_windows.items()):
+        selected_symbol = current_candidate_symbols_by_id.get(str(window_id))
+        stored_symbol = str((window or {}).get("symbol") or "").strip().upper()
+        if selected_symbol is None or (
+            stored_symbol and stored_symbol != selected_symbol
+        ):
+            removed_candidate_ids.add(str(window_id))
+            candidate_windows.pop(window_id, None)
     if removed_candidate_ids:
         print(
             "engine3: removed candidates absent from latest Engine 2 handoff: "
@@ -1255,6 +1267,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         if not window:
             first_seen = now
             window = {
+                "symbol": str(candidate.get("symbol") or "").strip().upper(),
+                "direction": str(candidate.get("direction") or "").lower(),
                 "first_seen_at": first_seen.isoformat(),
                 "expires_at": first_seen.timestamp() + CANDIDATE_TTL_SECONDS,
             }
@@ -1268,6 +1282,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         else:
             # Engine 2 selection time does not start the first entry-search window.
             expires_at = first_seen.timestamp() + CANDIDATE_TTL_SECONDS
+        window["symbol"] = str(candidate.get("symbol") or "").strip().upper()
+        window["direction"] = str(candidate.get("direction") or "").lower()
         window["expires_at"] = expires_at
         window["last_selected_at"] = candidate.get("last_selected_at") or candidate.get("selected_at")
         candidate_windows[cid] = window
