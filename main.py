@@ -274,7 +274,7 @@ def build_entry_report(
         f"نامزدهای بررسی‌شده: {result.get('candidate_count', len(plans))} | برنامه‌های محاسبه‌شده: {len(plans)} | ستاپ‌های آماده نهایی: {result.get('setup_ready_count', 0)}",
         f"جهت روزانه BTC: {daily_direction} | فقط پس از تکمیل تمام شروط و عبور از مجوز BTC سیگنال صادر می‌شود.",
         "برای هر نامزد، نقطه ورود بهینه، محدوده برنامه‌ریزی، حد ضرر ساختاری ۱۵ دقیقه و اهداف ساختاری ۱ ساعته پیش از تریگر محاسبه می‌شوند.",
-        "قیمت و محدوده اولیه صرفاً برنامه‌ریزی هستند؛ با تکمیل تریگر ۱۵M، هم‌جهتی ۵M و MACD یک‌دقیقه، قیمت لحظه‌ای بازار جایگزین ورود شده و ستاپ نهایی با همان قیمت بازبینی می‌شود.",
+        "قیمت و محدوده اولیه صرفاً برنامه‌ریزی هستند؛ با تکمیل تریگر ۱۵M، هم‌جهتی ۵M و هم‌جهتی یک‌دقیقه، قیمت لحظه‌ای بازار جایگزین ورود شده و ستاپ نهایی با همان قیمت بازبینی می‌شود.",
         "حد ضرر خرید پشت کف معتبر ۱۵ دقیقه و حد ضرر فروش پشت سقف معتبر ۱۵ دقیقه است؛ اهداف از ساختار معتبر ۱ ساعته استخراج می‌شوند. اهرم محاسباتی 10x و سقف زیان مارجین 30٪ است.",
         "ترتیب ارزها دقیقاً مطابق فهرست موتور دوم است؛ اگر کمتر از ۲۰ ارز واجد شرایط باشند، فهرست با ارز نامعتبر پُر نمی‌شود.",
         "",
@@ -297,7 +297,7 @@ def build_entry_report(
     gate_labels = {
         "waiting_for_15m_trigger": "منتظر تریگر ۱۵ دقیقه",
         "waiting_for_5m_alignment": "تریگر ۱۵ دقیقه فعال؛ منتظر هم‌جهتی ۵ دقیقه",
-        "waiting_for_1m_macd_alignment": "۱۵ و ۵ دقیقه تأیید؛ منتظر MACD یک دقیقه",
+        "waiting_for_1m_macd_alignment": "۱۵ و ۵ دقیقه تأیید؛ منتظر هم‌جهتی یک دقیقه",
         "waiting_for_final_btc_gate": "تمام شروط فنی تکمیل؛ منتظر تأیید نهایی روند روزانه BTC",
         "waiting_for_structural_target": "هدف ساختاری معتبر هنوز پیدا نشده",
         "waiting_for_15m_swing": "کف/سقف حفاظتی معتبر ۱۵ دقیقه هنوز در دسترس نیست",
@@ -319,7 +319,7 @@ def build_entry_report(
         reference = plan.get("current_reference_price")
         live = plan.get("live_price")
         if isinstance(reference, (int, float)):
-            lines.append(f"قیمت مرجع کندل بسته‌شده ۱۵M: {reference:.8g}" +
+            lines.append(f"قیمت مرجع فعلی محاسبه: {reference:.8g}" +
                          (f" | قیمت زنده فعلی: {live:.8g}" if isinstance(live, (int, float)) else ""))
         stop = plan.get("stop_loss")
         stop_level = plan.get("stop_structure_level_15m")
@@ -333,7 +333,7 @@ def build_entry_report(
             f"TP{i}: {targets[key]:.8g}" for i, key in enumerate(("tp1", "tp2", "tp3", "tp4"), 1)
             if isinstance(targets.get(key), (int, float))
         )
-        lines.append(f"اهداف ساختاری ۱H: {target_text or 'هدف ساختاری معتبر در سمت معامله هنوز شناسایی نشده است.'}")
+        lines.append(f"اهداف ساختاری ۱H: {target_text or 'مقاومت/حمایت ساختاری معتبر در سمت معامله هنوز شناسایی نشده است.'}")
         if isinstance(plan.get("risk_pct_price"), (int, float)):
             lines.append(f"ریسک تا حد ضرر: {plan['risk_pct_price']:.3f}% قیمت | زیان مارجین در 10x: {plan.get('margin_loss_pct_at_recommended_leverage', 0):.2f}%")
         rr = plan.get("risk_reward") or {}
