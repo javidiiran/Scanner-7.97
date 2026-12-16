@@ -362,7 +362,7 @@ class EngineThreeTests(unittest.TestCase):
             def get_many_1m(self, symbols, lookback_hours):
                 return ({}, list(symbols))
 
-        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(98.0, 99.0)), \\
+        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(98.0, 99.0)), \
              patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})):
             result = EntryTradePlanner(client=FakeClient()).run({
                 "selected_top_20": [self.candidate],
