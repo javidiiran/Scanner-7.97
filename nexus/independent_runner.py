@@ -37,6 +37,7 @@ INTERVALS = {"engine1": 15 * 60, "engine2": 1, "engine3": 60}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ACTIVE_CANDIDATES = 20
 CANDIDATE_TTL_SECONDS = 5 * 60 * 60
+MINIMUM_SIGNAL_REWARD_RISK = 1.0
 TRIGGERED_BASKET_TTL_SECONDS = 60 * 60
 BTC_SYMBOL = "PF_XBTUSD"
 API = "https://api.telegram.org"
@@ -820,8 +821,29 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None) -> bool
                 return False
         else:
             return False
-        risk_pct = abs(entry - float(stop)) / entry * 100.0
+        risk_distance = abs(entry - float(stop))
+        risk_pct = risk_distance / entry * 100.0
         if risk_pct * 10.0 > 30.0:
+            plan["live_entry_rejection_reason"] = "stop_risk_exceeds_30pct_margin_ceiling"
+            plan["signal_gate_status"] = "rejected_risk_too_wide"
+            plan["reason"] = "فاصله حد ضرر در قیمت ورود زنده از سقف ریسک ۳۰٪ مارجین در اهرم ۱۰ برابر بیشتر است."
+            return False
+        live_rr = {
+            key: abs(float(value) - entry) / risk_distance
+            for key, value in targets.items()
+        }
+        nearest_target_rr = min(live_rr.values()) if live_rr else 0.0
+        plan["minimum_signal_reward_risk"] = MINIMUM_SIGNAL_REWARD_RISK
+        plan["live_entry_risk_reward"] = live_rr
+        plan["nearest_target_reward_risk"] = nearest_target_rr
+        if nearest_target_rr < MINIMUM_SIGNAL_REWARD_RISK:
+            plan["live_entry_rejection_reason"] = "nearest_structural_target_below_minimum_reward_risk"
+            plan["signal_gate_status"] = "rejected_reward_to_risk_below_minimum"
+            plan["reason"] = (
+                f"سیگنال صادر نشد: نسبت سود به زیان نزدیک‌ترین هدف ساختاری "
+                f"{nearest_target_rr:.2f}R است و حداقل لازم "
+                f"{MINIMUM_SIGNAL_REWARD_RISK:.2f}R است."
+            )
             return False
         plan["planned_entry"] = plan.get("planned_entry", plan.get("entry"))
         plan["planned_entry_zone"] = plan.get("planned_entry_zone", plan.get("entry_zone"))
@@ -839,10 +861,7 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None) -> bool
             key: abs(float(value) / entry - 1.0) * 100.0
             for key, value in targets.items()
         }
-        plan["risk_reward"] = {
-            key: abs(float(value) - entry) / abs(entry - float(stop))
-            for key, value in targets.items()
-        }
+        plan["risk_reward"] = live_rr
         plan["entry_status"] = "live_market_entry_confirmed"
         return True
 
@@ -1476,7 +1495,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             signal_gate_reason = plan.get("reason") or "هدف ساختاری معتبر 1H هنوز موجود نیست."
         elif plan.get("signal_gate_status") in (
             "waiting_for_15m_trigger", "waiting_for_5m_alignment",
-            "waiting_for_1m_macd_alignment", "waiting_for_final_btc_gate"
+            "waiting_for_1m_macd_alignment", "waiting_for_final_btc_gate",
+            "rejected_reward_to_risk_below_minimum", "rejected_risk_too_wide"
         ):
             signal_gate_status = plan.get("signal_gate_status")
             signal_gate_reason = plan.get("reason") or "شرط مرحله‌ای ورود هنوز کامل نشده است."
