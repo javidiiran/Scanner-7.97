@@ -661,14 +661,22 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 item["symbol"] = symbol
                 eligible_pool.append(item)
             eligible_pool.sort(
-                key=lambda item: (float(item.get("score") or 0.0),
-                                  float(item.get("quote_volume_24h") or 0.0)),
+                key=lambda item: (
+                    float((item.get("components") or {}).get(
+                        "daily_adx_er_and_directional_movement_35pct",
+                        (item.get("components") or {}).get("daily_adx_er_and_directional_movement_25pct", 0.0)
+                    ) or 0.0),
+                    float(item.get("score") or 0.0),
+                    float(item.get("quote_volume_24h") or 0.0),
+                ),
                 reverse=True,
             )
+            # Keep the full eligible pool here. The persistence pass below
+            # reserves slots for incumbents still inside their live swing zone,
+            # then fills vacancies from this ranked pool.
             raw_selected = eligible_pool
         # No duplicate-symbol restriction in either candidate list. Only a
         # previously issued final signal for the same symbol+direction is blocked.
-        raw_selected = raw_selected[:MAX_ACTIVE_CANDIDATES]
         for index, item in enumerate(raw_selected, 1):
             item["rank"] = index
             item["btc_direction"] = current_gate.get("direction")
@@ -714,9 +722,11 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         triggered_basket_active = _pending_trigger_basket_is_active(
             window, str(old.get("direction") or ""), now.timestamp()
         )
-        # Engine 2's latest ranked handoff is authoritative for every candidate.
-        # Even an active one-hour trigger basket loses its slot when the asset
-        # falls outside the newly selected top twenty.
+        # Swing-persistence rule: an incumbent keeps its slot only while it
+        # remains in the freshly recomputed eligible pool. That pool already
+        # enforces the confirmed 1H swing-low/high zone and its ATR distance.
+        # Leaving that zone removes it on this cycle; a new ranked candidate
+        # fills the vacancy below. This is independent of its former rank.
         if fresh and current_gate.get("active") and fresh_item is None:
             continue
         first_seen = parse_time(
