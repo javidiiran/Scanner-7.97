@@ -1122,25 +1122,36 @@ def _load_ticker_prices(client: KrakenPublicClient, symbols: list[str]) -> dict[
 
 
 def _send_signal_chart_images(event: dict[str, Any]) -> bool:
-    """Deliver BTC, XAUT and signal-asset charts without resending successful photos."""
+    """Deliver BTC, XAUT and the signalled asset; retry only missing photos."""
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
     if not token or not chat_id:
-        return True
+        return False
     from .telegram_charts import fetch_asset_charts
-    symbols = list(dict.fromkeys([
-        BTC_SYMBOL, "PF_XAUTUSD", str(event.get("symbol") or "").upper()
-    ]))
+    candidate = event.get("candidate") if isinstance(event.get("candidate"), dict) else {}
+    asset = event.get("asset") if isinstance(event.get("asset"), dict) else {}
+    signal_symbol = str(
+        event.get("symbol") or event.get("asset_symbol")
+        or candidate.get("symbol") or asset.get("symbol") or ""
+    ).strip().upper()
+    if not signal_symbol:
+        send_telegram(
+            "⚠️ نماد ارز سیگنال در آرشیو مشخص نیست؛ تصویر ارز سیگنال ارسال نشد و وضعیت ارسال باز می‌ماند."
+        )
+        return False
+    symbols = list(dict.fromkeys([BTC_SYMBOL, "PF_XAUTUSD", signal_symbol]))
     delivered = set(str(item).upper() for item in (event.get("chart_delivered_symbols") or []))
     remaining = [symbol for symbol in symbols if symbol not in delivered]
     if not remaining:
         return True
     images, failures = fetch_asset_charts(remaining)
     available = [symbol for symbol in remaining if images.get(symbol)]
-    for index, symbol in enumerate(available):
+    for symbol in available:
         payload = images[symbol]
-        data = {"chat_id": chat_id, "caption": f"NEXUS FUTURES | سیگنال {event.get('symbol')} | {symbol}"}
-        if not failures and index == len(available) - 1:
+        data = {"chat_id": chat_id, "caption": f"NEXUS FUTURES | سیگنال {signal_symbol} | {symbol}"}
+        # Keep the menu on the final signal-asset image. A later warning owns it
+        # whenever any required image is unavailable.
+        if not failures and images.get(signal_symbol) and symbol == signal_symbol:
             data["reply_markup"] = _telegram_inline_keyboard()
         response = requests.post(
             f"{API}/bot{token}/sendPhoto",
@@ -1153,20 +1164,20 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
         if not result.get("ok"):
             raise RuntimeError(f"Telegram sendPhoto failed for {symbol}: {result}")
         delivered.add(symbol)
-        event["chart_delivered_symbols"] = [symbol for symbol in symbols if symbol in delivered]
-    if failures:
+        event["chart_delivered_symbols"] = [item for item in symbols if item in delivered]
+    if failures or not images.get(signal_symbol):
         failed_text = " | ".join(
             f"{symbol}: {reason}" for symbol, reason in failures.items()
         )
+        detail = failed_text or f"{signal_symbol}: تصویر ارز سیگنال دریافت نشد"
         send_telegram(
-            "⚠️ تصاویر نموداری سیگنال کامل ارسال نشدند؛ ارسال در چرخه بعدی ادامه می‌یابد.\n" + failed_text
+            "⚠️ تصاویر نموداری سیگنال کامل ارسال نشدند؛ ارسال در چرخه بعدی ادامه می‌یابد.\\n" + detail
         )
         return False
     if not available and remaining:
-        send_telegram("⚠️ تصویر نموداری سیگنال در این چرخه قابل ساخت نبود؛ ارسال دوباره تلاش می‌شود.")
+        send_telegram("⚠️ تصاویر نموداری سیگنال در این چرخه قابل ساخت نبودند؛ ارسال دوباره تلاش می‌شود.")
         return False
     return True
-
 
 def _deliver_pending_signal_events(
     events: list[dict[str, Any]], token: str, repository: str
