@@ -10,7 +10,6 @@ from math import log1p
 from typing import Any
 
 from .technical_ratings import TV_INTERVAL_COLUMNS
-from .engine1 import _atr, _dmi_adx, _efficiency_ratio, _macd, _rsi
 
 SCHEMA_VERSION = "nexus.engine2.trend-rank.v1"
 MAX_CANDIDATES = 20
@@ -32,6 +31,121 @@ def _clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
 
 def _directional(value: Any) -> bool:
     return value in ("bullish", "bearish")
+
+
+# Engine 2 owns its discovery indicators. These calculations are deliberately
+# local to this sub-engine so its eligibility/ranking cannot silently change
+# when Engine 1's reporting indicators are modified.
+def _e2_true_ranges(candles: list[dict[str, Any]]) -> list[float]:
+    ranges = []
+    for index in range(1, len(candles)):
+        current, previous = candles[index], candles[index - 1]
+        ranges.append(max(
+            current["high"] - current["low"],
+            abs(current["high"] - previous["close"]),
+            abs(current["low"] - previous["close"]),
+        ))
+    return ranges
+
+
+def _e2_e2_atr(candles: list[dict[str, Any]], period: int = 14) -> float | None:
+    ranges = _e2_true_ranges(candles)
+    return sum(ranges[-period:]) / period if len(ranges) >= period else None
+
+
+def _e2_e2_dmi_adx(candles: list[dict[str, Any]], period: int = 14) -> dict[str, float | None]:
+    if len(candles) < period * 2 + 1:
+        return {"plus_di": None, "minus_di": None, "adx": None}
+    plus_dm, minus_dm, true_ranges = [], [], []
+    for index in range(1, len(candles)):
+        current, previous = candles[index], candles[index - 1]
+        upward = current["high"] - previous["high"]
+        downward = previous["low"] - current["low"]
+        plus_dm.append(upward if upward > downward and upward > 0 else 0.0)
+        minus_dm.append(downward if downward > upward and downward > 0 else 0.0)
+        true_ranges.append(max(
+            current["high"] - current["low"],
+            abs(current["high"] - previous["close"]),
+            abs(current["low"] - previous["close"]),
+        ))
+    plus_smoothed = sum(plus_dm[:period])
+    minus_smoothed = sum(minus_dm[:period])
+    tr_smoothed = sum(true_ranges[:period])
+    dx_values = []
+    for index in range(period, len(true_ranges)):
+        plus_smoothed += plus_dm[index] - plus_smoothed / period
+        minus_smoothed += minus_dm[index] - minus_smoothed / period
+        tr_smoothed += true_ranges[index] - tr_smoothed / period
+        plus_di = 100.0 * plus_smoothed / tr_smoothed if tr_smoothed else 0.0
+        minus_di = 100.0 * minus_smoothed / tr_smoothed if tr_smoothed else 0.0
+        denominator = plus_di + minus_di
+        dx_values.append(100.0 * abs(plus_di - minus_di) / denominator if denominator else 0.0)
+    if len(dx_values) < period:
+        return {"plus_di": None, "minus_di": None, "adx": None}
+    adx = sum(dx_values[:period]) / period
+    for value in dx_values[period:]:
+        adx = (adx * (period - 1) + value) / period
+    final_plus = 100.0 * plus_smoothed / tr_smoothed if tr_smoothed else 0.0
+    final_minus = 100.0 * minus_smoothed / tr_smoothed if tr_smoothed else 0.0
+    return {"plus_di": final_plus, "minus_di": final_minus, "adx": adx}
+
+
+def _e2_e2_efficiency_ratio(closes: list[float], period: int = 14) -> float | None:
+    if len(closes) < period + 1:
+        return None
+    window = closes[-period - 1:]
+    path = sum(abs(window[index] - window[index - 1]) for index in range(1, len(window)))
+    return abs(window[-1] - window[0]) / path if path > 0 else 0.0
+
+
+def _e2_e2_rsi(closes: list[float], period: int = 14) -> float | None:
+    if len(closes) <= period:
+        return None
+    changes = [closes[index] - closes[index - 1] for index in range(1, len(closes))]
+    gains = [max(value, 0.0) for value in changes]
+    losses = [max(-value, 0.0) for value in changes]
+    average_gain = sum(gains[:period]) / period
+    average_loss = sum(losses[:period]) / period
+    for index in range(period, len(gains)):
+        average_gain = (average_gain * (period - 1) + gains[index]) / period
+        average_loss = (average_loss * (period - 1) + losses[index]) / period
+    if average_loss == 0:
+        return 100.0 if average_gain > 0 else 50.0
+    relative_strength = average_gain / average_loss
+    return 100.0 - 100.0 / (1.0 + relative_strength)
+
+
+def _e2_ema_series(values: list[float], period: int) -> list[float]:
+    if len(values) < period:
+        return []
+    alpha = 2.0 / (period + 1.0)
+    previous = sum(values[:period]) / period
+    output = [previous]
+    for value in values[period:]:
+        previous = alpha * value + (1.0 - alpha) * previous
+        output.append(previous)
+    return output
+
+
+def _e2_e2_macd(closes: list[float]) -> dict[str, float | None]:
+    if len(closes) < 35:
+        return {"line": None, "signal": None, "histogram": None, "histogram_previous": None}
+    fast = _e2_ema_series(closes, 12)
+    slow = _e2_ema_series(closes, 26)
+    fast_aligned = fast[-len(slow):]
+    line_series = [left - right for left, right in zip(fast_aligned, slow)]
+    signal_series = _e2_ema_series(line_series, 9)
+    if not signal_series:
+        return {"line": None, "signal": None, "histogram": None, "histogram_previous": None}
+    histogram = line_series[-1] - signal_series[-1]
+    previous_histogram = (
+        line_series[-2] - signal_series[-2]
+        if len(line_series) >= 2 and len(signal_series) >= 2 else None
+    )
+    return {
+        "line": line_series[-1], "signal": signal_series[-1],
+        "histogram": histogram, "histogram_previous": previous_histogram,
+    }
 
 
 def _aligned(direction: str, plus_di: Any, minus_di: Any) -> bool | None:
@@ -105,7 +219,7 @@ def _hourly_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     start = max(20, len(candles) - 96)
     for index in range(start, len(candles) - 3):
         base = candles[index]
-        formation_atr = _atr(candles[max(0, index - 20):index + 1], 14)
+        formation_atr = _e2_atr(candles[max(0, index - 20):index + 1], 14)
         if formation_atr is None or formation_atr <= 0:
             continue
         reaction = candles[index + 1:index + 4]
@@ -169,7 +283,7 @@ def _hourly_reversal(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     if len(candles) < 60 or direction not in ("bullish", "bearish"):
         return {"qualified": False, "reason": "raw_hourly_ohlcv_unavailable"}
     closes = [row["close"] for row in candles]
-    atr = _atr(candles, 14)
+    atr = _e2_atr(candles, 14)
     if atr is None or atr <= 0:
         return {"qualified": False, "reason": "hourly_atr_unavailable"}
 
@@ -195,9 +309,9 @@ def _hourly_reversal(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         else last["close"] > last["open"] and last["close"] > max(row["high"] for row in prior_three)
     )
 
-    rsi = _rsi(closes, 14)
-    rsi_previous = _rsi(closes[:-1], 14)
-    rsi_series = [_rsi(closes[:end], 14) for end in range(15, len(closes) + 1)]
+    rsi = _e2_rsi(closes, 14)
+    rsi_previous = _e2_rsi(closes[:-1], 14)
+    rsi_series = [_e2_rsi(closes[:end], 14) for end in range(15, len(closes) + 1)]
     rsi_series = [value for value in rsi_series if value is not None]
     rsi_signal = sum(rsi_series[-9:]) / 9 if len(rsi_series) >= 9 else None
     rsi_signal_previous = sum(rsi_series[-10:-1]) / 9 if len(rsi_series) >= 10 else None
@@ -214,8 +328,8 @@ def _hourly_reversal(asset: dict[str, Any], direction: str) -> dict[str, Any]:
              if direction == "bearish"
              else rsi > rsi_previous and rsi > rsi_signal)
     )
-    macd_now = _macd(closes)
-    macd_prev = _macd(closes[:-1])
+    macd_now = _e2_macd(closes)
+    macd_prev = _e2_macd(closes[:-1])
     hist_now, hist_prev = _number(macd_now.get("histogram")), _number(macd_prev.get("histogram"))
     macd_turn = (
         hist_now is not None and hist_prev is not None
@@ -249,19 +363,19 @@ def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     h1 = ((asset.get("timeframes") or {}).get("1h") or {})
     raw_1h = _hourly_candles(asset)
     h1_closes = [row["close"] for row in raw_1h]
-    h1_dmi = _dmi_adx(raw_1h, 14) if raw_1h else (h1.get("dmi_adx14") or {})
+    h1_dmi = _e2_dmi_adx(raw_1h, 14) if raw_1h else (h1.get("dmi_adx14") or {})
     h1_adx = _number(h1_dmi.get("adx"))
-    h1_er = _efficiency_ratio(h1_closes, 14) if h1_closes else None
-    h1_atr = _atr(raw_1h, 14) if raw_1h else _number(h1.get("atr14"))
+    h1_er = _e2_efficiency_ratio(h1_closes, 14) if h1_closes else None
+    h1_atr = _e2_atr(raw_1h, 14) if raw_1h else _number(h1.get("atr14"))
     h1_last = h1_closes[-1] if h1_closes else None
     h1_atr_pct = h1_atr / h1_last * 100 if h1_atr and h1_last else _number(h1.get("atr_pct"))
 
     h6_bars = _aggregate_1h_to_6h(raw_1h)
     h6_closes = [row["close"] for row in h6_bars]
-    h6_dmi = _dmi_adx(h6_bars, 14) if h6_bars else {}
+    h6_dmi = _e2_dmi_adx(h6_bars, 14) if h6_bars else {}
     h6_adx = _number(h6_dmi.get("adx"))
-    h6_er = _efficiency_ratio(h6_closes, 14) if h6_closes else None
-    h6_atr = _atr(h6_bars, 14) if h6_bars else None
+    h6_er = _e2_efficiency_ratio(h6_closes, 14) if h6_closes else None
+    h6_atr = _e2_atr(h6_bars, 14) if h6_bars else None
     h6_last = h6_closes[-1] if h6_closes else None
     h6_atr_pct = h6_atr / h6_last * 100 if h6_atr and h6_last else None
 
