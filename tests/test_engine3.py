@@ -239,6 +239,7 @@ class EngineThreeTests(unittest.TestCase):
     def test_momentum_turn_requires_counter_move_then_directional_pivot(self):
         from nexus.engine3 import _momentum_turn
         self.assertTrue(_momentum_turn([-1.0, -1.5, -2.0, -1.8, -1.7], "long"))
+        self.assertTrue(_momentum_turn([-1.0, -1.5, -2.0, -2.2, -2.1], "long"))
         self.assertFalse(_momentum_turn([-1.0, -1.5, -2.0, -2.2, -2.3], "long"))
         self.assertTrue(_momentum_turn([1.0, 1.5, 2.0, 1.8, 1.7], "short"))
         self.assertFalse(_momentum_turn([1.0, 1.5, 2.0, 2.2, 2.3], "short"))
