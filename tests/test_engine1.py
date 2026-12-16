@@ -74,6 +74,27 @@ class EngineOneTests(unittest.TestCase):
         self.assertIsNotNone(result["histogram_previous"])
         self.assertIn("squeeze_on", result)
 
+    def test_15m_smc_break_confirms_after_counter_swing_pivot(self):
+        rows = []
+        values = [100 + (i % 5) * 0.2 for i in range(50)]
+        values += [105, 107, 109, 108, 106, 104, 102, 100, 101, 102, 111]
+        for i, close in enumerate(values):
+            open_price = close - 0.2
+            if i == len(values) - 2:
+                open_price = close + 0.4
+            rows.append({
+                "time": i * 900000, "open": open_price,
+                "high": max(open_price, close) + 0.1,
+                "low": min(open_price, close) - 0.1,
+                "close": close, "volume": 200.0 if i == len(values)-1 else 100.0,
+            })
+        result = _swing_trigger_15m(rows, "bullish", 111.0)
+        trigger = result["swing_trigger"]
+        self.assertIn("smc_break", trigger)
+        self.assertTrue(trigger["smc_break"]["confirmed"])
+        self.assertEqual(trigger["smc_break"]["side"], "bullish")
+        self.assertGreaterEqual(trigger["trigger_confirmation_count"], 1)
+
     def test_15m_swing_trigger_uses_confirmed_counter_swing_and_momentum(self):
         closes = [100, 99, 98, 99, 101, 100, 99, 100, 102, 101, 100, 101,
                   103, 102, 101, 102, 104, 103, 102, 103, 105, 104, 103, 104,
