@@ -295,19 +295,13 @@ class EngineThreeTests(unittest.TestCase):
 
     def test_15m_trigger_requires_counter_move_then_directional_turn(self):
         candles = [candle(i * 900000, 100+i*0.1, 1200) for i in range(60)]
-        with patch("nexus.engine3._macd_histogram_series", return_value=[0.1, 0.2, 0.3, 0.4]), \\
-             patch("nexus.engine3._sqzmom_series", return_value=[0.1, 0.2, 0.3, 0.4]):
-            no_reversal = _directional_momentum_state(
-                candles, "long", require_counter_move=True
-            )
+        with patch("nexus.engine3._macd_histogram_series", return_value=[0.1, 0.2, 0.3, 0.4, 0.5]), patch("nexus.engine3._sqzmom_series", return_value=[0.1, 0.2, 0.3, 0.4, 0.5]):
+            no_reversal = _directional_momentum_state(candles, "long", require_counter_move=True)
         self.assertFalse(no_reversal["confirmed"])
         self.assertEqual(no_reversal["momentum_count"], 0)
 
-        with patch("nexus.engine3._macd_histogram_series", return_value=[0.5, 0.4, 0.3, 0.31]), \\
-             patch("nexus.engine3._sqzmom_series", return_value=[0.6, 0.5, 0.4, 0.41]):
-            reversal = _directional_momentum_state(
-                candles, "long", require_counter_move=True
-            )
+        with patch("nexus.engine3._macd_histogram_series", return_value=[0.6, 0.5, 0.4, 0.3, 0.31]), patch("nexus.engine3._sqzmom_series", return_value=[0.7, 0.6, 0.5, 0.4, 0.41]):
+            reversal = _directional_momentum_state(candles, "long", require_counter_move=True)
         self.assertTrue(reversal["confirmed"])
         self.assertEqual(reversal["momentum_count"], 2)
 
