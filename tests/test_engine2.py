@@ -116,10 +116,11 @@ class EngineTwoTests(unittest.TestCase):
         assets = {}
         for index in range(25):
             symbol = f"PF_COIN{index:02d}USD"
-            assets[f"daily_basket_{index}"] = candidate(symbol, "bullish", 30 + index)
+            rank_strength = 100 - index if index < 5 else 30 + index
+            assets[f"daily_basket_{index}"] = candidate(symbol, "bullish", rank_strength)
         for index in range(5):
             assets[f"weekly_basket_alias_{index}"] = candidate(
-                f"PF_COIN{index:02d}USD", "bullish", 30 + index, volume=2_000_000
+                f"PF_COIN{index:02d}USD", "bullish", 100 - index, volume=2_000_000
             )
         result = TrendIntelligenceEngine().run(context(assets, "bullish"))
         selected_symbols = [x["symbol"] for x in result["selected_top_20"]]
