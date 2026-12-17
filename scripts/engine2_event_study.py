@@ -100,12 +100,9 @@ def select_universe(client: KrakenPublicClient) -> tuple[list[str], list[str], d
             by_base[base] = ticker
     available = {str(t.get("symbol") or "").upper(): t for t in tickers}
     top50 = [symbol for symbol in PRIOR_TOP50 if symbol in available]
-    sample = []
-    for base in SAMPLE_10:
-        ticker = by_base.get(base)
-        if ticker:
-            sample.append(str(ticker.get("symbol")).upper())
-    symbols = list(dict.fromkeys([BTC] + top50 + sample))
+    # Replay exactly the fixed 50-coin universe; BTC is fetched separately
+    # as the market-regime reference and is not counted among the 50 alts.
+    symbols = list(dict.fromkeys([BTC] + top50))
     volumes = {str(t.get("symbol")).upper(): quote_turnover(t) for t in tickers}
     return symbols, top50, volumes
 
