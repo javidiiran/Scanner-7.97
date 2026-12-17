@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -49,17 +50,36 @@ def archive_telegram_delivery(
     }
 
     def put_file(path: str, raw: bytes, message: str) -> None:
-        response = requests.put(
-            f"{GITHUB_API}/repos/{repository}/contents/{path}",
-            headers=headers,
-            json={
-                "message": message,
-                "content": base64.b64encode(raw).decode("ascii"),
-                "branch": "main",
-            },
-            timeout=TIMEOUT,
-        )
-        response.raise_for_status()
+        last_error: Exception | None = None
+        for attempt in range(3):
+            try:
+                response = requests.put(
+                    f"{GITHUB_API}/repos/{repository}/contents/{path}",
+                    headers=headers,
+                    json={
+                        "message": message,
+                        "content": base64.b64encode(raw).decode("ascii"),
+                        "branch": "main",
+                    },
+                    timeout=TIMEOUT,
+                )
+                if response.status_code == 429 or response.status_code >= 500:
+                    last_error = RuntimeError(
+                        f"GitHub archive API returned HTTP {response.status_code}: {response.text[:300]}"
+                    )
+                    if attempt < 2:
+                        time.sleep(2 ** attempt)
+                        continue
+                response.raise_for_status()
+                return
+            except requests.RequestException as exc:
+                last_error = exc
+                if attempt < 2:
+                    time.sleep(2 ** attempt)
+                    continue
+                raise
+        if last_error:
+            raise last_error
 
     try:
         if image_bytes:
