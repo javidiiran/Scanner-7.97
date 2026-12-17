@@ -75,7 +75,7 @@ def main():
     daily_alignment=(ddmi.get("plus_di") or 0)>(ddmi.get("minus_di") or 0) if btcdir=="bullish" else (ddmi.get("minus_di") or 0)>(ddmi.get("plus_di") or 0)
     daily_adx_er=50*min(1.0,(ddmi.get("adx") or 0)/40)+50*min(1.0,der or 0)*(1.0 if daily_alignment else 0.0)
    shape_ok=z.get("pivot_shape")==("lower_high" if btcdir=="bearish" else "higher_low")
-   rows.append({"time_utc":datetime.fromtimestamp(asof/1000,tz=timezone.utc).isoformat(),"symbol":sym,"direction":btcdir,"price":hist[-1]["close"],"daily_adx_er_priority":round(daily_adx_er,3),"daily_di_aligned":daily_alignment,"h4_score":round(h4score,3),"zone_qualified":zoneok,"pivot_shape":z.get("pivot_shape"),"correct_pivot_sequence":shape_ok,"zone_distance_atr":z.get("distance_atr"),"zone_reason":z.get("reason"),**outcome(bars,i,btcdir,atr)})
+   rows.append({"time_utc":datetime.fromtimestamp(asof/1000,tz=timezone.utc).isoformat(),"symbol":sym,"direction":btcdir,"price":hist[-1]["close"],"daily_adx_er_priority":round(daily_adx_er,3),"daily_di_aligned":daily_alignment,"h4_score":round(h4score,3),"zone_qualified":zoneok,"pivot_shape":z.get("pivot_shape"),"correct_pivot_sequence":shape_ok,"pivot_sequence_latest_price":z.get("pivot_sequence_latest_price"),"pivot_sequence_in_selected_zone":z.get("pivot_sequence_in_selected_zone"),"zone_level":z.get("level"),"zone_low":z.get("zone_low"),"zone_high":z.get("zone_high"),"zone_atr":z.get("atr"),"zone_distance_atr":z.get("distance_atr"),"zone_reason":z.get("reason"),**outcome(bars,i,btcdir,atr)})
   if not rows:continue
   snapshots+=1
   rank_key=lambda x:(x["daily_adx_er_priority"],x["h4_score"])
