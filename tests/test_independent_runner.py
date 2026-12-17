@@ -1884,7 +1884,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "5m_alignment": {"confirmed": True},
             "1m_macd_alignment": {"confirmed": True},
             "legacy_setup_ready": True,
-            "entry_zone": {"low": 100.5, "high": 101.5},
+            "entry_zone": {"low": 99.5, "high": 100.5},
         }]}
         snapshots = []
         def capture_save(path, document, *args, **kwargs):
