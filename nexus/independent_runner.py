@@ -928,17 +928,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         cid = str(old.get("candidate_id") or "")
         key = _candidate_key(old)
         if cid and cid in resolved_ids:
-            resolution = resolved.get(cid) or {}
-            if isinstance(resolution, dict) and resolution.get("reason") == "swing_box_exit":
-                blocked[key] = {
-                    "candidate_id": cid,
-                    "blocked_at": resolution.get("resolved_at") or now.isoformat(),
-                    "reason": "swing_box_exit",
-                    "swing_setup": dict(resolution.get("swing_setup") or old.get("swing_setup") or {}),
-                }
-            # Final signals end this candidate ID only. The same symbol+direction
-            # may enter again after a new eligible cycle; a swing-box exit requires
-            # a genuinely new 1H zone before that symbol/direction can return.
+            # Resolved Engine 3 candidates are no longer active. A swing-box
+            # exit is not a permanent symbol/direction blacklist; a later
+            # genuinely eligible Engine 2 cycle may admit it again.
             continue
         if key in active_keys or not old.get("symbol") or old.get("direction") not in ("bullish", "bearish"):
             continue
@@ -979,11 +971,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             continue
         live_swing = _swing_persistence_setup(asset, old_direction, old.get("swing_setup"))
         if live_swing is None:
-            blocked[key] = {
-                "candidate_id": cid, "blocked_at": now.isoformat(),
-                "reason": "swing_box_exit",
-                "swing_setup": dict(old.get("swing_setup") or {}),
-            }
+            # Leaving the immutable 1H swing box removes the candidate from
+            # this cycle immediately; it must not create a stale blacklist.
+            blocked.pop(key, None)
             continue
         # Refresh ranking metrics for an incumbent even when today's
         # preselection checks fail. Eligibility is not re-applied to retained
