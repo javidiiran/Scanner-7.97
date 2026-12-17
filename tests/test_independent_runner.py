@@ -765,12 +765,16 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "5m_alignment": {"confirmed": True},
             "1m_macd_alignment": {"confirmed": True},
             "entry_setup_confirmed": True,
+            "legacy_setup_ready": True,
+            "entry_zone": {"low": 99.5, "high": 100.5},
         }
         value.update(updates)
         return value
 
-    def test_signal_issues_when_exactly_three_technical_confirmations_are_true(self):
-        self.assertTrue(live_entry_confirmed(self.plan(), None))
+    def test_signal_requires_three_triggers_legacy_setup_and_live_entry_zone(self):
+        self.assertTrue(live_entry_confirmed(self.plan(), 100.0))
+        self.assertFalse(live_entry_confirmed(self.plan(), None))
+        self.assertFalse(live_entry_confirmed(self.plan(), 101.0))
 
     def test_no_signal_when_any_one_of_three_technical_confirmations_is_missing(self):
         for key in ("15m_trigger", "5m_alignment", "1m_macd_alignment"):
@@ -785,7 +789,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             btc_final_check={"allowed": False},
             entry_zone={"low": 500.0, "high": 501.0},
         )
-        self.assertTrue(live_entry_confirmed(plan, None))
+        self.assertTrue(live_entry_confirmed(plan, 500.5))
 
 
     def test_btc_market_state_uses_daily_direction_and_lifecycle_only(self):
@@ -1756,6 +1760,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "15m_trigger": {"confirmed": True},
             "5m_alignment": {"confirmed": True},
             "1m_macd_alignment": {"confirmed": True},
+            "legacy_setup_ready": True,
+            "entry_zone": {"low": 98.5, "high": 100.5},
         }
         self.assertTrue(live_entry_confirmed(plan, 100.0))
 
@@ -1784,6 +1790,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "15m_trigger": {"confirmed": True},
             "5m_alignment": {"confirmed": True},
             "1m_macd_alignment": {"confirmed": True},
+            "legacy_setup_ready": True,
+            "entry_zone": {"low": 98.5, "high": 101.5},
         }
         self.assertTrue(live_entry_confirmed(beyond_target, 101.0))
         too_wide = {
@@ -1792,6 +1800,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "15m_trigger": {"confirmed": True},
             "5m_alignment": {"confirmed": True},
             "1m_macd_alignment": {"confirmed": True},
+            "legacy_setup_ready": True,
+            "entry_zone": {"low": 99.0, "high": 100.5},
         }
         self.assertTrue(live_entry_confirmed(too_wide, 100.0))
 
