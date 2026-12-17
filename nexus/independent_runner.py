@@ -1268,21 +1268,12 @@ def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[s
         daily = _daily_trend_profile(closed_1d)
         btc_direction = daily.get("direction", "unknown")
         stage = daily.get("trend_stage", "unknown")
-        stage_allowed = (
-            stage in ("developing", "persistent")
-            and daily.get("late_or_extended") is not True
-            and daily.get("range_like") is not True
-        )
-        allowed = (
-            daily.get("status") == "ok"
-            and btc_direction == direction
-            and stage_allowed
-        )
-        reason = (
-            "btc_daily_direction_and_stage_confirmed" if allowed else
-            "btc_daily_direction_changed_or_unconfirmed" if btc_direction != direction else
-            "btc_daily_stage_not_permitted"
-        )
+        # Engine 3's final market gate is daily direction only. Daily stage
+        # controls new Engine 2 admissions; it does not veto an existing
+        # candidate's already-confirmed 15M/5M/1M entry sequence.
+        allowed = daily.get("status") == "ok" and btc_direction == direction
+        reason = ("btc_daily_direction_confirmed" if allowed else
+                  "btc_daily_direction_changed_or_unconfirmed")
         return {"allowed": allowed, "reason": reason, "btc_daily_direction": btc_direction,
                 "btc_daily_stage": stage, "checked_at": checked_at}
     except Exception as exc:
