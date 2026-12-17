@@ -24,6 +24,7 @@ from .engine1 import MarketIntelligenceEngine
 from .engine2 import TrendIntelligenceEngine, _intraday_swing_zone, _number
 from .engine3 import EntryTradePlanner, _valid_entry_zone
 from .pipeline_store import load_json, save_json
+from .telegram_archive import archive_telegram_delivery
 from .market_data import KrakenPublicClient
 from .btc_regime import analyze_btc_market_regime
 from .engine1 import _closed_candles, _snapshot, _returns
@@ -346,6 +347,10 @@ def send_telegram(text: str, include_menu: bool = True) -> bool:
     payload = response.json()
     if not payload.get("ok"):
         raise RuntimeError(f"Telegram rejected NEXUS message: {payload}")
+    archive_telegram_delivery(
+        kind="text", text=text, telegram_result=payload.get("result") or {},
+        source="independent_runner",
+    )
     return True
 
 def _dispatch_engine2_refill(
@@ -1365,6 +1370,12 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
             result = response.json()
             if not result.get("ok"):
                 raise RuntimeError(f"Telegram sendPhoto failed for {symbol}: {result}")
+            archive_telegram_delivery(
+                kind="photo", caption=str(data.get("caption") or ""),
+                telegram_result=result.get("result") or {},
+                image_bytes=payload, image_name=f"{symbol}.png",
+                source="independent_runner",
+            )
             delivered.add(symbol)
             event["chart_delivered_symbols"] = [item for item in symbols if item in delivered]
         except Exception as exc:
