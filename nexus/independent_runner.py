@@ -565,7 +565,7 @@ def _candidate_set_hash(items: list[dict[str, Any]], btc_gate: dict[str, Any]) -
 
 def _engine2_watchlist_report(document: dict[str, Any]) -> str:
     gate = document.get("btc_gate") or {}
-    permitted_direction = gate.get("direction") if gate.get("active") else None
+    permitted_direction = gate.get("direction")
     candidates = [x for x in (document.get("active_candidates") or [])
                   if permitted_direction in ("bullish", "bearish")
                   and x.get("direction") == permitted_direction]
@@ -594,8 +594,8 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         "",
     ]
     if not gate.get("active"):
-        lines.append("اسکن جهت‌دار جدید آغاز نشده است؛ روند روزانهٔ BTC در مرحلهٔ مجاز نیست یا دادهٔ تازه در دسترس نیست.")
-        lines.append("با بسته‌شدن مجوز BTC، سیگنال جدید صادر نمی‌شود؛ پس از بازگشت مجوز، فقط فهرست تازهٔ موتور دوم پایش خواهد شد.")
+        lines.append("پذیرش نامزد جدید متوقف است؛ جهت روزانه یا مرحلهٔ روند BTC فعلاً مجوز انتخاب تازه نمی‌دهد.")
+        lines.append("نامزدهای قبلی فقط تا وقتی جهت روزانه BTC تغییر نکرده و قیمت داخل باکس ثابت سویینگ ۱ساعته است حفظ می‌شوند؛ مجوز سیگنال نهایی جداگانه کنترل می‌شود.")
     if not candidates:
         lines.append("در حال حاضر نامزد فعالی برای پایش وجود ندارد.")
     from main import format_asset_summary
