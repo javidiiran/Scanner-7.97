@@ -25,8 +25,8 @@ class TelegramControllerTests(unittest.TestCase):
         dispatch.assert_called_once_with()
         sent = [call.args[1].get("text", "") for call in tg.call_args_list
                 if call.args[0] == "sendMessage"]
-        self.assertTrue(any("درخواست اسکن بازار" in value for value in sent))
-        confirmation = next(value for value in sent if "درخواست اسکن بازار" in value)
+        self.assertTrue(any("درخواست بازانتخاب کامل فهرست" in value for value in sent))
+        confirmation = next(value for value in sent if "درخواست بازانتخاب کامل فهرست" in value)
         self.assertIn("ابتدای یا میانه", confirmation)
         self.assertIn("روند روزانه BTC", confirmation)
 
