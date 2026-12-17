@@ -362,7 +362,40 @@ def _dispatch_engine2_refill(
     payload = {"ref": "main"}
     if force_reselect:
         payload["inputs"] = {"force_reselect": "true"}
-    # Engine 2 is a persistent consumer. Do not enqueue a duplicate workflow while its current monitor is alive;\n    # it reads the newest Engine 1 snapshot on its next ten-minute polling tick.\n    try:\n        active_response = requests.get(\n            f"https://api.github.com/repos/{repository}/actions/workflows/nexus-engine2.yml/runs",\n            headers={\n                "Authorization": f"Bearer {token}",\n                "Accept": "application/vnd.github+json",\n                "X-GitHub-Api-Version": "2022-11-28",\n            },\n            params={"branch": "main", "per_page": 20},\n            timeout=30,\n        )\n        active_response.raise_for_status()\n        runs = active_response.json().get("workflow_runs") or []\n        if any(\n            run.get("head_branch") == "main"\n            and run.get("status") in ("queued", "in_progress")\n            for run in runs\n        ):\n            print("engine1: Engine 2 monitor is already active; newest snapshot will be consumed on its next ten-minute tick.", flush=True)\n            return True\n    except requests.RequestException as exc:\n        print(f"engine1: could not verify Engine 2 monitor state; attempting dispatch: {type(exc).__name__}: {exc}", flush=True)\n\n    last_error = None\n    for attempt in range(3):
+    # Engine 2 is a persistent consumer. Avoid duplicate workflow dispatches;
+    # it reads the newest Engine 1 snapshot on its next ten-minute polling tick.
+    try:
+        active_response = requests.get(
+            f"https://api.github.com/repos/{repository}/actions/workflows/nexus-engine2.yml/runs",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+            params={"branch": "main", "per_page": 20},
+            timeout=30,
+        )
+        active_response.raise_for_status()
+        runs = active_response.json().get("workflow_runs") or []
+        if any(
+            run.get("head_branch") == "main"
+            and run.get("status") in ("queued", "in_progress")
+            for run in runs
+        ):
+            print(
+                "engine1: Engine 2 monitor is already active; "
+                "newest snapshot will be consumed on its next ten-minute tick.",
+                flush=True,
+            )
+            return True
+    except requests.RequestException as exc:
+        print(
+            f"engine1: could not verify Engine 2 monitor state; attempting dispatch: "
+            f"{type(exc).__name__}: {exc}",
+            flush=True,
+        )
+
+    last_error = None\n    for attempt in range(3):
         try:
             response = requests.post(
                 f"https://api.github.com/repos/{repository}/actions/workflows/nexus-engine2.yml/dispatches",
