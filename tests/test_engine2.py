@@ -285,7 +285,7 @@ class Engine2DiscoveryTests(unittest.TestCase):
             self.assertIn("closed_1h_price_continuation", result["confirmations"])
             self.assertIn("hourly_di_alignment", result["confirmations"])
 
-    def test_hourly_continuation_trigger_rejects_one_or_zero_confirmations(self):
+    def test_zero_continuation_confirmations_do_not_reject_a_valid_zone(self):
         asset = candidate(direction="bullish")
         last = asset["discovery_1h_candles"][-1]
         last["open"] = last["close"]  # no directional candle body
@@ -295,8 +295,15 @@ class Engine2DiscoveryTests(unittest.TestCase):
              patch("nexus.engine2._e2_dmi_adx",
                    return_value={"plus_di": 10.0, "minus_di": 20.0}):
             result = _hourly_reversal(asset, "bullish")
-        self.assertFalse(result["qualified"], result)
+        self.assertTrue(result["qualified"], result)
+        self.assertFalse(result["continuation_confirmed"])
         self.assertLess(result["confirmation_count"], 2)
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone), \
+             patch("nexus.engine2._hourly_reversal", return_value=result):
+            item = _asset_score(candidate(direction="bullish"), 1_000_000)
+        self.assertTrue(item["eligible"], item["rejection_reasons"])
+        self.assertTrue(item["swing_setup"]["qualified"])
+        self.assertFalse(item["discovery_setup"]["swing_trigger"]["continuation_confirmed"])
 
     def test_unconfirmed_or_wrong_side_correction_swing_is_rejected(self):
         asset = candidate(direction="bearish")
