@@ -379,7 +379,7 @@ def _dispatch_engine2_refill(
         runs = active_response.json().get("workflow_runs") or []
         if any(
             run.get("head_branch") == "main"
-            and run.get("status") in ("queued", "in_progress")
+            and run.get("status") in ("queued", "pending", "in_progress")
             for run in runs
         ):
             print(
