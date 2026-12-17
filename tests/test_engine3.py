@@ -443,7 +443,7 @@ class EngineThreeTests(unittest.TestCase):
         m5 = [candle(self.now - (90-i)*300000, 100+i*0.05, 1200) for i in range(80)]
         m1 = [candle(self.now - (90-i)*60000, 109+i*0.01, 1200) for i in range(80)]
         momentum = {"confirmed": True, "momentum_count": 1, "checks": {}}
-        support = {"checks": {"rsi_recovery": True, "ema9_direction": False,
+        support = {"score": 1, "checks": {"rsi_recovery": True, "ema9_direction": False,
                               "dmi_adx_direction": False, "volume_participation": False}}
         with patch("nexus.engine3._recent_15m_protective_stop", return_value=(106.0, 106.5)), \
              patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})), \
