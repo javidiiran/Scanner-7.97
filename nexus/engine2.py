@@ -174,9 +174,20 @@ def _hourly_candles(asset: dict[str, Any]) -> list[dict[str, Any]]:
         row["time"] = int(row["time"])
         rows.append(row)
     rows.sort(key=lambda item: item["time"])
-    # Remove duplicate timestamps and reject non-hourly gaps at the tail.
+    # Remove duplicate timestamps, then keep only the latest uninterrupted
+    # hourly sequence. A missing bar must not make an 8-row correction window
+    # silently span more than eight hours or distort ATR/ADX/ER calculations.
     unique = {row["time"]: row for row in rows}
-    return [unique[key] for key in sorted(unique)][-240:]
+    ordered = [unique[key] for key in sorted(unique)][-240:]
+    if not ordered:
+        return []
+    contiguous_reversed = [ordered[-1]]
+    one_hour_ms = 60 * 60 * 1000
+    for row in reversed(ordered[:-1]):
+        if contiguous_reversed[-1]["time"] - row["time"] != one_hour_ms:
+            break
+        contiguous_reversed.append(row)
+    return list(reversed(contiguous_reversed))
 
 
 def _aggregate_1h_to_6h(candles: list[dict[str, Any]]) -> list[dict[str, Any]]:
