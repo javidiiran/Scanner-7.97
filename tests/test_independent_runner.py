@@ -136,7 +136,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         result = _swing_persistence_setup(asset, "bullish", stored)
         self.assertIsNotNone(result)
-        self.assertEqual(result["pivot_timeframe"], "15m")
+        self.assertEqual(result["pivot_timeframe"], "1h")
         self.assertEqual(result["price_check_status"], "inside_original_1h_swing_box")
         asset["last_price"] = 102.5
         self.assertIsNone(_swing_persistence_setup(asset, "bullish", stored))
