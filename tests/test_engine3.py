@@ -441,8 +441,11 @@ class EngineThreeTests(unittest.TestCase):
         h1 = [candle(self.now - (100-i)*3600000, 100+i*0.1) for i in range(90)]
         m15 = [candle(self.now - (90-i)*900000, 100+i*0.12, 1200) for i in range(80)]
         with patch("nexus.engine3._recent_15m_protective_stop", return_value=(106.0, 106.5)), \
-             patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})):
-            result = _plan_one(self.candidate, h1, [], self.now, m15, [])
+             patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})), \
+             patch("nexus.engine3._15m_trigger_confirmation", return_value={"confirmed": True, "score": 2, "checks": {}, "volume_ratio": 0.8, "volume_confirmation_floor": 0.65}), \
+             patch("nexus.engine3._five_minute_alignment", return_value={"confirmed": False, "score": 0, "checks": {}, "volume_ratio": None}), \
+             patch("nexus.engine3._macd_line_aligned", return_value={"confirmed": False, "line": None, "signal": None, "histogram": None}):
+            result = _plan_one_triggered(self.candidate, h1, m15, [], [], self.now)
         self.assertEqual(result["status"], "waiting_confirmation")
         self.assertEqual(result["signal_gate_status"], "waiting_for_5m_alignment")
         self.assertGreater(result["planned_entry"], 0)
@@ -456,8 +459,12 @@ class EngineThreeTests(unittest.TestCase):
         m15 = [candle(self.now - (90-i)*900000, 100+i*0.12, 1200) for i in range(80)]
         m5 = [candle(self.now - (90-i)*300000, 100-i*0.01, 100) for i in range(80)]
         m1 = [candle(self.now - (90-i)*60000, 100+i*0.01, 1200) for i in range(80)]
-        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(98.0, 99.0)), patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})), patch("nexus.engine3._momentum_turn", return_value=True):
-            result = _plan_one(self.candidate, h1, m5, self.now, m15, m1)
+        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(98.0, 99.0)), \
+             patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})), \
+             patch("nexus.engine3._15m_trigger_confirmation", return_value={"confirmed": True, "score": 2, "checks": {}, "volume_ratio": 0.8, "volume_confirmation_floor": 0.65}), \
+             patch("nexus.engine3._five_minute_alignment", return_value={"confirmed": False, "score": 0, "checks": {}, "volume_ratio": 0.1}), \
+             patch("nexus.engine3._macd_line_aligned", return_value={"confirmed": True, "line": 1.0, "signal": 0.5, "histogram": 0.5}):
+            result = _plan_one_triggered(self.candidate, h1, m15, m5, m1, self.now)
         self.assertEqual(result["status"], "waiting_confirmation")
         self.assertEqual(result["signal_gate_status"], "waiting_for_5m_alignment")
 
