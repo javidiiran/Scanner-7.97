@@ -396,6 +396,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
                 else latest["price"] < previous["price"] and latest_rsi > previous_rsi
             )
 
+    zone_vs_poc_atr = (chosen["level"] - poc) / atr if poc is not None else None
     chosen["market_indicators"] = {
         "donchian_24_position": round(donchian_position, 4),
         "bollinger_20_2_position": round(bb_position, 4),
@@ -404,6 +405,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         "price_vs_anchored_vwap_atr": round((price - anchored_vwap) / atr, 4) if anchored_vwap is not None else None,
         "volume_profile_poc": poc,
         "price_vs_volume_poc_atr": round((price - poc) / atr, 4) if poc is not None else None,
+        "zone_vs_volume_poc_atr": round(zone_vs_poc_atr, 4) if zone_vs_poc_atr is not None else None,
         "rsi_pivot_divergence": bool(divergence),
         "pivot_sequence": shape,
         "pivot_count_7d": len(pivots),
@@ -758,7 +760,21 @@ def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     h1_closes = [row["close"] for row in raw_1h]
     h1_dmi = _e2_dmi_adx(raw_1h, 14) if raw_1h else (h1.get("dmi_adx14") or {})
     h1_adx = _number(h1_dmi.get("adx"))
-    h1_er = _e2_efficiency_ratio(h1_closes, 14) if h1_closes else None
+    # A 14-hour ER is too short to describe multi-day trend continuity. Blend
+    # 24h, 72h and 168h ER so smooth multi-day movement is visible in ranking.
+    h1_er_windows = {
+        "24h": _e2_efficiency_ratio(h1_closes, 24) if h1_closes else None,
+        "72h": _e2_efficiency_ratio(h1_closes, 72) if h1_closes else None,
+        "168h": _e2_efficiency_ratio(h1_closes, 168) if h1_closes else None,
+    }
+    h1_er_weights = {"24h": 0.20, "72h": 0.35, "168h": 0.45}
+    h1_er_available = [(value, h1_er_weights[key]) for key, value in h1_er_windows.items()
+                       if value is not None]
+    h1_er = (
+        sum(value * weight for value, weight in h1_er_available)
+        / sum(weight for _, weight in h1_er_available)
+        if h1_er_available else None
+    )
     h1_atr = _e2_atr(raw_1h, 14) if raw_1h else _number(h1.get("atr14"))
     h1_last = h1_closes[-1] if h1_closes else None
     h1_atr_pct = h1_atr / h1_last * 100 if h1_atr and h1_last else _number(h1.get("atr_pct"))
@@ -812,8 +828,10 @@ def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
                "quality": round(h6_quality, 4),
                "source": "aggregated_from_six_consecutive_closed_1h_ohlcv_bars" if h6_available else "unavailable_insufficient_1h_history",
                "aggregated_bar_count": len(h6_bars)},
-        "1h": {"adx": h1_adx, "er": h1_er, "atr_pct": h1_atr_pct,
-               "quality": round(h1_quality, 4), "source": "computed_from_raw_1h_ohlcv"},
+        "1h": {"adx": h1_adx, "er": h1_er, "er_24h": h1_er_windows["24h"],
+               "er_72h": h1_er_windows["72h"], "er_168h": h1_er_windows["168h"],
+               "atr_pct": h1_atr_pct, "quality": round(h1_quality, 4),
+               "source": "computed_from_raw_1h_ohlcv_24h_72h_168h_continuity"},
         "policy": "ranking_only_after_all_discovery_conditions_pass",
     }
 
@@ -924,6 +942,9 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         structure_points += min(2.0, max(0.0, float(zone["average_rejection_atr"])) * 0.8)
     if zone.get("touch_count", 0) >= 2:
         structure_points += 1.0
+    zone_poc_distance = _number(market.get("zone_vs_volume_poc_atr"))
+    if zone_poc_distance is not None and abs(zone_poc_distance) <= 0.50:
+        structure_points += 0.75
     structure_points = min(8.0, structure_points)
 
     liquidity_points = (
@@ -1195,8 +1216,9 @@ class TrendIntelligenceEngine:
                 zone_qualified_count += 1
                 trigger_checks["swing_qualified"] += 1
                 trigger_checks[f"{zone.get('timeframe')}_swing_qualified"] += 1
-                trigger_checks["pivot_age_valid"] += int((_number(zone.get("age_minutes")) or 999) <= 180)
-                trigger_checks["pivot_within_allowed_distance"] += int((_number(zone.get("distance_atr")) or 999) <= 1.5)
+                trigger_checks["pivot_age_valid"] += int((_number(zone.get("age_minutes")) or 99999) <= 7200)
+                distance_value = _number(zone.get("distance_atr"))
+                trigger_checks["pivot_within_allowed_distance"] += int(distance_value is not None and -0.10 <= distance_value <= 0.85)
                 trigger_checks["qualified"] += 1
                 zone_qualified_trigger_checks.update(trigger_checks)
 
@@ -1227,9 +1249,9 @@ class TrendIntelligenceEngine:
                 "ranking_priority": [
                     "BTC_daily_direction_and_stage_gate_plus_asset_1h_direction_confirmed_by_4h",
                     "active_multi_day_1h_clustered_resistance_or_support_zone",
-                    "daily_6h_1h_ADX_ER_and_normalized_smoothness_among_eligible_only",
-                    "zone_quality_freshness_and_trend_strength",
-                    "pivot_sequence_Bollinger_Donchian_AVWAP_volume_profile_relative_volume_RSI_divergence_soft_confluence",
+                    "daily_6h_1h_ADX_and_multi_day_1h_ER_24h_72h_168h_among_eligible_only",
+                    "1h_zone_quality_freshness_and_trend_strength",
+                    "pivot_sequence_Bollinger_Donchian_anchored_VWAP_volume_profile_relative_volume_RSI_divergence_soft_confluence",
                     "liquidity_and_technical_rating_tiebreakers",
                 ],
                 "excluded_conditions": [
@@ -1238,17 +1260,19 @@ class TrendIntelligenceEngine:
                     "no_reacted_confirmed_1h_swing_pivot",
                     "insufficient_1h_or_4h_data", "missing_live_price",
                 ],
-                "timeframe_15m_policy": "read_by_engine2_for_swing_location; engine3 owns final entry trigger and 5m/1m confirmation",
+                "timeframe_15m_policy": "15m_30m swings are secondary ranking confluence only; engine3 owns final entry trigger and 5m/1m confirmation",
                 "score_weights": {
-                    "multi_timeframe_adx_er_smoothness": 65,
+                    "daily_6h_1h_adx_and_multi_day_er_24h_72h_168h": 52,
                     "multi_day_1h_zone_quality": 12,
                     "multi_day_1h_zone_freshness": 6,
-                    "1h_4h_trend_alignment": 10,
+                    "1h_4h_trend_alignment": 8,
                     "directional_di_confirmation": 3,
                     "liquidity": 2,
                     "technical_rating_confluence": 3,
+                    "swing_structure_confluence": 6,
+                    "market_indicator_confluence": 8,
                 },
-                "note": "New candidates require BTC daily direction and stage permission, an asset 1h direction confirmed by its own 4h and aligned with BTC daily direction, and an active reacted multi-day 1h pivot cluster at resistance for SELL or support for BUY. 15m/30m pivots and Bollinger, Donchian, anchored VWAP, approximate volume profile, relative volume and RSI divergence are ranking confluence only. ADX/ER on daily, aggregated 6h and 1h rank only assets after hard gates. Engine 3 owns final entry confirmation.",
+                "note": "New candidates require BTC daily direction and stage permission, an asset 1h direction confirmed by its own 4h and aligned with BTC daily direction, and an active reacted multi-day 1h pivot cluster at resistance for SELL or support for BUY. 15m/30m pivots and Bollinger, Donchian, anchored VWAP, approximate volume profile, relative volume and RSI pivot divergence are ranking confluence only. ADX and 24h/72h/168h 1h ER plus aggregated 6h and daily ER rank only assets after hard gates. Engine 3 owns final entry confirmation.",
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
