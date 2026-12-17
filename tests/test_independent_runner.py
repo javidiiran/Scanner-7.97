@@ -339,7 +339,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 "last_price": 100.0,
                 "timeframes": {
                     "1h": {"direction": "bullish"},
-                    "4h": {"direction": "neutral"},
+                    "4h": {"direction": "bullish"},
                     "technical_rating": {"ratings": {}},
                 },
             }},
