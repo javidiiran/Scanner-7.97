@@ -445,7 +445,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     ):
         now = datetime.now(timezone.utc)
         original_box = {
-            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+            "pivot_timeframe": "15m", "price_box_atr_timeframe": "15m",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
         }
@@ -502,7 +502,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     ):
         now = datetime.now(timezone.utc)
         old_box = {
-            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+            "pivot_timeframe": "15m", "price_box_atr_timeframe": "15m",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
         }
@@ -567,7 +567,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     ):
         now = datetime.now(timezone.utc)
         old_box = {
-            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+            "pivot_timeframe": "15m", "price_box_atr_timeframe": "15m",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
             "pivot_price": 100.0, "pivot_age_bars": 7,
@@ -628,7 +628,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "candidate_id": "incumbent-2", "source_key": "PF_OLDUSD",
             "symbol": "PF_OLDUSD", "direction": "bullish",
             "swing_setup": {
-                "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+                "pivot_timeframe": "15m", "price_box_atr_timeframe": "15m",
                 "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             },
         }
@@ -1019,7 +1019,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "candidate_id": "exit-live-1", "symbol": "PF_EXITUSD",
             "direction": "bullish", "score": 80.0,
             "swing_setup": {
-                "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+                "pivot_timeframe": "15m", "price_box_atr_timeframe": "15m",
                 "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
                 "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
             },
@@ -1103,7 +1103,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
     def test_live_1h_swing_box_status_uses_immutable_candidate_bounds(self):
         candidate = {"swing_setup": {
-            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+            "pivot_timeframe": "15m", "price_box_atr_timeframe": "15m",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
         }}
         self.assertTrue(_candidate_swing_box_status(candidate, 100.0))
