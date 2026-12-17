@@ -727,6 +727,12 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
         format_market_asset_summary("PF_XAUTUSD", xaut_context),
         f"وضعیت مجوز BTC: {'فعال' if gate.get('active') else 'غیرفعال'}",
         f"جهت مجاز BTC بر پایه روند روزانه: {direction_fa} | مرحله: {gate.get('stage_fa', gate.get('stage', 'نامشخص'))}",
+        (
+            "⏱️ آلارم زمان‌بندی BTC در ۱ساعته: "
+            + ("سطح جهت‌دار در حال آزمون است" if (document.get("btc_timing_alarm") or {}).get("near_level") else "هنوز سطح فعال نزدیک قیمت تأیید نشده")
+            + (" | تریگر برگشت تأیید شده" if (document.get("btc_timing_alarm") or {}).get("trigger_confirmed") else " | تریگر برگشت BTC هنوز تأیید نشده")
+            + " — فقط عامل کمکی رتبه‌بندی است و اسکن ارزها را متوقف نمی‌کند."
+        ),
         f"نامزدهای هم‌جهت فعال در پایش موتور سوم: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}",
         "پس از تریگر بسته‌شده ۱۵M، ارز تا یک ساعت در سبد تأیید محافظت می‌شود و با افت رتبه از فهرست حذف نمی‌شود؛ سیگنال بلافاصله پس از تأیید تریگر ۱۵M، هم‌جهتی ۵M و MACD یک‌دقیقه صادر می‌شود؛ BTC فقط اطلاعات زمینه‌ای است.",
         "",
@@ -1112,6 +1118,13 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "source_engine1_generated_at": context.get("generated_at"),
         "source_engine1_fresh": fresh,
         "btc_gate": gate,
+        "btc_timing_alarm": raw_result.get("btc_timing_alarm") or {
+            "role": "soft_timing_and_ranking_only",
+            "blocks_coin_scanning": False,
+            "near_level": False,
+            "trigger_confirmed": False,
+            "reason": "btc_timing_unavailable",
+        },
         "force_reselect": force_reselect,
         "btc_daily_direction": daily_direction,
         "market_context": {
@@ -1131,7 +1144,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "selection_diagnostics": raw_result.get("selection_diagnostics") or {},
         "futures_fallback": raw_result.get("futures_fallback") or context.get("futures_fallback") or {},
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "New selection is owned by Engine 2: BTC daily direction and developing/persistent stage, asset 1h direction confirmed by its 4h, matching BTC daily direction, and an active reacted multi-day 1h pivot cluster at resistance for SELL or support for BUY. 15m/30m pivots, Bollinger/Donchian position, anchored VWAP, approximate volume-profile POC, relative volume and RSI pivot divergence are ranking confluence only. Daily/6h/1h ADX and 24h/72h/168h 1h ER rank only eligible assets. Incumbents persist only while BTC daily direction is unchanged, asset 1h/4h direction has not reversed, and price remains inside the immutable admission-time 1h swing box. A late/range daily stage pauses new admissions but does not by itself remove incumbents. Engine 3 owns the final 15m trigger and 5m/1m entry confirmation.",
+        "policy": "New selection is owned by Engine 2: BTC daily direction and developing/persistent stage, asset 1h direction confirmed by its 4h and matching BTC daily direction, an active reacted multi-day 1h support/resistance test within 0.35 ATR, and a latest-closed-1h correction pivot plus directional reversal trigger. BTC 1h level/timing is a soft +2/+3 ranking alarm only; it never blocks full-universe scanning or replaces each asset's own S/R and trigger. ADX/ER and other confluence rank only eligible assets. Incumbents persist only while BTC daily direction is unchanged, asset 1h/4h direction has not reversed, and price remains inside the immutable admission-time 1h swing box. Engine 3 owns final entry confirmation.",
     }
     # Refresh the watchlist timestamp on every successful Engine 2 cycle,
     # including repeated empty/unchanged candidate sets. A zero-result cycle
