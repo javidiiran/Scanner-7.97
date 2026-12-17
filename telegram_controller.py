@@ -264,7 +264,7 @@ def send_top20_candidates() -> None:
         # Keep the read-only list button responsive even if the matching Engine 1
         # context is temporarily unavailable; the warning below blocks actionability.
         engine1_context = {"btc": {}, "assets": {}}
-    permitted_direction = gate.get("direction") if gate.get("active") else None
+    permitted_direction = gate.get("direction") if gate.get("direction") in ("bullish", "bearish") else None
     source_candidates = document.get("selected_top_20") or []
     # Do not re-rank, filter, or reconstruct this list in Telegram:
     # its order and membership must be byte-for-byte the canonical Engine 2 handoff.
@@ -335,7 +335,7 @@ def send_top20_candidates() -> None:
     if (not gate_open or permitted_direction not in ("bullish", "bearish")
             or btc_daily_direction != permitted_direction
             or any(item.get("direction") != permitted_direction for item in candidates)):
-        lines.append("⚠️ مجوز جهت روزانه BTC فعال و منطبق نیست؛ این فهرست فقط برای مشاهده است و نباید سیگنال جهت‌دار صادر کند.")
+        lines.append("⚠️ مجوز انتخاب/سیگنال روزانه BTC فعال نیست یا جهت آن منطبق نیست؛ این فهرست فقط برای مشاهده است و نباید سیگنال جهت‌دار صادر کند.")
     if not candidates:
         lines.append("در آخرین بسته موتور دوم نامزد هم‌جهتی وجود ندارد یا مجوز روزانهٔ BTC بسته است.")
     from main import format_asset_summary
