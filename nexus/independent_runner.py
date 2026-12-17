@@ -750,9 +750,11 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     daily_direction = str(
         ((context.get("btc") or {}).get("daily_trend") or {}).get("direction") or "unknown"
     ).lower()
+    previous_btc_context = (previous.get("market_context") or {}).get("btc") or {}
+    previous_daily_profile = previous_btc_context.get("daily_trend") or {}
     previous_daily_direction = str(
         previous.get("btc_daily_direction")
-        or ((previous.get("market_context") or {}).get("btc") or {}).get("daily_trend", {}).get("direction")
+        or previous_daily_profile.get("direction")
         or (previous.get("btc_gate") or {}).get("direction")
         or "unknown"
     ).lower()
@@ -814,10 +816,13 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         # A confirmed opposite 1H direction invalidates the incumbent. A
         # neutral/missing reading alone does not re-run the original admission
         # filters; the immutable 1H price box remains the persistence test.
-        asset_h1_direction = (
-            ((asset or {}).get("timeframes") or {}).get("1h") or {}
-        ).get("direction")
-        if asset_h1_direction in ("bullish", "bearish") and asset_h1_direction != old_direction:
+        asset_timeframes = (asset or {}).get("timeframes") or {}
+        asset_h1_direction = (asset_timeframes.get("1h") or {}).get("direction")
+        asset_h4_direction = (asset_timeframes.get("4h") or {}).get("direction")
+        if any(
+            value in ("bullish", "bearish") and value != old_direction
+            for value in (asset_h1_direction, asset_h4_direction)
+        ):
             continue
         live_swing = _swing_persistence_setup(asset, old_direction, old.get("swing_setup"))
         if live_swing is None:
