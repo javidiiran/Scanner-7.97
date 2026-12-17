@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from nexus.engine2 import (TrendIntelligenceEngine, _asset_score, _e2_atr, _e2_dmi_adx,
-                           _e2_efficiency_ratio, _e2_macd, _e2_rsi, _hourly_candles, _hourly_reversal)
+                           _e2_efficiency_ratio, _e2_macd, _e2_rsi, _hourly_candles, _hourly_reversal,\n                           _confirmed_correction_swing)
 
 
 def raw_hourly(direction):
@@ -62,7 +62,7 @@ def raw_hourly(direction):
             (98.3, 98.4, 98.5, 98.2),
             (98.4, 98.5, 98.6, 98.3),
             (98.5, 98.6, 98.7, 98.4),
-            (98.6, 98.7, 98.8, 98.5),
+            (98.6, 98.7, 99.0, 98.5),
             (98.7, 97.9, 98.8, 97.7),
         ]
     for index, values in enumerate(sequence, 221):
@@ -198,6 +198,41 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertEqual(zone["location"], "1h_supply_resistance")
         self.assertLess(zone["zone_low"], zone["zone_high"])
         self.assertTrue(item["discovery_setup"]["correction_end_trigger"]["qualified"])
+
+    def test_bearish_discovery_requires_confirmed_lower_high_not_a_forming_low(self):
+        asset = candidate(direction="bearish")
+        trigger = _hourly_reversal(asset, "bearish")
+        self.assertTrue(trigger["correction_swing_confirmed"], trigger)
+        self.assertEqual(trigger["correction_swing"]["type"], "lower_high")
+        self.assertTrue(trigger["correction_swing"]["trigger_confirms_pivot"])
+
+        # If the final closed candle makes a higher high than the proposed
+        # correction pivot, that pivot was not confirmed from the right.
+        asset["discovery_1h_candles"][-1]["high"] = 99.2
+        rejected = _hourly_reversal(asset, "bearish")
+        self.assertFalse(rejected["correction_swing_confirmed"])
+
+    def test_bullish_discovery_requires_confirmed_higher_low_not_a_forming_high(self):
+        asset = candidate(direction="bullish")
+        trigger = _hourly_reversal(asset, "bullish")
+        self.assertTrue(trigger["correction_swing_confirmed"], trigger)
+        self.assertEqual(trigger["correction_swing"]["type"], "higher_low")
+        self.assertTrue(trigger["correction_swing"]["trigger_confirms_pivot"])
+
+        # A lower low in the final candle means the correction low is not
+        # confirmed; the candidate must not enter the discovery list.
+        asset["discovery_1h_candles"][-1]["low"] = 100.3
+        rejected = _hourly_reversal(asset, "bullish")
+        self.assertFalse(rejected["correction_swing_confirmed"])
+
+    def test_unconfirmed_or_wrong_side_correction_swing_is_rejected(self):
+        asset = candidate(direction="bearish")
+        candles = asset["discovery_1h_candles"]
+        # Flatten the correction highs: no strict confirmed pivot remains.
+        for row in candles[-9:-1]:
+            row["high"] = 98.8
+        result = _confirmed_correction_swing(candles, "bearish")
+        self.assertFalse(result["qualified"])
 
     def test_hourly_discovery_uses_only_the_latest_contiguous_closed_bar_sequence(self):
         asset = candidate()
