@@ -76,7 +76,8 @@ class KrakenPublicClient:
     def _perpetual_base_asset(ticker: dict[str, Any]) -> str:
         pair = str(ticker.get("pair") or "").upper().replace("/", ":")
         if ":" in pair:
-            return pair.split(":", 1)[0].strip()
+            base = pair.split(":", 1)[0].strip()
+            return "XBT" if base == "BTC" else base
         symbol = str(ticker.get("symbol") or "").upper()
         raw = symbol[3:] if symbol.startswith("PF_") else symbol
         for quote in ("USDT", "USDC", "USD", "EUR", "GBP", "JPY", "AUD", "CAD", "CHF"):
