@@ -742,7 +742,10 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             item["btc_direction"] = current_gate.get("direction")
     current_keys = {_candidate_key(x) for x in raw_selected}
     if fresh and current_gate.get("active"):
-        blocked = {k: v for k, v in blocked.items() if k in current_keys}
+        blocked = {
+            k: v for k, v in blocked.items()
+            if k in current_keys or (isinstance(v, dict) and v.get("reason") == "btc_direction_changed")
+        }
 
     gate_open = bool((raw_result.get("btc_gate") or {}).get("active"))
     # A changed BTC daily direction clears old candidates. A paused daily
@@ -769,9 +772,11 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     # Incumbents persist on their original 1H swing box while the BTC daily
     # direction is unchanged. A late daily stage pauses new admissions, but
     # does not force an otherwise-valid incumbent out of its swing box.
+    # Iterate prior incumbents even when BTC direction changed so the
+    # change is recorded and the old direction is removed deterministically.
     previous_active = (
         list(previous.get("active_candidates") or [])
-        if fresh and daily_direction_unchanged and not force_reselect else []
+        if fresh and not force_reselect else []
     )
     if force_reselect:
         blocked = {}
@@ -805,6 +810,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 "candidate_id": cid, "blocked_at": now.isoformat(),
                 "reason": "btc_direction_changed",
             }
+            continue
+        if not daily_direction_unchanged:
             continue
         if not fresh:
             continue
