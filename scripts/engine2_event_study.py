@@ -169,9 +169,9 @@ def replay_symbol(symbol: str, raw: list[dict[str, Any]]) -> tuple[list[dict[str
                 "correction_steps": reversal.get("countertrend_steps"),
                 "correction_move_atr": reversal.get("countertrend_move_atr"),
                 "rsi14": reversal.get("rsi14"),
-                "trigger_kind": "closed_1h_pivot_plus_directional_turn",
+                "event_kind": "qualified_1h_support_resistance_zone",
             })
-            counts[f"{direction}:confirmed_events"] += 1
+            counts[f"{direction}:zone_qualified_events"] += 1
     for event in events:
         event.pop("_key", None)
     return events, dict(counts)
@@ -235,8 +235,8 @@ def main() -> None:
         "symbols_requested": len(symbols),
         "symbols_fetched": len(raw),
         "fetch_failures": failures,
-        "btc_event_count": len(btc_events),
-        "altcoin_event_count": len(alt_events),
+        "btc_zone_event_count": len(btc_events),
+        "altcoin_zone_event_count": len(alt_events),
         "same_direction_event_pairs_within_12h": len(paired),
         "lead_lag_hours": {
             "median": round(median(lag_hours), 2) if lag_hours else None,
@@ -248,7 +248,7 @@ def main() -> None:
         "methodology_limits": [
             "This is a causal replay of closed 1h candles using the current Engine 2 zone and reversal helpers.",
             "Both directions are studied independently; historical BTC daily regime is not reconstructed in this first pass.",
-            "A BTC/alt event pair is a timing coincidence within 12 hours, not proof BTC caused the altcoin move.",
+            "A BTC/alt zone-event pair is a timing coincidence within 12 hours, not proof BTC caused the altcoin move.",
             "The prior 50 Kraken Futures contracts are held fixed for comparability; unavailable symbols are reported separately.",
             "No profitability, win-rate or forward-return claim is made; those require a separate outcome study.",
         ],
@@ -271,8 +271,8 @@ def main() -> None:
         "summary": str(OUT / "summary.json"),
         "events": str(OUT / "events.csv"),
         "symbols_fetched": len(raw),
-        "btc_events": len(btc_events),
-        "altcoin_events": len(alt_events),
+        "btc_zone_events": len(btc_events),
+        "altcoin_zone_events": len(alt_events),
         "lead_lag_sample": len(lag_hours),
     }, indent=2), flush=True)
 
