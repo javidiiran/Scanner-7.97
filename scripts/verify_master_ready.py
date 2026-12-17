@@ -247,9 +247,8 @@ def verify_once() -> dict:
         raise RuntimeError("Engine 2 contains duplicate candidate row IDs.")
 
     gate = engine2.get("btc_gate") or {}
-    # The current discovery contract uses BTC 1H direction confirmed by 4H.
-    # BTC daily direction is retained separately and is the final Engine 3
-    # signal gate; it is not the Engine 2 discovery gate timeframe.
+    # Engine 2 uses BTC daily direction/stage for new admissions. BTC 1H/4H
+    # are context only; each candidate's own 1H direction is confirmed by 4H.
     if gate.get("timeframe") != "1d":
         raise RuntimeError("The Engine 2 direction gate is not based on BTC daily direction and stage.")
     if gate.get("active"):
