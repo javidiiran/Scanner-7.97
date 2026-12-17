@@ -119,8 +119,35 @@ def verify_once() -> dict:
         params={"branch": "main", "per_page": 100},
     )
     runs = run_payload.get("workflow_runs") or []
-    engine1_run = latest_run(runs, "NEXUS Engine 1 - Market Intelligence")
-    engine2_run = latest_run(runs, "NEXUS Engine 2 - BTC Regime and Candidate Selection")
+
+    # Engine 1 and Engine 3 are long-lived continuous processes. Their run
+    # creation times do not describe the 10-minute market refresh cadence.
+    engine1_runs = [
+        item for item in runs
+        if item.get("name") == "NEXUS Engine 1 - Market Intelligence"
+        and item.get("head_branch") == "main"
+    ]
+    active_engine1_runs = [item for item in engine1_runs if item.get("status") == "in_progress"]
+    successful_engine1_runs = [
+        item for item in engine1_runs
+        if item.get("status") == "completed" and item.get("conclusion") == "success"
+    ]
+    engine1_pool = active_engine1_runs or successful_engine1_runs
+    if not engine1_pool:
+        raise RuntimeError("Engine 1 has no active continuous producer or recent successful session.")
+    engine1_run = max(engine1_pool, key=lambda item: item.get("created_at") or "")
+
+    engine2_runs = [
+        item for item in runs
+        if item.get("name") == "NEXUS Engine 2 - BTC Regime and Candidate Selection"
+        and item.get("head_branch") == "main"
+        and item.get("status") == "completed"
+        and item.get("conclusion") == "success"
+    ]
+    if not engine2_runs:
+        raise RuntimeError("Engine 2 has no successful candidate-selection run.")
+    engine2_run = max(engine2_runs, key=lambda item: item.get("created_at") or "")
+
     engine3_runs = [
         item for item in runs
         if item.get("name") == "NEXUS Engine 3 - Automatic Entry Signals"
@@ -135,39 +162,49 @@ def verify_once() -> dict:
         raise RuntimeError("Engine 3 has not yet completed a full 10-minute Engine 1 refresh interval.")
     if engine3_uptime > 340 * 60:
         raise RuntimeError("Engine 3 continuous monitor exceeded its configured session window.")
+
     engine3_started_at = parse_time(engine3_run.get("created_at"))
-    engine1_started_at = parse_time(engine1_run.get("created_at"))
-    if engine1_started_at <= engine3_started_at:
-        raise RuntimeError("Engine 1 has not refreshed during the active Engine 3 session.")
-    successful_engine1_runs = [
-        item for item in runs
-        if item.get("name") == "NEXUS Engine 1 - Market Intelligence"
-        and item.get("head_branch") == "main"
-        and item.get("status") == "completed"
-        and item.get("conclusion") == "success"
-    ]
-    previous_engine1_runs = [
-        item for item in successful_engine1_runs
-        if (item.get("created_at") or "") < (engine1_run.get("created_at") or "")
-    ]
-    if not previous_engine1_runs:
-        raise RuntimeError("A previous successful Engine 1 cycle is required to verify the 15-minute refresh interval.")
-    previous_engine1_run = max(previous_engine1_runs, key=lambda item: item.get("created_at") or "")
-    previous_engine1_completed_at = parse_time(previous_engine1_run.get("completed_at") or previous_engine1_run.get("updated_at"))
-    engine1_refresh_interval = (engine1_started_at - previous_engine1_completed_at).total_seconds()
+
+    # Verify the actual published Engine 1 snapshots, not the start time of its
+    # long-lived workflow. Engine 1 is expected to refresh every ten minutes
+    # while the same Engine 3 monitor remains active.
+    refresh_commits = get_json(
+        f"{API}/repos/{REPO}/commits",
+        params={"path": "data/engine1_latest.json", "per_page": 2},
+    )
+    if not isinstance(refresh_commits, list) or len(refresh_commits) < 2:
+        raise RuntimeError("At least two Engine 1 snapshot commits are required to verify the refresh interval.")
+    latest_refresh_at = parse_time(
+        (refresh_commits[0].get("commit") or {}).get("committer", {}).get("date")
+    )
+    previous_refresh_at = parse_time(
+        (refresh_commits[1].get("commit") or {}).get("committer", {}).get("date")
+    )
+    engine1_refresh_interval = (latest_refresh_at - previous_refresh_at).total_seconds()
+    if latest_refresh_at < engine3_started_at:
+        raise RuntimeError("Engine 1 has not published a market snapshot during the active Engine 3 session.")
     if not 8 * 60 <= engine1_refresh_interval <= 14 * 60:
-        raise RuntimeError(f"Engine 1 refresh interval is {int(engine1_refresh_interval)}s, outside the accepted 8-14 minute window.")
+        raise RuntimeError(
+            f"Engine 1 snapshot refresh interval is {int(engine1_refresh_interval)}s, "
+            "outside the accepted 8-14 minute window."
+        )
+
     engine2_started_at = parse_time(engine2_run.get("created_at"))
-    if engine2_started_at < engine1_started_at:
-        raise RuntimeError("Engine 2 run predates the verified Engine 1 refresh cycle.")
+    if engine2_started_at < latest_refresh_at:
+        raise RuntimeError("Engine 2 run predates the latest verified Engine 1 snapshot.")
 
-    for label, run in (("Engine 1", engine1_run), ("Engine 2", engine2_run)):
-        if run.get("status") != "completed" or run.get("conclusion") != "success":
-            raise RuntimeError(f"{label} latest run is not completed successfully.")
-        if not within_age(run.get("updated_at"), 20 * 60):
-            raise RuntimeError(f"{label} has no successful cycle within the last 20 minutes.")
-        compare_runtime_version(str(run.get("head_sha") or ""), main_sha)
-
+    if engine1_run.get("status") not in ("in_progress", "completed"):
+        raise RuntimeError("Engine 1 continuous producer is not active or successfully completed.")
+    if engine1_run.get("status") == "completed" and engine1_run.get("conclusion") != "success":
+        raise RuntimeError("Engine 1 latest completed session did not succeed.")
+    if not within_age(engine1_run.get("created_at"), 340 * 60 + 20 * 60):
+        raise RuntimeError("Engine 1 continuous session is too old.")
+    if engine2_run.get("status") != "completed" or engine2_run.get("conclusion") != "success":
+        raise RuntimeError("Engine 2 latest successful selection run is not complete.")
+    if not within_age(engine2_run.get("updated_at"), 20 * 60):
+        raise RuntimeError("Engine 2 has no successful cycle within the last 20 minutes.")
+    compare_runtime_version(str(engine1_run.get("head_sha") or ""), main_sha)
+    compare_runtime_version(str(engine2_run.get("head_sha") or ""), main_sha)
     compare_runtime_version(str(engine3_run.get("head_sha") or ""), main_sha)
 
     engine1 = read_repo_json("data/engine1_latest.json")
@@ -179,6 +216,8 @@ def verify_once() -> dict:
     engine3_at = engine3.get("checked_at")
     if not within_age(engine1_at, 15 * 60):
         raise RuntimeError("Engine 1 market snapshot is stale.")
+    if parse_time(engine1_at) < engine3_started_at:
+        raise RuntimeError("The latest Engine 1 market snapshot predates the active Engine 3 session.")
     if not within_age(engine2_at, 15 * 60):
         raise RuntimeError("Engine 2 candidate snapshot is stale.")
     if not within_age(engine3_at, 4 * 60):
@@ -201,16 +240,19 @@ def verify_once() -> dict:
         raise RuntimeError("Engine 2 contains duplicate candidate row IDs.")
 
     gate = engine2.get("btc_gate") or {}
-    if gate.get("timeframe") != "1d":
-        raise RuntimeError("The Engine 2 direction gate is not based solely on BTC daily data.")
+    # The current discovery contract uses BTC 1H direction confirmed by 4H.
+    # BTC daily direction is retained separately and is the final Engine 3
+    # signal gate; it is not the Engine 2 discovery gate timeframe.
+    if gate.get("timeframe") != "1h_confirmed_by_4h":
+        raise RuntimeError("The Engine 2 direction gate is not based on BTC 1H confirmed by 4H.")
     if gate.get("active"):
         direction = gate.get("direction")
         if direction not in ("bullish", "bearish"):
             raise RuntimeError("Active BTC gate has no valid bullish/bearish direction.")
         if any(item.get("direction") != direction for item in candidates):
-            raise RuntimeError("An Engine 2 candidate conflicts with the permitted BTC daily direction.")
+            raise RuntimeError("An Engine 2 candidate conflicts with the permitted BTC 1H/4H direction.")
     elif candidates:
-        raise RuntimeError("Engine 2 selected candidates while the BTC daily gate is closed.")
+        raise RuntimeError("Engine 2 selected candidates while the BTC 1H/4H gate is closed.")
 
     if engine3.get("source_engine2_generated_at") != engine2_at:
         raise RuntimeError("Engine 3 has not consumed the exact latest Engine 2 snapshot.")
@@ -228,7 +270,7 @@ def verify_once() -> dict:
         if identity(candidates) != identity(plans):
             raise RuntimeError("Engine 3 candidate IDs, symbols, directions, or order differ from Engine 2.")
     elif plans:
-        raise RuntimeError("Engine 3 retained entry plans while the BTC daily gate is closed.")
+        raise RuntimeError("Engine 3 retained entry plans while the BTC 1H/4H gate is closed.")
 
     return {
         "verified_at": datetime.now(timezone.utc).isoformat(),
@@ -252,7 +294,6 @@ def verify_once() -> dict:
         "candidate_identity_and_order_match": True,
         "signal_count_in_latest_cycle": engine3.get("signal_count", 0),
     }
-
 
 def main() -> int:
     last_error = None
