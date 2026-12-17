@@ -442,7 +442,8 @@ class Engine2DiscoveryTests(unittest.TestCase):
                       result["selection_policy"]["timeframe_15m_policy"])
 
     def test_selection_diagnostics_expose_swing_gate_counts(self):
-        result = TrendIntelligenceEngine().run(context({"PF_TESTUSD": candidate()}))
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
+            result = TrendIntelligenceEngine().run(context({"PF_TESTUSD": candidate()}))
         diagnostics = result["selection_diagnostics"]
         self.assertIn("zone_rejection_counts", diagnostics)
         self.assertEqual(diagnostics["zone_qualified_count"], 1)
