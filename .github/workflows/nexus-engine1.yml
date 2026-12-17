@@ -1,6 +1,14 @@
 name: NEXUS Engine 1 - Market Intelligence
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "nexus/engine1.py"
+      - "nexus/market_data.py"
+      - "nexus/engine2.py"
+      - "nexus/independent_runner.py"
+      - ".github/workflows/nexus-engine1.yml"
   workflow_dispatch:
     inputs:
       force_reselect:
@@ -15,7 +23,7 @@ permissions:
 
 concurrency:
   group: nexus-engine1-independent
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   engine1:
