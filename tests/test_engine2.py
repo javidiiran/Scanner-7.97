@@ -3,7 +3,8 @@ import unittest
 from unittest.mock import patch
 
 from nexus.engine2 import (TrendIntelligenceEngine, _asset_score, _e2_atr, _e2_dmi_adx,
-                           _e2_efficiency_ratio, _e2_macd, _e2_rsi, _hourly_candles, _hourly_reversal,\n                           _confirmed_correction_swing)
+                           _e2_efficiency_ratio, _e2_macd, _e2_rsi, _hourly_candles, _hourly_reversal,
+                           _confirmed_correction_swing)
 
 
 def raw_hourly(direction):
