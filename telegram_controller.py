@@ -628,6 +628,56 @@ def send_signal_archive_report() -> None:
     send_report("\n".join(lines))
 
 
+def clear_final_signal_archive() -> int:
+    """Atomically replace the final-signal archive with an empty, timestamped archive."""
+    path = "data/engine3_signal_archive.json"
+    url = f"{GITHUB_API}/repos/{REPO}/contents/{path}"
+    headers = {
+        "Authorization": f"Bearer {GITHUB_TOKEN}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    for attempt in range(6):
+        current = requests.get(url, headers=headers, params={"ref": "main"}, timeout=TIMEOUT)
+        if current.status_code == 404:
+            previous_events = []
+            sha = None
+        else:
+            current.raise_for_status()
+            payload = current.json()
+            sha = payload.get("sha")
+            encoded = "".join(str(payload.get("content") or "").split())
+            if not encoded and sha:
+                blob = github_get(f"/repos/{REPO}/git/blobs/{sha}")
+                encoded = "".join(str(blob.get("content") or "").split())
+            previous = json.loads(base64.b64decode(encoded).decode("utf-8")) if encoded else {}
+            previous_events = list(previous.get("events") or []) if isinstance(previous, dict) else []
+        cleared_at = datetime.now(timezone.utc).isoformat()
+        empty_archive = {
+            "schema_version": "nexus.engine3.signals.v1",
+            "events": [],
+            "cleared_at": cleared_at,
+        }
+        body = {
+            "message": "Clear all saved NEXUS Engine 3 final signals",
+            "content": base64.b64encode(
+                json.dumps(empty_archive, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            ).decode("ascii"),
+            "branch": "main",
+        }
+        if sha:
+            body["sha"] = sha
+        saved = requests.put(url, headers=headers, json=body, timeout=TIMEOUT)
+        if saved.status_code in (409, 422) and attempt < 5:
+            time.sleep(0.5 * (attempt + 1))
+            continue
+        saved.raise_for_status()
+        if not (saved.json().get("content") or {}).get("sha"):
+            raise RuntimeError("GitHub پاک‌سازی آرشیو را تأیید نکرد.")
+        return len(previous_events)
+    raise RuntimeError("پاک‌سازی آرشیو به‌دلیل تغییر هم‌زمان فایل انجام نشد؛ دوباره تلاش کنید.")
+
+
 def trigger_full_scan() -> None:
     # Engine 1 is a long-lived 10-minute publisher. Dispatching another Engine 1
     # run queues behind that session, so the existing Market Scan button must
@@ -721,6 +771,27 @@ def handle_update(update: dict[str, Any]) -> bool:
             send_entry_points_report()
         elif action == "signal_archive":
             send_signal_archive_report()
+        elif action == "clear_signal_archive":
+            telegram("sendMessage", {
+                "chat_id": CHAT_ID,
+                "text": "⚠️ تأیید پاک‌سازی آرشیو سیگنال‌های نهایی\nبا تأیید، تمام سیگنال‌های ذخیره‌شده در آرشیو حذف می‌شوند. این کار قابل بازگشت نیست و روی منطق اسکن، فهرست ارزها یا وضعیت موتورها اثری ندارد.",
+                "reply_markup": {"inline_keyboard": [
+                    [{"text": "بله، همه سیگنال‌ها پاک شوند", "callback_data": "confirm_clear_signal_archive"}],
+                    [{"text": "انصراف", "callback_data": "cancel_clear_signal_archive"}],
+                ]},
+            })
+        elif action == "confirm_clear_signal_archive":
+            removed = clear_final_signal_archive()
+            telegram("sendMessage", {
+                "chat_id": CHAT_ID,
+                "text": f"🗑 آرشیو سیگنال‌های نهایی پاک شد. تعداد سیگنال‌های حذف‌شده: {removed}",
+                "reply_markup": keyboard(),
+            })
+        elif action == "cancel_clear_signal_archive":
+            telegram("sendMessage", {
+                "chat_id": CHAT_ID, "text": "پاک‌سازی لغو شد؛ هیچ سیگنالی حذف نشد.",
+                "reply_markup": keyboard(),
+            })
         else:
             telegram("sendMessage", {
                 "chat_id": CHAT_ID, "text": "فرمان ناشناخته است؛ از منوی زیر استفاده کنید.",
@@ -744,6 +815,7 @@ def keyboard() -> dict[str, Any]:
         [{"text": "🎯 نقطه ورود ۲۰ ارز", "callback_data": "entry_points"}],
         [{"text": "🔄 اسکن بازار / انتخاب مجدد ۲۰ ارز", "callback_data": "full_scan"}],
         [{"text": "📚 آرشیو سیگنال‌های نهایی", "callback_data": "signal_archive"}],
+        [{"text": "🗑 پاک کردن سیگنال‌های نهایی", "callback_data": "clear_signal_archive"}],
     ]}
 
 
