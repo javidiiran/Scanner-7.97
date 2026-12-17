@@ -36,8 +36,8 @@ ENGINE3_STATE_PATH = "data/engine3_state.json"
 ENGINE3_ARCHIVE_PATH = "data/engine3_signal_archive.json"
 ENGINE3_STATUS_PATH = "data/engine3_status.json"
 
-SESSION_SECONDS = {"engine1": 340 * 60, "engine2": 5 * 60, "engine3": 340 * 60}
-INTERVALS = {"engine1": 10 * 60, "engine2": 60, "engine3": 30}
+SESSION_SECONDS = {"engine1": 340 * 60, "engine2": 340 * 60, "engine3": 340 * 60}
+INTERVALS = {"engine1": 60, "engine2": 60, "engine3": 30}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ENGINE2_HANDOFF_AGE_SECONDS = 30 * 60
 MAX_ACTIVE_CANDIDATES = 20
@@ -362,8 +362,7 @@ def _dispatch_engine2_refill(
     payload = {"ref": "main"}
     if force_reselect:
         payload["inputs"] = {"force_reselect": "true"}
-    last_error = None
-    for attempt in range(3):
+    # Engine 2 is a persistent consumer. Do not enqueue a new workflow run every\n    # minute while its current monitor is already alive; it reads the newest\n    # Engine 1 snapshot on its next polling tick.\n    try:\n        active_response = requests.get(\n            f"https://api.github.com/repos/{repository}/actions/workflows/nexus-engine2.yml/runs",\n            headers={\n                "Authorization": f"Bearer {token}",\n                "Accept": "application/vnd.github+json",\n                "X-GitHub-Api-Version": "2022-11-28",\n            },\n            params={"branch": "main", "per_page": 20},\n            timeout=30,\n        )\n        active_response.raise_for_status()\n        runs = active_response.json().get("workflow_runs") or []\n        if any(\n            run.get("head_branch") == "main"\n            and run.get("status") in ("queued", "in_progress")\n            for run in runs\n        ):\n            print("engine1: Engine 2 monitor is already active; newest snapshot will be consumed on its next minute tick.", flush=True)\n            return True\n    except requests.RequestException as exc:\n        print(f"engine1: could not verify Engine 2 monitor state; attempting dispatch: {type(exc).__name__}: {exc}", flush=True)\n\n    last_error = None\n    for attempt in range(3):
         try:
             response = requests.post(
                 f"https://api.github.com/repos/{repository}/actions/workflows/nexus-engine2.yml/dispatches",
@@ -2225,17 +2224,7 @@ def main() -> int:
     interval = INTERVALS[args.engine]
     session_limit = SESSION_SECONDS[args.engine]
     session_started = time.monotonic()
-    cycle_number = 0
-    while True:
-        cycle_number += 1
-        started = time.monotonic()
-        try:
-            run_once(args.engine, token, repository)
-        except Exception as exc:
-            print(
-                f"{args.engine} cycle #{cycle_number} failed: {type(exc).__name__}: {exc}",
-                flush=True,
-            )
+    cycle_number = 0\n    last_engine2_source_generation: str | None = None\n    while True:\n        cycle_number += 1\n        started = time.monotonic()\n        should_run = True\n        observed_generation: str | None = None\n        if args.engine == "engine2" and not args.once:\n            latest_snapshot, _ = load_json(ENGINE1_PATH, token, repository, default=None)\n            if isinstance(latest_snapshot, dict):\n                observed_generation = str(latest_snapshot.get("generated_at") or "") or None\n            if observed_generation is None or observed_generation == last_engine2_source_generation:\n                should_run = False\n                print("engine2: waiting for a new Engine 1 snapshot; no stale/repeated selection cycle.", flush=True)\n        try:\n            if should_run:\n                run_once(args.engine, token, repository)\n                if args.engine == "engine2" and observed_generation is not None:\n                    last_engine2_source_generation = observed_generation\n        except Exception as exc:\n            print(\n                f"{args.engine} cycle #{cycle_number} failed: {type(exc).__name__}: {exc}",\n                flush=True,\n            )
 
         # Engine 1 stays alive and publishes a new package every ten minutes.
         # Each successful publication dispatches one Engine 2 pass; Engine 3
