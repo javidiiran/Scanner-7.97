@@ -508,6 +508,7 @@ def _five_minute_alignment(candles: list[dict], side: str) -> dict[str, Any]:
         "macd_or_sqzmom_alignment": momentum_turn,
         "macd_line_signal_cross": bool(macd_cross),
         "rsi_ema_or_dmi_support": support_ok,
+        "volume_participation": bool((support.get("checks") or {}).get("volume_participation")),
     }
     return {
         "confirmed": confirmed, "score": sum(int(value) for value in checks.values()),
