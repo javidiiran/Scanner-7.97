@@ -37,7 +37,7 @@ ENGINE3_ARCHIVE_PATH = "data/engine3_signal_archive.json"
 ENGINE3_STATUS_PATH = "data/engine3_status.json"
 
 SESSION_SECONDS = {"engine1": 340 * 60, "engine2": 340 * 60, "engine3": 340 * 60}
-INTERVALS = {"engine1": 60, "engine2": 60, "engine3": 30}
+INTERVALS = {"engine1": 10 * 60, "engine2": 10 * 60, "engine3": 30}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ENGINE2_HANDOFF_AGE_SECONDS = 30 * 60
 MAX_ACTIVE_CANDIDATES = 20
@@ -2224,11 +2224,34 @@ def main() -> int:
     interval = INTERVALS[args.engine]
     session_limit = SESSION_SECONDS[args.engine]
     session_started = time.monotonic()
-    cycle_number = 0\n    last_engine2_source_generation: str | None = None\n    while True:\n        cycle_number += 1\n        started = time.monotonic()\n        should_run = True\n        observed_generation: str | None = None\n        if args.engine == "engine2" and not args.once:\n            latest_snapshot, _ = load_json(ENGINE1_PATH, token, repository, default=None)\n            if isinstance(latest_snapshot, dict):\n                observed_generation = str(latest_snapshot.get("generated_at") or "") or None\n            if observed_generation is None or observed_generation == last_engine2_source_generation:\n                should_run = False\n                print("engine2: waiting for a new Engine 1 snapshot; no stale/repeated selection cycle.", flush=True)\n        try:\n            if should_run:\n                run_once(args.engine, token, repository)\n                if args.engine == "engine2" and observed_generation is not None:\n                    last_engine2_source_generation = observed_generation\n        except Exception as exc:\n            print(\n                f"{args.engine} cycle #{cycle_number} failed: {type(exc).__name__}: {exc}",\n                flush=True,\n            )
+    cycle_number = 0
+    last_engine2_source_generation: str | None = None
+    while True:
+        cycle_number += 1
+        started = time.monotonic()
+        should_run = True
+        observed_generation: str | None = None
+        if args.engine == "engine2" and not args.once:
+            latest_snapshot, _ = load_json(ENGINE1_PATH, token, repository, default=None)
+            if isinstance(latest_snapshot, dict):
+                observed_generation = str(latest_snapshot.get("generated_at") or "") or None
+            if observed_generation is None or observed_generation == last_engine2_source_generation:
+                should_run = False
+                print("engine2: waiting for a new Engine 1 snapshot; no stale/repeated selection cycle.", flush=True)
+        try:
+            if should_run:
+                run_once(args.engine, token, repository)
+                if args.engine == "engine2" and observed_generation is not None:
+                    last_engine2_source_generation = observed_generation
+        except Exception as exc:
+            print(
+                f"{args.engine} cycle #{cycle_number} failed: {type(exc).__name__}: {exc}",
+                flush=True,
+            )
 
-        # Engine 1 stays alive and publishes a new package every ten minutes.
-        # Each successful publication dispatches one Engine 2 pass; Engine 3
-        # continuously consumes the latest accepted handoff every 30 seconds.
+        # Engine 1 publishes every ten minutes. Engine 2 is a persistent
+        # consumer and evaluates only a newly published Engine 1 snapshot.
+        # Engine 3 remains an independent continuous monitor.
         if args.once or time.monotonic() - session_started >= session_limit:
             break
         elapsed = time.monotonic() - started
