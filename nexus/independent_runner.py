@@ -1724,7 +1724,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         direction = str(candidate.get("direction") or "")
         swing_box_status = _candidate_swing_box_status(candidate, live_price)
         plan["live_price_inside_swing_box"] = swing_box_status
-        plan["swing_box_active"] = swing_box_status is not False
+        plan["swing_box_active"] = swing_box_status
         if swing_box_status is False:
             plan.update({
                 "status": "invalidated", "signal_gate_status": "swing_box_exit",
