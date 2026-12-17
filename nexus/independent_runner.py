@@ -864,6 +864,11 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     active_keys: set[str] = set()
     now = utc_now()
     raw_by_key = {_candidate_key(x): x for x in raw_selected}
+    all_evaluations = raw_result.get("all_asset_evaluations")
+    raw_evaluations_by_key = {
+        _candidate_key(item): item for item in (all_evaluations or [])
+        if isinstance(item, dict) and item.get("symbol")
+    }
     context_assets = context.get("assets") or {}
     candidate_windows = engine3_state.get("candidate_windows") or {}
     for old in previous_active:
@@ -914,7 +919,10 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         live_swing = _swing_persistence_setup(asset, old_direction, old.get("swing_setup"))
         if live_swing is None:
             continue
-        fresh_item = raw_by_key.get(key)
+        # Refresh ranking metrics for an incumbent even when today's
+        # preselection checks fail. Eligibility is not re-applied to retained
+        # candidates; only the fixed swing box and direction rules remove them.
+        fresh_item = raw_evaluations_by_key.get(key)
         if fresh_item:
             for field in (
                 "source_key", "score", "phase", "daily", "hourly", "entry_setup",
@@ -923,6 +931,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             ):
                 if field in fresh_item:
                     kept[field] = fresh_item[field]
+            kept["latest_evaluation_eligible"] = bool(fresh_item.get("eligible"))
+            kept["latest_rejection_reasons"] = list(fresh_item.get("rejection_reasons") or [])
+            kept["retention_override"] = not bool(fresh_item.get("eligible"))
         kept["swing_setup"] = live_swing
         kept["last_selected_at"] = now.isoformat()
         kept.pop("expires_at", None)
