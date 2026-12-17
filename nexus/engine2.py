@@ -597,16 +597,14 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
             "distance_atr": zone.get("distance_atr"),
             "trend_state": swing.get("trend_state"),
             "allowed_price_box_low": (
-                round(float(zone["zone_low"]) - 0.60 * float(zone["atr"]), 10)
+                round(float(zone["zone_low"]) - (0.60 if direction == "bearish" else 0.05) * float(zone["atr"]), 10)
                 if _number(zone.get("zone_low")) is not None and _number(zone.get("atr")) is not None
                 else None
             ),
             "allowed_price_box_high": (
-                round(float(zone["zone_high"]), 10)
-                if direction == "bearish" and _number(zone.get("zone_high")) is not None else
-                round(float(zone["zone_high"]) + 0.60 * float(zone["atr"]), 10)
-                if direction == "bullish" and _number(zone.get("zone_high")) is not None
-                and _number(zone.get("atr")) is not None else None
+                round(float(zone["zone_high"]) + (0.05 if direction == "bearish" else 0.60) * float(zone["atr"]), 10)
+                if _number(zone.get("zone_high")) is not None and _number(zone.get("atr")) is not None
+                else None
             ),
             "current_price": price,
         },
