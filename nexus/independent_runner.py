@@ -1889,13 +1889,11 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "btc_daily_gate_active": bool(btc_gate.get("active")),
                 "btc_daily_gate_direction": btc_gate.get("direction"),
                 "btc_direction_matches": bool(
-                    btc_gate.get("active") and (
-                        (btc_gate.get("direction") == "bullish" and
-                         str(plan.get("direction") or candidate.get("direction") or "").lower() in {"bullish", "long", "buy"})
-                        or
-                        (btc_gate.get("direction") == "bearish" and
-                         str(plan.get("direction") or candidate.get("direction") or "").lower() in {"bearish", "short", "sell"})
-                    )
+                    (btc_gate.get("direction") == "bullish" and
+                     str(plan.get("direction") or candidate.get("direction") or "").lower() in {"bullish", "long", "buy"})
+                    or
+                    (btc_gate.get("direction") == "bearish" and
+                     str(plan.get("direction") or candidate.get("direction") or "").lower() in {"bearish", "short", "sell"})
                 ),
                 "structural_target_available": bool(plan.get("targets")),
                 "protective_stop_available": isinstance(plan.get("stop_loss"), (int, float)),
