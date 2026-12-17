@@ -1528,7 +1528,17 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     candidates = list(document.get("selected_top_20") or [])
     archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
     archive = archive if isinstance(archive, dict) else {"events": []}
+    archive_cleared_at = archive.get("cleared_at")
     events = list(archive.get("events") or [])
+    # A Telegram clear action may run while this long-lived engine is active.
+    # Re-read immediately before retrying deliveries so an in-flight old snapshot
+    # cannot re-send events that the user has just cleared.
+    latest_archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
+    latest_archive = latest_archive if isinstance(latest_archive, dict) else {"events": []}
+    if latest_archive.get("cleared_at") != archive_cleared_at:
+        archive = latest_archive
+        archive_cleared_at = archive.get("cleared_at")
+        events = list(archive.get("events") or [])
     # Delivery retries must run even when Engine 2 currently has no candidates,
     # its handoff is stale, or the BTC scan gate is closed.
     _deliver_pending_signal_events(events, token, repository)
@@ -1965,8 +1975,20 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         candidate_windows.pop(candidate_id, None)
 
     if new_events:
-        events.extend(new_events)
-        archive = {"schema_version": "nexus.engine3.signals.v1", "events": events}
+        # If the user cleared the archive during this cycle, discard the stale
+        # in-memory history and persist only signals genuinely created afterwards.
+        latest_archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
+        latest_archive = latest_archive if isinstance(latest_archive, dict) else {"events": []}
+        if latest_archive.get("cleared_at") != archive_cleared_at:
+            archive_cleared_at = latest_archive.get("cleared_at")
+            events = list(new_events)
+        else:
+            events.extend(new_events)
+        archive = {
+            "schema_version": "nexus.engine3.signals.v1",
+            "events": events,
+            **({"cleared_at": archive_cleared_at} if archive_cleared_at else {}),
+        }
         # Persist the signal before attempting Telegram delivery, then deliver
         # immediately in this same cycle rather than waiting for the next poll.
         save_json(ENGINE3_ARCHIVE_PATH, archive, token, repository,
