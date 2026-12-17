@@ -683,11 +683,29 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     zone_distance = zone_distance_value if zone_distance_value is not None else 99.0
     zone_age = _number(zone.get("age_minutes")) or 180.0
 
-    # These are secondary tie-breakers after eligibility, not discovery gates.
-    zone_quality = 12.0 * _clamp(1.0 - zone_distance / 1.5)
-    freshness = 6.0 * _clamp(1.0 - max(0.0, zone_age - 3.0) / 93.0)
-    trend_alignment = 6.0 * _clamp(trend_strength / 100.0) + 4.0 * _clamp(h4_strength / 100.0)
+    # Indicators are complementary ranking evidence, never extra hard gates.
+    zone_quality = 12.0 * _clamp(1.0 - zone_distance / 2.0)
+    freshness = 6.0 * _clamp(1.0 - max(0.0, zone_age - 3.0) / 357.0)
+    trend_alignment = 5.0 * _clamp(trend_strength / 100.0) + 3.0 * _clamp(h4_strength / 100.0)
     di_points = 3.0 if di_aligned is True else 1.0 if di_aligned is None else 0.0
+
+    # Reward a structurally cleaner pivot and independent momentum/participation
+    # evidence. Missing indicator data is neutral, not a rejection.
+    trigger_data = ((zone.get("momentum_confirmations") or {}))
+    swing_points = 0.0
+    if zone.get("pivot_shape") in ("higher_low", "lower_high"):
+        swing_points += 1.5
+    confirmation_count = _number(zone.get("trigger_confirmation_count")) or 0.0
+    swing_points += min(1.5, confirmation_count * 0.5)
+    if (zone.get("smc_break") or {}).get("confirmed") is True:
+        swing_points += 1.0
+    if trigger_data.get("macd_histogram_turning_toward_trend") is True:
+        swing_points += 0.75
+    if trigger_data.get("sqzmom_turning_toward_trend") is True:
+        swing_points += 0.75
+    if trigger_data.get("volume_and_obv_confirming") is True:
+        swing_points += 0.5
+    swing_points = min(6.0, swing_points)
     liquidity_points = (
         2.0 * log1p(max(0.0, quote_volume)) / log1p(max_quote_volume)
         if quote_volume is not None and max_quote_volume > 0 else 0.0
@@ -700,8 +718,8 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         value = str(rating_map.get(tf) or "").upper()
         rating_points += weight if value == expected else 0.0 if value == opposite else weight / 2.0
 
-    total = min(100.0, quality["score"] * 0.65 + zone_quality + freshness
-                + trend_alignment + di_points + liquidity_points + rating_points)
+    total = min(100.0, quality["score"] * 0.60 + zone_quality + freshness
+                + trend_alignment + di_points + liquidity_points + rating_points + swing_points)
     if zone.get("qualified"):
         evidence.append("confirmed_15m_or_30m_resistance_swing_for_sell" if direction == "bearish"
                         else "confirmed_15m_or_30m_support_swing_for_buy")
@@ -727,6 +745,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
             "1h_di_confirmation": di_points,
             "liquidity": round(liquidity_points, 3),
             "technical_rating_confluence": round(rating_points, 3),
+            "swing_momentum_volume_confluence": round(swing_points, 3),
         },
         "trend_quality": quality,
         "daily": {key: daily.get(key) for key in (
@@ -979,6 +998,7 @@ class TrendIntelligenceEngine:
                     "confirmed_15m_or_30m_resistance_or_support_swing",
                     "daily_6h_1h_ADX_ER_and_normalized_smoothness_among_eligible_only",
                     "zone_quality_freshness_and_trend_strength",
+                    "pivot_shape_MACD_SQZMOM_SMC_volume_OBV_soft_confluence",
                     "liquidity_and_technical_rating_tiebreakers",
                 ],
                 "excluded_conditions": [
