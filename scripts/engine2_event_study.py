@@ -203,14 +203,14 @@ def main() -> None:
         for alt_event in alt_events:
             if alt_event["direction"] != btc_event["direction"]:
                 continue
-            lag = (alt_event["level_time_ms"] - btc_event["trigger_time_ms"]) / 3_600_000
+            lag = (alt_event["level_time_ms"] - btc_event["level_time_ms"]) / 3_600_000
             if -12 <= lag <= 12:
                 lag_hours.append(lag)
                 paired.append({
-                    "btc_trigger_utc": iso(btc_event["trigger_time_ms"]),
+                    "btc_level_time_utc": iso(btc_event["level_time_ms"]),
                     "alt_symbol": alt_event["symbol"],
                     "direction": alt_event["direction"],
-                    "alt_trigger_utc": iso(alt_event["trigger_time_ms"]),
+                    "alt_level_time_utc": iso(alt_event["level_time_ms"]),
                     "alt_minus_btc_hours": round(lag, 2),
                 })
 
