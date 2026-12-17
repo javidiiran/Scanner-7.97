@@ -251,18 +251,20 @@ def verify_once() -> dict:
     # are context only; each candidate's own 1H direction is confirmed by 4H.
     if gate.get("timeframe") != "1d":
         raise RuntimeError("The Engine 2 direction gate is not based on BTC daily direction and stage.")
+    daily_direction = engine2.get("btc_daily_direction")
     if gate.get("active"):
         direction = gate.get("direction")
-        if direction not in ("bullish", "bearish"):
-            raise RuntimeError("Active BTC gate has no valid bullish/bearish direction.")
+        if direction not in ("bullish", "bearish") or daily_direction != direction:
+            raise RuntimeError("Active Engine 2 gate does not match the BTC daily direction.")
         if any(item.get("direction") != direction for item in candidates):
             raise RuntimeError("An Engine 2 candidate conflicts with the permitted BTC daily direction.")
     elif candidates:
-        retained_direction = engine2.get("btc_daily_direction")
-        if retained_direction not in ("bullish", "bearish") or any(
-            item.get("direction") != retained_direction for item in candidates
+        if daily_direction not in ("bullish", "bearish") or any(
+            item.get("direction") != daily_direction for item in candidates
         ):
             raise RuntimeError("Engine 2 retained candidates after the BTC daily direction changed or became unavailable.")
+        if int(engine2.get("newly_selected_count") or 0) != 0:
+            raise RuntimeError("Engine 2 admitted new candidates while the BTC daily selection gate was closed.")
 
     if engine3.get("source_engine2_generated_at") != engine2_at:
         raise RuntimeError("Engine 3 has not consumed the exact latest Engine 2 snapshot.")
