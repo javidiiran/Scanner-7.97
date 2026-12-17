@@ -367,7 +367,8 @@ def _confirmed_correction_swing(candles: list[dict[str, Any]], direction: str,
     }
 
 
-def _hourly_reversal(asset: dict[str, Any], direction: str,\n                     zone: dict[str, Any] | None = None) -> dict[str, Any]:
+def _hourly_reversal(asset: dict[str, Any], direction: str,
+                     zone: dict[str, Any] | None = None) -> dict[str, Any]:
     """Require a multi-hour countertrend correction and a closed 1h reversal trigger."""
     candles = _hourly_candles(asset)
     if len(candles) < 60 or direction not in ("bullish", "bearish"):
