@@ -21,7 +21,7 @@ from typing import Any
 import requests
 
 from .engine1 import MarketIntelligenceEngine
-from .engine2 import TrendIntelligenceEngine, _hourly_zone
+from .engine2 import TrendIntelligenceEngine, _hourly_zone, _number
 from .engine3 import EntryTradePlanner, _valid_entry_zone
 from .pipeline_store import load_json, save_json
 from .market_data import KrakenPublicClient
