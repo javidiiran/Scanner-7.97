@@ -787,10 +787,12 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     reconsiderable_reasons = {
         "five_hour_engine3_entry_window_expired", "five_hour_entry_window_expired",
         "thirty_minute_engine3_entry_window_expired", "thirty_minute_entry_window_expired",
-        "btc_direction_changed", "engine3_invalidated", "btc_final_direction_mismatch",
+        "btc_direction_changed", "swing_box_exit", "engine3_invalidated", "btc_final_direction_mismatch",
     }
 
-    def block_can_reconsider(block: dict[str, Any]) -> bool:
+    def block_can_reconsider(
+        block: dict[str, Any], candidate: dict[str, Any] | None = None
+    ) -> bool:
         if not isinstance(block, dict):
             return False
         resolved_block = resolved.get(str(block.get("candidate_id") or "")) or {}
@@ -798,6 +800,28 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         block_at = parse_time(
             block.get("blocked_at") or block.get("expired_at") or resolved_block.get("resolved_at")
         )
+        if reason == "swing_box_exit":
+            old_box = block.get("swing_setup") or {}
+            new_box = (candidate or {}).get("swing_setup") or {}
+            old_low = _number(old_box.get("supply_demand_zone_low"))
+            old_high = _number(old_box.get("supply_demand_zone_high"))
+            new_low = _number(new_box.get("supply_demand_zone_low"))
+            new_high = _number(new_box.get("supply_demand_zone_high"))
+            if None in (old_low, old_high, new_low, new_high):
+                old_low = _number(old_box.get("allowed_price_box_low"))
+                old_high = _number(old_box.get("allowed_price_box_high"))
+                new_low = _number(new_box.get("allowed_price_box_low"))
+                new_high = _number(new_box.get("allowed_price_box_high"))
+            tolerance = max(abs(old_low or 0.0), abs(old_high or 0.0), 1.0) * 1e-8
+            new_zone = (
+                None not in (old_low, old_high, new_low, new_high)
+                and (abs(float(new_low) - float(old_low)) > tolerance
+                     or abs(float(new_high) - float(old_high)) > tolerance)
+            )
+            return bool(
+                new_zone and source_snapshot_at is not None and block_at is not None
+                and source_snapshot_at > block_at
+            )
         return bool(
             reason in reconsiderable_reasons and source_snapshot_at is not None
             and block_at is not None and source_snapshot_at > block_at
@@ -824,7 +848,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     if fresh and current_gate.get("active"):
         blocked = {
             k: v for k, v in blocked.items()
-            if k in current_keys or (isinstance(v, dict) and v.get("reason") == "btc_direction_changed")
+            if k in current_keys or (
+                isinstance(v, dict) and v.get("reason") in ("btc_direction_changed", "swing_box_exit")
+            )
         }
 
     gate_open = bool((raw_result.get("btc_gate") or {}).get("active"))
@@ -918,6 +944,11 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             continue
         live_swing = _swing_persistence_setup(asset, old_direction, old.get("swing_setup"))
         if live_swing is None:
+            blocked[key] = {
+                "candidate_id": cid, "blocked_at": now.isoformat(),
+                "reason": "swing_box_exit",
+                "swing_setup": dict(old.get("swing_setup") or {}),
+            }
             continue
         # Refresh ranking metrics for an incumbent even when today's
         # preselection checks fail. Eligibility is not re-applied to retained
@@ -942,9 +973,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         active.append(kept)
         active_keys.add(key)
 
-    # Expired entry windows may be reconsidered only after Engine 1 has
-    # published a newer market snapshot. A candidate already signalled remains
-    # blocked, preventing duplicate alerts for the same symbol and direction.
+    # Expired trigger windows may be reconsidered after a newer Engine 1
+    # snapshot. A swing-box exit requires a genuinely new 1H zone before the
+    # same symbol/direction can re-enter; a signal-issued ID is never retained.
     source_snapshot_at = parse_time(context.get("generated_at"))
     for item in raw_selected:
         key = _candidate_key(item)
@@ -952,7 +983,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             continue
         block = blocked.get(key)
         if block:
-            if not block_can_reconsider(block):
+            if not block_can_reconsider(block, item):
                 continue
             blocked.pop(key, None)
         candidate = dict(item)
