@@ -807,7 +807,41 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     else:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_final_btc_gate",
                        "plan_status": "technical_conditions_confirmed_waiting_btc",
-                       "reason": "سه تأیید تکنیکال کامل شده‌اند؛ فقط کنترل نهایی جهت روزانه BTC باقی است."})
+                       "reason": "تریگرهای ۱۵ و ۵ دقیقه در پنجره هفت‌کندلی و هم‌جهتی روند یک‌دقیقه تأیید شده‌اند؛ کنترل نهایی جهت روزانه BTC باقی است."})
+
+    # When the new signal sequence is incomplete, retain the previous setup
+    # formula as a separate reporting fallback. This keeps a calculated entry
+    # point visible without treating the legacy setup as a signal confirmation.
+    if not result.get("entry_setup_confirmed"):
+        legacy = _plan_one(
+            candidate, raw_1h, raw_5m, now_ms,
+            raw_15m=raw_15m, raw_1m=None,
+        )
+        result["legacy_setup_plan"] = {
+            key: legacy.get(key) for key in (
+                "status", "plan_status", "trigger", "entry", "entry_zone",
+                "entry_basis", "current_reference_price", "stop_loss",
+                "stop_reference", "stop_structure_timeframe", "targets",
+                "target_timeframe", "risk_reward", "reason",
+            )
+        }
+        if legacy.get("entry") is not None:
+            result.update({
+                "entry": legacy.get("entry"),
+                "planned_entry": legacy.get("entry"),
+                "entry_zone": legacy.get("entry_zone"),
+                "planned_entry_zone": legacy.get("entry_zone"),
+                "entry_basis": legacy.get("entry_basis", "legacy_setup_formula"),
+                "optimal_entry_method": legacy.get("entry_basis", "legacy_setup_formula"),
+                "current_reference_price": legacy.get("current_reference_price"),
+                "stop_loss": legacy.get("stop_loss"),
+                "stop_reference": legacy.get("stop_reference"),
+                "stop_structure_timeframe": legacy.get("stop_structure_timeframe"),
+                "targets": legacy.get("targets") or {},
+                "target_timeframe": legacy.get("target_timeframe", "1h"),
+                "risk_reward": legacy.get("risk_reward") or {},
+                "reported_entry_source": "legacy_setup_formula_until_new_signal_conditions_confirm",
+            })
     return result
 
 def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
