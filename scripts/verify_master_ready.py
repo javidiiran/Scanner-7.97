@@ -53,9 +53,16 @@ def within_age(value: str | None, max_age_seconds: int) -> bool:
 
 def read_repo_json(path: str):
     payload = get_json(f"{API}/repos/{REPO}/contents/{path}", params={"ref": "main"})
-    encoded = payload.get("content") or ""
-    if not encoded.strip():
-        raise RuntimeError(f"GitHub returned no inline content for {path}")
+    encoded = "".join(str(payload.get("content") or "").split())
+    if not encoded:
+        # GitHub's Contents API omits inline content for files larger than 1 MB.
+        blob_sha = payload.get("sha")
+        if not blob_sha:
+            raise RuntimeError(f"GitHub returned no inline content or blob SHA for {path}")
+        blob = get_json(f"{API}/repos/{REPO}/git/blobs/{blob_sha}")
+        encoded = "".join(str(blob.get("content") or "").split())
+    if not encoded:
+        raise RuntimeError(f"GitHub returned no content for {path}")
     value = json.loads(base64.b64decode(encoded).decode("utf-8"))
     if isinstance(value, dict) and value.get("_nexus_storage_encoding") == "gzip+base64":
         packed = base64.b64decode(value.get("data") or "", validate=True)
