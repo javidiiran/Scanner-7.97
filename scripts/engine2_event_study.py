@@ -23,9 +23,22 @@ from nexus.engine2 import _hourly_swing_zone, _hourly_reversal, _e2_atr
 from nexus.market_data import KrakenPublicClient
 
 SAMPLE_10 = ("ETH", "BNB", "SOL", "XRP", "ADA", "LINK", "LTC", "BCH", "DOGE", "AVAX")
+# Exact 50-contract Kraken Futures universe from the preceding event-study run.
+# Keep this fixed so a re-test compares the same coins rather than today's top-50.
+PRIOR_TOP50 = (
+    "PF_ETHUSD", "PF_SOLUSD", "PF_HYPEUSD", "PF_ZECUSD", "PF_XRPUSD",
+    "PF_NEARUSD", "PF_ADAUSD", "PF_TAOUSD", "PF_LTCUSD", "PF_XMRUSD",
+    "PF_ENAUSD", "PF_RIVERUSD", "PF_STRKUSD", "PF_DOTUSD", "PF_SUIUSD",
+    "PF_PEPEUSD", "PF_LINKUSD", "PF_AAVEUSD", "PF_NOTUSD", "PF_XAUTUSD",
+    "PF_PUMPUSD", "PF_ALGOUSD", "PF_TRUMPUSD", "PF_ICPUSD", "PF_QNTUSD",
+    "PF_INJUSD", "PF_FARTCOINUSD", "PF_ARBUSD", "PF_UNIUSD", "PF_AVAXUSD",
+    "PF_XLMUSD", "PF_FILUSD", "PF_FETUSD", "PF_WLDUSD", "PF_WIFUSD",
+    "PF_PENGUUSD", "PF_TRXUSD", "PF_APTUSD", "PF_DASHUSD", "PF_ONDOUSD",
+    "PF_BCHUSD", "PF_ZROUSD", "PF_CRVUSD", "PF_SEIUSD", "PF_NIGHTUSD",
+    "PF_ETCUSD", "PF_LDOUSD", "PF_OPUSD", "PF_RAYUSD", "PF_PONSUSD",
+)
 BTC = "PF_XBTUSD"
 LOOKBACK_HOURS = int(os.getenv("STUDY_LOOKBACK_HOURS", "240"))
-TOP_N = 50
 DIRECTIONS = ("bullish", "bearish")
 OUT = Path(os.getenv("STUDY_OUTPUT_DIR", "artifacts/engine2-event-study"))
 OUT.mkdir(parents=True, exist_ok=True)
@@ -85,8 +98,8 @@ def select_universe(client: KrakenPublicClient) -> tuple[list[str], list[str], d
             or quote_turnover(ticker) > quote_turnover(by_base[base])
         ):
             by_base[base] = ticker
-    ranked = sorted(by_base.items(), key=lambda pair: quote_turnover(pair[1]), reverse=True)
-    top50 = [str(ticker.get("symbol")).upper() for _, ticker in ranked[:TOP_N]]
+    available = {str(t.get("symbol") or "").upper(): t for t in tickers}
+    top50 = [symbol for symbol in PRIOR_TOP50 if symbol in available]
     sample = []
     for base in SAMPLE_10:
         ticker = by_base.get(base)
@@ -217,6 +230,7 @@ def main() -> None:
         "lookback_days_requested": round(LOOKBACK_HOURS / 24, 2),
         "btc_symbol": BTC,
         "top50_symbols": top50,
+        "prior_top50_symbols_missing": [symbol for symbol in PRIOR_TOP50 if symbol not in top50],
         "prior_10_coin_sample_available": [s for s in symbols if any(s.startswith(f"PF_{b}") for b in SAMPLE_10)],
         "symbols_requested": len(symbols),
         "symbols_fetched": len(raw),
@@ -235,7 +249,7 @@ def main() -> None:
             "This is a causal replay of closed 1h candles using the current Engine 2 zone and reversal helpers.",
             "Both directions are studied independently; historical BTC daily regime is not reconstructed in this first pass.",
             "A BTC/alt event pair is a timing coincidence within 12 hours, not proof BTC caused the altcoin move.",
-            "The 50-coin universe is selected by current Kraken Futures 24h turnover, so survivorship and current-liquidity bias apply.",
+            "The prior 50 Kraken Futures contracts are held fixed for comparability; unavailable symbols are reported separately.",
             "No profitability, win-rate or forward-return claim is made; those require a separate outcome study.",
         ],
         "per_symbol": per_symbol,
