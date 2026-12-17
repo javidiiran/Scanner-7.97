@@ -812,7 +812,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 old_high = _number(old_box.get("allowed_price_box_high"))
                 new_low = _number(new_box.get("allowed_price_box_low"))
                 new_high = _number(new_box.get("allowed_price_box_high"))
-            tolerance = max(abs(old_low or 0.0), abs(old_high or 0.0), 1.0) * 1e-8
+            tolerance = max(abs(old_low or 0.0), abs(old_high or 0.0), 1e-12) * 1e-8
             new_zone = (
                 None not in (old_low, old_high, new_low, new_high)
                 and (abs(float(new_low) - float(old_low)) > tolerance
