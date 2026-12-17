@@ -357,7 +357,7 @@ class Engine2DiscoveryTests(unittest.TestCase):
         asset["timeframes"]["4h"]["direction"] = "bearish"
         item = _asset_score(asset, 1_000_000)
         self.assertFalse(item["eligible"])
-        self.assertIn("4h_does_not_confirm_1h_direction", item["rejection_reasons"])
+        self.assertIn("4h_does_not_confirm_btc_daily_direction", item["rejection_reasons"])
 
     def test_hourly_reversal_is_not_an_engine2_admission_gate(self):
         asset = candidate()
