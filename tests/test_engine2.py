@@ -434,6 +434,25 @@ class Engine2DiscoveryTests(unittest.TestCase):
             item = _asset_score(asset, 1_000_000)
         self.assertTrue(item["eligible"], item["rejection_reasons"])
 
+    def test_countertrend_1h_correction_is_scanned_when_4h_confirms_btc_daily_side(self):
+        asset = candidate(direction="bearish")
+        # A bullish 1h correction must remain discoverable for a bearish setup
+        # when the 4h structure still confirms the BTC daily bearish regime.
+        asset["timeframes"]["1h"]["direction"] = "bullish"
+        reversal = {
+            "qualified": True,
+            "correction_swing": {"qualified": True, "type": "lower_high"},
+            "reason": None,
+        }
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone), \
+             patch("nexus.engine2._hourly_reversal", return_value=reversal):
+            result = TrendIntelligenceEngine().run(context({"PF_TESTUSD": asset}, "bearish"))
+        self.assertEqual(result["scored_count"], 1)
+        self.assertEqual(result["selected_count"], 1)
+        selected = result["selected_top_20"][0]
+        self.assertEqual(selected["direction"], "bearish")
+        self.assertEqual(selected["hourly"]["asset_1h_trend_direction"], "bullish")
+
     def test_btc_timing_is_soft_score_only_and_never_changes_asset_eligibility(self):
         asset = candidate(direction="bearish")
         reversal = {
