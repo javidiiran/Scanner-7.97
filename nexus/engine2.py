@@ -352,7 +352,20 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
             shape = "higher_low"
         else:
             shape = "higher_high" if direction == "bearish" else "lower_low"
+    # The structural sequence must belong to the same live zone being
+    # selected. A lower-high/higher-low printed at a distant price level must
+    # not validate an unrelated support/resistance cluster.
+    latest_pivot_price = same_side[-1]["price"] if same_side else None
+    sequence_pivot_in_zone = bool(
+        latest_pivot_price is not None
+        and chosen["zone_low"] - 0.10 * atr <= latest_pivot_price
+        <= chosen["zone_high"] + 0.10 * atr
+    )
+    if not sequence_pivot_in_zone:
+        shape = "pivot_sequence_not_at_selected_zone"
     chosen["pivot_shape"] = shape
+    chosen["pivot_sequence_latest_price"] = latest_pivot_price
+    chosen["pivot_sequence_in_selected_zone"] = sequence_pivot_in_zone
 
     closes = [row["close"] for row in candles]
     recent = candles[-24:]
