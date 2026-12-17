@@ -987,11 +987,19 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     btc_timing_points = (2.0 if btc_near_level else 0.0) + (3.0 if btc_triggered else 0.0)
     daily_adx = _number((quality.get("daily") or {}).get("adx"))
     daily_er = _number((quality.get("daily") or {}).get("er"))
+    daily_dmi = daily.get("dmi_adx14") or {}
+    daily_alignment = _aligned(
+        direction, daily_dmi.get("plus_di", daily.get("plus_di14")),
+        daily_dmi.get("minus_di", daily.get("minus_di14")),
+    )
+    aligned_daily_er = (daily_er or 0.0) * (
+        1.0 if daily_alignment is True else 0.0 if daily_alignment is False else 0.5
+    )
     # Daily ADX + directionally aligned ER is the primary ranking key.
     # This key is considered only after all hard discovery gates pass.
     daily_adx_er_priority = (
         50.0 * _clamp((daily_adx or 0.0) / 40.0)
-        + 50.0 * _clamp(daily_er or 0.0)
+        + 50.0 * _clamp(aligned_daily_er)
     )
     total = min(100.0, quality["score"] * 0.47 + zone_quality + freshness
                 + trend_alignment + di_points + liquidity_points + rating_points
@@ -1031,6 +1039,8 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
             "daily_adx_er_priority": round(daily_adx_er_priority, 3),
             "daily_adx": daily_adx,
             "daily_er": daily_er,
+            "daily_di_alignment": daily_alignment,
+            "directionally_aligned_daily_er": round(aligned_daily_er, 4),
             "multi_timeframe_adx_er_smoothness": quality["score"],
             "zone_quality": round(zone_quality, 3),
             "1h_continuation_confirmation_count": continuation_count,
