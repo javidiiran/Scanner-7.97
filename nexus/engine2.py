@@ -234,28 +234,28 @@ def _intraday_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any
         pivot = _number(swing.get("pivot_price"))
         distance = _number(swing.get("distance_to_pivot_atr"))
         age = _number(swing.get("pivot_age_minutes"))
-        confirmations = _number(swing.get("trigger_confirmation_count"))
-        expected_shape = "higher_low" if direction == "bullish" else "lower_high"
         if frame.get("status") != "ok" or swing.get("qualified") is not True:
             continue
         if atr is None or atr <= 0 or pivot is None or distance is None or age is None:
             continue
+        # Engine 1 already confirms the pivot type, age and distance. Engine 2
+        # must not add a second trigger/momentum gate; Engine 3 owns entry timing.
+        max_distance = _number(swing.get("max_distance_atr")) or 1.5
+        max_age = _number(swing.get("max_pivot_age_minutes")) or 180.0
         if (swing.get("pivot_type") != expected_pivot
-                or swing.get("pivot_shape") != expected_shape
-                or confirmations is None or confirmations < 2
-                or distance < 0 or distance > 1.0 or age > 180):
+                or distance < 0 or distance > max_distance or age > max_age):
             continue
-        # The live price must remain on the trend side of the pivot and inside
-        # its fixed admission box: resistance for SELL, support for BUY.
+        # The live price must remain on the trend side of the pivot:
+        # resistance for SELL, support for BUY.
         if direction == "bearish":
-            zone_low, zone_high = pivot - atr, pivot + 0.10 * atr
+            zone_low, zone_high = pivot - max_distance * atr, pivot
             location = f"{tf}_resistance"
-            if not (zone_low <= price <= pivot + 0.10 * atr and price < pivot):
+            if not (zone_low <= price < pivot):
                 continue
         else:
-            zone_low, zone_high = pivot - 0.10 * atr, pivot + atr
+            zone_low, zone_high = pivot, pivot + max_distance * atr
             location = f"{tf}_support"
-            if not (pivot - 0.10 * atr <= price <= zone_high and price > pivot):
+            if not (pivot < price <= zone_high):
                 continue
         choices.append({
             "qualified": True, "timeframe": tf, "location": location,
