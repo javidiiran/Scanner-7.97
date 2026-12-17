@@ -1098,9 +1098,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(len(saved_status[0]["plans"]), 1)
         self.assertFalse(saved_status[0]["plans"][0]["condition_status"]["btc_daily_gate_active"])
 
-    @patch("nexus.independent_runner.EntryTradePlanner")
-    @patch("nexus.independent_runner.save_json")
-    @patch("nexus.independent_runner.send_telegram", return_value=True)
     def test_live_1h_swing_box_status_uses_immutable_candidate_bounds(self):
         candidate = {"swing_setup": {
             "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
@@ -1114,6 +1111,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
         }}, 100.0))
 
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
     def test_engine3_does_not_reprocess_candidates_already_resolved(self, send, save, planner_class):
         candidate = {"candidate_id": "resolved-1", "symbol": "PF_TESTUSD", "direction": "bullish"}
         planner_class.return_value.run.return_value = {"plans": [{
