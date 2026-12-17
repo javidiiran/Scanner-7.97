@@ -1168,11 +1168,23 @@ def run_engine2_cycle(token: str, repository: str) -> None:
 
 
 def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) -> bool:
-    """The final signal gate is exactly the three requested technical confirmations."""
-    return all(
+    """Require the staged triggers, preserved legacy setup, and live entry-zone touch."""
+    technical = all(
         isinstance(plan.get(key), dict) and plan[key].get("confirmed") is True
         for key in ("15m_trigger", "5m_alignment", "1m_macd_alignment")
     )
+    zone = plan.get("entry_zone") or {}
+    valid_price = (
+        isinstance(live_price, (int, float)) and not isinstance(live_price, bool)
+        and isfinite(float(live_price)) and float(live_price) > 0
+    )
+    inside_zone = (
+        valid_price
+        and isinstance(zone.get("low"), (int, float))
+        and isinstance(zone.get("high"), (int, float))
+        and float(zone["low"]) <= float(live_price) <= float(zone["high"])
+    )
+    return bool(technical and plan.get("legacy_setup_ready") is True and inside_zone)
 
 def _final_signal_geometry(
     plan: dict[str, Any], live_price: float | None, direction: str
@@ -1701,7 +1713,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         trend1 = plan.get("1m_macd_alignment") or {}
         plan["entry_setup_confirmed"] = bool(
             trigger15.get("confirmed") and trigger5.get("confirmed")
-            and trend1.get("confirmed")
+            and trend1.get("confirmed") and plan.get("legacy_setup_ready") is True
         )
         plan["trigger_window_policy"] = {
             "15m_lookback_closed_candles": 7,
@@ -1788,25 +1800,32 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         # No one-hour trigger latch: both 15M and 5M triggers must still be
         # present in their own rolling seven-closed-candle windows.
         entry_confirmed_live = live_entry_confirmed(plan, live_price)
-        # Price is recorded for diagnostics only; it is not a signal gate.
+        # Final issuance requires the existing setup rules and an actual live
+        # price touch of the calculated entry zone, in addition to the staged
+        # 15M/5M triggers and 1M trend alignment.
         plan["live_entry_confirmed"] = entry_confirmed_live
+        plan["live_price_inside_entry_zone"] = bool(
+            live_price is not None and
+            isinstance((plan.get("entry_zone") or {}).get("low"), (int, float)) and
+            isinstance((plan.get("entry_zone") or {}).get("high"), (int, float)) and
+            (plan.get("entry_zone") or {})["low"] <= live_price <= (plan.get("entry_zone") or {})["high"]
+        )
         if not entry_confirmed_live:
-            missing = [
-                label for key, label in (
-                    ("5m_alignment", "تأیید ۵ دقیقه"),
-                    ("1m_macd_alignment", "هم‌جهتی روند یک‌دقیقه"),
-                )
-                if not ((plan.get(key) or {}).get("confirmed") is True)
-            ]
-            if not ((plan.get("5m_alignment") or {}).get("confirmed")):
+            if not ((plan.get("15m_trigger") or {}).get("confirmed")):
+                plan["signal_gate_status"] = "waiting_for_15m_trigger"
+                plan["reason"] = "در انتظار تریگر ۱۵ دقیقه و حرکت هم‌جهت در هفت کندل بسته‌شده اخیر."
+            elif not ((plan.get("5m_alignment") or {}).get("confirmed")):
                 plan["signal_gate_status"] = "waiting_for_5m_trigger"
-                plan["reason"] = "در انتظار وقوع تریگر ۵ دقیقه و حرکت هم‌جهت در هفت کندل بسته‌شده اخیر."
+                plan["reason"] = "تریگر ۱۵ دقیقه تأیید شده؛ در انتظار تریگر ۵ دقیقه در هفت کندل بسته‌شده اخیر."
             elif not ((plan.get("1m_macd_alignment") or {}).get("confirmed")):
                 plan["signal_gate_status"] = "waiting_for_1m_trend_alignment"
-                plan["reason"] = "تریگرهای ۱۵ و ۵ دقیقه کامل‌اند؛ در انتظار هم‌جهتی روند یک‌دقیقه."
+                plan["reason"] = "تریگرهای ۱۵ و ۵ دقیقه تأیید شده‌اند؛ در انتظار هم‌جهتی روند یک‌دقیقه."
+            elif plan.get("legacy_setup_ready") is not True:
+                plan["signal_gate_status"] = "waiting_for_structural_setup"
+                plan["reason"] = "تریگرهای جدید تأیید شده‌اند؛ در انتظار تکمیل ستاپ قبلی و رسیدن قیمت کندل بسته‌شده به نقطه ورود محاسبه‌شده."
             else:
-                plan["signal_gate_status"] = "waiting_for_final_btc_gate"
-                plan["reason"] = "شرایط تکنیکال کامل است؛ کنترل نهایی BTC باقی است."
+                plan["signal_gate_status"] = "waiting_for_live_entry_zone"
+                plan["reason"] = "تمام شروط ستاپ تکمیل شده‌اند؛ در انتظار رسیدن قیمت زنده به محدوده نقطه ورود گزارش‌شده."
             continue
         # The three technical confirmations are complete. BTC daily direction
         # is the sole final gate. A mismatch waits within the one-hour basket.
