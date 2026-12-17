@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "150455832534-98620bb3a3ce",
+  "sent_at": "2026-12-17T15:04:55.832519+00:00",
+  "source": "telegram_controller",
+  "kind": "text",
+  "text": "🎯 NEXUS FUTURES | گزارش نقطه ورود ۲۰ ارز\nدر آخرین snapshot موتور سوم برنامه‌ای ذخیره نشده است. تعداد اعلام‌شده: 0 | زمان بررسی: 2026-12-17T15:04:44.757294+00:00\nچکر تازگی: تازه ✓",
+  "caption": "",
+  "telegram_message_id": 12020,
+  "telegram_date": 1797519895,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}
