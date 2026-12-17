@@ -4,6 +4,8 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
+from nexus import independent_runner as runner
+
 from nexus.independent_runner import (
     TRIGGERED_BASKET_TTL_SECONDS,
     MAX_ACTIVE_CANDIDATES,
@@ -37,6 +39,63 @@ from nexus.independent_runner import (
 
 
 class AutomaticSignalGateTests(unittest.TestCase):
+    def test_engine3_status_writer_skips_clock_and_price_only_changes(self):
+        old_signature = runner._LAST_ENGINE3_STATUS_SIGNATURE
+        old_published_at = runner._LAST_ENGINE3_STATUS_PUBLISHED_AT
+        try:
+            runner._LAST_ENGINE3_STATUS_SIGNATURE = None
+            runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = 0.0
+            status = {
+                "checked_at": "t1", "candidate_count": 1,
+                "source_engine2_generated_at": "engine2-1",
+                "plans": [{
+                    "candidate_id": "candidate-1", "symbol": "PF_TESTUSD",
+                    "direction": "bullish", "status": "waiting_confirmation",
+                    "live_price": 100.0,
+                    "condition_status": {"btc_direction_matches": True},
+                }],
+            }
+            with patch.object(runner, "save_json") as save:
+                self.assertTrue(runner._save_engine3_status_if_due(
+                    status, "token", "owner/repo", "status"
+                ))
+                clock_and_price_only = json.loads(json.dumps(status))
+                clock_and_price_only["checked_at"] = "t2"
+                clock_and_price_only["plans"][0]["live_price"] = 101.0
+                self.assertFalse(runner._save_engine3_status_if_due(
+                    clock_and_price_only, "token", "owner/repo", "status"
+                ))
+                actionable_change = json.loads(json.dumps(clock_and_price_only))
+                actionable_change["plans"][0]["status"] = "setup_ready"
+                self.assertTrue(runner._save_engine3_status_if_due(
+                    actionable_change, "token", "owner/repo", "status"
+                ))
+                runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = 0.0
+                self.assertTrue(runner._save_engine3_status_if_due(
+                    actionable_change, "token", "owner/repo", "status"
+                ))
+                self.assertEqual(save.call_count, 3)
+        finally:
+            runner._LAST_ENGINE3_STATUS_SIGNATURE = old_signature
+            runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = old_published_at
+
+    def test_engine3_state_writer_skips_updated_at_only_changes(self):
+        previous = {
+            "schema_version": "nexus.engine3.state.v1",
+            "updated_at": "t1", "resolved_candidates": {},
+            "candidate_windows": {},
+        }
+        changed_clock = dict(previous, updated_at="t2")
+        with patch.object(runner, "save_json") as save:
+            self.assertFalse(runner._save_engine3_state_if_changed(
+                changed_clock, previous, "token", "owner/repo", "state"
+            ))
+            changed_state = dict(changed_clock, candidate_windows={"candidate-1": {"symbol": "PF_TESTUSD"}})
+            self.assertTrue(runner._save_engine3_state_if_changed(
+                changed_state, previous, "token", "owner/repo", "state"
+            ))
+            save.assert_called_once()
+
     def test_legacy_15m_pivot_cannot_admit_or_retain_engine2_candidate(self):
         asset = {
             "last_price": 101.0,
