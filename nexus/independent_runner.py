@@ -719,7 +719,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
     )
     lines = [
         "🧠 NEXUS FUTURES | موتور دوم — فهرست نامزدهای هم‌جهت با BTC",
-        f"زمان تشکیل و محاسبه امتیاز فهرست (تهران): {generated_at_tehran}",
+        f"آخرین به‌روزرسانی فهرست همین چرخه (تهران): {generated_at_tehran}",
         *format_btc_regime_report_lines(btc_context, include_smc=False),
         "وضعیت بیت‌کوین:",
         format_market_asset_summary(BTC_SYMBOL, btc_context),
@@ -1133,11 +1133,10 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
         "policy": "New selection is owned by Engine 2: BTC daily direction and developing/persistent stage, asset 1h direction confirmed by its 4h, matching BTC daily direction, and an active reacted multi-day 1h pivot cluster at resistance for SELL or support for BUY. 15m/30m pivots, Bollinger/Donchian position, anchored VWAP, approximate volume-profile POC, relative volume and RSI pivot divergence are ranking confluence only. Daily/6h/1h ADX and 24h/72h/168h 1h ER rank only eligible assets. Incumbents persist only while BTC daily direction is unchanged, asset 1h/4h direction has not reversed, and price remains inside the immutable admission-time 1h swing box. A late/range daily stage pauses new admissions but does not by itself remove incumbents. Engine 3 owns the final 15m trigger and 5m/1m entry confirmation.",
     }
-    old_hash = previous.get("candidate_set_hash")
-    changed = document["candidate_set_hash"] != old_hash
-    document["telegram_delivery_status"] = (
-        "pending" if changed else previous.get("telegram_delivery_status", "delivered")
-    )
+    # Refresh the watchlist timestamp on every successful Engine 2 cycle,
+    # including repeated empty/unchanged candidate sets. A zero-result cycle
+    # is still the newest list and must not leave Telegram showing an old time.
+    document["telegram_delivery_status"] = "pending"
     save_json(ENGINE2_PATH, document, token, repository,
               "Publish NEXUS Engine 2 BTC-aligned candidate handoff")
     if document["telegram_delivery_status"] != "delivered":
