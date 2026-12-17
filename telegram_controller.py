@@ -615,10 +615,11 @@ def send_signal_archive_report() -> None:
 
 
 def trigger_full_scan() -> None:
-    # The existing market-scan button now performs a complete fresh selection:
-    # refresh Engine 1 data first; Engine 1 then hands off to Engine 2.
+    # Engine 1 is a long-lived 10-minute publisher. Dispatching another Engine 1
+    # run queues behind that session, so the existing Market Scan button must
+    # request Engine 2's immediate full reselection from the latest fresh snapshot.
     response = requests.post(
-        f"{GITHUB_API}/repos/{REPO}/actions/workflows/nexus-engine1.yml/dispatches",
+        f"{GITHUB_API}/repos/{REPO}/actions/workflows/nexus-engine2.yml/dispatches",
         headers={
             "Authorization": f"Bearer {GITHUB_TOKEN}",
             "Accept": "application/vnd.github+json",
@@ -629,8 +630,7 @@ def trigger_full_scan() -> None:
     )
     if response.status_code not in (201, 204):
         raise RuntimeError(f"GitHub workflow dispatch failed: {response.status_code} {response.text[:500]}")
-    # Clear the prior watchlist only after the new market snapshot has completed;
-    # engine2 receives the force-reselect flag from the chained workflow.
+    # Engine 2 checks Engine 1 snapshot freshness before clearing/rebuilding the list.
 
 
 def _answer_callback(callback: dict[str, Any], message: str = "درخواست دریافت شد.") -> None:
@@ -673,7 +673,7 @@ def handle_update(update: dict[str, Any]) -> bool:
     _answer_callback(
         callback,
         "گزارش ذخیره‌شده در حال ارسال است." if action in report_actions
-        else "درخواست اسکن به موتور اول ارسال می‌شود." if action == "full_scan"
+        else "درخواست بازانتخاب کامل به موتور دوم ارسال می‌شود." if action == "full_scan"
         else "درخواست دریافت شد.",
     )
     try:
