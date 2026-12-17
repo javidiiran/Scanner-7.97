@@ -865,12 +865,30 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     # source of the main resistance/support level.
     zone = _hourly_swing_zone(asset, direction) if _directional(direction) else {"qualified": False}
     micro_zone = _intraday_swing_zone(asset, direction) if _directional(direction) else {"qualified": False}
+
+    # A clustered 1h zone identifies WHERE price is reacting; the confirmed
+    # correction pivot identifies whether price has actually formed the right
+    # sequence inside that zone. SELL requires a confirmed lower high at
+    # resistance; BUY requires a confirmed higher low at support. This is a
+    # discovery gate, not an entry trigger: Engine 3 still owns 15m/5m/1m timing.
+    correction_swing = (
+        _confirmed_correction_swing(_hourly_candles(asset), direction, zone)
+        if zone.get("qualified") else
+        {"qualified": False, "reason": "hourly_support_resistance_zone_not_qualified"}
+    )
+    correction_required_type = "lower_high" if direction == "bearish" else "higher_low"
+    correction_ok = (
+        zone.get("qualified") is True
+        and correction_swing.get("qualified") is True
+        and correction_swing.get("type") == correction_required_type
+    )
     trigger = {
-        "qualified": bool(zone.get("qualified")),
-        "timeframe": "1h" if zone.get("qualified") else None,
+        "qualified": bool(correction_ok),
+        "timeframe": "1h" if correction_ok else None,
         "pivot_type": zone.get("pivot_type"),
         "pivot_price": zone.get("pivot_price"),
-        "pivot_shape": zone.get("pivot_shape"),
+        "pivot_shape": correction_swing.get("type"),
+        "correction_swing": correction_swing,
         "age_minutes": zone.get("age_minutes"),
         "distance_atr": zone.get("distance_atr"),
         "touch_count": zone.get("touch_count"),
@@ -878,10 +896,18 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "market_indicators": zone.get("market_indicators"),
         "micro_timeframe_confirmation": bool(micro_zone.get("qualified")),
         "micro_timeframe": micro_zone.get("timeframe"),
-        "reason": zone.get("reason"),
+        "reason": (
+            zone.get("reason") if not zone.get("qualified")
+            else correction_swing.get("reason") if not correction_ok else None
+        ),
     }
     if not zone.get("qualified"):
         rejects.append(zone.get("reason") or "no_confirmed_1h_support_resistance_zone_near_price")
+    elif not correction_ok:
+        rejects.append(
+            "no_confirmed_1h_lower_high_at_resistance" if direction == "bearish"
+            else "no_confirmed_1h_higher_low_at_support"
+        )
 
     quality = _timeframe_quality(asset, direction) if _directional(direction) else {
         "score": 0.0, "daily": {}, "6h": {}, "1h": {},
@@ -904,7 +930,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     di_points = 3.0 if di_aligned is True else 1.0 if di_aligned is None else 0.0
 
     market = zone.get("market_indicators") or {}
-    shape = zone.get("pivot_shape")
+    shape = correction_swing.get("type") if correction_ok else None
     trigger_data = market
     swing_points = 0.0
     if shape in ("higher_low", "lower_high"):
@@ -1259,6 +1285,7 @@ class TrendIntelligenceEngine:
                     "btc_daily_gate_closed", "asset_direction_opposes_btc_daily",
                     "asset_1h_4h_direction_mismatch", "missing_active_multi_day_1h_support_resistance_zone",
                     "no_reacted_confirmed_1h_swing_pivot",
+                    "no_confirmed_1h_lower_high_at_resistance_or_higher_low_at_support",
                     "insufficient_1h_or_4h_data", "missing_live_price",
                 ],
                 "timeframe_15m_policy": "15m_30m swings are secondary ranking confluence only; engine3 owns final entry trigger and 5m/1m confirmation",
@@ -1288,7 +1315,7 @@ class TrendIntelligenceEngine:
                 "zone_qualified_count": zone_qualified_count,
                 "zone_qualified_correction_end_trigger_checks": zone_qualified_trigger_checks,
                 "selection_cap": MAX_CANDIDATES,
-                "selection_note": "Fewer than 20 means fewer assets passed BTC/1h/4h direction and confirmed 15m/30m swing-at-support/resistance conditions. ADX/ER and smoothness only rank eligible assets.",
+                "selection_note": "Fewer than 20 means fewer assets passed BTC daily permission, matching 1h/4h direction, an active multi-day 1h support/resistance cluster, and a confirmed 1h lower-high (SELL) or higher-low (BUY) correction pivot. ADX/ER and smoothness only rank eligible assets.",
             },
             "selected_top_20": selected,
             "daily_leader_review": {
@@ -1299,7 +1326,7 @@ class TrendIntelligenceEngine:
             },
             "all_asset_evaluations": evaluations,
             "handoff_to_engine3": {
-                "instruction": "Engine 3 owns final 15m trigger and 5m/1m entry confirmation. Engine 2 supplies the BTC-daily-aligned 1h/4h trend list selected at confirmed 15m/30m support/resistance swings.",
+                "instruction": "Engine 2 supplies BTC-daily-aligned 1h/4h candidates only at an active multi-day 1h resistance/support zone with a confirmed lower-high (SELL) or higher-low (BUY) correction pivot. Engine 3 owns final 15m trigger and 5m/1m entry confirmation.",
                 "candidate_symbols": [item["symbol"] for item in selected],
                 "wave2_review_symbols": [],
             },
