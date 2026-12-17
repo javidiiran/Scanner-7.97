@@ -131,13 +131,13 @@ class AutomaticSignalGateTests(unittest.TestCase):
         stored = {
             "allowed_price_box_low": 100.0,
             "allowed_price_box_high": 102.0,
-            "pivot_timeframe": "15m",
-            "price_box_atr_timeframe": "15m",
+            "pivot_timeframe": "1h",
+            "price_box_atr_timeframe": "1h",
         }
         result = _swing_persistence_setup(asset, "bullish", stored)
         self.assertIsNotNone(result)
         self.assertEqual(result["pivot_timeframe"], "15m")
-        self.assertEqual(result["price_check_status"], "inside_original_intraday_swing_box")
+        self.assertEqual(result["price_check_status"], "inside_original_1h_swing_box")
         asset["last_price"] = 102.5
         self.assertIsNone(_swing_persistence_setup(asset, "bullish", stored))
 
@@ -1108,7 +1108,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertFalse(_candidate_swing_box_status(candidate, 102.0))
         self.assertIsNone(_candidate_swing_box_status(candidate, None))
         self.assertIsNone(_candidate_swing_box_status({"swing_setup": {
-            "pivot_timeframe": "15m", "price_box_atr_timeframe": "15m",
+            "pivot_timeframe": "15m",
+            "price_box_atr_timeframe": "15m",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
         }}, 100.0))
 
