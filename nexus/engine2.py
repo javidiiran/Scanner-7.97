@@ -306,15 +306,20 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
             invalidated = any(row["close"] > level + 0.20 * atr
                               for row in candles[cluster["last_index"] + 1:])
             distance_atr = (level - price) / atr
-            location_ok = -0.10 <= distance_atr <= 0.85
-            zone_low, zone_high = level - 0.85 * atr, level + 0.10 * atr
+            # Admission is event-timed: price must be testing the resistance,
+            # not merely travelling somewhere below it. A small negative buffer
+            # allows wick contact without accepting a confirmed breakout.
+            location_ok = -0.05 <= distance_atr <= 0.35
+            zone_low, zone_high = level - 0.35 * atr, level + 0.05 * atr
             location = "1h_clustered_resistance"
         else:
             invalidated = any(row["close"] < level - 0.20 * atr
                               for row in candles[cluster["last_index"] + 1:])
             distance_atr = (price - level) / atr
-            location_ok = -0.10 <= distance_atr <= 0.85
-            zone_low, zone_high = level - 0.10 * atr, level + 0.85 * atr
+            # Mirror the resistance rule: admit only a live support test,
+            # not a broad area extending almost one ATR away from the level.
+            location_ok = -0.05 <= distance_atr <= 0.35
+            zone_low, zone_high = level - 0.05 * atr, level + 0.35 * atr
             location = "1h_clustered_support"
         if invalidated or not location_ok:
             continue
@@ -842,8 +847,13 @@ def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
 
 
 def _asset_score(asset: dict[str, Any], max_quote_volume: float,
-                 daily_leader: bool = False) -> dict[str, Any]:
-    """Discover BTC-aligned 1h/4h trends only when price is at a multi-day 1h S/R zone."""
+                 daily_leader: bool = False,
+                 btc_timing: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Discover assets at an active 1h S/R test with a closed 1h reversal trigger.
+
+    BTC timing is a soft market-clock/ranking input only: it never gates scanning
+    or substitutes for the asset's own support/resistance and reversal trigger.
+    """
     symbol = asset.get("symbol", "unknown")
     daily = asset.get("daily_trend") or {}
     tfs = asset.get("timeframes") or {}
@@ -876,15 +886,19 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     # sequence inside that zone. SELL requires a confirmed lower high at
     # resistance; BUY requires a confirmed higher low at support. This is a
     # discovery gate, not an entry trigger: Engine 3 still owns 15m/5m/1m timing.
-    correction_swing = (
-        _confirmed_correction_swing(_hourly_candles(asset), direction, zone)
+    # A location alone is not a discovery event. Require the latest CLOSED 1h
+    # candle to confirm the correction pivot and a directional reversal/turn.
+    # This avoids selecting coins merely while they drift between S/R levels.
+    reversal = (
+        _hourly_reversal(asset, direction, zone)
         if zone.get("qualified") else
         {"qualified": False, "reason": "hourly_support_resistance_zone_not_qualified"}
     )
+    correction_swing = reversal.get("correction_swing") or {}
     correction_required_type = "lower_high" if direction == "bearish" else "higher_low"
     correction_ok = (
         zone.get("qualified") is True
-        and correction_swing.get("qualified") is True
+        and reversal.get("qualified") is True
         and correction_swing.get("type") == correction_required_type
     )
     trigger = {
@@ -894,6 +908,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "pivot_price": zone.get("pivot_price"),
         "pivot_shape": correction_swing.get("type"),
         "correction_swing": correction_swing,
+        "reversal_confirmation": reversal,
         "age_minutes": zone.get("age_minutes"),
         "distance_atr": zone.get("distance_atr"),
         "touch_count": zone.get("touch_count"),
@@ -903,15 +918,15 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "micro_timeframe": micro_zone.get("timeframe"),
         "reason": (
             zone.get("reason") if not zone.get("qualified")
-            else correction_swing.get("reason") if not correction_ok else None
+            else reversal.get("reason") if not correction_ok else None
         ),
     }
     if not zone.get("qualified"):
         rejects.append(zone.get("reason") or "no_confirmed_1h_support_resistance_zone_near_price")
     elif not correction_ok:
         rejects.append(
-            "no_confirmed_1h_lower_high_at_resistance" if direction == "bearish"
-            else "no_confirmed_1h_higher_low_at_support"
+            "no_confirmed_1h_reversal_trigger_at_resistance" if direction == "bearish"
+            else "no_confirmed_1h_reversal_trigger_at_support"
         )
 
     quality = _timeframe_quality(asset, direction) if _directional(direction) else {
@@ -978,9 +993,20 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         value = str(rating_map.get(tf) or "").upper()
         rating_points += weight if value == expected else 0.0 if value == opposite else weight / 2.0
 
+    # BTC is a timing alarm, not a discovery gate. A BTC test of its own
+    # directional 1h level adds a small ranking preference; a confirmed BTC
+    # reversal adds a little more. Asset-level S/R + trigger remain mandatory.
+    btc_timing = btc_timing if isinstance(btc_timing, dict) else {}
+    btc_near_level = btc_timing.get("near_level") is True
+    btc_triggered = btc_timing.get("trigger_confirmed") is True
+    btc_timing_points = (2.0 if btc_near_level else 0.0) + (3.0 if btc_triggered else 0.0)
     total = min(100.0, quality["score"] * 0.52 + zone_quality + freshness
                 + trend_alignment + di_points + liquidity_points + rating_points
-                + swing_points + structure_points)
+                + swing_points + structure_points + btc_timing_points)
+    if btc_near_level:
+        evidence.append("btc_1h_directional_level_test_timing_alarm")
+    if btc_triggered:
+        evidence.append("btc_1h_reversal_timing_confirmation")
     if zone.get("qualified"):
         evidence.append("multi_day_1h_clustered_resistance_for_sell" if direction == "bearish"
                         else "multi_day_1h_clustered_support_for_buy")
@@ -1016,6 +1042,15 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
             "technical_rating_confluence": round(rating_points, 3),
             "swing_structure_confluence": round(swing_points, 3),
             "market_indicator_confluence": round(structure_points, 3),
+            "btc_1h_timing_alarm": round(btc_timing_points, 3),
+        },
+        "btc_timing_context": {
+            "near_directional_level": btc_near_level,
+            "reversal_trigger_confirmed": btc_triggered,
+            "direction": btc_timing.get("direction"),
+            "level": btc_timing.get("level"),
+            "distance_atr": btc_timing.get("distance_atr"),
+            "role": "soft_ranking_and_alert_only_never_an_asset_eligibility_gate",
         },
         "trend_quality": quality,
         "daily": {key: daily.get(key) for key in (
@@ -1142,9 +1177,34 @@ class TrendIntelligenceEngine:
             direction = h1.get("direction")
             return direction if _directional(direction) and h4.get("direction") == direction else "unknown"
 
+        # Keep evaluating the full available universe on every Engine 1
+        # handoff. BTC daily direction still defines the permitted side, but
+        # BTC's 1h level/timing state never pauses or throttles the coin scan.
         scoring_assets = {
             key: asset for key, asset in assets.items()
             if gate_active and preliminary_direction(asset) == btc_direction
+        }
+
+        btc_asset = engine1_context.get("btc") or {}
+        btc_zone = (
+            _hourly_swing_zone(btc_asset, btc_direction)
+            if gate_active and _directional(btc_direction)
+            else {"qualified": False, "reason": "btc_daily_direction_unavailable"}
+        )
+        btc_reversal = (
+            _hourly_reversal(btc_asset, btc_direction, btc_zone)
+            if btc_zone.get("qualified") and _directional(btc_direction)
+            else {"qualified": False, "reason": btc_zone.get("reason") or "btc_level_not_active"}
+        )
+        btc_timing = {
+            "direction": btc_direction,
+            "near_level": btc_zone.get("qualified") is True,
+            "trigger_confirmed": btc_reversal.get("qualified") is True,
+            "level": btc_zone.get("level"),
+            "distance_atr": btc_zone.get("distance_atr"),
+            "zone": btc_zone,
+            "reversal": btc_reversal,
+            "role": "soft_timing_alarm_only",
         }
         skipped = []
         for key, asset in assets.items():
@@ -1183,7 +1243,10 @@ class TrendIntelligenceEngine:
 
         evaluations = []
         for source_key, asset in scoring_assets.items():
-            item = _asset_score(asset, max_volume, source_key in daily_leaders)
+            item = _asset_score(
+                asset, max_volume, source_key in daily_leaders,
+                btc_timing=btc_timing,
+            )
             item["source_key"] = str(source_key)
             item["evaluation_status"] = "scored"
             item["btc_direction"] = btc_direction
@@ -1260,6 +1323,17 @@ class TrendIntelligenceEngine:
             "generated_at": engine1_context.get("generated_at"),
             "source_schema": engine1_context.get("schema_version"),
             "btc_gate": btc_gate,
+            "btc_timing_alarm": {
+                "role": "soft_timing_and_ranking_only",
+                "blocks_coin_scanning": False,
+                "direction": btc_timing.get("direction"),
+                "near_level": btc_timing.get("near_level"),
+                "trigger_confirmed": btc_timing.get("trigger_confirmed"),
+                "level": btc_timing.get("level"),
+                "distance_atr": btc_timing.get("distance_atr"),
+                "zone": btc_timing.get("zone"),
+                "reversal": btc_timing.get("reversal"),
+            },
             "market_direction_gate": {
                 "active": gate_active,
                 "market_state": "btc_bullish_directional" if btc_direction == "bullish" and gate_active else
@@ -1270,13 +1344,14 @@ class TrendIntelligenceEngine:
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
-                "discovery_timeframe": "multi_day_1h_clustered_swing_zone",
+                "discovery_timeframe": "multi_day_1h_clustered_swing_zone_plus_closed_1h_reversal_event",
                 "confirmation_timeframe": "4h",
                 "entry_timeframe_owner": "engine3",
                 "ranking_priority": [
                     "BTC_daily_direction_and_stage_gate_plus_asset_1h_direction_confirmed_by_4h",
-                    "active_multi_day_1h_clustered_resistance_or_support_zone",
-                    "confirmed_1h_lower_high_for_sell_or_higher_low_for_buy_inside_zone",
+                    "active_multi_day_1h_clustered_resistance_or_support_zone_test_within_0.35_ATR",
+                    "latest_closed_1h_correction_pivot_plus_directional_reversal_trigger",
+                    "BTC_1h_level_and_reversal_timing_alarm_soft_rank_only_never_blocks_scan",
                     "daily_6h_1h_ADX_and_multi_day_1h_ER_24h_72h_168h_among_eligible_only",
                     "1h_zone_quality_freshness_and_trend_strength",
                     "pivot_sequence_Bollinger_Donchian_anchored_VWAP_volume_profile_relative_volume_RSI_divergence_soft_confluence",
@@ -1286,7 +1361,7 @@ class TrendIntelligenceEngine:
                     "btc_daily_gate_closed", "asset_direction_opposes_btc_daily",
                     "asset_1h_4h_direction_mismatch", "missing_active_multi_day_1h_support_resistance_zone",
                     "no_reacted_confirmed_1h_swing_pivot",
-                    "no_confirmed_1h_lower_high_at_resistance_or_higher_low_at_support",
+                    "no_confirmed_1h_reversal_trigger_at_directional_support_or_resistance",
                     "insufficient_1h_or_4h_data", "missing_live_price",
                 ],
                 "timeframe_15m_policy": "15m_30m swings are secondary ranking confluence only; engine3 owns final entry trigger and 5m/1m confirmation",
@@ -1301,7 +1376,7 @@ class TrendIntelligenceEngine:
                     "swing_structure_confluence": 6,
                     "market_indicator_confluence": 8,
                 },
-                "note": "New candidates require BTC daily direction and stage permission, an asset 1h direction confirmed by its own 4h and aligned with BTC daily direction, an active reacted multi-day 1h pivot cluster at resistance for SELL or support for BUY, and a confirmed 1h lower-high (SELL) or higher-low (BUY) correction pivot located at that zone. 15m/30m pivots and Bollinger, Donchian, anchored VWAP, approximate volume profile, relative volume and RSI pivot divergence are ranking confluence only. ADX and 24h/72h/168h 1h ER plus aggregated 6h and daily ER rank only assets after hard gates. Engine 3 owns final entry confirmation.",
+                "note": "New candidates require BTC daily direction/stage permission, asset 1h direction confirmed by its own 4h, an active reacted multi-day 1h support/resistance test within 0.35 ATR, and a latest-closed-1h correction pivot plus directional reversal trigger. BTC 1h level/reversal is only a soft timing/ranking alarm (+2/+3 points), never an eligibility gate and never pauses full-universe scanning. 15m/30m pivots and other listed indicators are confluence/ranking only. ADX/ER rank only after discovery gates. Engine 3 owns final entry confirmation.",
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
