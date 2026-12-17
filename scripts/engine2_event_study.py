@@ -9,11 +9,15 @@ from __future__ import annotations
 import csv
 import json
 import os
+import sys
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
 from typing import Any
+
+# Make the repository root importable when this file is executed as a script.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from nexus.engine2 import _hourly_swing_zone, _hourly_reversal, _e2_atr
 from nexus.market_data import KrakenPublicClient
