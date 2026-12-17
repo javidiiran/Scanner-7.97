@@ -900,7 +900,10 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     # continuation readings below are advisory only.
     zone_ok = zone.get("qualified") is True
     expected_pivot_shape = "lower_high" if direction == "bearish" else "higher_low"
-    if zone_ok and zone.get("pivot_shape") != expected_pivot_shape:
+    if zone_ok and (
+        zone.get("pivot_shape") != expected_pivot_shape
+        or zone.get("pivot_sequence_in_selected_zone") is False
+    ):
         rejects.append("hourly_pivot_sequence_not_lower_high_for_sell_or_higher_low_for_buy")
     continuation_confirmed = reversal.get("continuation_confirmed") is True
     trigger = {
