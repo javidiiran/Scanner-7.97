@@ -573,6 +573,25 @@ def _candidate_key(item: dict[str, Any]) -> str:
         source_key = item.get("symbol", "")
     return f"{source_key}|{item.get('direction', '')}"
 
+def _candidate_swing_box_status(candidate: dict[str, Any], live_price: Any) -> bool | None:
+    """Return whether a live quote is inside the candidate's immutable 1H swing box."""
+    setup = candidate.get("swing_setup") or {}
+    if (not isinstance(setup, dict)
+            or setup.get("pivot_timeframe") != "1h"
+            or setup.get("price_box_atr_timeframe") != "1h"):
+        return None
+    try:
+        price = float(live_price)
+        low = float(setup.get("allowed_price_box_low"))
+        high = float(setup.get("allowed_price_box_high"))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not all(isfinite(value) for value in (price, low, high)):
+        return None
+    if low > high:
+        return False
+    return low <= price <= high
+
 
 def _signal_key(item: dict[str, Any]) -> str:
     """Signal cooldown identity: one symbol and direction, independent of source row."""
@@ -901,9 +920,17 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         cid = str(old.get("candidate_id") or "")
         key = _candidate_key(old)
         if cid and cid in resolved_ids:
+            resolution = resolved.get(cid) or {}
+            if isinstance(resolution, dict) and resolution.get("reason") == "swing_box_exit":
+                blocked[key] = {
+                    "candidate_id": cid,
+                    "blocked_at": resolution.get("resolved_at") or now.isoformat(),
+                    "reason": "swing_box_exit",
+                    "swing_setup": dict(resolution.get("swing_setup") or old.get("swing_setup") or {}),
+                }
             # Final signals end this candidate ID only. The same symbol+direction
-            # may enter the watchlist again; the one-hour cooldown is checked only
-            # at the moment a new final signal would be issued.
+            # may enter again after a new eligible cycle; a swing-box exit requires
+            # a genuinely new 1H zone before that symbol/direction can return.
             continue
         if key in active_keys or not old.get("symbol") or old.get("direction") not in ("bullish", "bearish"):
             continue
@@ -1682,6 +1709,25 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         live_price = prices.get(symbol.upper())
         plan["live_price"] = live_price
         direction = str(candidate.get("direction") or "")
+        swing_box_status = _candidate_swing_box_status(candidate, live_price)
+        plan["live_price_inside_swing_box"] = swing_box_status
+        plan["swing_box_active"] = swing_box_status is not False
+        if swing_box_status is False:
+            plan.update({
+                "status": "invalidated", "signal_gate_status": "swing_box_exit",
+                "plan_status": "swing_box_exit",
+                "reason": "قیمت زنده از باکس ثابت سویینگ ۱ساعته خارج شده؛ نامزد فوراً از پایش فعال موتور سوم حذف شد.",
+            })
+            window = candidate_windows.get(candidate_id) or {}
+            window.pop("pending_15m_trigger", None)
+            window["15m_trigger_latched"] = False
+            candidate_windows.pop(candidate_id, None)
+            resolved[candidate_id] = {
+                "symbol": symbol, "direction": direction,
+                "reason": "swing_box_exit", "resolved_at": utc_now().isoformat(),
+                "swing_setup": dict(candidate.get("swing_setup") or {}),
+            }
+            continue
         # Once the 15M trigger occurs, the one-hour basket is the only time
         # window for the two follow-up checks (5M alignment and 1M MACD).
         candidate_window = candidate_windows.get(candidate_id) or {}
@@ -2023,8 +2069,13 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                         published["distance_live_to_entry_pct"] = abs(current_price / archived_entry - 1.0) * 100.0
             elif "expired" in str(resolution_reason or ""):
                 published["status"] = "expired"
-            elif resolution_reason == "engine3_invalidated":
+            elif resolution_reason in ("engine3_invalidated", "swing_box_exit"):
                 published["status"] = "invalidated"
+                if resolution_reason == "swing_box_exit":
+                    published["signal_gate_status"] = "swing_box_exit"
+                    published["signal_gate_reason"] = (
+                        "قیمت زنده از باکس ثابت سویینگ ۱ساعته خارج شده؛ نامزد از پایش فعال موتور سوم حذف شد."
+                    )
             else:
                 published["status"] = "resolved"
             published["resolution_reason"] = resolution_reason
