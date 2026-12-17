@@ -120,59 +120,112 @@ def format_market_asset_summary(
     return f"{format_asset_summary(item, six_tf)} | روند روزانه: {direction_fa} | مرحله: {stage_fa}"
 
 
-def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool = False) -> list[str]:
-    """Report only BTC daily direction and lifecycle stage, without other technical indicators."""
-    daily = (btc or {}).get("daily_trend") or {}
-    raw_direction = daily.get("direction")
-    direction = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی",
-                 "صعودی": "صعودی", "نزولی": "نزولی", "خنثی": "خنثی"}.get(raw_direction, "نامشخص")
-    stage = {
-        "developing": "ابتدای روند", "early": "ابتدای روند", "ابتدا": "ابتدای روند",
-        "persistent": "میانه روند سالم", "middle": "میانه روند سالم", "میانه روند": "میانه روند سالم",
+def _btc_report_frame(btc: dict[str, Any], timeframe: str) -> dict[str, Any]:
+    """Resolve BTC daily/4H/1H trend data across the available snapshot schemas."""
+    regime = btc.get("regime") or btc.get("regime_analysis") or {}
+    if timeframe == "1d":
+        return btc.get("daily_trend") or btc.get("daily") or {}
+    if timeframe == "4h":
+        return (btc.get("four_hour_trend") or btc.get("four_hour")
+                or regime.get("4h") or (regime.get("timeframes") or {}).get("4h")
+                or (btc.get("timeframes") or {}).get("4h") or {})
+    return (regime.get("1h") or (regime.get("timeframes") or {}).get("1h")
+            or (btc.get("timeframes") or {}).get("1h") or {})
+
+
+def _btc_report_direction(frame: dict[str, Any]) -> str:
+    raw = frame.get("direction_fa") or frame.get("direction")
+    return {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی",
+            "صعودی": "صعودی", "نزولی": "نزولی", "خنثی": "خنثی"}.get(raw, "نامشخص")
+
+
+def _btc_report_stage(frame: dict[str, Any]) -> str:
+    raw = frame.get("stage") or frame.get("trend_stage") or frame.get("trend_lifecycle_stage")
+    normalized = {
+        "developing": "ابتدای روند", "early": "ابتدای روند", "early_trend": "ابتدای روند",
+        "persistent": "میانه روند سالم", "middle": "میانه روند سالم", "mid": "میانه روند",
         "late_or_extended": "انتهای روند/کشیده", "late": "انتهای روند/کشیده",
         "range_or_choppy": "رنج", "range": "رنج", "neutral": "خنثی",
-    }.get(daily.get("trend_stage"), "نامشخص")
-    return [f"روند روزانه BTC: {direction} | مرحله: {stage}"]
+        "transition": "گذار / بدون روند معتبر", "mixed": "مختلط / بدون روند غالب",
+        "strong_trend": "روند قدرتمند",
+    }
+    if raw in normalized:
+        return normalized[raw]
+    for key in ("trend_stage_fa", "stage_fa", "trend_lifecycle_stage_fa"):
+        value = frame.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return "نامشخص"
+
+
+def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool = False) -> list[str]:
+    """Always report BTC daily, 4H and 1H direction and lifecycle stage in that order."""
+    btc_data = btc or {}
+    return [
+        f"روند {label} BTC: {_btc_report_direction(_btc_report_frame(btc_data, timeframe))} | "
+        f"مرحله: {_btc_report_stage(_btc_report_frame(btc_data, timeframe))}"
+        for timeframe, label in (("1d", "روزانه"), ("4h", "چهارساعته"), ("1h", "یک‌ساعته"))
+    ]
+
+
+def format_final_direction_permission_lines(
+    gate: dict[str, Any] | None,
+    btc: dict[str, Any] | None = None,
+) -> list[str]:
+    """Report the scanner's actual permission; legacy mother scanner uses its daily BTC gate."""
+    gate = gate or {}
+    btc_data = btc or {}
+    permission_frame = _btc_report_frame(btc_data, str(gate.get("timeframe") or "1d").lower())
+    direction_raw = gate.get("direction") or permission_frame.get("direction")
+    direction = {"bullish": "صعودی", "bearish": "نزولی",
+                 "صعودی": "صعودی", "نزولی": "نزولی"}.get(direction_raw, "بدون جهت مجاز")
+    timeframe = str(gate.get("timeframe") or "1d").lower()
+    timeframe_label = {"1h": "یک‌ساعته", "4h": "چهارساعته", "1d": "روزانه"}.get(timeframe, "نامشخص")
+    stage_raw = gate.get("stage") or permission_frame.get("stage") or permission_frame.get("trend_stage")
+    stage = gate.get("stage_fa") or _btc_report_stage({"stage": stage_raw})
+    active = gate.get("active")
+    if active is None:
+        active = direction in ("صعودی", "نزولی") and stage in ("ابتدای روند", "میانه روند سالم", "میانه روند")
+    status = "فعال" if active and direction != "بدون جهت مجاز" else "بسته"
+    return [f"جهت مجاز نهایی برای کل فهرست: {direction} | مجوز {timeframe_label} BTC: {status} | مرحله مجوز: {stage}"]
 
 
 def build_market_context_header(
     context: dict[str, Any] | None,
     six_tf: dict[str, dict[str, Any]] | None = None,
+    btc_gate: dict[str, Any] | None = None,
 ) -> list[str]:
-    """Shared market and BTC context placed before every engine report."""
+    """Shared report header: final permission, BTC 1D/4H/1H, then market details."""
     context = context or {}
     market = context.get("market") or {}
     btc = context.get("btc") or {}
-    daily = btc.get("daily_trend") or {}
+    gate = btc_gate or context.get("btc_gate") or {}
     state = market.get("market_state", market.get("regime", "range"))
     state_label = {
         "strong_bullish": "صعودی قدرتمند",
         "strong_bearish": "نزولی قدرتمند",
         "range": "رنج بازار؛ مجوز جهت‌دار فقط با روند معتبر BTC",
     }.get(state, "رنج بازار؛ مجوز جهت‌دار فقط با روند معتبر BTC")
-    daily_direction = {"bullish": "صعودی", "bearish": "نزولی", "neutral": "خنثی"}.get(daily.get("direction"), "نامشخص")
-    daily_stage = {"developing": "ابتدای روند", "persistent": "میانه روند",
-                   "late_or_extended": "انتهای روند", "range_or_choppy": "رنج",
-                   "neutral": "خنثی"}.get(daily.get("trend_stage"), "نامشخص")
     return [
+        *format_final_direction_permission_lines(gate, btc),
+        *format_btc_regime_report_lines(btc),
         "🌍 وضعیت بازار و روند غالب",
         f"بازار: {state_label} | پهنا: صعودی {market.get('bullish_count', 0)} "
         f"({market.get('bullish_pct', 0)}%)، نزولی {market.get('bearish_count', 0)} "
         f"({market.get('bearish_pct', 0)}%)، خنثی {market.get('neutral_count', 0)}",
         "━━ وضعیت بیت‌کوین (BTC) ━━",
         format_market_asset_summary("PF_XBTUSD", btc, six_tf),
-        *format_btc_regime_report_lines(btc),
         "━━ وضعیت طلا (XAUT) ━━",
         format_market_asset_summary("PF_XAUTUSD", (context.get("assets") or {}).get("PF_XAUTUSD"), six_tf),
         "",
     ]
-
-
 def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None) -> str:
     market = context.get("market") or {}
     btc = context.get("btc") or {}
     btc_daily = btc.get("daily_trend") or {}
     lines = [
+        *format_final_direction_permission_lines(context.get("btc_gate"), btc),
+        *format_btc_regime_report_lines(btc),
         "🌐 NEXUS FUTURES | موتور اول: گزارش هوشمندی بازار",
         "✅ اسکن موتور اول کامل شد.",
         f"زمان تولید: {context.get('generated_at', 'نامشخص')}",
@@ -214,6 +267,8 @@ def build_market_state_change_report(
     net_breadth = bullish_pct - bearish_pct
     universe_count = market.get("perpetual_universe_count", 0)
     return "\n".join([
+        *format_final_direction_permission_lines(context.get("btc_gate"), btc),
+        *format_btc_regime_report_lines(btc),
         "🔔 NEXUS FUTURES | تغییر وضعیت رژیم بازار",
         f"وضعیت قبلی: {labels.get(previous_state, previous_state)}",
         f"وضعیت جدید: {labels.get(current_state, current_state)}",
@@ -248,9 +303,11 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     else:
         selected = []
     xaut = ((market_context or {}).get("assets") or {}).get("PF_XAUTUSD") or {}
+    gate = ranked.get("btc_gate") or (market_context or {}).get("btc_gate") or {}
     lines = [
-        "🧠 NEXUS FUTURES | گزارش مغز روند",
+        *format_final_direction_permission_lines(gate, btc),
         *format_btc_regime_report_lines(btc),
+        "🧠 NEXUS FUTURES | گزارش مغز روند",
         "━━ بیت‌کوین (BTC) ━━",
         format_market_asset_summary("PF_XBTUSD", btc, six_tf),
         "━━ طلا (XAUT) ━━",
