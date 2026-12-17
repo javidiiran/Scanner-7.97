@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch
-from nexus.engine3 import (EntryTradePlanner, LEVERAGE, _directional_momentum_state, _hourly_swing_levels, _limit_entry_zone, _plan_one, _plan_one_triggered, _recent_volume_ratio, _sqzmom_series, _smc_order_block, _valid_entry_zone, _15m_trigger_confirmation, _five_minute_alignment)
+from nexus.engine3 import (EntryTradePlanner, LEVERAGE, _directional_momentum_state, _hourly_swing_levels, _limit_entry_zone, _plan_one, _plan_one_triggered, _recent_volume_ratio, _sqzmom_series, _smc_order_block, _valid_entry_zone, _15m_trigger_confirmation, _five_minute_alignment, _trigger_in_recent_seven_with_followthrough, _macd_line_aligned)
 
 
 def candle(ts, value, volume=1000):
@@ -342,6 +342,39 @@ class EngineThreeTests(unittest.TestCase):
         result = _plan_one(self.candidate, [], [], self.now)
         self.assertEqual(result["status"], "insufficient_data")
 
+
+    def test_trigger_can_occur_on_any_of_last_seven_closed_candles(self):
+        bars = [candle(i * 300000, 100 + i, 1000) for i in range(12)]
+        def evaluator(prefix, side):
+            return {"confirmed": len(prefix) == 6, "score": 1, "checks": {}}
+        result = _trigger_in_recent_seven_with_followthrough(bars, "long", evaluator, "test")
+        self.assertTrue(result["confirmed"])
+        self.assertEqual(result["trigger_candle_index"], 5)
+        self.assertTrue(result["directional_followthrough"])
+        self.assertEqual(result["trigger_lookback_bars"], 7)
+
+    def test_trigger_older_than_seven_closed_candles_is_rejected(self):
+        bars = [candle(i * 300000, 100 + i, 1000) for i in range(12)]
+        def evaluator(prefix, side):
+            return {"confirmed": len(prefix) == 5, "score": 1, "checks": {}}
+        result = _trigger_in_recent_seven_with_followthrough(bars, "long", evaluator, "test")
+        self.assertFalse(result["confirmed"])
+
+    def test_trigger_without_later_directional_price_movement_is_rejected(self):
+        bars = [candle(i * 300000, 100 + i, 1000) for i in range(11)]
+        bars[-1] = candle(10 * 300000, 90, 1000)
+        def evaluator(prefix, side):
+            return {"confirmed": len(prefix) == 6, "score": 1, "checks": {}}
+        result = _trigger_in_recent_seven_with_followthrough(bars, "long", evaluator, "test")
+        self.assertFalse(result["confirmed"])
+        self.assertFalse(result["directional_followthrough"])
+
+    def test_one_minute_filter_uses_directional_ema_trend_not_macd_cross(self):
+        bars = [candle(i * 60000, 100 + i * 0.1) for i in range(50)]
+        with patch("nexus.engine3._ema_series", return_value=[100.0, 100.1]):
+            aligned = _macd_line_aligned(bars, "long")
+        self.assertTrue(aligned["confirmed"])
+        self.assertEqual(aligned["trend"], "bullish")
 
     def test_15m_trigger_requires_modest_volume_and_accepts_momentum_reversal(self):
         bars = [candle(i * 900000, 100+i*0.1, 1000) for i in range(60)]
