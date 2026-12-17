@@ -12,6 +12,8 @@ from typing import Any
 
 import requests
 
+from nexus.telegram_archive import archive_telegram_delivery
+
 API = "https://api.telegram.org"
 GITHUB_API = "https://api.github.com"
 REPO = os.environ.get("GITHUB_REPOSITORY", "javidiiran/nexus-futures")
@@ -52,7 +54,13 @@ def telegram(method: str, payload: dict[str, Any]) -> dict[str, Any]:
                     method, int(data.get("error_code") or response.status_code or 0),
                     str(data.get("description") or data),
                 )
-            return data["result"]
+            result = data["result"]
+            if method == "sendMessage":
+                archive_telegram_delivery(
+                    kind="text", text=str(payload.get("text") or ""),
+                    telegram_result=result, source="telegram_controller",
+                )
+            return result
         except requests.RequestException as exc:
             last_error = exc
             if attempt < 2:
@@ -118,6 +126,12 @@ def send_asset_chart_photos(
             result = response.json()
             if not result.get("ok"):
                 raise RuntimeError(f"Telegram sendPhoto failed: {result}")
+            archive_telegram_delivery(
+                kind="photo", caption=str(data.get("caption") or ""),
+                telegram_result=result.get("result") or {},
+                image_bytes=payload, image_name=f"{symbol}.png",
+                source="telegram_controller",
+            )
         except Exception as exc:
             upload_failures[symbol] = f"{type(exc).__name__}: {exc}"
     all_failures = {**failures, **upload_failures}
