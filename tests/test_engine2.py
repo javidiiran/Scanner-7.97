@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from nexus.engine2 import (TrendIntelligenceEngine, _asset_score, _e2_atr, _e2_dmi_adx,
-                           _e2_efficiency_ratio, _e2_macd, _e2_rsi, _hourly_reversal)
+                           _e2_efficiency_ratio, _e2_macd, _e2_rsi, _hourly_candles, _hourly_reversal)
 
 
 def raw_hourly(direction):
@@ -193,6 +193,13 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertEqual(zone["location"], "1h_supply_resistance")
         self.assertLess(zone["zone_low"], zone["zone_high"])
         self.assertTrue(item["discovery_setup"]["correction_end_trigger"]["qualified"])
+
+    def test_hourly_discovery_uses_only_the_latest_contiguous_closed_bar_sequence(self):
+        asset = candidate()
+        asset["discovery_1h_candles"][-1]["time"] += 2 * 3_600_000
+        candles = _hourly_candles(asset)
+        self.assertEqual(len(candles), 1)
+        self.assertEqual(candles[-1]["time"], asset["discovery_1h_candles"][-1]["time"])
 
     def test_fifteen_and_thirty_minute_data_do_not_affect_discovery(self):
         asset = candidate()
