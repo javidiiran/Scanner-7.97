@@ -13,6 +13,7 @@ from .technical_ratings import TV_INTERVAL_COLUMNS
 
 SCHEMA_VERSION = "nexus.engine2.trend-rank.v1"
 MAX_CANDIDATES = 20
+PIVOT_ZONE_TOLERANCE_ATR = 0.20
 
 
 def _number(value: Any) -> float | None:
@@ -303,7 +304,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
             continue
         level = cluster["level"]
         if direction == "bearish":
-            invalidated = any(row["close"] > level + 0.20 * atr
+            invalidated = any(row["close"] > level + PIVOT_ZONE_TOLERANCE_ATR * atr
                               for row in candles[cluster["last_index"] + 1:])
             distance_atr = (level - price) / atr
             # Admission is event-timed: price must be testing the resistance,
@@ -313,7 +314,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
             zone_low, zone_high = level - 0.35 * atr, level + 0.05 * atr
             location = "1h_clustered_resistance"
         else:
-            invalidated = any(row["close"] < level - 0.20 * atr
+            invalidated = any(row["close"] < level - PIVOT_ZONE_TOLERANCE_ATR * atr
                               for row in candles[cluster["last_index"] + 1:])
             distance_atr = (price - level) / atr
             # Mirror the resistance rule: admit only a live support test,
@@ -358,8 +359,8 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     latest_pivot_price = same_side[-1]["price"] if same_side else None
     sequence_pivot_in_zone = bool(
         latest_pivot_price is not None
-        and chosen["zone_low"] - 0.20 * atr <= latest_pivot_price
-        <= chosen["zone_high"] + 0.20 * atr
+        and chosen["zone_low"] - PIVOT_ZONE_TOLERANCE_ATR * atr <= latest_pivot_price
+        <= chosen["zone_high"] + PIVOT_ZONE_TOLERANCE_ATR * atr
     )
     if not sequence_pivot_in_zone:
         shape = "pivot_sequence_not_at_selected_zone"
