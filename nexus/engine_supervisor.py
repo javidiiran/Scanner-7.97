@@ -126,7 +126,7 @@ def _snapshot_document(repository: str, token: str, path: str) -> dict | None:
         # Engine 1's compressed market snapshot is larger than that limit.
         blob_sha = payload.get("sha")
         if not blob_sha:
-            raise RuntimeError(f"GitHub returned no inline content or blob SHA for {path}.")
+            return None
         blob_response = requests.get(
             f"{API}/repos/{repository}/git/blobs/{blob_sha}",
             headers=_headers(token), timeout=25,
