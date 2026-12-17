@@ -1000,7 +1000,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     btc_near_level = btc_timing.get("near_level") is True
     btc_triggered = btc_timing.get("trigger_confirmed") is True
     btc_timing_points = (2.0 if btc_near_level else 0.0) + (3.0 if btc_triggered else 0.0)
-    total = min(100.0, quality["score"] * 0.52 + zone_quality + freshness
+    total = min(100.0, quality["score"] * 0.47 + zone_quality + freshness
                 + trend_alignment + di_points + liquidity_points + rating_points
                 + swing_points + structure_points + btc_timing_points)
     if btc_near_level:
@@ -1344,7 +1344,7 @@ class TrendIntelligenceEngine:
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
-                "discovery_timeframe": "multi_day_1h_clustered_swing_zone_plus_closed_1h_reversal_event",
+                "discovery_timeframe": "multi_day_1h_clustered_swing_zone",
                 "confirmation_timeframe": "4h",
                 "entry_timeframe_owner": "engine3",
                 "ranking_priority": [
@@ -1366,7 +1366,7 @@ class TrendIntelligenceEngine:
                 ],
                 "timeframe_15m_policy": "15m_30m swings are secondary ranking confluence only; engine3 owns final entry trigger and 5m/1m confirmation",
                 "score_weights": {
-                    "daily_6h_1h_adx_and_multi_day_er_24h_72h_168h": 52,
+                    "daily_6h_1h_adx_and_multi_day_er_24h_72h_168h": 47,
                     "multi_day_1h_zone_quality": 12,
                     "multi_day_1h_zone_freshness": 6,
                     "1h_4h_trend_alignment": 8,
@@ -1375,6 +1375,7 @@ class TrendIntelligenceEngine:
                     "technical_rating_confluence": 3,
                     "swing_structure_confluence": 6,
                     "market_indicator_confluence": 8,
+                    "btc_1h_level_and_reversal_timing_soft_alarm": 5,
                 },
                 "note": "New candidates require BTC daily direction/stage permission, asset 1h direction confirmed by its own 4h, an active reacted multi-day 1h support/resistance test within 0.35 ATR, and a latest-closed-1h correction pivot plus directional reversal trigger. BTC 1h level/reversal is only a soft timing/ranking alarm (+2/+3 points), never an eligibility gate and never pauses full-universe scanning. 15m/30m pivots and other listed indicators are confluence/ranking only. ADX/ER rank only after discovery gates. Engine 3 owns final entry confirmation.",
             },
