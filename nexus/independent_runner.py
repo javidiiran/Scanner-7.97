@@ -45,6 +45,84 @@ TRIGGERED_BASKET_TTL_SECONDS = 60 * 60
 BTC_SYMBOL = "PF_XBTUSD"
 API = "https://api.telegram.org"
 
+ENGINE3_STATUS_PUBLISH_INTERVAL_SECONDS = 120
+_LAST_ENGINE3_STATUS_SIGNATURE: str | None = None
+_LAST_ENGINE3_STATUS_PUBLISHED_AT = 0.0
+
+
+def _engine3_status_signature(document: dict[str, Any]) -> str:
+    """Fingerprint actionable status, excluding clocks and frequently moving prices."""
+    plans = []
+    for plan in document.get("plans") or []:
+        condition = plan.get("condition_status") or {}
+        plans.append({
+            "candidate_id": plan.get("candidate_id"),
+            "symbol": plan.get("symbol"),
+            "direction": plan.get("direction"),
+            "status": plan.get("status"),
+            "signal_gate_status": plan.get("signal_gate_status"),
+            "triggered_basket_status": plan.get("triggered_basket_status"),
+            "15m": bool((plan.get("15m_trigger") or {}).get("confirmed")),
+            "5m": bool((plan.get("5m_alignment") or {}).get("confirmed")),
+            "1m": bool((plan.get("1m_macd_alignment") or {}).get("confirmed")),
+            "btc_direction_matches": condition.get("btc_direction_matches"),
+            "entry_setup_confirmed": plan.get("entry_setup_confirmed"),
+            "live_price_inside_entry_zone": plan.get("live_price_inside_entry_zone"),
+            "signal_delivery_status": plan.get("signal_delivery_status"),
+            "resolution_reason": plan.get("resolution_reason"),
+        })
+    gate = document.get("btc_gate") or {}
+    freshness = document.get("report_freshness") or {}
+    signature = {
+        "reason": document.get("reason"),
+        "source_engine2_generated_at": document.get("source_engine2_generated_at"),
+        "source_engine1_generated_at": document.get("source_engine1_generated_at"),
+        "btc_gate": {
+            "active": gate.get("active"),
+            "direction": gate.get("direction"),
+            "stage": gate.get("stage"),
+        },
+        "candidate_count": document.get("candidate_count"),
+        "setup_ready_count": document.get("setup_ready_count"),
+        "waiting_confirmation_count": document.get("waiting_confirmation_count"),
+        "signal_count": document.get("signal_count"),
+        "new_signal_count": document.get("new_signal_count"),
+        "pending_delivery_count": document.get("pending_delivery_count"),
+        "complete": freshness.get("complete"),
+        "levels_complete": freshness.get("levels_complete"),
+        "plans": plans,
+    }
+    return json.dumps(signature, sort_keys=True, separators=(",", ":"), default=str)
+
+
+def _save_engine3_status_if_due(
+    document: dict[str, Any], token: str, repository: str, message: str
+) -> bool:
+    """Publish changed actionable state immediately, otherwise refresh at most every 2 minutes."""
+    global _LAST_ENGINE3_STATUS_SIGNATURE, _LAST_ENGINE3_STATUS_PUBLISHED_AT
+    now_ts = utc_now().timestamp()
+    signature = _engine3_status_signature(document)
+    changed = signature != _LAST_ENGINE3_STATUS_SIGNATURE
+    due = now_ts - _LAST_ENGINE3_STATUS_PUBLISHED_AT >= ENGINE3_STATUS_PUBLISH_INTERVAL_SECONDS
+    if not changed and not due:
+        return False
+    save_json(ENGINE3_STATUS_PATH, document, token, repository, message)
+    _LAST_ENGINE3_STATUS_SIGNATURE = signature
+    _LAST_ENGINE3_STATUS_PUBLISHED_AT = now_ts
+    return True
+
+
+def _save_engine3_state_if_changed(
+    document: dict[str, Any], previous: dict[str, Any], token: str, repository: str, message: str
+) -> bool:
+    """Avoid a GitHub commit when only the non-semantic updated_at clock changed."""
+    comparable_new = {key: value for key, value in document.items() if key != "updated_at"}
+    comparable_old = {key: value for key, value in previous.items() if key != "updated_at"}
+    if comparable_new == comparable_old:
+        return False
+    save_json(ENGINE3_STATE_PATH, document, token, repository, message)
+    return True
+
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
@@ -1328,8 +1406,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "source_engine1_generated_at": document.get("source_engine1_generated_at"),
             "reason": "engine2_handoff_stale",
         }
-        save_json(ENGINE3_STATUS_PATH, paused_status, token, repository,
-                  "Pause NEXUS Engine 3 when the Engine 2 handoff is stale")
+        _save_engine3_status_if_due(
+            paused_status, token, repository,
+            "Pause NEXUS Engine 3 when the Engine 2 handoff is stale",
+        )
         print(json.dumps({
             "engine": "engine3", "status": "paused",
             "reason": "engine2_handoff_stale",
@@ -1344,6 +1424,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     signalled_ids = {str(x.get("candidate_id")) for x in events if x.get("candidate_id")}
     state, _ = load_json(ENGINE3_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
+    previous_state_document = json.loads(json.dumps(state))
     resolved = state.get("resolved_candidates") or {}
     if isinstance(resolved, list):
         resolved = {str(x): {"reason": "legacy_resolved"} for x in resolved}
@@ -1402,13 +1483,17 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     # Keep the complete Engine 2 handoff for planning/reporting. The active
     # subset controls only whether a candidate may emit a new automatic signal.
     if not candidates:
-        save_json(ENGINE3_STATE_PATH, {
+        empty_state = {
             "schema_version": "nexus.engine3.state.v1",
             "updated_at": utc_now().isoformat(),
             "resolved_candidates": resolved,
             "candidate_windows": candidate_windows,
-            }, token, repository, "Persist empty NEXUS Engine 3 watchlist")
-        save_json(ENGINE3_STATUS_PATH, {
+        }
+        _save_engine3_state_if_changed(
+            empty_state, previous_state_document, token, repository,
+            "Persist empty NEXUS Engine 3 watchlist",
+        )
+        empty_status = {
             "schema_version": "nexus.engine3.status.v1",
             "checked_at": utc_now().isoformat(),
             "source_engine2_generated_at": document.get("generated_at"),
@@ -1420,15 +1505,23 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "signal_count": 0,
             "pending_delivery_count": sum(1 for event in events if event.get("delivery_status") in ("pending", "charts_pending")),
             "plans": [], "reason": "no_active_engine2_candidates",
-        }, token, repository, "Publish empty NEXUS Engine 3 candidate status")
+        }
+        _save_engine3_status_if_due(
+            empty_status, token, repository,
+            "Publish empty NEXUS Engine 3 candidate status",
+        )
         return
 
-    save_json(ENGINE3_STATE_PATH, {
+    current_state_document = {
         "schema_version": "nexus.engine3.state.v1",
         "updated_at": utc_now().isoformat(),
         "resolved_candidates": resolved,
         "candidate_windows": candidate_windows,
-    }, token, repository, "Persist current NEXUS Engine 3 watchlist")
+    }
+    _save_engine3_state_if_changed(
+        current_state_document, previous_state_document, token, repository,
+        "Persist current NEXUS Engine 3 watchlist",
+    )
 
     planner = EntryTradePlanner()
     ranked = {"selected_top_20": candidates, "generated_at": document.get("generated_at")}
@@ -1973,8 +2066,9 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         "pending_delivery_count": sum(1 for event in events if event.get("delivery_status") in ("pending", "charts_pending")),
         "plans": published_plans,
     }
-    save_json(ENGINE3_STATUS_PATH, status, token, repository,
-              "Publish NEXUS Engine 3 monitoring status")
+    _save_engine3_status_if_due(
+        status, token, repository, "Publish NEXUS Engine 3 monitoring status",
+    )
     print(json.dumps({
         "engine": "engine3", "status": "ok", "candidates": len(candidates),
         "signals_created": len(new_events),
