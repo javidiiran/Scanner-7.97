@@ -561,6 +561,8 @@ def send_signal_archive_report() -> None:
             "symbol": event.get("symbol"),
             "direction": event.get("direction"),
             "technical_rating": event.get("technical_rating"),
+            "daily_mover_top10_aligned": event.get("daily_mover_top10_aligned", False),
+            "daily_adx_er_top10": event.get("daily_adx_er_top10", False),
             "hourly": event.get("hourly") or {},
             "daily_return_24h_pct": event.get("daily_return_24h_pct"),
         }

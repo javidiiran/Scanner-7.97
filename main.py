@@ -63,6 +63,10 @@ def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]]
     """Canonical asset row: direction, symbol, optional score, daily/hourly change, six TR-ALL dots only."""
     direction = item.get("direction")
     circle = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "⚪"
+    priority_badges = (
+        ("🟡" if item.get("daily_mover_top10_aligned") else "")
+        + ("🟣" if item.get("daily_adx_er_top10") else "")
+    )
     symbol = item.get("symbol", "نامشخص")
     hourly = item.get("hourly") or {}
     daily = item.get("daily") or {}
@@ -84,7 +88,7 @@ def format_asset_summary(item: dict[str, Any], six_tf: dict[str, dict[str, Any]]
         "pullback_reversal_from_favourable_hourly_zone": "برگشت از کف/سقف ساعتی",
     }.get(setup_type)
     setup_text = f" | وضعیت ستاپ: {setup_fa}" if setup_fa else ""
-    return (f"{circle} {symbol}{score_text}{daily_points_text}{setup_text} | رشد روزانه: {pct(day_change)} | "
+    return (f"{priority_badges}{circle} {symbol}{score_text}{daily_points_text}{setup_text} | رشد روزانه: {pct(day_change)} | "
             f"رشد ساعتی: {pct(hour_change)} | Technical Rating ALL [5m,15m,30m,1h,4h,1d]: {dots}")
 
 

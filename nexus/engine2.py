@@ -1269,7 +1269,11 @@ class TrendIntelligenceEngine:
         valid_movers = [(key, value) for key, value in movers if value is not None]
         top_gainers = sorted((x for x in valid_movers if x[1] > 0), key=lambda x: x[1], reverse=True)[:10]
         top_losers = sorted((x for x in valid_movers if x[1] < 0), key=lambda x: x[1])[:10]
-        daily_leaders = {key for key, _ in top_gainers + top_losers}
+        # First priority: top-10 daily movers aligned with the permitted signal direction.
+        # Bullish BTC permits BUY candidates (top gainers); bearish permits SELL (top losers).
+        daily_leaders = {
+            key for key, _ in (top_gainers if btc_direction == "bullish" else top_losers)
+        }
 
         evaluations = []
         for source_key, asset in scoring_assets.items():
@@ -1292,13 +1296,37 @@ class TrendIntelligenceEngine:
                 item["symbol"] = symbol
 
         eligible = [item for item in evaluations if item.get("eligible") is True]
-        # All admission conditions have already passed. ADX/ER/smoothness are
-        # ranking dimensions only and cannot admit an otherwise rejected asset.
+        # Mark the ten highest daily ADX+ER scores only among candidates that
+        # already passed all discovery gates; this is a rank marker, not a gate.
+        daily_adx_er_top10 = {
+            id(item) for item in sorted(
+                eligible,
+                key=lambda row: float((row.get("components") or {}).get("daily_adx_er_priority") or 0.0),
+                reverse=True,
+            )[:10]
+        }
+        for item in eligible:
+            gold = bool(item.get("daily_leader"))
+            purple = id(item) in daily_adx_er_top10
+            base_score = float(item.get("score") or 0.0)
+            bonus = (10.0 if gold else 0.0) + (5.0 if purple else 0.0)
+            item["daily_mover_top10_aligned"] = gold
+            item["daily_adx_er_top10"] = purple
+            item["score_before_priority_bonus"] = round(base_score, 2)
+            item["priority_bonus"] = bonus
+            item["score"] = round(min(100.0, base_score + bonus), 2)
+            components = item.setdefault("components", {})
+            components["daily_mover_top10_aligned"] = gold
+            components["daily_adx_er_top10"] = purple
+            components["daily_priority_bonus"] = bonus
+        # Daily movers have first priority; daily ADX+ER follows, then the
+        # existing quality/score tie-breakers remain in place.
         eligible.sort(key=lambda item: (
+            bool(item.get("daily_mover_top10_aligned")),
             (item.get("components") or {}).get("daily_adx_er_priority", 0.0),
+            item.get("score", 0.0),
             (item.get("trend_quality") or {}).get("6h", {}).get("quality", 0.0),
             (item.get("trend_quality") or {}).get("1h", {}).get("quality", 0.0),
-            item.get("score", 0.0),
             (item.get("components") or {}).get("zone_quality", 0.0),
             (item.get("components") or {}).get("zone_freshness", 0.0),
             item.get("quote_volume_24h") or 0.0,

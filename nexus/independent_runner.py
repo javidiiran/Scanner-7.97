@@ -677,6 +677,8 @@ def _engine2_candidate_rank_key(item: dict[str, Any]) -> tuple[float, ...]:
     """Use Engine 2's composite score, with multi-timeframe quality as a tie-breaker."""
     components = item.get("components") or {}
     return (
+        bool(item.get("daily_mover_top10_aligned")),
+        float((item.get("components") or {}).get("daily_adx_er_priority") or 0.0),
         float(item.get("score") or 0.0),
         float(components.get("multi_timeframe_adx_er_smoothness") or 0.0),
         float(components.get("zone_quality") or 0.0),
@@ -1063,7 +1065,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             for field in (
                 "source_key", "score", "phase", "daily", "hourly", "entry_setup",
                 "evidence", "components", "technical_rating", "quote_volume_24h",
-                "daily_return_24h_pct", "daily_leader", "wave2_review",
+                "daily_return_24h_pct", "daily_leader", "daily_mover_top10_aligned",
+                "daily_adx_er_top10", "priority_bonus", "score_before_priority_bonus", "wave2_review",
             ):
                 if field in fresh_item:
                     kept[field] = fresh_item[field]
@@ -1880,6 +1883,9 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "candidate_score": candidate.get("score"),
             "candidate_rank": candidate.get("rank"),
             "candidate_phase": candidate.get("phase"),
+            "daily_mover_top10_aligned": candidate.get("daily_mover_top10_aligned", False),
+            "daily_adx_er_top10": candidate.get("daily_adx_er_top10", False),
+            "priority_bonus": candidate.get("priority_bonus", 0),
             "technical_rating": candidate.get("technical_rating") or {},
             "hourly": candidate.get("hourly") or {},
             "daily_return_24h_pct": candidate.get("daily_return_24h_pct"),

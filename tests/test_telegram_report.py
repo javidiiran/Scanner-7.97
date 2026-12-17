@@ -59,6 +59,7 @@ class TelegramReportTests(unittest.TestCase):
             "selected_top_20": [
                 {"rank": 1, "symbol": "PF_BUYUSD", "direction": "bullish",
                  "phase": "early_trend", "score": 88.0, "daily": {}, "hourly": {},
+                 "daily_mover_top10_aligned": True, "daily_adx_er_top10": True,
                  "evidence": []},
                 {"rank": 2, "symbol": "PF_SELLUSD", "direction": "bearish",
                  "phase": "early_trend", "score": 82.0, "daily": {}, "hourly": {},
@@ -83,7 +84,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("پهنای بازار: صعودی 70", report)
         self.assertIn("بیت‌کوین (BTC)", report)
         self.assertIn("طلا (XAUT)", report)
-        self.assertIn("🟢 PF_BUYUSD | امتیاز: 88.0 | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", report)
+        self.assertIn("🟡🟣🟢 PF_BUYUSD | امتیاز: 88.0 | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", report)
         self.assertNotIn("PF_SELLUSD", report)
         self.assertIn("🟢🟢🟢🟢🟢🟢", report)
         self.assertIn("Technical Rating ALL", report)
