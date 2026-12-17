@@ -968,6 +968,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             value not in (None, "", "unknown", old_direction)
             for value in (asset_h1_direction, asset_h4_direction)
         ):
+            blocked.pop(key, None)
             continue
         live_swing = _swing_persistence_setup(asset, old_direction, old.get("swing_setup"))
         if live_swing is None:
