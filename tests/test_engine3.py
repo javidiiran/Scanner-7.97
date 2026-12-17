@@ -478,10 +478,11 @@ class EngineThreeTests(unittest.TestCase):
              patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})), \
              patch("nexus.engine3._15m_trigger_confirmation", return_value={"confirmed": True, "score": 2, "checks": {}, "volume_ratio": 0.8, "volume_confirmation_floor": 0.65}), \
              patch("nexus.engine3._five_minute_alignment", return_value={"confirmed": False, "score": 0, "checks": {}, "volume_ratio": None}), \
-             patch("nexus.engine3._macd_line_aligned", return_value={"confirmed": False, "line": None, "signal": None, "histogram": None}):
+             patch("nexus.engine3._macd_line_aligned", return_value={"confirmed": False, "line": None, "signal": None, "histogram": None}), \
+             patch("nexus.engine3._plan_one", return_value={"status": "waiting_confirmation", "entry_status": "waiting_for_limit_entry", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}, "reason": "waiting for price"}):
             result = _plan_one_triggered(self.candidate, h1, m15, [], [], self.now)
         self.assertEqual(result["status"], "waiting_confirmation")
-        self.assertEqual(result["signal_gate_status"], "waiting_for_5m_alignment")
+        self.assertEqual(result["signal_gate_status"], "waiting_for_5m_trigger")
         self.assertGreater(result["planned_entry"], 0)
         self.assertIsNotNone(result["stop_loss"])
         self.assertIn("tp1", result["targets"])
@@ -497,10 +498,11 @@ class EngineThreeTests(unittest.TestCase):
              patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})), \
              patch("nexus.engine3._15m_trigger_confirmation", return_value={"confirmed": True, "score": 2, "checks": {}, "volume_ratio": 0.8, "volume_confirmation_floor": 0.65}), \
              patch("nexus.engine3._five_minute_alignment", return_value={"confirmed": False, "score": 0, "checks": {}, "volume_ratio": 0.1}), \
-             patch("nexus.engine3._macd_line_aligned", return_value={"confirmed": True, "line": 1.0, "signal": 0.5, "histogram": 0.5}):
+             patch("nexus.engine3._macd_line_aligned", return_value={"confirmed": True, "line": 1.0, "signal": 0.5, "histogram": 0.5}), \
+             patch("nexus.engine3._plan_one", return_value={"status": "waiting_confirmation", "entry_status": "waiting_for_limit_entry", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}, "reason": "waiting for price"}):
             result = _plan_one_triggered(self.candidate, h1, m15, m5, m1, self.now)
         self.assertEqual(result["status"], "waiting_confirmation")
-        self.assertEqual(result["signal_gate_status"], "waiting_for_5m_alignment")
+        self.assertEqual(result["signal_gate_status"], "waiting_for_5m_trigger")
 
 
 
@@ -520,7 +522,8 @@ class EngineThreeTests(unittest.TestCase):
                  "checks": {"rsi_recovery": True, "ema9_direction": False,
                             "dmi_adx_direction": False}}), \
              patch("nexus.engine3._recent_volume_ratio", return_value=0.8), \
-             patch("nexus.engine3._macd_line_aligned", return_value=confirmed):
+             patch("nexus.engine3._macd_line_aligned", return_value=confirmed), \
+             patch("nexus.engine3._plan_one", return_value={"status": "setup_ready", "entry_status": "entry_zone_reached_waiting_live_confirmation", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}, "reason": "legacy setup ready"}):
             result = _plan_one_triggered(
                 {**self.candidate, "direction": "bearish"},
                 candles, candles, candles, candles, self.now
