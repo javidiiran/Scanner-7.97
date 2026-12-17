@@ -853,12 +853,36 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         trigger15.get("confirmed") and align5.get("confirmed")
         and macd1.get("confirmed") and legacy_ready
     )
-    if not legacy_ready:
+    if not trigger15.get("confirmed"):
+        result.update({
+            "status": "waiting_confirmation",
+            "signal_gate_status": "waiting_for_15m_trigger",
+            "reason": "در انتظار وقوع تریگر ۱۵ دقیقه همراه با حرکت هم‌جهت در هفت کندل بسته‌شده اخیر.",
+        })
+    elif not align5.get("confirmed"):
+        result.update({
+            "status": "waiting_confirmation",
+            "signal_gate_status": "waiting_for_5m_trigger",
+            "reason": "تریگر ۱۵ دقیقه تأیید شده؛ در انتظار تریگر ۵ دقیقه در هفت کندل بسته‌شده اخیر.",
+        })
+    elif not macd1.get("confirmed"):
+        result.update({
+            "status": "waiting_confirmation",
+            "signal_gate_status": "waiting_for_1m_trend_alignment",
+            "reason": "تریگرهای ۱۵ و ۵ دقیقه تأیید شده‌اند؛ در انتظار هم‌جهتی روند یک‌دقیقه.",
+        })
+    elif not legacy_ready:
         result.update({
             "status": "waiting_confirmation",
             "signal_gate_status": "waiting_for_structural_setup",
-            "reason": "تریگرهای جدید تایم‌فریم کامل‌اند یا در حال تکمیل‌اند؛ اما ستاپ قبلی هنوز آماده ورود و قیمت در محدوده ورود آن نیست: "
+            "reason": "تریگرهای جدید تأیید شده‌اند؛ اما ستاپ قبلی هنوز آماده ورود یا قیمت کندل بسته‌شده در محدوده ورود نیست: "
                       + str(legacy.get("reason") or legacy.get("entry_status") or "ستاپ آماده نیست"),
+        })
+    else:
+        result.update({
+            "status": "waiting_confirmation",
+            "signal_gate_status": "waiting_for_final_btc_gate",
+            "reason": "تریگرهای ۱۵ و ۵ دقیقه، هم‌جهتی روند یک‌دقیقه و ستاپ قبلی تأیید شده‌اند؛ کنترل نهایی BTC و رسیدن قیمت زنده به محدوده ورود باقی است.",
         })
     return result
 
