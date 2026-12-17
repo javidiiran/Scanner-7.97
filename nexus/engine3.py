@@ -195,7 +195,7 @@ def _smc_15m_breakout(candles: list[dict], side: str) -> dict[str, Any]:
     return {"confirmed": confirmed, "box": box, "close": close}
 
 def _smc_order_block(candles: list[dict], side: str, atr: float) -> dict[str, Any]:
-    """Find the latest opposite candle before a confirmed 5M structure displacement."""
+    """Find the latest opposite candle before displacement on the supplied timeframe."""
     if len(candles) < 16 or atr <= 0:
         return {"status": "unavailable"}
     start = max(10, len(candles) - 12)
