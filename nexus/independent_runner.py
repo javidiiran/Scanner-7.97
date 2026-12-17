@@ -1689,9 +1689,14 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         cid = str(candidate.get("candidate_id") or "")
         if not cid:
             continue
+        # Discard the obsolete one-hour trigger latch; the rolling seven-bar
+        # checks are authoritative on every Engine 3 cycle.
+        window = candidate_windows.get(cid) or {}
+        window.pop("pending_15m_trigger", None)
+        window["15m_trigger_latched"] = False
         if plan.get("status") == "invalidated":
             continue
-        trigger15 = plan.get("15m_trigger") or {}
+        trigger15 = plan.get("15m_trigger") or {};
         trigger5 = plan.get("5m_alignment") or {}
         trend1 = plan.get("1m_macd_alignment") or {}
         plan["entry_setup_confirmed"] = bool(
@@ -1793,8 +1798,15 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 )
                 if not ((plan.get(key) or {}).get("confirmed") is True)
             ]
-            plan["signal_gate_status"] = "waiting_for_two_post_trigger_confirmations"
-            plan["reason"] = "تریگر ۱۵ دقیقه فعال است؛ در انتظار: " + "، ".join(missing)
+            if not ((plan.get("5m_alignment") or {}).get("confirmed")):
+                plan["signal_gate_status"] = "waiting_for_5m_trigger"
+                plan["reason"] = "در انتظار وقوع تریگر ۵ دقیقه و حرکت هم‌جهت در هفت کندل بسته‌شده اخیر."
+            elif not ((plan.get("1m_macd_alignment") or {}).get("confirmed")):
+                plan["signal_gate_status"] = "waiting_for_1m_trend_alignment"
+                plan["reason"] = "تریگرهای ۱۵ و ۵ دقیقه کامل‌اند؛ در انتظار هم‌جهتی روند یک‌دقیقه."
+            else:
+                plan["signal_gate_status"] = "waiting_for_final_btc_gate"
+                plan["reason"] = "شرایط تکنیکال کامل است؛ کنترل نهایی BTC باقی است."
             continue
         # The three technical confirmations are complete. BTC daily direction
         # is the sole final gate. A mismatch waits within the one-hour basket.
