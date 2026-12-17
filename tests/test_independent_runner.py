@@ -1780,7 +1780,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         save.assert_called_once()
 
 
-    def test_signal_gate_uses_only_three_technical_confirmations_not_live_entry_geometry(self):
+    def test_signal_gate_requires_preserved_setup_and_live_entry_zone(self):
         plan = {
             "status": "setup_ready",
             "entry_basis": "live_market_price_when_all_conditions_confirmed",
@@ -1794,8 +1794,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "15m_trigger": {"confirmed": True},
             "5m_alignment": {"confirmed": True},
             "1m_macd_alignment": {"confirmed": True},
+            "legacy_setup_ready": True,
         }
-        self.assertTrue(live_entry_confirmed(plan, None))
+        self.assertTrue(live_entry_confirmed(plan, 99.0))
+        self.assertFalse(live_entry_confirmed(plan, None))
         self.assertIn("entry_zone", plan)
         self.assertEqual(plan["planned_entry"], 99.0)
 
@@ -1881,6 +1883,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "15m_trigger": {"confirmed": True},
             "5m_alignment": {"confirmed": True},
             "1m_macd_alignment": {"confirmed": True},
+            "legacy_setup_ready": True,
+            "entry_zone": {"low": 100.5, "high": 101.5},
         }]}
         snapshots = []
         def capture_save(path, document, *args, **kwargs):
