@@ -393,6 +393,9 @@ def _hourly_reversal(asset: dict[str, Any], direction: str,
         if direction == "bearish"
         else net_counter_move <= -0.35 * atr and counter_steps >= 3
     )
+    # Restore the confirmed correction-pivot gate: SELL must confirm a
+    # lower-high and BUY a higher-low before the reversal can qualify.
+    correction_swing = _confirmed_correction_swing(candles, direction, zone)
 
     last, previous = candles[-1], candles[-2]
     prior_three = candles[-4:-1]
@@ -452,10 +455,15 @@ def _hourly_reversal(asset: dict[str, Any], direction: str,
     # directional RSI/MACD turn. Requiring both would routinely delay discovery
     # until after the move, leaving Engine 3 no room to time the 15m entry.
     turn_confirmation = bool(candle_break or indicator_turn)
-    qualified = bool(correction_qualified and turn_confirmation and rsi_zone)
+    qualified = bool(
+        correction_qualified and correction_swing.get("qualified")
+        and turn_confirmation and rsi_zone
+    )
     return {
         "qualified": qualified,
         "correction_qualified": bool(correction_qualified),
+        "correction_swing_confirmed": bool(correction_swing.get("qualified")),
+        "correction_swing": correction_swing,
         "countertrend_move_atr": round(abs(net_counter_move) / atr, 3),
         "countertrend_direction": "up" if net_counter_move > 0 else "down" if net_counter_move < 0 else "flat",
         "countertrend_steps": counter_steps,
