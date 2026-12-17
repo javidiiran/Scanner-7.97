@@ -863,10 +863,10 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     active: list[dict[str, Any]] = []
     active_keys: set[str] = set()
     now = utc_now()
-    raw_by_key = {_candidate_key(x): x for x in raw_selected}
     all_evaluations = raw_result.get("all_asset_evaluations")
+    evaluation_pool = all_evaluations if isinstance(all_evaluations, list) else raw_selected
     raw_evaluations_by_key = {
-        _candidate_key(item): item for item in (all_evaluations or [])
+        _candidate_key(item): item for item in evaluation_pool
         if isinstance(item, dict) and item.get("symbol")
     }
     context_assets = context.get("assets") or {}
