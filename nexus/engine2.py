@@ -397,7 +397,9 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     divergence = False
     if len(same_side) >= 2:
         previous, latest = same_side[-2], same_side[-1]
-        previous_rsi = _e2_rsi(closes[:previous["index"] + 1], 14)        latest_rsi = _e2_rsi(closes[:latest["index"] + 1], 14)        if previous_rsi is not None and latest_rsi is not None:
+        previous_rsi = _e2_rsi(closes[:previous["index"] + 1], 14)
+        latest_rsi = _e2_rsi(closes[:latest["index"] + 1], 14)
+        if previous_rsi is not None and latest_rsi is not None:
             divergence = (
                 latest["price"] > previous["price"] and latest_rsi < previous_rsi
                 if direction == "bearish"
@@ -767,7 +769,8 @@ def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         sum(value * weight for value, weight in h1_er_available)
         / sum(weight for _, weight in h1_er_available)
         if h1_er_available else None
-    )    h1_atr = _e2_atr(raw_1h, 14) if raw_1h else _number(h1.get("atr14"))
+    )
+    h1_atr = _e2_atr(raw_1h, 14) if raw_1h else _number(h1.get("atr14"))
     h1_last = h1_closes[-1] if h1_closes else None
     h1_atr_pct = h1_atr / h1_last * 100 if h1_atr and h1_last else _number(h1.get("atr_pct"))
 
