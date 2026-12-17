@@ -910,7 +910,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     }
     if not zone.get("qualified"):
         rejects.append(zone.get("reason") or "no_confirmed_1h_support_resistance_zone_near_price")
-     quality = _timeframe_quality(asset, direction) if _directional(direction) else {
+    quality = _timeframe_quality(asset, direction) if _directional(direction) else {
         "score": 0.0, "daily": {}, "6h": {}, "1h": {},
         "policy": "ranking_only_after_all_discovery_conditions_pass",
     }
