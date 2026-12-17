@@ -837,6 +837,14 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 and (abs(float(new_low) - float(old_low)) > tolerance
                      or abs(float(new_high) - float(old_high)) > tolerance)
             )
+            old_pivot = _number(old_box.get("pivot_price"))
+            new_pivot = _number(new_box.get("pivot_price"))
+            old_age = _number(old_box.get("pivot_age_bars"))
+            new_age = _number(new_box.get("pivot_age_bars"))
+            if not new_zone and old_pivot is not None and new_pivot is not None:
+                new_zone = abs(new_pivot - old_pivot) > tolerance
+            if not new_zone and old_age is not None and new_age is not None:
+                new_zone = new_age < old_age
             return bool(
                 new_zone and source_snapshot_at is not None and block_at is not None
                 and source_snapshot_at > block_at
