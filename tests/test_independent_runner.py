@@ -1442,6 +1442,24 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         self.assertTrue(live_entry_confirmed(plan, 100.0))
 
+    def test_final_signal_geometry_reports_but_does_not_gate_rr_or_margin_loss(self):
+        from nexus.independent_runner import _final_signal_geometry
+        low_rr = {
+            "stop_loss": 90.0, "targets": {"tp1": 100.5},
+            "recommended_leverage": 10.0,
+        }
+        low_rr_result = _final_signal_geometry(low_rr, 100.0, "bullish")
+        self.assertTrue(low_rr_result["valid"], low_rr_result)
+        self.assertLess(low_rr_result["nearest_target_reward_risk"], 1.0)
+
+        wide_stop = {
+            "stop_loss": 50.0, "targets": {"tp1": 101.0},
+            "recommended_leverage": 10.0,
+        }
+        wide_stop_result = _final_signal_geometry(wide_stop, 100.0, "bullish")
+        self.assertTrue(wide_stop_result["valid"], wide_stop_result)
+        self.assertGreater(wide_stop_result["margin_loss_pct_at_recommended_leverage"], 30.0)
+
     def test_signal_gate_does_not_apply_live_price_or_risk_cap_as_extra_conditions(self):
         beyond_target = {
             "status": "setup_ready", "entry_basis": "live_market_price_when_all_conditions_confirmed",
