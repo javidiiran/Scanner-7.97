@@ -329,8 +329,8 @@ class Engine2DiscoveryTests(unittest.TestCase):
             self.assertTrue(item["eligible"], item["rejection_reasons"])
 
             asset = candidate(direction="bullish")
-        asset["timeframes"]["15m"]["swing_trigger"]["trigger_confirmation_count"] = 1
-        asset["timeframes"]["30m"]["swing_trigger"]["trigger_confirmation_count"] = 1
+            asset["timeframes"]["15m"]["swing_trigger"]["trigger_confirmation_count"] = 1
+            asset["timeframes"]["30m"]["swing_trigger"]["trigger_confirmation_count"] = 1
             item = _asset_score(asset, 1_000_000)
             self.assertTrue(item["eligible"], item["rejection_reasons"])
 
