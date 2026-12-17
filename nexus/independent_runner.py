@@ -1738,13 +1738,21 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "signal_gate_status": "waiting_for_1m_trend_alignment",
                 "reason": "تریگرهای ۱۵ و ۵ دقیقه تأیید شده‌اند؛ در انتظار هم‌جهتی روند یک‌دقیقه.",
             })
+        elif plan.get("legacy_setup_ready") is not True:
+            plan.update({
+                "status": "waiting_confirmation",
+                "signal_gate_status": "waiting_for_structural_setup",
+                "plan_status": "staged_triggers_confirmed_waiting_legacy_setup",
+                "entry_setup_confirmed": False,
+                "reason": "تریگرهای ۱۵ و ۵ دقیقه و هم‌جهتی روند یک‌دقیقه تأیید شده‌اند؛ در انتظار تکمیل ستاپ قبلی و نقطه ورود محاسبه‌شده.",
+            })
         else:
             plan.update({
                 "status": "waiting_confirmation",
                 "signal_gate_status": "waiting_for_final_btc_gate",
-                "plan_status": "technical_conditions_confirmed_waiting_btc",
+                "plan_status": "technical_conditions_confirmed_waiting_btc_and_live_entry",
                 "entry_setup_confirmed": True,
-                "reason": "تریگرهای ۱۵ و ۵ دقیقه در پنجره هفت‌کندلی و هم‌جهتی روند یک‌دقیقه تأیید شده‌اند؛ کنترل نهایی BTC باقی است.",
+                "reason": "تریگرهای ۱۵ و ۵ دقیقه، هم‌جهتی روند یک‌دقیقه و ستاپ قبلی تأیید شده‌اند؛ کنترل نهایی BTC و رسیدن قیمت زنده به محدوده ورود باقی است.",
             })
     symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
     prices = _load_ticker_prices(planner.client, symbols + [BTC_SYMBOL, "PF_XAUTUSD"])
