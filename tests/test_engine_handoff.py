@@ -29,8 +29,14 @@ def closed_gate():
 
 class EngineHandoffTests(unittest.TestCase):
     def _run_engine2(self, previous, engine3_state, raw_result, price=101.0, atr=2.0, swing_low_age=2):
+        previous.setdefault("btc_daily_direction", "bullish")
         context = {
             "generated_at": datetime.now(timezone.utc).isoformat(),
+            "btc": {"daily_trend": {
+                "status": "ok", "direction": "bullish", "trend_stage": "persistent",
+                "last_closed_candle_time": int(datetime.now(timezone.utc).timestamp() * 1000) - 24 * 3600 * 1000,
+                "late_or_extended": False, "range_like": False,
+            }},
             "assets": {"PF_TESTUSD": {
                 "symbol": "PF_TESTUSD", "last_price": price,
                 "daily_trend": {"direction": "bullish"},
@@ -100,6 +106,7 @@ class EngineHandoffTests(unittest.TestCase):
         old.update({"symbol": "PF_OLDUSD", "direction": "bearish"})
         previous = {
             "candidate_set_hash": "old-hash",
+            "btc_daily_direction": "bearish",
             "active_candidates": [old],
             "resolved_blocks": {},
         }
