@@ -900,9 +900,9 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             asset = next((value for source_key, value in context_assets.items()
                           if str((value or {}).get("symbol") or source_key).strip().upper()
                           == str(old.get("symbol") or "").strip().upper()), None)
-        # A confirmed opposite 1H direction invalidates the incumbent. A
-        # neutral/missing reading alone does not re-run the original admission
-        # filters; the immutable 1H price box remains the persistence test.
+        # A changed or neutral 1H/4H direction invalidates the incumbent.
+        # Missing/unknown data does not re-run admission filters; the immutable
+        # 1H price box remains the persistence test until direction is readable.
         asset_timeframes = (asset or {}).get("timeframes") or {}
         asset_h1_direction = (asset_timeframes.get("1h") or {}).get("direction")
         asset_h4_direction = (asset_timeframes.get("4h") or {}).get("direction")
