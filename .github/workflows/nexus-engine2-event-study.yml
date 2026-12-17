@@ -1,0 +1,39 @@
+name: NEXUS Engine 2 - Historical 1H Event Study
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/engine2_event_study.py"
+      - ".github/workflows/nexus-engine2-event-study.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexus-engine2-event-study
+  cancel-in-progress: false
+
+jobs:
+  event-study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Replay Kraken Futures 1h events
+        env:
+          STUDY_LOOKBACK_HOURS: "240"
+        run: python scripts/engine2_event_study.py
+      - name: Upload event study
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-engine2-1h-event-study
+          path: artifacts/engine2-event-study/
+          if-no-files-found: error
+          retention-days: 30
