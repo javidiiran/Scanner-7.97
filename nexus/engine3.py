@@ -1127,8 +1127,14 @@ class EntryTradePlanner:
                     },
                 })
                 continue
-            plan = _plan_one(candidate, raw_1h.get(symbol, []), raw_5m.get(symbol, []), now_ms,
-                              raw_15m.get(symbol, []), raw_1m.get(symbol, []))
+            plan = _plan_one_triggered(
+                candidate,
+                raw_1h.get(symbol, []),
+                raw_15m.get(symbol, []),
+                raw_5m.get(symbol, []),
+                raw_1m.get(symbol, []),
+                now_ms,
+            )
             plan["lower_timeframe_data_fetch_failed"] = {
                 "5m": symbol in fail_5m, "1m": symbol in fail_1m,
             }
@@ -1161,7 +1167,7 @@ class EntryTradePlanner:
                 "healthy_pullback_rule": "Legacy-only path: EMA20/EMA50 aligned; recent closed candle tests EMA20/EMA50 without losing EMA50 structure; latest closed candle resumes in trend direction.",
                 "entry_method": "provisional_15m_structural_entry_then_live_market_entry_after_confirmations",
                 "stop_method": "confirmed_15m_swing_low_or_high_with_0.25_ATR_buffer",
-                "recommended_leverage_policy": "fixed 10x; reject a plan if stop-distance exposure exceeds 30% of initial margin; warn above 20%; these are planning estimates, not liquidation guarantees",
+                "recommended_leverage_policy": "fixed 10x estimate; report stop-distance margin exposure and warnings only; no separate 20% or 30% threshold veto is applied to the three technical confirmations and BTC daily-direction gate",
                 "targets": "first-touch edges of intact 1H supply/demand zones; discard zones after confirmed hourly breakout/breakdown; up to four, no fixed multiple or percentage target",
                 "leverage_assumption": LEVERAGE,
                 "no_setup_policy": "Never fabricate an entry; report waiting, invalidated or insufficient-data states.",
