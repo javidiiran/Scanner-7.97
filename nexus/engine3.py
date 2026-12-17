@@ -1156,7 +1156,7 @@ class EntryTradePlanner:
                 "smc_confirmation": "closed_15m_directional_order_block_displacement_with_volume_at_least_0.65x_then_5m_alignment_and_1m_MACD_confirmation",
                 "entry_setups": ["15m_to_5m_momentum_reversal", "smc_15m_order_block_breakout"],
                 "entry_confluence_minimum": "15m momentum/SMC trigger plus 5m directional alignment plus 1m MACD line/signal alignment; volume is a modest 0.65x floor on the 15m trigger",
-                "entry_extreme_policy": "provisional entry uses the nearest valid 15M SMC order-block midpoint or EMA20 bounded by the 15M swing and ATR; final signal entry uses live price after all three confirmations",
+                "entry_extreme_policy": "provisional entry uses the nearest valid 5M SMC order-block midpoint or EMA20 bounded by the 15M swing and ATR; final signal entry uses live price after all three confirmations",
                 "planned_levels_policy": "Every candidate with sufficient closed 1H/15M data receives a provisional structural entry, a stop beyond the confirmed 15M swing low/high with a 0.25 ATR buffer, and up to four next intact 1H structural targets even before trigger confirmation; status remains waiting_confirmation until 15M trigger, 5M alignment and 1M MACD confirmation.",
                 "healthy_pullback_rule": "Legacy-only path: EMA20/EMA50 aligned; recent closed candle tests EMA20/EMA50 without losing EMA50 structure; latest closed candle resumes in trend direction.",
                 "entry_method": "provisional_15m_structural_entry_then_live_market_entry_after_confirmations",
