@@ -39,9 +39,13 @@ class KrakenPublicClient:
 
     def get_perpetual_tickers(self)->list[dict[str,Any]]:
         payload=self._get(f"{REST_BASE}/tickers")
+        # Kraken exposes isUnderlyingMarketClosed only for TradFi-linked
+        # markets. Its presence identifies equity/index/FX-style contracts,
+        # even while the underlying market is open; keep this scanner crypto-only.
         return [x for x in payload.get("tickers",[])
                 if str(x.get("symbol","")).upper().startswith("PF_")
-                and x.get("tag")=="perpetual" and not x.get("suspended",False)]
+                and x.get("tag")=="perpetual" and not x.get("suspended",False)
+                and "isUnderlyingMarketClosed" not in x]
 
     def get_candles(self,symbol: str,resolution: str,lookback_hours: int)->list[dict[str,Any]]:
         """Fetch complete requested history, paging long daily windows into safe chunks."""
