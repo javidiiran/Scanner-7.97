@@ -75,7 +75,7 @@ class BTCAltcoinStructureResearch(unittest.TestCase):
         for direction,i in controls:
             control_hits.append(sum(any(i<=j<=i+6 for j in e[direction]) for e in ae.values()))
         control_rate=sum(control_hits)/(len(control_hits)*len(chosen)) if control_hits and chosen else 0
-        per_coin=sorted([(s,sum(any(i<=j<=i+6 for j in e[direction]) for direction,i in paired) for s,e in ae.items())],key=lambda x:x[1],reverse=True)
+        per_coin=sorted([(s, sum(any(i<=j<=i+6 for j in e[direction]) for direction,i in paired)) for s,e in ae.items()], key=lambda x:x[1], reverse=True)
         report={
           "generated_at":d.get("generated_at"),"window_hours":len(bc),"universe_assets":len(assets),"selected_liquid_assets":len(chosen),
           "btc_daily_direction":(btc.get("daily_trend") or {}).get("direction"),
