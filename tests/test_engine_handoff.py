@@ -425,14 +425,26 @@ class FinalSignalGeometryTests(unittest.TestCase):
         self.assertTrue(geometry["valid"], geometry)
         self.assertLess(geometry["nearest_target_reward_risk"], 1.0)
 
-    def test_signal_is_rejected_when_stop_is_on_the_wrong_side_of_live_entry(self):
+    def test_signal_geometry_reports_crossed_stop_without_vetoing_signal(self):
         geometry = runner._final_signal_geometry(
             {"stop_loss": 98.0, "targets": {"tp1": 105.0}},
             100.0,
             "bearish",
         )
-        self.assertFalse(geometry["valid"])
-        self.assertIn("از حد ضرر عبور کرده", geometry["reason"])
+        self.assertTrue(geometry["valid"], geometry)
+        self.assertIsNone(geometry["stop_loss"])
+        self.assertFalse(geometry["protective_stop_available"])
+        self.assertEqual(geometry["targets"], {"tp1": 105.0})
+
+    def test_signal_geometry_reports_missing_target_without_vetoing_signal(self):
+        geometry = runner._final_signal_geometry(
+            {"stop_loss": 98.0, "targets": {}}, 100.0, "bullish"
+        )
+        self.assertTrue(geometry["valid"], geometry)
+        self.assertTrue(geometry["protective_stop_available"])
+        self.assertEqual(geometry["targets"], {})
+        self.assertFalse(geometry["structural_target_available"])
+        self.assertIsNone(geometry["nearest_target_reward_risk"])
 
     def test_signal_is_allowed_when_leveraged_stop_risk_exceeds_thirty_percent(self):
         geometry = runner._final_signal_geometry(
