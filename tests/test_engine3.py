@@ -362,7 +362,8 @@ class EngineThreeTests(unittest.TestCase):
 
     def test_trigger_without_later_directional_price_movement_is_rejected(self):
         bars = [candle(i * 300000, 100 + i, 1000) for i in range(11)]
-        bars[-1] = candle(10 * 300000, 90, 1000)
+        for index, value in zip(range(6, 11), [104, 103, 102, 101, 90]):
+            bars[index] = candle(index * 300000, value, 1000)
         def evaluator(prefix, side):
             return {"confirmed": len(prefix) == 6, "score": 1, "checks": {}}
         result = _trigger_in_recent_seven_with_followthrough(bars, "long", evaluator, "test")
