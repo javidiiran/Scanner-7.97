@@ -66,15 +66,17 @@ class EngineSupervisorTests(unittest.TestCase):
         raw = json.dumps({"generated_at": stamp}).encode("utf-8")
         encoded = base64.b64encode(raw).decode("ascii")
         get.side_effect = [
-            response({"workflow_runs": []}),
-            response({"status": "ahead", "files": [{"filename": "nexus/engine1.py"}]}),
+            response({"workflow_runs": [{
+                "id": 123, "run_number": 1, "status": "in_progress",
+                "head_sha": "current-sha", "created_at": stamp,
+            }]}),
             response({"sha": "large-blob-sha", "content": ""}),
             response({"encoding": "base64", "content": encoded}),
         ]
         result = ensure_engine_workflow("owner/repo", "token", "nexus-engine1.yml", "current-sha")
-        self.assertIn("fresh", result.lower())
-        self.assertEqual(get.call_count, 4)
-        self.assertIn("/git/blobs/large-blob-sha", get.call_args_list[3].args[0])
+        self.assertIn("current main in_progress", result.lower())
+        self.assertEqual(get.call_count, 3)
+        self.assertIn("/git/blobs/large-blob-sha", get.call_args_list[2].args[0])
         post.assert_not_called()
 
     @patch("nexus.engine_supervisor.requests.post")
