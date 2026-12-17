@@ -122,7 +122,20 @@ def _snapshot_document(repository: str, token: str, path: str) -> dict | None:
     payload = response.json()
     encoded = "".join(str(payload.get("content") or "").split())
     if not encoded:
-        return None
+        # GitHub's Contents API omits inline content for files larger than 1 MB.
+        # Engine 1's compressed market snapshot is larger than that limit.
+        blob_sha = payload.get("sha")
+        if not blob_sha:
+            raise RuntimeError(f"GitHub returned no inline content or blob SHA for {path}.")
+        blob_response = requests.get(
+            f"{API}/repos/{repository}/git/blobs/{blob_sha}",
+            headers=_headers(token), timeout=25,
+        )
+        blob_response.raise_for_status()
+        blob_payload = blob_response.json()
+        encoded = "".join(str(blob_payload.get("content") or "").split())
+    if not encoded:
+        raise RuntimeError(f"GitHub returned no blob content for {path}.")
     value = json.loads(base64.b64decode(encoded).decode("utf-8"))
     if isinstance(value, dict) and value.get("_nexus_storage_encoding") == "gzip+base64":
         packed = base64.b64decode(value.get("data") or "", validate=True)
