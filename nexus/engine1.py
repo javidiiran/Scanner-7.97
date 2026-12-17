@@ -347,8 +347,10 @@ def _swing_trigger_15m(c: list[dict], direction: str, live_price: float | None =
         else:
             pivots.append(pivot)
     expected_type = "low" if direction == "bullish" else "high"
-    latest = pivots[-1] if pivots else None
+    # Select the newest confirmed pivot of the required type. A later
+    # opposite-side pivot must not hide a valid resistance high / support low.
     relevant = [p for p in pivots if p["type"] == expected_type]
+    latest = relevant[-1] if relevant else None
     prior_relevant = relevant[-2] if len(relevant) >= 2 else None
     age = len(window) - 1 - latest["index"] if latest else None
     atr = _atr(c, 14)
@@ -363,10 +365,13 @@ def _swing_trigger_15m(c: list[dict], direction: str, live_price: float | None =
         "lower_high" if direction == "bearish" and prior_relevant and latest
         and latest["price"] < prior_relevant["price"] else "first_or_unconfirmed_sequence"
     )
+    # ATR normalizes the distance across assets; a two-ATR envelope and
+    # six-hour maximum age are deliberately permissive discovery bounds.
+    max_distance_atr = 2.0
+    max_pivot_age_minutes = 360
     pivot_qualified = bool(
-        latest and latest["type"] == expected_type
-        and age is not None and 2 <= age <= max(2, 180 // timeframe_minutes)
-        and distance is not None and 0.0 <= distance <= 1.5
+        latest and age is not None and 2 <= age <= max(2, max_pivot_age_minutes // timeframe_minutes)
+        and distance is not None and 0.0 <= distance <= max_distance_atr
     )
     closes = [x["close"] for x in c]
     macd = _macd(closes)
@@ -393,10 +398,11 @@ def _swing_trigger_15m(c: list[dict], direction: str, live_price: float | None =
     # This contributes to trigger ranking/readiness but never hard-blocks the universe.
     offset = len(c) - len(window)
     prior_structure = next(
-        (p for p in reversed(pivots[:-1])
-         if p["type"] == ("high" if direction == "bullish" else "low")),
+        (p for p in reversed(pivots)
+         if latest and p["index"] < latest["index"]
+         and p["type"] == ("high" if direction == "bullish" else "low")),
         None,
-    ) if latest and latest["type"] == expected_type else None
+    ) if latest else None
     break_level = prior_structure.get("price") if prior_structure else None
     pivot_abs_index = offset + latest["index"] if latest else -1
     smc_break = {
@@ -482,7 +488,7 @@ def _swing_trigger_15m(c: list[dict], direction: str, live_price: float | None =
             "pivot_timeframe": f"{timeframe_minutes}m",
             "pivot_confirmation_bars": 2, "pivot_shape": pivot_shape,
             "distance_to_pivot_atr": round(distance, 4) if distance is not None else None,
-            "max_distance_atr": 1.5, "max_pivot_age_minutes": 180,
+            "max_distance_atr": max_distance_atr, "max_pivot_age_minutes": max_pivot_age_minutes,
             "price_position_32bars": price_position,
             "momentum_confirmations": confirmations,
             "momentum_confirmation_count": momentum_confirmation_count,
