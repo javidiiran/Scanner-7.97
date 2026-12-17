@@ -358,8 +358,8 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     latest_pivot_price = same_side[-1]["price"] if same_side else None
     sequence_pivot_in_zone = bool(
         latest_pivot_price is not None
-        and chosen["zone_low"] - 0.10 * atr <= latest_pivot_price
-        <= chosen["zone_high"] + 0.10 * atr
+        and chosen["zone_low"] - 0.20 * atr <= latest_pivot_price
+        <= chosen["zone_high"] + 0.20 * atr
     )
     if not sequence_pivot_in_zone:
         shape = "pivot_sequence_not_at_selected_zone"
