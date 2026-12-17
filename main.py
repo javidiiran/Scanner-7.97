@@ -351,7 +351,7 @@ def build_entry_report(
     daily_direction = {"bullish": "صعودی", "bearish": "نزولی",
                        "neutral": "خنثی", "صعودی": "صعودی", "نزولی": "نزولی"}.get(
                            daily.get("direction"), "نامشخص")
-    lines = build_market_context_header(market_context, six_tf) + [
+    lines = build_market_context_header(market_context, six_tf, result.get("btc_gate")) + [
         "🎯 NEXUS FUTURES | موتور سوم: ستاپ معاملاتی همه نامزدها",
         f"زمان محاسبه و به‌روزرسانی ستاپ‌ها (تهران): {result.get('checked_at_tehran') or tehran_timestamp(result.get('checked_at'))}",
         f"نامزدهای بررسی‌شده: {result.get('candidate_count', len(plans))} | ردیف‌های برنامه: {len(plans)} | ورود+حدضرر: {result.get('planned_level_count', 0)}/{len(plans)} | هدف ساختاری: {result.get('structural_target_count', 0)}/{len(plans)} | برنامه کامل: {result.get('fully_planned_count', 0)}/{len(plans)} | ستاپ‌های آماده نهایی: {result.get('setup_ready_count', 0)}",
