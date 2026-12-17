@@ -1443,6 +1443,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "source_engine1_fresh": True, "selected_top_20": [candidate],
                   "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
                 ({"events": [recent_event]}, "archive"),
+                ({"events": [recent_event]}, "archive-current"),
                 ({"resolved_candidates": {}}, "state"),
             ]):
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
@@ -1495,6 +1496,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "source_engine1_fresh": True, "selected_top_20": [candidate],
                   "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
                 ({"events": [recent_event]}, "archive"),
+                ({"events": [recent_event]}, "archive-current"),
                 ({"resolved_candidates": {}}, "state"),
             ]):
                 with patch("nexus.independent_runner.save_json", side_effect=capture_save):
@@ -1556,6 +1558,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "source_engine1_fresh": True, "selected_top_20": [candidate],
                       "btc_gate": {"active": True, "direction": "bullish", "stage": "middle"}}, "engine2-sha"),
                     ({"events": []}, "archive-sha"),
+                    ({"events": []}, "archive-current"),
                     ({"resolved_candidates": {}, "candidate_windows": {
                         "candidate-1": {
                             "pending_15m_trigger": {
@@ -1883,6 +1886,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
               "source_engine1_fresh": True, "selected_top_20": [candidate],
               "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
             ({"events": []}, "archive"),
+            ({"events": []}, "archive-current"),
             ({"resolved_candidates": {}}, "state"),
         ]):
             with patch("nexus.independent_runner.save_json", side_effect=capture_save):
