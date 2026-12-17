@@ -250,34 +250,35 @@ def verify_once() -> dict:
     # The current discovery contract uses BTC 1H direction confirmed by 4H.
     # BTC daily direction is retained separately and is the final Engine 3
     # signal gate; it is not the Engine 2 discovery gate timeframe.
-    if gate.get("timeframe") != "1h_confirmed_by_4h":
-        raise RuntimeError("The Engine 2 direction gate is not based on BTC 1H confirmed by 4H.")
+    if gate.get("timeframe") != "1d":
+        raise RuntimeError("The Engine 2 direction gate is not based on BTC daily direction and stage.")
     if gate.get("active"):
         direction = gate.get("direction")
         if direction not in ("bullish", "bearish"):
             raise RuntimeError("Active BTC gate has no valid bullish/bearish direction.")
         if any(item.get("direction") != direction for item in candidates):
-            raise RuntimeError("An Engine 2 candidate conflicts with the permitted BTC 1H/4H direction.")
+            raise RuntimeError("An Engine 2 candidate conflicts with the permitted BTC daily direction.")
     elif candidates:
-        raise RuntimeError("Engine 2 selected candidates while the BTC 1H/4H gate is closed.")
+        retained_direction = engine2.get("btc_daily_direction")
+        if retained_direction not in ("bullish", "bearish") or any(
+            item.get("direction") != retained_direction for item in candidates
+        ):
+            raise RuntimeError("Engine 2 retained candidates after the BTC daily direction changed or became unavailable.")
 
     if engine3.get("source_engine2_generated_at") != engine2_at:
         raise RuntimeError("Engine 3 has not consumed the exact latest Engine 2 snapshot.")
     if engine3.get("source_engine1_generated_at") != engine2.get("source_engine1_generated_at"):
         raise RuntimeError("Engine 3 and Engine 2 do not share the exact Engine 1 source snapshot.")
     plans = engine3.get("plans") or []
-    if gate.get("active"):
-        if engine3.get("candidate_count") != len(candidates) or len(plans) != len(candidates):
-            raise RuntimeError("Engine 3 has not prepared an entry plan for every Engine 2 candidate.")
-        identity = lambda values: [
-            (str(item.get("candidate_id") or ""), str(item.get("symbol") or "").upper(),
-             str(item.get("direction") or ""))
-            for item in values
-        ]
-        if identity(candidates) != identity(plans):
-            raise RuntimeError("Engine 3 candidate IDs, symbols, directions, or order differ from Engine 2.")
-    elif plans:
-        raise RuntimeError("Engine 3 retained entry plans while the BTC 1H/4H gate is closed.")
+    if engine3.get("candidate_count") != len(candidates) or len(plans) != len(candidates):
+        raise RuntimeError("Engine 3 has not prepared an entry plan for every persisted Engine 2 candidate.")
+    identity = lambda values: [
+        (str(item.get("candidate_id") or ""), str(item.get("symbol") or "").upper(),
+         str(item.get("direction") or ""))
+        for item in values
+    ]
+    if identity(candidates) != identity(plans):
+        raise RuntimeError("Engine 3 candidate IDs, symbols, directions, or order differ from Engine 2.")
 
     return {
         "verified_at": datetime.now(timezone.utc).isoformat(),
