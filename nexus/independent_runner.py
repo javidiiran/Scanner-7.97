@@ -356,7 +356,7 @@ def send_telegram(text: str, include_menu: bool = True) -> bool:
 def _dispatch_engine2_refill(
     token: str, repository: str, force_reselect: bool = False
 ) -> bool:
-    """Start one Engine 2 pass after a new Engine 1 package or an Engine 3 refill request."""
+    """Dispatch one Engine 2 pass for a newly published Engine 1 package or Engine 3 refill request."""
     if not token or not repository:
         return False
     payload = {"ref": "main"}
