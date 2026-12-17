@@ -288,7 +288,86 @@ def _hourly_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     return chosen
 
 
-def _hourly_reversal(asset: dict[str, Any], direction: str) -> dict[str, Any]:
+def _confirmed_correction_swing(candles: list[dict[str, Any]], direction: str,
+                                zone: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Require a confirmed 1h correction pivot in the zone and in sequence.
+
+    SELL needs a confirmed lower-high pivot; BUY needs a confirmed higher-low
+    pivot. The final closed trigger candle confirms the pivot from its right
+    side, so a still-forming extreme or an unconfirmed first pivot is rejected.
+    """
+    if len(candles) < 34 or direction not in ("bullish", "bearish"):
+        return {"qualified": False, "reason": "insufficient_hourly_swing_history"}
+
+    correction = candles[-9:-1]
+    prior = candles[-33:-9]
+    if len(correction) != 8 or len(prior) < 20:
+        return {"qualified": False, "reason": "insufficient_hourly_swing_history"}
+
+    trigger = candles[-1]
+    pivots = []
+    for index in range(1, len(correction) - 1):
+        left, pivot, right = correction[index - 1:index + 2]
+        if direction == "bearish":
+            confirmed = pivot["high"] > left["high"] and pivot["high"] > right["high"]
+            if confirmed:
+                pivots.append((index, pivot["high"]))
+        else:
+            confirmed = pivot["low"] < left["low"] and pivot["low"] < right["low"]
+            if confirmed:
+                pivots.append((index, pivot["low"]))
+
+    if not pivots:
+        return {"qualified": False, "reason": "correction_swing_pivot_not_confirmed"}
+
+    # Use the latest confirmed pivot in the correction, not an unconfirmed
+    # extreme in the final candle.
+    pivot_index, pivot_price = pivots[-1]
+    if direction == "bearish":
+        prior_reference = max(row["high"] for row in prior)
+        sequence_ok = pivot_price < prior_reference
+        trigger_confirms = trigger["high"] < pivot_price
+        location_ok = (
+            zone is None or (
+                _number(zone.get("zone_low")) is not None
+                and _number(zone.get("zone_high")) is not None
+                and pivot_price >= float(zone["zone_low"]) - 0.60 * float(zone.get("atr") or 0.0)
+                and pivot_price <= float(zone["zone_high"]) + 0.05 * float(zone.get("atr") or 0.0)
+            )
+        )
+        swing_type = "lower_high"
+    else:
+        prior_reference = min(row["low"] for row in prior)
+        sequence_ok = pivot_price > prior_reference
+        trigger_confirms = trigger["low"] > pivot_price
+        location_ok = (
+            zone is None or (
+                _number(zone.get("zone_low")) is not None
+                and _number(zone.get("zone_high")) is not None
+                and pivot_price >= float(zone["zone_low"]) - 0.05 * float(zone.get("atr") or 0.0)
+                and pivot_price <= float(zone["zone_high"]) + 0.60 * float(zone.get("atr") or 0.0)
+            )
+        )
+        swing_type = "higher_low"
+
+    qualified = bool(sequence_ok and trigger_confirms and location_ok)
+    return {
+        "qualified": qualified,
+        "type": swing_type,
+        "pivot_price": pivot_price,
+        "pivot_age_bars": len(correction) - 1 - pivot_index + 1,
+        "prior_swing_reference": prior_reference,
+        "sequence_confirmed": bool(sequence_ok),
+        "trigger_confirms_pivot": bool(trigger_confirms),
+        "pivot_in_zone": bool(location_ok),
+        "reason": None if qualified else (
+            "correction_pivot_not_a_confirmed_lower_high" if direction == "bearish"
+            else "correction_pivot_not_a_confirmed_higher_low"
+        ),
+    }
+
+
+def _hourly_reversal(asset: dict[str, Any], direction: str,\n                     zone: dict[str, Any] | None = None) -> dict[str, Any]:
     """Require a multi-hour countertrend correction and a closed 1h reversal trigger."""
     candles = _hourly_candles(asset)
     if len(candles) < 60 or direction not in ("bullish", "bearish"):
@@ -485,7 +564,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         rejects.append("live_price_unavailable")
 
     zone = _hourly_zone(asset, direction) if _directional(direction) else {"qualified": False}
-    trigger = _hourly_reversal(asset, direction) if _directional(direction) else {"qualified": False}
+    trigger = _hourly_reversal(asset, direction, zone) if _directional(direction) else {"qualified": False}
     if not zone.get("qualified"):
         rejects.append(zone.get("reason") or "no_confirmed_1h_countertrend_zone")
     if not trigger.get("qualified"):
@@ -825,7 +904,7 @@ class TrendIntelligenceEngine:
                     "liquidity": 2,
                     "technical_rating_confluence": 3,
                 },
-                "note": "New candidates are admitted only when BTC daily direction is bullish/bearish and its stage is developing or persistent. Each coin must have 1h direction confirmed by its own 4h and aligned with BTC daily direction, plus an unbroken 1h supply/resistance zone for SELL or demand/support zone for BUY and a multi-hour countertrend correction followed by a closed 1h reversal trigger. Daily, true aggregated 6h and 1h ADX/ER rank eligible candidates only. The 15m timeframe is not accessed in this module.",
+                "note": "New candidates are admitted only when BTC daily direction is bullish/bearish and its stage is developing or persistent. Each coin must have 1h direction confirmed by its own 4h and aligned with BTC daily direction, plus an unbroken 1h supply/resistance zone for SELL or demand/support zone for BUY, a confirmed lower-high correction pivot for SELL or higher-low pivot for BUY inside that zone, and a multi-hour correction followed by a closed 1h reversal trigger. Daily, true aggregated 6h and 1h ADX/ER rank eligible candidates only. The 15m timeframe is not accessed in this module.",
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
