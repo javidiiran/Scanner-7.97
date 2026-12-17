@@ -326,6 +326,7 @@ def build_entry_report(
         "waiting_for_final_btc_gate": "تمام شروط فنی تکمیل؛ منتظر تأیید نهایی جهت روزانه BTC",
         "waiting_for_btc_daily_direction": "سه تأیید فنی کامل؛ منتظر هم‌جهتی جهت روزانه BTC",
         "waiting_for_valid_live_risk_geometry": "سه تأیید فنی و جهت BTC کامل؛ حد ضرر/هدف ساختاری در قیمت زنده معتبر نیست",
+        "swing_box_exit": "قیمت زنده از باکس ثابت سویینگ ۱ساعته خارج شده؛ نامزد از پایش فعال موتور سوم حذف شد",
         "three_technical_confirmations_and_btc_daily_alignment": "سه تأیید فنی و جهت روزانه BTC کامل؛ سیگنال صادر شده",
         "waiting_for_structural_target": "هدف ساختاری معتبر هنوز پیدا نشده",
         "waiting_for_15m_swing": "کف/سقف حفاظتی معتبر ۱۵ دقیقه هنوز در دسترس نیست",
