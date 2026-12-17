@@ -848,7 +848,8 @@ def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
 
 def _asset_score(asset: dict[str, Any], max_quote_volume: float,
                  daily_leader: bool = False,
-                 btc_timing: dict[str, Any] | None = None) -> dict[str, Any]:
+                 btc_timing: dict[str, Any] | None = None,
+                 direction_override: str | None = None) -> dict[str, Any]:
     """Discover assets at an active 1h S/R test with a closed 1h reversal trigger.
 
     BTC timing is a soft market-clock/ranking input only: it never gates scanning
@@ -858,7 +859,14 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     daily = asset.get("daily_trend") or {}
     tfs = asset.get("timeframes") or {}
     h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
-    direction = h1.get("direction", "unknown")
+    # Discovery direction comes from BTC daily permission. The asset's 1h
+    # direction is allowed to be countertrend: that is often the correction
+    # leg we need to see reach its own S/R before reversing. Its 4h direction
+    # remains the higher-timeframe directional confirmation.
+    direction = (
+        direction_override if _directional(direction_override)
+        else h1.get("direction", "unknown")
+    )
     price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
     quote_volume = _number((asset.get("derivatives") or {}).get("quote_volume_24h"))
     rejects: list[str] = []
@@ -869,9 +877,9 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     if h1.get("status") != "ok" or h4.get("status") != "ok":
         rejects.append("insufficient_1h_or_4h_confirmation")
     if not _directional(direction):
-        rejects.append("no_directional_1h_trend")
+        rejects.append("no_permitted_daily_market_direction")
     if h4.get("direction") != direction:
-        rejects.append("4h_does_not_confirm_1h_direction")
+        rejects.append("4h_does_not_confirm_btc_daily_direction")
     if price is None or price <= 0:
         rejects.append("live_price_unavailable")
 
@@ -1059,6 +1067,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
             "return_7d_pct", "atr_pct", "trend_stage", "rsi14")},
         "hourly": {
             "direction": direction,
+            "asset_1h_trend_direction": h1.get("direction", "unknown"),
             "trend_score": h1.get("trend_score") or 0,
             "return_1h_pct": (h1.get("momentum_pct") or {}).get("1bar"),
             "four_hour_direction": h4.get("direction", "unknown"),
@@ -1174,8 +1183,13 @@ class TrendIntelligenceEngine:
         def preliminary_direction(asset: dict[str, Any]) -> str:
             tfs = asset.get("timeframes") or {}
             h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
-            direction = h1.get("direction")
-            return direction if _directional(direction) and h4.get("direction") == direction else "unknown"
+            # Do not require the 1h correction leg to already point in the
+            # eventual trade direction. Scan it continuously; 4h confirms the
+            # BTC-daily side, while 1h OHLCV locates the correction/SR/trigger.
+            if h1.get("status") != "ok":
+                return "unknown"
+            direction = h4.get("direction")
+            return direction if _directional(direction) else "unknown"
 
         # Keep evaluating the full available universe on every Engine 1
         # handoff. BTC daily direction still defines the permitted side, but
@@ -1245,7 +1259,7 @@ class TrendIntelligenceEngine:
         for source_key, asset in scoring_assets.items():
             item = _asset_score(
                 asset, max_volume, source_key in daily_leaders,
-                btc_timing=btc_timing,
+                btc_timing=btc_timing, direction_override=btc_direction,
             )
             item["source_key"] = str(source_key)
             item["evaluation_status"] = "scored"
