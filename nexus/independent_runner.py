@@ -1846,8 +1846,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "trigger_basket_expired_or_inactive",
             "waiting_for_structural_target", "waiting_for_15m_swing",
             "waiting_for_valid_live_entry_price", "waiting_for_valid_live_risk_geometry",
-            "live_ticker_unavailable",
-            "rejected_reward_to_risk_below_minimum", "rejected_risk_too_wide"
+            "live_ticker_unavailable"
         ):
             signal_gate_status = plan.get("signal_gate_status")
             signal_gate_reason = plan.get("reason") or "شرط مرحله‌ای ورود هنوز کامل نشده است."
