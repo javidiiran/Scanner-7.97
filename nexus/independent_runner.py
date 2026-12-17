@@ -40,7 +40,6 @@ INTERVALS = {"engine1": 10 * 60, "engine2": 60, "engine3": 30}
 MAX_ENGINE1_AGE_SECONDS = 15 * 60
 MAX_ENGINE2_HANDOFF_AGE_SECONDS = 30 * 60
 MAX_ACTIVE_CANDIDATES = 20
-MINIMUM_SIGNAL_REWARD_RISK = 1.0
 TRIGGERED_BASKET_TTL_SECONDS = 60 * 60
 BTC_SYMBOL = "PF_XBTUSD"
 API = "https://api.telegram.org"
@@ -1058,33 +1057,20 @@ def _final_signal_geometry(
         key: abs(value - entry) / risk_distance for key, value in targets.items()
     }
     nearest_rr = min(risk_reward.values())
-    if nearest_rr < MINIMUM_SIGNAL_REWARD_RISK:
-        return {
-            "valid": False,
-            "reason": (
-                f"نسبت سود به ریسک نزدیک‌ترین هدف پس از محاسبه با قیمت زنده "
-                f"{nearest_rr:.2f}R است و از حداقل {MINIMUM_SIGNAL_REWARD_RISK:.2f}R کمتر است."
-            ),
-            "risk_reward": risk_reward, "nearest_target_reward_risk": nearest_rr,
-        }
     risk_pct = risk_distance / entry * 100.0
     leverage = plan.get("recommended_leverage", 10.0)
     if (not isinstance(leverage, (int, float)) or isinstance(leverage, bool)
             or not isfinite(float(leverage)) or leverage <= 0):
         leverage = 10.0
     margin_loss = risk_pct * float(leverage)
-    if margin_loss > 30.0:
-        return {
-            "valid": False,
-            "reason": f"زیان مارجین برآوردی تا حد ضرر {margin_loss:.2f}% است و از سقف 30% بیشتر است.",
-            "margin_loss_pct_at_recommended_leverage": margin_loss,
-        }
+    # Reward/risk and leveraged margin loss are reported for transparency,
+    # never used as additional signal gates. The user-defined gates are the
+    # 15M trigger, 5M alignment, 1M MACD confirmation and BTC daily direction.
     return {
         "valid": True, "entry_price": entry, "stop_loss": stop,
         "targets": targets, "risk_distance": risk_distance,
         "risk_pct_price": risk_pct, "risk_reward": risk_reward,
         "nearest_target_reward_risk": nearest_rr,
-        "minimum_signal_reward_risk": MINIMUM_SIGNAL_REWARD_RISK,
         "recommended_leverage": float(leverage),
         "margin_loss_pct_at_recommended_leverage": margin_loss,
     }
@@ -1200,7 +1186,7 @@ def _signal_message(event: dict[str, Any]) -> str:
          else f"حد ضرر ساختاری 1H: {fmt_number(event.get('stop_loss'))} | سطح مبنا: {fmt_number(event.get('stop_structure_level_1h'))}"),
         f"اهداف ساختاری 1H: {target_text}",
         f"ریسک قیمتی تا حد ضرر: {fmt_number(event.get('risk_pct_price'), '.2f')}%",
-        f"نسبت سود به ریسک هدف‌ها: {risk_reward_text or 'ناموجود'} | نزدیک‌ترین هدف: {nearest_rr if nearest_rr is not None else 'ناموجود'}R | حداقل لازم: {event.get('minimum_signal_reward_risk', 'ناموجود')}R",
+        f"نسبت سود به ریسک هدف‌ها: {risk_reward_text or 'ناموجود'} | نزدیک‌ترین هدف: {nearest_rr if nearest_rr is not None else 'ناموجود'}R",
         f"اهرم محاسباتی: {fmt_number(event.get('recommended_leverage'), '.1f', 'ناموجود')}x | زیان مارجین برآوردی تا SL: {fmt_number(event.get('margin_loss_pct_at_recommended_leverage'), '.1f')}%",
         f"حجم تریگر 15M: {volume_15m_text}",
         f"حجم 5M: {volume_5m_text}",
@@ -1704,7 +1690,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         plan.update({
             "live_entry_risk_reward": geometry["risk_reward"],
             "nearest_target_reward_risk": geometry["nearest_target_reward_risk"],
-            "minimum_signal_reward_risk": geometry["minimum_signal_reward_risk"],
             "risk_pct_price": geometry["risk_pct_price"],
             "margin_loss_pct_at_recommended_leverage": geometry["margin_loss_pct_at_recommended_leverage"],
             "targets": geometry["targets"],
@@ -1754,7 +1739,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "risk_pct_price": geometry["risk_pct_price"],
             "risk_reward": geometry["risk_reward"],
             "nearest_target_reward_risk": geometry["nearest_target_reward_risk"],
-            "minimum_signal_reward_risk": geometry["minimum_signal_reward_risk"],
             "recommended_leverage": geometry["recommended_leverage"],
             "margin_loss_pct_at_recommended_leverage": geometry["margin_loss_pct_at_recommended_leverage"],
             "trigger": plan.get("trigger"),
