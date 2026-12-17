@@ -64,6 +64,9 @@ def _engine3_status_signature(document: dict[str, Any]) -> str:
             "15m": bool((plan.get("15m_trigger") or {}).get("confirmed")),
             "5m": bool((plan.get("5m_alignment") or {}).get("confirmed")),
             "1m": bool((plan.get("1m_macd_alignment") or {}).get("confirmed")),
+            "15m_smc_breakout": bool((plan.get("15m_smc_breakout") or {}).get("confirmed")),
+            "15m_macd_cross": bool(plan.get("15m_macd_line_signal_cross")),
+            "5m_macd_cross": bool(plan.get("5m_macd_line_signal_cross")),
             "btc_direction_matches": condition.get("btc_direction_matches"),
             "entry_setup_confirmed": plan.get("entry_setup_confirmed"),
             "live_price_inside_entry_zone": plan.get("live_price_inside_entry_zone"),
@@ -1746,7 +1749,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "volume_confirmation_floor": plan.get("volume_confirmation_floor"),
             "five_minute_volume_confirmed": bool(plan.get("five_minute_volume_confirmed")),
             "volume_participation_15m_confirmed": bool(
-                ((plan.get("15m_trigger") or {}).get("checks") or {}).get("volume_participation")
+                ((plan.get("15m_trigger") or {}).get("checks") or {}).get("volume_participation_0_65x")
             ),
             "entry_setup_confirmed": True,
             "entry_basis": plan.get("entry_basis"),
