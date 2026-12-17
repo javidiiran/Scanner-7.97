@@ -286,6 +286,7 @@ class Engine2DiscoveryTests(unittest.TestCase):
             self.assertIn("hourly_di_alignment", result["confirmations"])
 
     def test_zero_continuation_confirmations_do_not_reject_a_valid_zone(self):
+        # S/R validity is the Engine 2 gate; momentum evidence is ranking-only.
         asset = candidate(direction="bullish")
         last = asset["discovery_1h_candles"][-1]
         last["open"] = last["close"]  # no directional candle body
