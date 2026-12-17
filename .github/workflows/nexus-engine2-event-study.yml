@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - "scripts/engine2_event_study.py"
+      - "nexus/engine2.py"
       - ".github/workflows/nexus-engine2-event-study.yml"
 
 permissions:
