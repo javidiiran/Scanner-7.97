@@ -518,6 +518,8 @@ class EngineThreeTests(unittest.TestCase):
              patch("nexus.engine3._limit_entry_zone", return_value=None), \
              patch("nexus.engine3._hourly_swing_levels", return_value=(None, {})), \
              patch("nexus.engine3._directional_momentum_state", return_value=confirmed), \
+             patch("nexus.engine3._15m_trigger_confirmation", return_value=confirmed), \
+             patch("nexus.engine3._five_minute_alignment", return_value=confirmed), \
              patch("nexus.engine3._timeframe_support", return_value={
                  "checks": {"rsi_recovery": True, "ema9_direction": False,
                             "dmi_adx_direction": False}}), \
