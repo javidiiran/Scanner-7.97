@@ -13,8 +13,8 @@ def candidate(candidate_id="candidate-1"):
         "swing_setup": {
             "qualified": True, "allowed_price_box_low": 100.0,
             "allowed_price_box_high": 103.0, "current_price": 101.0,
-            "pivot_timeframe": "15m", "price_box_atr_timeframe": "15m",
-            "price_box_rule": "fixed_admission_15m_or_30m_swing_box_until_live_price_exit",
+            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+            "price_box_rule": "fixed_admission_multi_day_1h_swing_box_until_live_price_exit",
         },
     }
 
