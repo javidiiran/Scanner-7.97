@@ -129,9 +129,30 @@ def candidate(symbol="PF_TESTUSD", direction="bullish", er=0.62, score=70):
                 },
             },
             "4h": {"status": "ok", "direction": direction, "trend_score": score},
-            # Engine 2 must ignore these entirely; Engine 3 owns entry timing.
-            "15m": {"status": "broken", "direction": "opposite"},
-            "30m": {"status": "broken", "direction": "opposite"},
+            "15m": {
+                "status": "ok", "direction": direction, "atr14": 1.0,
+                "swing_trigger": {
+                    "qualified": True, "pivot_type": "low" if bullish else "high",
+                    "pivot_price": live_price + 0.4 if bullish else live_price - 0.4,
+                    "pivot_age_bars": 3, "pivot_age_minutes": 45,
+                    "distance_to_pivot_atr": 0.4,
+                    "pivot_shape": "higher_low" if bullish else "lower_high",
+                    "trigger_confirmation_count": 2, "momentum_confirmations": {},
+                    "smc_break": {"confirmed": False},
+                },
+            },
+            "30m": {
+                "status": "ok", "direction": direction, "atr14": 1.0,
+                "swing_trigger": {
+                    "qualified": True, "pivot_type": "low" if bullish else "high",
+                    "pivot_price": live_price + 0.5 if bullish else live_price - 0.5,
+                    "pivot_age_bars": 2, "pivot_age_minutes": 60,
+                    "distance_to_pivot_atr": 0.5,
+                    "pivot_shape": "higher_low" if bullish else "lower_high",
+                    "trigger_confirmation_count": 2, "momentum_confirmations": {},
+                    "smc_break": {"confirmed": False},
+                },
+            },
         },
         "technical_rating": {"ratings": {"1h": "BULLISH" if bullish else "BEARISH",
                                          "4h": "BULLISH" if bullish else "BEARISH"}},
@@ -184,21 +205,21 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertGreater(macd["line"], 0.0)
         self.assertLess(abs(macd["histogram"]), 1e-10)
 
-    def test_bullish_discovery_requires_real_hourly_demand_zone_and_turn_up(self):
+    def test_bullish_discovery_requires_confirmed_15m_support_swing(self):
         item = _asset_score(candidate(direction="bullish"), 1_000_000)
         self.assertTrue(item["eligible"], item["rejection_reasons"])
         zone = item["discovery_setup"]["zone"]
-        self.assertEqual(zone["location"], "1h_demand_support")
+        self.assertEqual(zone["location"], "15m_support")
         self.assertLess(zone["zone_low"], zone["zone_high"])
-        self.assertTrue(item["discovery_setup"]["correction_end_trigger"]["qualified"])
+        self.assertTrue(item["discovery_setup"]["swing_trigger"]["qualified"])
 
-    def test_bearish_discovery_requires_real_hourly_supply_zone_and_turn_down(self):
+    def test_bearish_discovery_requires_confirmed_15m_resistance_swing(self):
         item = _asset_score(candidate(direction="bearish"), 1_000_000)
         self.assertTrue(item["eligible"], item["rejection_reasons"])
         zone = item["discovery_setup"]["zone"]
-        self.assertEqual(zone["location"], "1h_supply_resistance")
+        self.assertEqual(zone["location"], "15m_resistance")
         self.assertLess(zone["zone_low"], zone["zone_high"])
-        self.assertTrue(item["discovery_setup"]["correction_end_trigger"]["qualified"])
+        self.assertTrue(item["discovery_setup"]["swing_trigger"]["qualified"])
 
     def test_bearish_discovery_requires_confirmed_lower_high_not_a_forming_low(self):
         asset = candidate(direction="bearish")
@@ -242,21 +263,24 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertEqual(len(candles), 1)
         self.assertEqual(candles[-1]["time"], asset["discovery_1h_candles"][-1]["time"])
 
-    def test_fifteen_and_thirty_minute_data_do_not_affect_discovery(self):
+    def test_15m_or_30m_swing_is_required_for_discovery(self):
         asset = candidate()
         first = _asset_score(asset, 1_000_000)
+        self.assertTrue(first["eligible"])
         asset["timeframes"].pop("15m")
         asset["timeframes"].pop("30m")
         second = _asset_score(asset, 1_000_000)
-        self.assertEqual(first["eligible"], second["eligible"])
-        self.assertEqual(first["score"], second["score"])
+        self.assertFalse(second["eligible"])
+        self.assertIn("no_valid_15m_or_30m_swing_at_directional_support_resistance",
+                      second["rejection_reasons"])
 
-    def test_high_adx_er_cannot_admit_asset_without_raw_hourly_zone(self):
+    def test_high_adx_er_cannot_admit_asset_without_intraday_swing(self):
         asset = candidate(er=0.99)
-        asset.pop("discovery_1h_candles")
+        asset["timeframes"].pop("15m")
+        asset["timeframes"].pop("30m")
         item = _asset_score(asset, 1_000_000)
         self.assertFalse(item["eligible"])
-        self.assertIn("raw_hourly_ohlcv_or_atr_unavailable",
+        self.assertIn("no_valid_15m_or_30m_swing_at_directional_support_resistance",
                       item["discovery_setup"]["zone"]["reason"])
 
     def test_adx_er_and_smoothness_rank_only_already_eligible_assets(self):
@@ -275,19 +299,14 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertFalse(item["eligible"])
         self.assertIn("4h_does_not_confirm_1h_direction", item["rejection_reasons"])
 
-    def test_missing_closed_hourly_reversal_rejects_candidate(self):
+    def test_hourly_reversal_is_not_an_engine2_admission_gate(self):
         asset = candidate()
         last = asset["discovery_1h_candles"][-1]
         last.update({"open": last["close"], "high": last["close"] + 0.1,
                      "low": last["close"] - 0.1})
-        with patch("nexus.engine2._e2_rsi", return_value=50.0), \
-             patch("nexus.engine2._e2_macd", return_value={
-                 "line": 0.0, "signal": 0.0, "histogram": 0.0,
-                 "histogram_previous": 0.0,
-             }):
-            item = _asset_score(asset, 1_000_000)
-        self.assertFalse(item["eligible"])
-        self.assertIn("1h_correction_end_trigger_not_confirmed", item["rejection_reasons"])
+        item = _asset_score(asset, 1_000_000)
+        self.assertTrue(item["eligible"], item["rejection_reasons"])
+        self.assertEqual(item["swing_setup"]["timeframe"], "15m")
 
     def test_early_bearish_rejection_does_not_need_three_bar_low_break(self):
         asset = candidate(direction="bearish")
@@ -351,20 +370,18 @@ class Engine2DiscoveryTests(unittest.TestCase):
         item = _asset_score(asset, 1_000_000)
         self.assertTrue(item["eligible"], item["rejection_reasons"])
 
-    def test_engine2_policy_reserves_fifteen_minute_for_engine3(self):
+    def test_engine2_uses_15m_30m_for_swing_and_reserves_final_entry_for_engine3(self):
         result = TrendIntelligenceEngine().run(context({"PF_TESTUSD": candidate()}))
-        self.assertEqual(result["selection_policy"]["timeframe_15m_policy"],
-                         "not_read_by_engine2_discovery_or_ranking; reserved for engine3 entry timing")
+        self.assertEqual(result["selection_policy"]["discovery_timeframe"], "15m_or_30m")
+        self.assertIn("read_by_engine2_for_swing_location",
+                      result["selection_policy"]["timeframe_15m_policy"])
 
-    def test_selection_diagnostics_expose_each_correction_end_confirmation(self):
+    def test_selection_diagnostics_expose_swing_gate_counts(self):
         result = TrendIntelligenceEngine().run(context({"PF_TESTUSD": candidate()}))
         diagnostics = result["selection_diagnostics"]
         self.assertIn("zone_rejection_counts", diagnostics)
-        checks = diagnostics["correction_end_trigger_checks"]
-        for key in ("correction_qualified", "closed_1h_reversal_candle",
-                    "rsi_signal_cross", "rsi_signal_turn",
-                    "macd_histogram_turn", "rsi_in_correction_zone", "qualified"):
-            self.assertIn(key, checks)
+        self.assertEqual(diagnostics["zone_qualified_count"], 1)
+        self.assertEqual(result["selected_top_20"][0]["swing_setup"]["timeframe"], "15m")
 
 
 if __name__ == "__main__":
