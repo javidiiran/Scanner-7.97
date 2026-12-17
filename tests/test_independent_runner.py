@@ -1603,6 +1603,56 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    def test_old_expired_trigger_latch_does_not_override_rolling_seven_bar_gate(
+        self, planner_class, prices, send, save
+    ):
+        now = datetime.now(timezone.utc)
+        candidate = {
+            "candidate_id": "rolling-seven-bars", "symbol": "PF_TESTUSD",
+            "direction": "bearish", "expires_at": now.timestamp() + 4 * 60 * 60,
+        }
+        planner_class.return_value.run.return_value = {"plans": [{
+            "symbol": "PF_TESTUSD", "direction": "bearish", "status": "waiting_confirmation",
+            "15m_trigger": {"confirmed": False},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
+            "legacy_setup_ready": True,
+            "entry_zone": {"low": 99.5, "high": 100.5},
+        }]}
+        snapshots = []
+        def capture_save(path, document, *args, **kwargs):
+            snapshots.append((path, copy.deepcopy(document)))
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            ({"generated_at": now.isoformat(),
+              "source_engine1_generated_at": now.isoformat(),
+              "source_engine1_fresh": True, "selected_top_20": [candidate]}, "engine2"),
+            ({"events": []}, "archive"),
+            ({"resolved_candidates": {}, "candidate_windows": {
+                "rolling-seven-bars": {
+                    "first_seen_at": (now - timedelta(hours=2)).isoformat(),
+                    "expires_at": candidate["expires_at"],
+                    "pending_15m_trigger": {
+                        "started_at": (now - timedelta(minutes=61)).isoformat(),
+                        "expires_at": (now - timedelta(minutes=1)).timestamp(),
+                        "direction": "bearish",
+                    },
+                }
+            }}, "state"),
+        ]):
+            with patch("nexus.independent_runner.save_json", side_effect=capture_save):
+                run_engine3_cycle("token", "owner/repo")
+        send.assert_not_called()
+        status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
+        plan = status_docs[-1]["plans"][0]
+        self.assertEqual(plan["signal_gate_status"], "waiting_for_15m_trigger")
+        self.assertEqual(plan["trigger_window_policy"]["15m_lookback_closed_candles"], 7)
+        state_docs = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
+        self.assertNotIn("pending_15m_trigger",
+                         state_docs[-1]["candidate_windows"]["rolling-seven-bars"])
+
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
     @patch("nexus.independent_runner.EntryTradePlanner")
@@ -1805,61 +1855,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         self.assertTrue(live_entry_confirmed(too_wide, 100.0))
 
-
-    @patch("nexus.independent_runner._load_ticker_prices", return_value={})
-    @patch("nexus.independent_runner.EntryTradePlanner")
-    @patch("nexus.independent_runner.save_json")
-    def test_engine3_one_hour_trigger_basket_survives_five_hour_candidate_deadline(
-        self, save, planner_class, prices
-    ):
-        now = datetime.now(timezone.utc)
-        candidate = {
-            "candidate_id": "candidate-five-plus-one",
-            "symbol": "PF_TESTUSD",
-            "direction": "bullish",
-            "expires_at": now.timestamp() - 60,
-        }
-        pending = {
-            "started_at": (now - timedelta(minutes=10)).isoformat(),
-            "expires_at": (now + timedelta(minutes=50)).timestamp(),
-            "direction": "bullish",
-        }
-        planner_class.return_value.run.return_value = {"plans": [{
-            "symbol": "PF_TESTUSD", "direction": "bullish",
-            "status": "waiting_confirmation",
-            "signal_gate_status": "waiting_for_5m_alignment",
-            "15m_trigger": {"confirmed": True, "opposite_momentum_count": 3},
-            "5m_alignment": {"confirmed": False},
-            "1m_macd_alignment": {"confirmed": False},
-            "entry": 100.0, "stop_loss": 98.0, "targets": {"tp1": 104.0},
-        }]}
-        snapshots = []
-        def capture_save(path, document, *args, **kwargs):
-            snapshots.append((path, copy.deepcopy(document)))
-        with patch("nexus.independent_runner.load_json", side_effect=[
-            ({"generated_at": now.isoformat(),
-              "source_engine1_generated_at": now.isoformat(),
-              "source_engine1_fresh": True, "selected_top_20": [candidate],
-              "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
-            ({"events": []}, "archive"),
-            ({"resolved_candidates": {}, "candidate_windows": {
-                "candidate-five-plus-one": {
-                    "first_seen_at": (now - timedelta(hours=6)).isoformat(),
-                    "expires_at": candidate["expires_at"],
-                    "pending_15m_trigger": pending,
-                }
-            }}, "state"),
-        ]):
-            with patch("nexus.independent_runner.save_json", side_effect=capture_save):
-                run_engine3_cycle("token", "owner/repo")
-        statuses = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
-        self.assertEqual(statuses[-1]["candidate_count"], 1)
-        plan = statuses[-1]["plans"][0]
-        self.assertEqual(plan["triggered_basket_status"], "awaiting_5m_and_1m_alignment")
-        self.assertGreater(plan["condition_status"]["trigger_basket_seconds_remaining"], 0)
-        final_states = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
-        self.assertIn("candidate-five-plus-one", final_states[-1]["candidate_windows"])
-        self.assertNotIn("candidate-five-plus-one", final_states[-1]["resolved_candidates"])
 
 
     @patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "btc_daily_direction": "bearish"})
