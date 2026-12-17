@@ -1,8 +1,11 @@
+import base64
+import gzip
+import json
 import unittest
 from unittest.mock import Mock, patch
 from datetime import datetime, timedelta, timezone
 
-from telegram_controller import TelegramAPIError, dispatch_listener_restart, handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, send_market_report, _load_matching_engine1_context, _fresh_engine2_handoff
+from telegram_controller import TelegramAPIError, dispatch_listener_restart, handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, send_market_report, _load_matching_engine1_context, _fresh_engine2_handoff, github_read_json
 from main import build_engine1_report
 
 
@@ -59,6 +62,25 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertFalse(any(call.args[0] == "sendMessage" for call in tg.call_args_list))
 
 
+
+    @patch("telegram_controller.github_get")
+    def test_large_compressed_engine1_snapshot_uses_git_blob_fallback(self, github_get):
+        document = {"generated_at": "2026-12-17T00:00:00+00:00",
+                    "btc": {"daily_trend": {"direction": "bearish"}}}
+        wrapper = {
+            "_nexus_storage_encoding": "gzip+base64",
+            "data": base64.b64encode(gzip.compress(
+                json.dumps(document).encode("utf-8")
+            )).decode("ascii"),
+        }
+        encoded = base64.b64encode(json.dumps(wrapper).encode("utf-8")).decode("ascii")
+        github_get.side_effect = [
+            {"sha": "large-blob-sha", "content": ""},
+            {"encoding": "base64", "content": encoded},
+        ]
+        self.assertEqual(github_read_json("data/engine1_latest.json"), document)
+        self.assertEqual(github_get.call_count, 2)
+        self.assertIn("/git/blobs/large-blob-sha", github_get.call_args_list[1].args[0])
 
     def test_telegram_engine2_handoff_allows_small_clock_skew_only(self):
         now = datetime.now(timezone.utc)
