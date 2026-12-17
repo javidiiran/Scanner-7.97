@@ -397,8 +397,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     divergence = False
     if len(same_side) >= 2:
         previous, latest = same_side[-2], same_side[-1]
-        previous_rsi = _e2_rsi(closes[:previous["index"] + 1], 14)
-        latest_rsi = _e2_rsi(closes[:latest["index"] + 1], 14)
+        previous_rsi = _e2_rsi(closes[:previous["index"] + 1], 14)        latest_rsi = _e2_rsi(closes[:latest["index"] + 1], 14)
         if previous_rsi is not None and latest_rsi is not None:
             divergence = (
                 latest["price"] > previous["price"] and latest_rsi < previous_rsi
@@ -652,127 +651,97 @@ def _confirmed_correction_swing(candles: list[dict[str, Any]], direction: str,
 
 def _hourly_reversal(asset: dict[str, Any], direction: str,
                      zone: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Require a multi-hour countertrend correction and a closed 1h reversal trigger."""
+    """Confirm directional continuation at the already-qualified 1h S/R zone.
+
+    The zone remains the hard location gate. The former multi-hour correction,
+    lower-high/higher-low and RSI-band sequence is intentionally removed: it
+    delayed discovery until after the move. A closed 1h bar now needs at least
+    two of four independent continuation confirmations, including price or
+    MACD momentum. Engine 3 still owns the actual entry trigger.
+    """
     candles = _hourly_candles(asset)
     if len(candles) < 60 or direction not in ("bullish", "bearish"):
         return {"qualified": False, "reason": "raw_hourly_ohlcv_unavailable"}
+    if zone is not None and zone.get("qualified") is not True:
+        return {"qualified": False, "reason": "hourly_support_resistance_zone_not_qualified"}
+
     closes = [row["close"] for row in candles]
     atr = _e2_atr(candles, 14)
     if atr is None or atr <= 0:
         return {"qualified": False, "reason": "hourly_atr_unavailable"}
 
-    correction = candles[-9:-1]
-    correction_closes = [row["close"] for row in correction]
-    net_counter_move = correction_closes[-1] - correction_closes[0]
-    counter_steps = sum(
-        1 for i in range(1, len(correction_closes))
-        if (correction_closes[i] > correction_closes[i - 1] if direction == "bearish"
-            else correction_closes[i] < correction_closes[i - 1])
-    )
-    # A correction is multi-hour when at least three of the seven hourly
-    # steps move against the main trend and the net retracement is meaningful.
-    correction_qualified = (
-        net_counter_move >= 0.35 * atr and counter_steps >= 3
-        if direction == "bearish"
-        else net_counter_move <= -0.35 * atr and counter_steps >= 3
-    )
-    # Restore the confirmed correction-pivot gate: SELL must confirm a
-    # lower-high and BUY a higher-low before the reversal can qualify.
-    correction_swing = _confirmed_correction_swing(candles, direction, zone)
-
     last, previous = candles[-1], candles[-2]
-    prior_three = candles[-4:-1]
     body = abs(last["close"] - last["open"])
-    upper_wick = last["high"] - max(last["open"], last["close"])
-    lower_wick = min(last["open"], last["close"]) - last["low"]
-    # Do not wait for a full three-candle structure break after the turn has
-    # already begun. Accept either that stronger break or a closed directional
-    # rejection candle with a real body / wick and a close beyond the prior close.
-    bearish_rejection = (
-        last["close"] < last["open"] and last["close"] < previous["close"]
-        and (body >= 0.12 * atr or upper_wick >= 0.18 * atr)
-    )
-    bullish_rejection = (
+    price_confirmation = (
         last["close"] > last["open"] and last["close"] > previous["close"]
-        and (body >= 0.12 * atr or lower_wick >= 0.18 * atr)
-    )
-    candle_break = (
-        (last["close"] < last["open"] and last["close"] < min(row["low"] for row in prior_three))
-        or bearish_rejection
-        if direction == "bearish"
-        else (last["close"] > last["open"] and last["close"] > max(row["high"] for row in prior_three))
-        or bullish_rejection
+        and body >= 0.08 * atr
+        if direction == "bullish"
+        else last["close"] < last["open"] and last["close"] < previous["close"]
+        and body >= 0.08 * atr
     )
 
-    rsi = _e2_rsi(closes, 14)
-    rsi_previous = _e2_rsi(closes[:-1], 14)
-    rsi_series = [_e2_rsi(closes[:end], 14) for end in range(15, len(closes) + 1)]
-    rsi_series = [value for value in rsi_series if value is not None]
-    rsi_signal = sum(rsi_series[-9:]) / 9 if len(rsi_series) >= 9 else None
-    rsi_signal_previous = sum(rsi_series[-10:-1]) / 9 if len(rsi_series) >= 10 else None
-    rsi_cross = (
-        rsi is not None and rsi_previous is not None and rsi_signal is not None
-        and rsi_signal_previous is not None
-        and (rsi < rsi_signal and rsi_previous >= rsi_signal_previous
-             if direction == "bearish"
-             else rsi > rsi_signal and rsi_previous <= rsi_signal_previous)
-    )
-    rsi_turn = (
-        rsi is not None and rsi_previous is not None and rsi_signal is not None
-        and (rsi < rsi_previous and rsi < rsi_signal
-             if direction == "bearish"
-             else rsi > rsi_previous and rsi > rsi_signal)
-    )
     macd_now = _e2_macd(closes)
     macd_prev = _e2_macd(closes[:-1])
-    hist_now, hist_prev = _number(macd_now.get("histogram")), _number(macd_prev.get("histogram"))
-    macd_turn = (
+    hist_now = _number(macd_now.get("histogram"))
+    hist_prev = _number(macd_prev.get("histogram"))
+    macd_confirmation = (
         hist_now is not None and hist_prev is not None
-        and (hist_now < hist_prev if direction == "bearish" else hist_now > hist_prev)
+        and (hist_now > hist_prev if direction == "bullish" else hist_now < hist_prev)
     )
-    rsi_zone = (
-        rsi is not None and (38 <= rsi <= 72 if direction == "bearish" else 28 <= rsi <= 62)
+
+    rsi_now = _e2_rsi(closes, 14)
+    rsi_prev = _e2_rsi(closes[:-1], 14)
+    rsi_confirmation = (
+        rsi_now is not None and rsi_prev is not None
+        and (rsi_now > rsi_prev and rsi_now >= 45.0
+             if direction == "bullish"
+             else rsi_now < rsi_prev and rsi_now <= 55.0)
     )
-    indicator_turn = bool(rsi_cross or rsi_turn or macd_turn)
-    # A confirmed 1h turn may be shown by price rejection/break OR by a
-    # directional RSI/MACD turn. Requiring both would routinely delay discovery
-    # until after the move, leaving Engine 3 no room to time the 15m entry.
-    turn_confirmation = bool(candle_break or indicator_turn)
-    # Keep the confirmed pivot as explicit diagnostic evidence. The
-    # discovery trigger remains correction + directional turn + RSI zone;
-    # Engine 3 owns the lower-timeframe entry confirmation.
-    # The correction pivot must itself be a valid, confirmed lower-high /
-    # higher-low inside the active 1h zone. Do not let RSI/MACD turn alone
-    # override a structurally invalid pivot.
-    qualified = bool(
-        correction_qualified
-        and correction_swing.get("qualified") is True
-        and turn_confirmation
-        and rsi_zone
-    )
+
+    dmi = _e2_dmi_adx(candles, 14)
+    di_confirmation = _aligned(direction, dmi.get("plus_di"), dmi.get("minus_di")) is True
+
+    confirmations = {
+        "closed_1h_price_continuation": bool(price_confirmation),
+        "macd_histogram_directional_expansion": bool(macd_confirmation),
+        "rsi_directional_slope": bool(rsi_confirmation),
+        "hourly_di_alignment": bool(di_confirmation),
+    }
+    confirmation_count = sum(confirmations.values())
+    # Avoid a signal based only on lagging oscillators: price or MACD must
+    # participate, while any second independent confirmation may complete it.
+    momentum_present = bool(price_confirmation or macd_confirmation)
+    qualified = confirmation_count >= 2 and momentum_present
+
     return {
-        "qualified": qualified,
-        "correction_qualified": bool(correction_qualified),
-        "correction_swing_confirmed": bool(correction_swing.get("qualified")),
-        "correction_swing": correction_swing,
-        "countertrend_move_atr": round(abs(net_counter_move) / atr, 3),
-        "countertrend_direction": "up" if net_counter_move > 0 else "down" if net_counter_move < 0 else "flat",
-        "countertrend_steps": counter_steps,
-        "closed_1h_reversal_candle": bool(candle_break),
-        "indicator_turn": bool(indicator_turn),
-        "turn_confirmation": bool(turn_confirmation),
-        "rsi_signal_cross": bool(rsi_cross),
-        "rsi_signal_turn": bool(rsi_turn),
-        "macd_histogram_turn": bool(macd_turn),
-        "rsi_in_correction_zone": bool(rsi_zone),
-        "rsi14": rsi, "rsi_signal": rsi_signal,
-        "histogram": hist_now, "histogram_previous": hist_prev,
+        "qualified": bool(qualified),
+        "trigger_model": "1h_zone_plus_two_of_four_continuation_confirmations",
+        "confirmation_count": confirmation_count,
+        "required_confirmation_count": 2,
+        "confirmations": confirmations,
+        "momentum_present": momentum_present,
+        "correction_qualified": None,
+        "correction_swing_confirmed": None,
+        "correction_swing": {
+            "qualified": False,
+            "type": None,
+            "reason": "replaced_by_directional_continuation_confirmation",
+        },
+        "closed_1h_reversal_candle": bool(price_confirmation),
+        "indicator_turn": bool(macd_confirmation or rsi_confirmation),
+        "turn_confirmation": bool(qualified),
+        "macd_histogram_turn": bool(macd_confirmation),
+        "rsi_signal_turn": bool(rsi_confirmation),
+        "rsi14": rsi_now,
+        "histogram": hist_now,
+        "histogram_previous": hist_prev,
         "trigger_candle_time": last.get("time"),
         "trigger_candle_close": last.get("close"),
         "trigger_candle_high": last.get("high"),
         "trigger_candle_low": last.get("low"),
-        "reason": None if qualified else "correction_or_closed_1h_reversal_not_confirmed",
+        "reason": None if qualified else "insufficient_1h_directional_continuation_confirmations",
     }
+
 
 
 def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
@@ -797,8 +766,7 @@ def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         sum(value * weight for value, weight in h1_er_available)
         / sum(weight for _, weight in h1_er_available)
         if h1_er_available else None
-    )
-    h1_atr = _e2_atr(raw_1h, 14) if raw_1h else _number(h1.get("atr14"))
+    )    h1_atr = _e2_atr(raw_1h, 14) if raw_1h else _number(h1.get("atr14"))
     h1_last = h1_closes[-1] if h1_closes else None
     h1_atr_pct = h1_atr / h1_last * 100 if h1_atr and h1_last else _number(h1.get("atr_pct"))
 
@@ -902,13 +870,9 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     zone = _hourly_swing_zone(asset, direction) if _directional(direction) else {"qualified": False}
     micro_zone = _intraday_swing_zone(asset, direction) if _directional(direction) else {"qualified": False}
 
-    # A clustered 1h zone identifies WHERE price is reacting; the confirmed
-    # correction pivot identifies whether price has actually formed the right
-    # sequence inside that zone. SELL requires a confirmed lower high at
-    # resistance; BUY requires a confirmed higher low at support. This is a
-    # discovery gate, not an entry trigger: Engine 3 still owns 15m/5m/1m timing.
-    # A location alone is not a discovery event. Require the latest CLOSED 1h
-    # candle to confirm the correction pivot and a directional reversal/turn.
+    # A clustered 1h zone identifies WHERE price is reacting. A closed 1h
+    # continuation confirmation (two of price/MACD/RSI/DI) identifies whether
+    # momentum is resuming in the permitted direction. Engine 3 owns entry timing.
     # This avoids selecting coins merely while they drift between S/R levels.
     reversal = (
         _hourly_reversal(asset, direction, zone)
@@ -916,12 +880,9 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         {"qualified": False, "reason": "hourly_support_resistance_zone_not_qualified"}
     )
     correction_swing = reversal.get("correction_swing") or {}
-    correction_required_type = "lower_high" if direction == "bearish" else "higher_low"
-    correction_ok = (
-        zone.get("qualified") is True
-        and reversal.get("qualified") is True
-        and correction_swing.get("type") == correction_required_type
-    )
+    # The multi-day zone is the location gate; a softer 1h continuation
+    # confirmation now replaces the former lower-high/higher-low pivot gate.
+    correction_ok = zone.get("qualified") is True and reversal.get("qualified") is True
     trigger = {
         "qualified": bool(correction_ok),
         "timeframe": "1h" if correction_ok else None,
@@ -971,7 +932,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     di_points = 3.0 if di_aligned is True else 1.0 if di_aligned is None else 0.0
 
     market = zone.get("market_indicators") or {}
-    shape = correction_swing.get("type") if correction_ok else None
+    shape = zone.get("pivot_shape") if correction_ok else None
     trigger_data = market
     swing_points = 0.0
     if shape in ("higher_low", "lower_high"):
@@ -1197,8 +1158,7 @@ class TrendIntelligenceEngine:
             tfs = asset.get("timeframes") or {}
             h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
             # Do not require the 1h correction leg to already point in the
-            # eventual trade direction. Scan it continuously; 4h confirms the
-            # BTC-daily side, while 1h OHLCV locates the correction/SR/trigger.
+            # eventual trade direction. Scan it continuously; 4h confirms the            # BTC-daily side, while 1h OHLCV locates the correction/SR/trigger.
             if h1.get("status") != "ok":
                 return "unknown"
             direction = h4.get("direction")
@@ -1302,11 +1262,10 @@ class TrendIntelligenceEngine:
         zone_rejection_counts: dict[str, int] = {}
         trigger_checks = {
             "zone_qualified": 0,
-            "1h_swing_qualified": 0,
-            "correction_swing_confirmed": 0,
-            "correction_shape_valid": 0,
-            "pivot_age_valid": 0,
-            "pivot_within_allowed_distance": 0,
+            "price_confirmation": 0,
+            "macd_confirmation": 0,
+            "rsi_confirmation": 0,
+            "di_confirmation": 0,
             "qualified": 0,
         }
         zone_qualified_trigger_checks = {key: 0 for key in trigger_checks}
@@ -1325,17 +1284,11 @@ class TrendIntelligenceEngine:
             if zone_is_qualified:
                 zone_qualified_count += 1
                 trigger_checks["zone_qualified"] += 1
-                if zone.get("timeframe") == "1h":
-                    trigger_checks["1h_swing_qualified"] += 1
-                correction = trigger.get("correction_swing") or {}
-                trigger_checks["correction_swing_confirmed"] += int(correction.get("qualified") is True)
-                expected_shape = "lower_high" if item.get("direction") == "bearish" else "higher_low"
-                trigger_checks["correction_shape_valid"] += int(correction.get("type") == expected_shape)
-                trigger_checks["pivot_age_valid"] += int((_number(zone.get("age_minutes")) or 99999) <= 7200)
-                distance_value = _number(zone.get("distance_atr"))
-                trigger_checks["pivot_within_allowed_distance"] += int(
-                    distance_value is not None and -0.10 <= distance_value <= 0.85
-                )
+                confirmations = ((trigger.get("reversal_confirmation") or {}).get("confirmations") or {})
+                trigger_checks["price_confirmation"] += int(confirmations.get("closed_1h_price_continuation") is True)
+                trigger_checks["macd_confirmation"] += int(confirmations.get("macd_histogram_directional_expansion") is True)
+                trigger_checks["rsi_confirmation"] += int(confirmations.get("rsi_directional_slope") is True)
+                trigger_checks["di_confirmation"] += int(confirmations.get("hourly_di_alignment") is True)
                 trigger_checks["qualified"] += int(trigger.get("qualified") is True)
                 zone_qualified_trigger_checks.update(trigger_checks)
 
@@ -1377,7 +1330,7 @@ class TrendIntelligenceEngine:
                 "ranking_priority": [
                     "BTC_daily_direction_and_stage_gate_plus_asset_1h_direction_confirmed_by_4h",
                     "active_multi_day_1h_clustered_resistance_or_support_zone_test_within_0.35_ATR",
-                    "latest_closed_1h_correction_pivot_plus_directional_reversal_trigger",
+                    "latest_closed_1h_two_of_four_directional_continuation_confirmations",
                     "BTC_1h_level_and_reversal_timing_alarm_soft_rank_only_never_blocks_scan",
                     "daily_6h_1h_ADX_and_multi_day_1h_ER_24h_72h_168h_among_eligible_only",
                     "1h_zone_quality_freshness_and_trend_strength",
@@ -1387,8 +1340,7 @@ class TrendIntelligenceEngine:
                 "excluded_conditions": [
                     "btc_daily_gate_closed", "asset_direction_opposes_btc_daily",
                     "asset_1h_4h_direction_mismatch", "missing_active_multi_day_1h_support_resistance_zone",
-                    "no_reacted_confirmed_1h_swing_pivot",
-                    "no_confirmed_1h_reversal_trigger_at_directional_support_or_resistance",
+                    "insufficient_1h_directional_continuation_confirmations",
                     "insufficient_1h_or_4h_data", "missing_live_price",
                 ],
                 "timeframe_15m_policy": "15m_30m swings are secondary ranking confluence only; engine3 owns final entry trigger and 5m/1m confirmation",
@@ -1415,11 +1367,11 @@ class TrendIntelligenceEngine:
                 "eligible_count": len(eligible),
                 "rejection_counts": rejection_counts,
                 "zone_rejection_counts": zone_rejection_counts,
-                "correction_end_trigger_checks": trigger_checks,
+                "continuation_trigger_checks": trigger_checks,
                 "zone_qualified_count": zone_qualified_count,
                 "zone_qualified_correction_end_trigger_checks": zone_qualified_trigger_checks,
                 "selection_cap": MAX_CANDIDATES,
-                "selection_note": "Fewer than 20 means fewer assets passed BTC daily permission, matching 1h/4h direction, an active multi-day 1h support/resistance cluster, and a confirmed 1h lower-high (SELL) or higher-low (BUY) correction pivot. ADX/ER and smoothness only rank eligible assets.",
+                "selection_note": "Fewer than 20 means fewer assets passed BTC daily permission, matching 1h/4h direction, an active multi-day 1h support/resistance cluster, and at least two of four closed-1h continuation confirmations. ADX/ER and smoothness only rank eligible assets.",
             },
             "selected_top_20": selected,
             "daily_leader_review": {
@@ -1430,7 +1382,7 @@ class TrendIntelligenceEngine:
             },
             "all_asset_evaluations": evaluations,
             "handoff_to_engine3": {
-                "instruction": "Engine 2 supplies BTC-daily-aligned 1h/4h candidates only at an active multi-day 1h resistance/support zone with a confirmed lower-high (SELL) or higher-low (BUY) correction pivot. Engine 3 owns final 15m trigger and 5m/1m entry confirmation.",
+                "instruction": "Engine 2 supplies BTC-daily-aligned 1h/4h candidates only at an active multi-day 1h resistance/support zone with two of four closed-1h directional continuation confirmations (price/MACD/RSI/DI). Engine 3 owns final 15m trigger and 5m/1m entry confirmation.",
                 "candidate_symbols": [item["symbol"] for item in selected],
                 "wave2_review_symbols": [],
             },
