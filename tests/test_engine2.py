@@ -266,31 +266,37 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertLess(zone["zone_low"], zone["zone_high"])
         self.assertTrue(item["discovery_setup"]["swing_trigger"]["qualified"])
 
-    def test_bearish_discovery_requires_confirmed_lower_high_not_a_forming_low(self):
-        asset = candidate(direction="bearish")
-        trigger = _hourly_reversal(asset, "bearish")
-        self.assertTrue(trigger["correction_swing_confirmed"], trigger)
-        self.assertEqual(trigger["correction_swing"]["type"], "lower_high")
-        self.assertTrue(trigger["correction_swing"]["trigger_confirms_pivot"])
+    def test_hourly_continuation_trigger_accepts_two_of_four_confirmations(self):
+        for direction in ("bullish", "bearish"):
+            asset = candidate(direction=direction)
+            bullish = direction == "bullish"
+            macd_now = {"histogram": 1.0 if bullish else -1.0}
+            macd_prev = {"histogram": 0.0}
+            rsi_values = [52.0, 51.0] if bullish else [48.0, 49.0]
+            dmi = {"plus_di": 25.0 if bullish else 10.0,
+                   "minus_di": 10.0 if bullish else 25.0}
+            with patch("nexus.engine2._e2_macd", side_effect=[macd_now, macd_prev]), \
+                 patch("nexus.engine2._e2_rsi", side_effect=rsi_values), \
+                 patch("nexus.engine2._e2_dmi_adx", return_value=dmi):
+                result = _hourly_reversal(asset, direction)
+            self.assertTrue(result["qualified"], result)
+            self.assertGreaterEqual(result["confirmation_count"], 2)
+            self.assertEqual(result["required_confirmation_count"], 2)
+            self.assertIn("closed_1h_price_continuation", result["confirmations"])
+            self.assertIn("hourly_di_alignment", result["confirmations"])
 
-        # If the final closed candle makes a higher high than the proposed
-        # correction pivot, that pivot was not confirmed from the right.
-        asset["discovery_1h_candles"][-1]["high"] = 99.2
-        rejected = _hourly_reversal(asset, "bearish")
-        self.assertFalse(rejected["correction_swing_confirmed"])
-
-    def test_bullish_discovery_requires_confirmed_higher_low_not_a_forming_high(self):
+    def test_hourly_continuation_trigger_rejects_one_or_zero_confirmations(self):
         asset = candidate(direction="bullish")
-        trigger = _hourly_reversal(asset, "bullish")
-        self.assertTrue(trigger["correction_swing_confirmed"], trigger)
-        self.assertEqual(trigger["correction_swing"]["type"], "higher_low")
-        self.assertTrue(trigger["correction_swing"]["trigger_confirms_pivot"])
-
-        # A lower low in the final candle means the correction low is not
-        # confirmed; the candidate must not enter the discovery list.
-        asset["discovery_1h_candles"][-1]["low"] = 100.3
-        rejected = _hourly_reversal(asset, "bullish")
-        self.assertFalse(rejected["correction_swing_confirmed"])
+        last = asset["discovery_1h_candles"][-1]
+        last["open"] = last["close"]  # no directional candle body
+        macd_now, macd_prev = {"histogram": 0.0}, {"histogram": 1.0}
+        with patch("nexus.engine2._e2_macd", side_effect=[macd_now, macd_prev]), \
+             patch("nexus.engine2._e2_rsi", side_effect=[50.0, 50.0]), \
+             patch("nexus.engine2._e2_dmi_adx",
+                   return_value={"plus_di": 10.0, "minus_di": 20.0}):
+            result = _hourly_reversal(asset, "bullish")
+        self.assertFalse(result["qualified"], result)
+        self.assertLess(result["confirmation_count"], 2)
 
     def test_unconfirmed_or_wrong_side_correction_swing_is_rejected(self):
         asset = candidate(direction="bearish")
@@ -376,8 +382,8 @@ class Engine2DiscoveryTests(unittest.TestCase):
         for candle in asset["discovery_1h_candles"][-4:-1]:
             candle["low"] = 97.0
         trigger = _hourly_reversal(asset, "bearish")
-        self.assertTrue(trigger["correction_qualified"])
-        self.assertTrue(trigger["closed_1h_reversal_candle"])
+        self.assertTrue(trigger["closed_1h_price_continuation"])
+        self.assertGreaterEqual(trigger["confirmation_count"], 2)
         self.assertTrue(trigger["qualified"], trigger)
 
     def test_btc_permission_uses_daily_direction_and_asset_hourly_confirmation(self):
