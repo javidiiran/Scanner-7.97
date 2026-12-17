@@ -370,6 +370,21 @@ class Engine2DiscoveryTests(unittest.TestCase):
             item["rejection_reasons"],
         )
 
+    def test_pivot_sequence_at_a_different_price_zone_is_rejected(self):
+        asset = candidate(direction="bearish")
+        def detached_shape(_asset, _direction):
+            zone = test_hourly_zone(_asset, _direction)
+            zone["pivot_shape"] = "lower_high"
+            zone["pivot_sequence_in_selected_zone"] = False
+            return zone
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=detached_shape):
+            item = _asset_score(asset, 1_000_000)
+        self.assertFalse(item["eligible"])
+        self.assertIn(
+            "hourly_pivot_sequence_not_lower_high_for_sell_or_higher_low_for_buy",
+            item["rejection_reasons"],
+        )
+
     def test_daily_adx_er_is_the_primary_rank_key_after_hard_gates(self):
         strong_daily = candidate("PF_DAILYUSD", "bullish", er=0.85, score=25)
         weak_daily = candidate("PF_SCOREUSD", "bullish", er=0.20, score=99)
