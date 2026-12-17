@@ -372,12 +372,7 @@ def build_entry_report(
             lines.append("نسبت سود به ریسک: " + " | ".join(f"{key.upper()} {value:.2f}R" for key, value in rr.items()))
         lines.append(f"وضعیت تریگر: {gate_labels.get(str(plan.get('signal_gate_status')), str(plan.get('signal_gate_status') or plan.get('reason') or 'در انتظار بررسی'))}")
         checks = plan.get("condition_status") or {}
-        signal_is_final = (
-            status in ("setup_ready", "signal_issued")
-            or plan.get("signal_gate_status") in (
-                "signal_issued", "three_technical_confirmations_and_btc_daily_alignment",
-            )
-        )
+        signal_is_final = status == "signal_issued" or plan.get("signal_gate_status") == "signal_issued"
         trigger_data = plan.get("15m_trigger") or {}
         align5_data = plan.get("5m_alignment") or {}
         macd1_data = plan.get("1m_macd_alignment") or {}
