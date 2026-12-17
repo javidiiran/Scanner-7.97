@@ -318,10 +318,23 @@ def _confirmed_correction_swing(candles: list[dict[str, Any]], direction: str,
                 pivots.append((index, pivot["low"]))
 
     if not pivots:
+        # The final candle of the correction window can itself be the pivot:
+        # the separate latest closed trigger candle is its right-side
+        # confirmation. This is essential for a monotonic pullback/rally that
+        # turns immediately after printing its extreme.
+        left, pivot = correction[-2], correction[-1]
+        terminal_pivot = (
+            pivot["high"] > left["high"] if direction == "bearish"
+            else pivot["low"] < left["low"]
+        )
+        if terminal_pivot:
+            pivots.append((len(correction) - 1,
+                           pivot["high"] if direction == "bearish" else pivot["low"]))
+    if not pivots:
         return {"qualified": False, "reason": "correction_swing_pivot_not_confirmed"}
 
-    # Use the latest confirmed pivot in the correction, not an unconfirmed
-    # extreme in the final candle.
+    # Use the latest confirmed pivot in the correction; the final closed
+    # trigger candle confirms it from the right.
     pivot_index, pivot_price = pivots[-1]
     if direction == "bearish":
         prior_reference = max(row["high"] for row in prior)
