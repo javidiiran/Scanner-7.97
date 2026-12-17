@@ -21,21 +21,24 @@ def candidate(candidate_id="candidate-1"):
 
 def closed_gate():
     return {
-        "active": False, "direction": "bearish", "stage": "middle",
-        "stage_fa": "وسط روند", "confidence": 88,
-        "rejection_reasons": ["btc_is_not_at_the_beginning_of_a_trend"],
+        "active": False, "direction": "neutral", "stage": "range_or_choppy",
+        "stage_fa": "رنج", "confidence": 0,
+        "rejection_reasons": ["btc_daily_is_neutral_or_range"],
     }
 
 
 class EngineHandoffTests(unittest.TestCase):
     def _run_engine2(self, previous, engine3_state, raw_result, price=101.0, atr=2.0, swing_low_age=2):
         previous.setdefault("btc_daily_direction", "bullish")
+        btc_direction = (raw_result.get("btc_gate") or {}).get("direction") or "neutral"
+        btc_stage = (raw_result.get("btc_gate") or {}).get("stage") or "persistent"
         context = {
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "btc": {"daily_trend": {
-                "status": "ok", "direction": "bullish", "trend_stage": "persistent",
+                "status": "ok", "direction": btc_direction, "trend_stage": btc_stage,
                 "last_closed_candle_time": int(datetime.now(timezone.utc).timestamp() * 1000) - 24 * 3600 * 1000,
-                "late_or_extended": False, "range_like": False,
+                "late_or_extended": btc_stage == "late_or_extended",
+                "range_like": btc_stage in ("range_or_choppy", "range", "neutral"),
             }},
             "assets": {"PF_TESTUSD": {
                 "symbol": "PF_TESTUSD", "last_price": price,
