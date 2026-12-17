@@ -434,6 +434,30 @@ class Engine2DiscoveryTests(unittest.TestCase):
             item = _asset_score(asset, 1_000_000)
         self.assertTrue(item["eligible"], item["rejection_reasons"])
 
+    def test_btc_timing_is_soft_score_only_and_never_changes_asset_eligibility(self):
+        asset = candidate(direction="bearish")
+        reversal = {
+            "qualified": True,
+            "correction_swing": {"qualified": True, "type": "lower_high"},
+            "reason": None,
+        }
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone), \
+             patch("nexus.engine2._hourly_reversal", return_value=reversal):
+            without_btc = _asset_score(asset, 1_000_000)
+            with_btc = _asset_score(
+                asset, 1_000_000,
+                btc_timing={"near_level": True, "trigger_confirmed": True,
+                            "direction": "bearish", "level": 100.0,
+                            "distance_atr": 0.1},
+            )
+        self.assertEqual(without_btc["eligible"], with_btc["eligible"])
+        self.assertEqual(without_btc["rejection_reasons"], with_btc["rejection_reasons"])
+        self.assertAlmostEqual(
+            with_btc["components"]["btc_1h_timing_alarm"]
+            - without_btc["components"]["btc_1h_timing_alarm"], 5.0
+        )
+        self.assertIn("btc_1h_reversal_timing_confirmation", with_btc["evidence"])
+
     def test_engine2_uses_15m_30m_for_swing_and_reserves_final_entry_for_engine3(self):
         with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
             result = TrendIntelligenceEngine().run(context({"PF_TESTUSD": candidate()}))
