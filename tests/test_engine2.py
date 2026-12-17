@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from nexus.engine2 import (TrendIntelligenceEngine, _asset_score, _e2_atr, _e2_dmi_adx,
                            _e2_efficiency_ratio, _e2_macd, _e2_rsi, _hourly_candles, _hourly_reversal,
-                           _confirmed_correction_swing)
+                           _confirmed_correction_swing, PIVOT_ZONE_TOLERANCE_ATR)
 
 
 def raw_hourly(direction):
@@ -369,6 +369,9 @@ class Engine2DiscoveryTests(unittest.TestCase):
             "hourly_pivot_sequence_not_lower_high_for_sell_or_higher_low_for_buy",
             item["rejection_reasons"],
         )
+
+    def test_pivot_zone_tolerance_is_calibrated(self):
+        self.assertEqual(PIVOT_ZONE_TOLERANCE_ATR, 0.20)
 
     def test_pivot_sequence_at_a_different_price_zone_is_rejected(self):
         asset = candidate(direction="bearish")
