@@ -523,7 +523,9 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent",
                          "rejection_reasons": []},
             "selected_top_20": [candidate],
-            "all_asset_evaluations": [dict(candidate, eligible=True)],
+            "all_asset_evaluations": [{
+                key: value for key, value in candidate.items() if key != "candidate_id"
+            } | {"eligible": True}],
             "eligible_count": 1, "universe_count": 1,
         }
         engine_class._btc_gate.return_value = raw_result["btc_gate"]
