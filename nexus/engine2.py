@@ -614,7 +614,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
 
 
 class TrendIntelligenceEngine:
-    """Engine 2 discovery sub-engine: BTC-aligned 1h zone and correction-end ranking."""
+    """Engine 2 discovery sub-engine: daily-BTC-aligned 1h zone and correction-end ranking."""
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
@@ -797,7 +797,7 @@ class TrendIntelligenceEngine:
                                 "btc_bearish_directional" if btc_direction == "bearish" and gate_active else "btc_gate_closed",
                 "dominant_direction": btc_direction if gate_active else None,
                 "excluded_before_scoring_count": len(skipped),
-                "policy": "BTC 1h direction confirmed by BTC 4h is the market permission. Each asset 1h direction must be confirmed by its 4h direction and match BTC. Daily, aggregated 6h and 1h ADX/ER/smoothness rank only candidates that already pass the 1h supply/demand and correction-end gates.",
+                "policy": "BTC daily direction and developing/persistent stage are the market permission for new candidates. Each asset 1h direction must be confirmed by its own 4h direction and match BTC daily direction. BTC 1h/4h are contextual only. Daily, aggregated 6h and 1h ADX/ER/smoothness rank only candidates that already pass the 1h supply/demand and correction-end gates.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
@@ -805,14 +805,14 @@ class TrendIntelligenceEngine:
                 "confirmation_timeframe": "4h",
                 "entry_timeframe_owner": "engine3",
                 "ranking_priority": [
-                    "BTC_1h_direction_confirmed_by_4h_and_asset_1h_direction_confirmed_by_4h",
+                    "BTC_daily_direction_and_stage_gate_plus_asset_1h_direction_confirmed_by_4h",
                     "confirmed_1h_supply_or_demand_zone_and_countertrend_correction_end_trigger",
                     "daily_6h_1h_ADX_ER_and_normalized_smoothness_among_eligible_only",
                     "zone_quality_freshness_and_trend_strength",
                     "liquidity_and_technical_rating_tiebreakers",
                 ],
                 "excluded_conditions": [
-                    "btc_1h_4h_gate_closed", "asset_direction_opposes_btc",
+                    "btc_daily_gate_closed", "asset_direction_opposes_btc_daily",
                     "asset_1h_4h_direction_mismatch", "missing_valid_1h_supply_demand_zone",
                     "missing_multi_hour_correction_and_1h_reversal_trigger",
                     "insufficient_1h_or_4h_data", "missing_live_price",
@@ -827,7 +827,7 @@ class TrendIntelligenceEngine:
                     "liquidity": 2,
                     "technical_rating_confluence": 3,
                 },
-                "note": "The candidate list is formed only after BTC 1h/4h agreement, asset 1h/4h agreement, BTC direction alignment, an unbroken 1h supply/resistance zone for SELL or demand/support zone for BUY, and a multi-hour countertrend correction followed by a closed 1h reversal trigger. Daily, true aggregated 6h and 1h ADX/ER rank eligible candidates only. The 15m timeframe is not accessed in this module.",
+                "note": "New candidates are admitted only when BTC daily direction is bullish/bearish and its stage is developing or persistent. Each coin must have 1h direction confirmed by its own 4h and aligned with BTC daily direction, plus an unbroken 1h supply/resistance zone for SELL or demand/support zone for BUY and a multi-hour countertrend correction followed by a closed 1h reversal trigger. Daily, true aggregated 6h and 1h ADX/ER rank eligible candidates only. The 15m timeframe is not accessed in this module.",
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
@@ -853,7 +853,7 @@ class TrendIntelligenceEngine:
             },
             "all_asset_evaluations": evaluations,
             "handoff_to_engine3": {
-                "instruction": "Engine 3 owns all entry timing and final signal confirmation. Engine 2 supplies only the BTC-aligned 1h discovery list.",
+                "instruction": "Engine 3 owns all entry timing and final signal confirmation. Engine 2 supplies only the BTC-daily-aligned 1h discovery list.",
                 "candidate_symbols": [item["symbol"] for item in selected],
                 "wave2_review_symbols": [],
             },
