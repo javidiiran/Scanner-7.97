@@ -71,6 +71,25 @@ def github_get(path: str) -> dict[str, Any]:
     response.raise_for_status()
     return response.json()
 
+def github_read_json(path: str) -> Any:
+    """Read a repository JSON file, falling back to its Git blob above the 1 MB Contents API limit."""
+    payload = github_get(f"/repos/{REPO}/contents/{path}?ref=main")
+    encoded = "".join(str(payload.get("content") or "").split())
+    if not encoded:
+        blob_sha = payload.get("sha")
+        if not blob_sha:
+            raise RuntimeError(f"GitHub returned no inline content or blob SHA for {path}.")
+        blob = github_get(f"/repos/{REPO}/git/blobs/{blob_sha}")
+        encoded = "".join(str(blob.get("content") or "").split())
+    if not encoded:
+        raise RuntimeError(f"GitHub returned no content for {path}.")
+    stored = json.loads(base64.b64decode(encoded).decode("utf-8"))
+    if isinstance(stored, dict) and stored.get("_nexus_storage_encoding") == "gzip+base64":
+        return json.loads(gzip.decompress(
+            base64.b64decode(stored.get("data") or "", validate=True)
+        ).decode("utf-8"))
+    return stored
+
 
 def send_asset_chart_photos(
     symbols: list[str], title: str = "گزارش نموداری", include_menu: bool = True
@@ -182,13 +201,7 @@ def _fresh_engine2_handoff(document: dict[str, Any]) -> bool:
 
 
 def _load_engine1_snapshot() -> dict[str, Any]:
-    payload = github_get(f"/repos/{REPO}/contents/data/engine1_latest.json?ref=main")
-    stored = json.loads(base64.b64decode(payload.get("content", "")).decode("utf-8"))
-    if stored.get("_nexus_storage_encoding") == "gzip+base64":
-        return json.loads(gzip.decompress(
-            base64.b64decode(stored.get("data", ""))
-        ).decode("utf-8"))
-    return stored
+    return github_read_json("data/engine1_latest.json")
 
 
 def _load_matching_engine1_context(document: dict[str, Any]) -> dict[str, Any] | None:
@@ -224,9 +237,7 @@ def send_market_report() -> None:
 def send_top20_candidates() -> None:
     """Render the single twenty-candidate Engine 2 ranking."""
     report_size = "۲۰"
-    payload = github_get(f"/repos/{REPO}/contents/data/engine2_candidates.json?ref=main")
-    raw = base64.b64decode(payload.get("content", "")).decode("utf-8")
-    document = json.loads(raw)
+    document = github_read_json("data/engine2_candidates.json")
     gate = document.get("btc_gate") or {}
     engine1_context = _load_matching_engine1_context(document)
     context_available = engine1_context is not None
@@ -350,8 +361,7 @@ def _tehran_report_time(value: Any) -> str:
 def send_entry_points_report() -> None:
     """Render the latest complete Engine 3 plan snapshot; never start a scan from a report button."""
     try:
-        payload = github_get(f"/repos/{REPO}/contents/data/engine3_status.json?ref=main")
-        status = json.loads(base64.b64decode(payload.get("content", "")).decode("utf-8"))
+        status = github_read_json("data/engine3_status.json")
     except Exception as exc:
         send_report(
             "🎯 NEXUS FUTURES | گزارش دستی نقطه ورود ۲۰ ارز\n"
@@ -442,8 +452,7 @@ def send_entry_points_report() -> None:
     engine2_document = None
     latest_engine1_at = None
     try:
-        engine2_payload = github_get(f"/repos/{REPO}/contents/data/engine2_candidates.json?ref=main")
-        engine2_document = json.loads(base64.b64decode(engine2_payload.get("content", "")).decode("utf-8"))
+        engine2_document = github_read_json("data/engine2_candidates.json")
     except Exception as exc:
         warnings.append(f"⚠️ دریافت فهرست جاری موتور دوم ممکن نشد ({type(exc).__name__})؛ ترتیب زیر مربوط به آخرین snapshot کامل موتور سوم است.")
     try:
@@ -516,9 +525,7 @@ def send_entry_points_report() -> None:
 
 def send_signal_archive_report() -> None:
     try:
-        payload = github_get(f"/repos/{REPO}/contents/data/engine3_signal_archive.json?ref=main")
-        raw = base64.b64decode(payload.get("content", "")).decode("utf-8")
-        archive = json.loads(raw)
+        archive = github_read_json("data/engine3_signal_archive.json")
     except requests.HTTPError as exc:
         if exc.response is None or exc.response.status_code != 404:
             raise
