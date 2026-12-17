@@ -31,6 +31,22 @@ class FakeSession:
 
 
 class KrakenHistoryFetchTests(unittest.TestCase):
+    def test_perpetual_universe_excludes_tradfi_underlying_markets(self):
+        client = KrakenPublicClient(session=FakeSession())
+        client._get = lambda url, params=None: {
+            "tickers": [
+                {"symbol": "PF_XBTUSD", "tag": "perpetual", "suspended": False},
+                {"symbol": "PF_SOXSUSD", "tag": "perpetual", "suspended": False,
+                 "isUnderlyingMarketClosed": False},
+                {"symbol": "PF_AAPLXUSD", "tag": "perpetual", "suspended": False,
+                 "isUnderlyingMarketClosed": True},
+                {"symbol": "PI_XBTUSD", "tag": "perpetual", "suspended": False},
+                {"symbol": "PF_ETHUSD", "tag": "month", "suspended": False},
+            ],
+        }
+        symbols = [item["symbol"] for item in client.get_perpetual_tickers()]
+        self.assertEqual(symbols, ["PF_XBTUSD"])
+
     def test_daily_history_longer_than_one_hundred_days_is_paged(self):
         session = FakeSession()
         client = KrakenPublicClient(session=session)
