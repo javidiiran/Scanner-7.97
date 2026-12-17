@@ -747,7 +747,30 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     gate_open = bool((raw_result.get("btc_gate") or {}).get("active"))
     # A closed BTC 1h/4h directional gate clears directional candidates so Engine 3 cannot
     # continue monitoring assets under a permission that no longer exists.
-    previous_active = list(previous.get("active_candidates") or []) if gate_open and fresh and not force_reselect else []
+    daily_direction = str(
+        ((context.get("btc") or {}).get("daily_trend") or {}).get("direction") or "unknown"
+    ).lower()
+    previous_daily_direction = str(
+        previous.get("btc_daily_direction")
+        or ((previous.get("market_context") or {}).get("btc") or {}).get("daily_trend", {}).get("direction")
+        or (previous.get("btc_gate") or {}).get("direction")
+        or "unknown"
+    ).lower()
+    gate_reasons = set(current_gate.get("rejection_reasons") or [])
+    daily_direction_unchanged = (
+        daily_direction in ("bullish", "bearish")
+        and daily_direction == previous_daily_direction
+        and "btc_daily_data_unavailable" not in gate_reasons
+        and "btc_daily_data_stale" not in gate_reasons
+        and "btc_daily_has_no_directional_trend" not in gate_reasons
+    )
+    # Incumbents persist on their original 1H swing box while the BTC daily
+    # direction is unchanged. A late daily stage pauses new admissions, but
+    # does not force an otherwise-valid incumbent out of its swing box.
+    previous_active = (
+        list(previous.get("active_candidates") or [])
+        if fresh and daily_direction_unchanged and not force_reselect else []
+    )
     if force_reselect:
         blocked = {}
     active: list[dict[str, Any]] = []
@@ -775,7 +798,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             for timeframe in TECHNICAL_RATING_TIMEFRAMES
         }
         old_direction = str(old.get("direction") or "")
-        if current_gate.get("active") and old_direction != current_gate.get("direction"):
+        if daily_direction in ("bullish", "bearish") and old_direction != daily_direction:
             blocked[key] = {
                 "candidate_id": cid, "blocked_at": now.isoformat(),
                 "reason": "btc_direction_changed",
@@ -788,6 +811,14 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             asset = next((value for source_key, value in context_assets.items()
                           if str((value or {}).get("symbol") or source_key).strip().upper()
                           == str(old.get("symbol") or "").strip().upper()), None)
+        # A confirmed opposite 1H direction invalidates the incumbent. A
+        # neutral/missing reading alone does not re-run the original admission
+        # filters; the immutable 1H price box remains the persistence test.
+        asset_h1_direction = (
+            ((asset or {}).get("timeframes") or {}).get("1h") or {}
+        ).get("direction")
+        if asset_h1_direction in ("bullish", "bearish") and asset_h1_direction != old_direction:
+            continue
         live_swing = _swing_persistence_setup(asset, old_direction, old.get("swing_setup"))
         if live_swing is None:
             continue
@@ -849,7 +880,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "source_engine1_fresh": fresh,
         "btc_gate": gate,
         "force_reselect": force_reselect,
-        "btc_daily_direction": (context.get("btc") or {}).get("daily_trend", {}).get("direction"),
+        "btc_daily_direction": daily_direction,
         "market_context": {
             "btc": context.get("btc") or {},
             "assets": {
