@@ -234,32 +234,36 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     if len(candles) < 72 or price is None or price <= 0 or atr is None or atr <= 0:
         return {"qualified": False, "reason": "insufficient_multi_day_1h_ohlcv_or_atr"}
 
-    # Use up to seven days of closed hourly bars. Two bars on the right confirm
-    # a fractal pivot; no still-forming candle can become a pivot.
-    start = max(2, len(candles) - 168)
+    # Seven-day 1h window. Three bars on each side confirm a swing and reduce
+    # small/noisy pivots. Rejection is normalized by ATR at the pivot itself.
+    start = max(3, len(candles) - 168)
     pivots: list[dict[str, Any]] = []
-    for index in range(start, len(candles) - 2):
+    for index in range(start, len(candles) - 3):
         bar = candles[index]
-        left = candles[index - 2:index]
-        right = candles[index + 1:index + 3]
+        left = candles[index - 3:index]
+        right = candles[index + 1:index + 4]
         is_high = bar["high"] > max(row["high"] for row in left) and bar["high"] >= max(row["high"] for row in right)
         is_low = bar["low"] < min(row["low"] for row in left) and bar["low"] <= min(row["low"] for row in right)
-        if direction == "bearish" and is_high:
-            reaction_bars = candles[index + 1:min(len(candles), index + 9)]
-            if len(reaction_bars) < 2:
-                continue
-            rejection_atr = (bar["high"] - min(row["low"] for row in reaction_bars)) / atr
-            if rejection_atr >= 0.55:
-                pivots.append({"type": "high", "index": index, "price": bar["high"],
-                               "rejection_atr": rejection_atr})
-        elif direction == "bullish" and is_low:
-            reaction_bars = candles[index + 1:min(len(candles), index + 9)]
-            if len(reaction_bars) < 2:
-                continue
-            rejection_atr = (max(row["high"] for row in reaction_bars) - bar["low"]) / atr
-            if rejection_atr >= 0.55:
-                pivots.append({"type": "low", "index": index, "price": bar["low"],
-                               "rejection_atr": rejection_atr})
+        if not (is_high if direction == "bearish" else is_low):
+            continue
+        pivot_atr = _e2_atr(candles[:index + 1], 14)
+        if pivot_atr is None or pivot_atr <= 0:
+            continue
+        reaction_bars = candles[index + 1:min(len(candles), index + 7)]
+        if len(reaction_bars) < 3:
+            continue
+        rejection_atr = (
+            (bar["high"] - min(row["low"] for row in reaction_bars)) / pivot_atr
+            if direction == "bearish"
+            else (max(row["high"] for row in reaction_bars) - bar["low"]) / pivot_atr
+        )
+        if rejection_atr >= 0.65:
+            pivots.append({
+                "type": "high" if direction == "bearish" else "low",
+                "index": index,
+                "price": bar["high"] if direction == "bearish" else bar["low"],
+                "rejection_atr": rejection_atr,
+            })
 
     if not pivots:
         return {"qualified": False, "reason": "no_reacted_confirmed_1h_swing_pivot"}
@@ -269,12 +273,13 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     clusters: list[dict[str, Any]] = []
     for pivot in pivots:
         cluster = next((item for item in clusters
-                        if abs(item["level"] - pivot["price"]) <= 0.45 * atr), None)
+                        if abs(item["level"] - pivot["price"]) <= 0.50 * atr), None)
         if cluster is None:
             cluster = {"level": pivot["price"], "touches": 0, "rejection_sum": 0.0,
                        "last_index": -1, "pivot_indices": []}
             clusters.append(cluster)
-        if pivot["index"] - cluster["last_index"] < 3:
+        # A new touch must be separated from the prior one by six 1h bars.
+        if pivot["index"] - cluster["last_index"] < 6:
             continue
         count = cluster["touches"]
         cluster["level"] = (cluster["level"] * count + pivot["price"]) / (count + 1)
@@ -291,7 +296,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         avg_rejection = cluster["rejection_sum"] / cluster["touches"]
         # A single level is accepted only when its rejection is particularly
         # strong; otherwise require at least two independent touches.
-        if cluster["touches"] < 2 and avg_rejection < 1.40:
+        if cluster["touches"] < 2 and avg_rejection < 1.75:
             continue
         age_bars = len(candles) - 1 - cluster["last_index"]
         if age_bars < 2 or age_bars > max_age_bars:
@@ -943,34 +948,22 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         swing_points += 1.0
     swing_points = min(6.0, swing_points)
 
-    # Independent confluence: range location, volatility envelope, participation,
-    # and anchored value. These are ranking signals, never substitute S/R gates.
+    # In the 20-symbol hourly sample, RSI pivot divergence added modest value;
+    # Donchian/Bollinger extremes were weaker than the confirmed-zone gate.
+    # Keep them as diagnostics rather than letting them inflate candidate ranks.
     structure_points = 0.0
-    donchian_position = _number(market.get("donchian_24_position"))
-    bb_position = _number(market.get("bollinger_20_2_position"))
     relative_volume = _number(market.get("relative_volume_3_vs_previous_20"))
-    avwap_atr = _number(market.get("price_vs_anchored_vwap_atr"))
-    if donchian_position is not None and (
-        donchian_position >= 0.70 if direction == "bearish" else donchian_position <= 0.30
-    ):
+    if relative_volume is not None and relative_volume >= 1.30:
+        structure_points += 0.5
+    if market.get("rsi_pivot_divergence") is True:
         structure_points += 1.5
-    if bb_position is not None and (
-        bb_position >= 0.70 if direction == "bearish" else bb_position <= 0.30
-    ):
-        structure_points += 1.0
-    if relative_volume is not None and relative_volume >= 1.15:
-        structure_points += 1.5
-    if avwap_atr is not None and (
-        avwap_atr <= 0.0 if direction == "bearish" else avwap_atr >= 0.0
-    ):
-        structure_points += 1.0
     if _number(zone.get("average_rejection_atr")) is not None:
         structure_points += min(2.0, max(0.0, float(zone["average_rejection_atr"])) * 0.8)
     if zone.get("touch_count", 0) >= 2:
         structure_points += 1.0
     zone_poc_distance = _number(market.get("zone_vs_volume_poc_atr"))
     if zone_poc_distance is not None and abs(zone_poc_distance) <= 0.50:
-        structure_points += 0.75
+        structure_points += 0.5
     structure_points = min(8.0, structure_points)
 
     liquidity_points = (
