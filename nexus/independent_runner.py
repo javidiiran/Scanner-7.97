@@ -712,8 +712,8 @@ def _swing_persistence_setup(
         atr, zone_low, zone_high = zone.get("atr"), zone.get("zone_low"), zone.get("zone_high")
         if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (atr, zone_low, zone_high)):
             return None
-        stored_low = float(zone_low) - 0.60 * float(atr)
-        stored_high = float(zone_high) + 0.60 * float(atr)
+        stored_low = float(zone_low) - (0.60 if direction == "bearish" else 0.05) * float(atr)
+        stored_high = float(zone_high) + (0.05 if direction == "bearish" else 0.60) * float(atr)
         stored.update({
             "required_location": zone.get("location"), "pivot_timeframe": "1h",
             "price_box_atr_timeframe": "1h",
