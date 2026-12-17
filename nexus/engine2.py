@@ -925,7 +925,7 @@ class TrendIntelligenceEngine:
             "15m_swing_qualified": 0,
             "30m_swing_qualified": 0,
             "pivot_age_valid": 0,
-            "pivot_within_one_atr": 0,
+            "pivot_within_allowed_distance": 0,
             "qualified": 0,
         }
         zone_qualified_trigger_checks = {key: 0 for key in trigger_checks}
@@ -946,7 +946,7 @@ class TrendIntelligenceEngine:
                 trigger_checks["swing_qualified"] += 1
                 trigger_checks[f"{zone.get('timeframe')}_swing_qualified"] += 1
                 trigger_checks["pivot_age_valid"] += int((_number(zone.get("age_minutes")) or 999) <= 180)
-                trigger_checks["pivot_within_one_atr"] += int((_number(zone.get("distance_atr")) or 999) <= 1.0)
+                trigger_checks["pivot_within_allowed_distance"] += int((_number(zone.get("distance_atr")) or 999) <= 1.5)
                 trigger_checks["qualified"] += 1
                 zone_qualified_trigger_checks.update(trigger_checks)
 
