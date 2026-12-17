@@ -397,8 +397,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     divergence = False
     if len(same_side) >= 2:
         previous, latest = same_side[-2], same_side[-1]
-        previous_rsi = _e2_rsi(closes[:previous["index"] + 1], 14)        latest_rsi = _e2_rsi(closes[:latest["index"] + 1], 14)
-        if previous_rsi is not None and latest_rsi is not None:
+        previous_rsi = _e2_rsi(closes[:previous["index"] + 1], 14)        latest_rsi = _e2_rsi(closes[:latest["index"] + 1], 14)        if previous_rsi is not None and latest_rsi is not None:
             divergence = (
                 latest["price"] > previous["price"] and latest_rsi < previous_rsi
                 if direction == "bearish"
@@ -797,8 +796,7 @@ def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         volatility_part = 1.0 - _clamp((atr_pct or 0.0) / 12.0)
         return factor * (0.35 * adx_part + 0.45 * er_part + 0.20 * volatility_part)
 
-    daily_quality = trend_quality(
-        daily_adx, daily_er, _number(daily.get("atr_pct")),
+    daily_quality = trend_quality(        daily_adx, daily_er, _number(daily.get("atr_pct")),
         di_factor(daily.get("plus_di14"), daily.get("minus_di14")),
     )
     h1_quality = trend_quality(
@@ -888,7 +886,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "timeframe": "1h" if correction_ok else None,
         "pivot_type": zone.get("pivot_type"),
         "pivot_price": zone.get("pivot_price"),
-        "pivot_shape": correction_swing.get("type"),
+        "pivot_shape": zone.get("pivot_shape"),
         "correction_swing": correction_swing,
         "reversal_confirmation": reversal,
         "age_minutes": zone.get("age_minutes"),
@@ -907,8 +905,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         rejects.append(zone.get("reason") or "no_confirmed_1h_support_resistance_zone_near_price")
     elif not correction_ok:
         rejects.append(
-            "no_confirmed_1h_reversal_trigger_at_resistance" if direction == "bearish"
-            else "no_confirmed_1h_reversal_trigger_at_support"
+            "insufficient_1h_directional_continuation_confirmations"
         )
 
     quality = _timeframe_quality(asset, direction) if _directional(direction) else {
@@ -1197,8 +1194,7 @@ class TrendIntelligenceEngine:
         for key, asset in assets.items():
             if key in scoring_assets:
                 continue
-            skipped.append({
-                "symbol": asset.get("symbol", key),
+            skipped.append({                "symbol": asset.get("symbol", key),
                 "source_key": str(key),
                 "direction": preliminary_direction(asset),
                 "phase": "skipped_by_btc_regime_gate",
@@ -1320,7 +1316,7 @@ class TrendIntelligenceEngine:
                                 "btc_bearish_directional" if btc_direction == "bearish" and gate_active else "btc_gate_closed",
                 "dominant_direction": btc_direction if gate_active else None,
                 "excluded_before_scoring_count": len(skipped),
-                "policy": "BTC daily direction is the market permission. Each asset 1h direction must be confirmed by its own 4h direction and match BTC daily direction. The hard location gate is an active, reacted, multi-day 1h pivot cluster at resistance for SELL or support for BUY, plus a confirmed 1h lower-high at resistance for SELL or higher-low at support for BUY. 15m/30m swings, Bollinger/Donchian position, anchored VWAP, approximate volume-profile POC, relative volume and RSI pivot divergence add ranking confluence only. Daily, aggregated 6h and 1h ADX/ER/smoothness rank eligible candidates only.",
+                "policy": "BTC daily direction is the market permission. Each asset 1h direction must be confirmed by its own 4h direction and match BTC daily direction. The hard location gate is an active, reacted, multi-day 1h pivot cluster at resistance for SELL or support for BUY, At that location, a closed 1h bar needs at least two of four directional continuation confirmations (price, MACD histogram, RSI slope, DI alignment), including price or MACD. 15m/30m swings and the remaining market indicators add ranking confluence only. Daily, aggregated 6h and 1h ADX/ER/smoothness rank eligible candidates only.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
@@ -1356,7 +1352,7 @@ class TrendIntelligenceEngine:
                     "market_indicator_confluence": 8,
                     "btc_1h_level_and_reversal_timing_soft_alarm": 5,
                 },
-                "note": "New candidates require BTC daily direction/stage permission, asset 1h direction confirmed by its own 4h, an active reacted multi-day 1h support/resistance test within 0.35 ATR, and a latest-closed-1h correction pivot plus directional reversal trigger. BTC 1h level/reversal is only a soft timing/ranking alarm (+2/+3 points), never an eligibility gate and never pauses full-universe scanning. 15m/30m pivots and other listed indicators are confluence/ranking only. ADX/ER rank only after discovery gates. Engine 3 owns final entry confirmation.",
+                "note": "New candidates require BTC daily direction/stage permission, asset 1h direction confirmed by its own 4h, an active reacted multi-day 1h support/resistance test within 0.35 ATR, and at least two of four latest-closed-1h continuation confirmations (price/MACD/RSI/DI), including price or MACD. BTC 1h level/reversal is only a soft timing/ranking alarm (+2/+3 points), never an eligibility gate and never pauses full-universe scanning. 15m/30m pivots and other listed indicators are confluence/ranking only. ADX/ER rank only after discovery gates. Engine 3 owns final entry confirmation.",
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
@@ -1369,7 +1365,7 @@ class TrendIntelligenceEngine:
                 "zone_rejection_counts": zone_rejection_counts,
                 "continuation_trigger_checks": trigger_checks,
                 "zone_qualified_count": zone_qualified_count,
-                "zone_qualified_correction_end_trigger_checks": zone_qualified_trigger_checks,
+                "zone_qualified_continuation_trigger_checks": zone_qualified_trigger_checks,
                 "selection_cap": MAX_CANDIDATES,
                 "selection_note": "Fewer than 20 means fewer assets passed BTC daily permission, matching 1h/4h direction, an active multi-day 1h support/resistance cluster, and at least two of four closed-1h continuation confirmations. ADX/ER and smoothness only rank eligible assets.",
             },
