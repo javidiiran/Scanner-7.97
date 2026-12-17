@@ -7,7 +7,18 @@ from typing import Any
 import requests
 
 REST_BASE = "https://futures.kraken.com/derivatives/api/v3"
+SPOT_REST_BASE = "https://api.kraken.com/0/public"
 CHARTS_BASE = "https://futures.kraken.com/api/charts/v1"
+FIAT_BASE_ASSETS = {
+    "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "TRY",
+    "BRL", "MXN", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "SGD",
+    "HKD", "AED", "ZAR", "KRW", "CNY", "CNH", "THB", "INR", "RUB",
+    "UAH", "ILS", "SAR", "QAR", "KWD", "BHD", "OMR",
+}
+STABLE_BASE_ASSETS = {
+    "USDT", "USDC", "BUSD", "TUSD", "FDUSD", "DAI", "USDP", "PYUSD",
+    "USDE", "USD1", "RLUSD", "EURC",
+}
 
 
 class KrakenPublicClient:
@@ -37,15 +48,58 @@ class KrakenPublicClient:
                     time.sleep(1.5 * (attempt + 1))
         raise RuntimeError(f"Kraken request failed after 3 attempts: {last_error}") from last_error
 
+    _CRYPTO_ASSET_CACHE: set[str] | None = None
+    _CRYPTO_ASSET_CACHE_AT = 0.0
+
+    def _spot_crypto_asset_names(self) -> set[str]:
+        """Return Kraken spot-listed currency assets; fail closed if classification is unavailable."""
+        now = time.monotonic()
+        cached = type(self)._CRYPTO_ASSET_CACHE
+        if cached and now - type(self)._CRYPTO_ASSET_CACHE_AT < 3600:
+            return set(cached)
+        payload = self._get(f"{SPOT_REST_BASE}/Assets")
+        result = payload.get("result") or {}
+        names: set[str] = set()
+        if isinstance(result, dict):
+            for key, item in result.items():
+                if not isinstance(item, dict) or item.get("aclass") != "currency":
+                    continue
+                names.add(str(key).upper())
+                names.add(str(item.get("altname") or key).upper())
+        if not names:
+            raise RuntimeError("Kraken spot asset classification is empty; refusing an unclassified futures universe.")
+        type(self)._CRYPTO_ASSET_CACHE = set(names)
+        type(self)._CRYPTO_ASSET_CACHE_AT = now
+        return names
+
+    @staticmethod
+    def _perpetual_base_asset(ticker: dict[str, Any]) -> str:
+        pair = str(ticker.get("pair") or "").upper().replace("/", ":")
+        if ":" in pair:
+            return pair.split(":", 1)[0].strip()
+        symbol = str(ticker.get("symbol") or "").upper()
+        raw = symbol[3:] if symbol.startswith("PF_") else symbol
+        for quote in ("USDT", "USDC", "USD", "EUR", "GBP", "JPY", "AUD", "CAD", "CHF"):
+            if raw.endswith(quote):
+                return raw[:-len(quote)]
+        return raw
+
     def get_perpetual_tickers(self)->list[dict[str,Any]]:
         payload=self._get(f"{REST_BASE}/tickers")
-        # Kraken exposes isUnderlyingMarketClosed only for TradFi-linked
-        # markets. Its presence identifies equity/index/FX-style contracts,
-        # even while the underlying market is open; keep this scanner crypto-only.
-        return [x for x in payload.get("tickers",[])
-                if str(x.get("symbol","")).upper().startswith("PF_")
-                and x.get("tag")=="perpetual" and not x.get("suspended",False)
-                and "isUnderlyingMarketClosed" not in x]
+        crypto_assets = self._spot_crypto_asset_names()
+        # Futures symbols alone do not identify crypto: Kraken also lists
+        # TradFi perpetuals such as SOXS and NATGAS. Keep only base assets
+        # that Kraken classifies as spot currencies, excluding fiat/stablecoins.
+        return [
+            ticker for ticker in payload.get("tickers", [])
+            if str(ticker.get("symbol", "")).upper().startswith("PF_")
+            and ticker.get("tag") == "perpetual"
+            and not ticker.get("suspended", False)
+            and "isUnderlyingMarketClosed" not in ticker
+            and (base := self._perpetual_base_asset(ticker)) in crypto_assets
+            and base not in FIAT_BASE_ASSETS
+            and base not in STABLE_BASE_ASSETS
+        ]
 
     def get_candles(self,symbol: str,resolution: str,lookback_hours: int)->list[dict[str,Any]]:
         """Fetch complete requested history, paging long daily windows into safe chunks."""
