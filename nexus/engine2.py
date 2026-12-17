@@ -650,13 +650,12 @@ def _confirmed_correction_swing(candles: list[dict[str, Any]], direction: str,
 
 def _hourly_reversal(asset: dict[str, Any], direction: str,
                      zone: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Confirm directional continuation at the already-qualified 1h S/R zone.
+    """Measure 1h continuation evidence at an already-qualified S/R zone.
 
-    The zone remains the hard location gate. The former multi-hour correction,
-    lower-high/higher-low and RSI-band sequence is intentionally removed: it
-    delayed discovery until after the move. A closed 1h bar now needs at least
-    two of four independent continuation confirmations, including price or
-    MACD momentum. Engine 3 still owns the actual entry trigger.
+    The multi-day 1h zone is the discovery gate. Continuation evidence is
+    diagnostic/ranking-only: Engine 2 must not discard a valid support or
+    resistance level because a 1h candle, MACD, RSI or DI has not turned yet.
+    Engine 3 owns the actual entry trigger and confirmation sequence.
     """
     candles = _hourly_candles(asset)
     if len(candles) < 60 or direction not in ("bullish", "bearish"):
@@ -710,11 +709,14 @@ def _hourly_reversal(asset: dict[str, Any], direction: str,
     # Avoid a signal based only on lagging oscillators: price or MACD must
     # participate, while any second independent confirmation may complete it.
     momentum_present = bool(price_confirmation or macd_confirmation)
-    qualified = confirmation_count >= 2 and momentum_present
+    continuation_confirmed = confirmation_count >= 2 and momentum_present
 
     return {
-        "qualified": bool(qualified),
-        "trigger_model": "1h_zone_plus_two_of_four_continuation_confirmations",
+        # "qualified" means the diagnostic ran on valid hourly data. It is
+        # deliberately not an admission gate; only the 1h S/R zone is.
+        "qualified": True,
+        "continuation_confirmed": bool(continuation_confirmed),
+        "trigger_model": "1h_zone_with_continuation_evidence_for_ranking_only",
         "confirmation_count": confirmation_count,
         "required_confirmation_count": 2,
         "confirmations": confirmations,
@@ -728,7 +730,7 @@ def _hourly_reversal(asset: dict[str, Any], direction: str,
         },
         "closed_1h_reversal_candle": bool(price_confirmation),
         "indicator_turn": bool(macd_confirmation or rsi_confirmation),
-        "turn_confirmation": bool(qualified),
+        "turn_confirmation": bool(continuation_confirmed),
         "macd_histogram_turn": bool(macd_confirmation),
         "rsi_signal_turn": bool(rsi_confirmation),
         "rsi14": rsi_now,
@@ -738,7 +740,7 @@ def _hourly_reversal(asset: dict[str, Any], direction: str,
         "trigger_candle_close": last.get("close"),
         "trigger_candle_high": last.get("high"),
         "trigger_candle_low": last.get("low"),
-        "reason": None if qualified else "insufficient_1h_directional_continuation_confirmations",
+        "reason": None,
     }
 
 
@@ -868,22 +870,23 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     zone = _hourly_swing_zone(asset, direction) if _directional(direction) else {"qualified": False}
     micro_zone = _intraday_swing_zone(asset, direction) if _directional(direction) else {"qualified": False}
 
-    # A clustered 1h zone identifies WHERE price is reacting. A closed 1h
-    # continuation confirmation (two of price/MACD/RSI/DI) identifies whether
-    # momentum is resuming in the permitted direction. Engine 3 owns entry timing.
-    # This avoids selecting coins merely while they drift between S/R levels.
+    # A clustered 1h zone is the sole price-location gate. 1h price/MACD/RSI/DI
+    # continuation readings are ranking evidence only: waiting for them here
+    # duplicated Engine 3's entry trigger and rejected valid levels.
     reversal = (
         _hourly_reversal(asset, direction, zone)
         if zone.get("qualified") else
         {"qualified": False, "reason": "hourly_support_resistance_zone_not_qualified"}
     )
     correction_swing = reversal.get("correction_swing") or {}
-    # The multi-day zone is the location gate; a softer 1h continuation
-    # confirmation now replaces the former lower-high/higher-low pivot gate.
-    correction_ok = zone.get("qualified") is True and reversal.get("qualified") is True
+    # A qualified multi-day zone is sufficient for discovery; the 1h
+    # continuation readings below are advisory only.
+    zone_ok = zone.get("qualified") is True
+    continuation_confirmed = reversal.get("continuation_confirmed") is True
     trigger = {
-        "qualified": bool(correction_ok),
-        "timeframe": "1h" if correction_ok else None,
+        "qualified": bool(zone_ok),
+        "timeframe": "1h" if zone_ok else None,
+        "continuation_confirmed": bool(continuation_confirmed),
         "pivot_type": zone.get("pivot_type"),
         "pivot_price": zone.get("pivot_price"),
         "pivot_shape": zone.get("pivot_shape"),
@@ -898,17 +901,12 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "micro_timeframe": micro_zone.get("timeframe"),
         "reason": (
             zone.get("reason") if not zone.get("qualified")
-            else reversal.get("reason") if not correction_ok else None
+            else None
         ),
     }
     if not zone.get("qualified"):
         rejects.append(zone.get("reason") or "no_confirmed_1h_support_resistance_zone_near_price")
-    elif not correction_ok:
-        rejects.append(
-            "insufficient_1h_directional_continuation_confirmations"
-        )
-
-    quality = _timeframe_quality(asset, direction) if _directional(direction) else {
+     quality = _timeframe_quality(asset, direction) if _directional(direction) else {
         "score": 0.0, "daily": {}, "6h": {}, "1h": {},
         "policy": "ranking_only_after_all_discovery_conditions_pass",
     }
@@ -921,15 +919,17 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     zone_distance = zone_distance_value if zone_distance_value is not None else 99.0
     zone_age = _number(zone.get("age_minutes")) or 7200.0
 
-    # Quality, freshness and distance rank only assets that already passed
-    # the 1h zone and 1h/4h direction gates.
+    # Quality, freshness, continuation evidence and distance rank only assets
+    # that passed the 1h zone and 1h/4h direction gates.
     zone_quality = 12.0 * _clamp(1.0 - zone_distance / 0.85)
+    continuation_count = int(reversal.get("confirmation_count") or 0)
+    continuation_points = min(3.0, max(0.0, continuation_count) * 0.75)
     freshness = 6.0 * _clamp(1.0 - max(0.0, zone_age) / 7200.0)
     trend_alignment = 5.0 * _clamp(trend_strength / 100.0) + 3.0 * _clamp(h4_strength / 100.0)
     di_points = 3.0 if di_aligned is True else 1.0 if di_aligned is None else 0.0
 
     market = zone.get("market_indicators") or {}
-    shape = zone.get("pivot_shape") if correction_ok else None
+    shape = zone.get("pivot_shape") if zone_ok else None
     trigger_data = market
     swing_points = 0.0
     if shape in ("higher_low", "lower_high"):
@@ -981,11 +981,14 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     btc_timing_points = (2.0 if btc_near_level else 0.0) + (3.0 if btc_triggered else 0.0)
     total = min(100.0, quality["score"] * 0.47 + zone_quality + freshness
                 + trend_alignment + di_points + liquidity_points + rating_points
-                + swing_points + structure_points + btc_timing_points)
+                + swing_points + structure_points + btc_timing_points
+                + continuation_points)
     if btc_near_level:
         evidence.append("btc_1h_directional_level_test_timing_alarm")
     if btc_triggered:
         evidence.append("btc_1h_reversal_timing_confirmation")
+    if continuation_count:
+        evidence.append("1h_continuation_evidence_ranking_only")
     if zone.get("qualified"):
         evidence.append("multi_day_1h_clustered_resistance_for_sell" if direction == "bearish"
                         else "multi_day_1h_clustered_support_for_buy")
@@ -1014,6 +1017,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "components": {
             "multi_timeframe_adx_er_smoothness": quality["score"],
             "zone_quality": round(zone_quality, 3),
+            "1h_continuation_evidence_ranking_only": round(continuation_points, 3),
             "zone_freshness": round(freshness, 3),
             "1h_4h_trend_alignment": round(trend_alignment, 3),
             "1h_di_confirmation": di_points,
@@ -1183,7 +1187,7 @@ class TrendIntelligenceEngine:
         btc_timing = {
             "direction": btc_direction,
             "near_level": btc_zone.get("qualified") is True,
-            "trigger_confirmed": btc_reversal.get("qualified") is True,
+            "trigger_confirmed": btc_reversal.get("continuation_confirmed") is True,
             "level": btc_zone.get("level"),
             "distance_atr": btc_zone.get("distance_atr"),
             "zone": btc_zone,
