@@ -380,6 +380,7 @@ class Engine2DiscoveryTests(unittest.TestCase):
         with patch("nexus.engine2._hourly_swing_zone", side_effect=detached_shape):
             item = _asset_score(asset, 1_000_000)
         self.assertFalse(item["eligible"])
+        self.assertFalse(item["discovery_setup"]["zone"]["pivot_sequence_in_selected_zone"])
         self.assertIn(
             "hourly_pivot_sequence_not_lower_high_for_sell_or_higher_low_for_buy",
             item["rejection_reasons"],
