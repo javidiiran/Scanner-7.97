@@ -162,10 +162,7 @@ class EngineHandoffTests(unittest.TestCase):
         )
         self.assertEqual(len(document["active_candidates"]), 1)
         self.assertEqual(document["active_candidates"][0]["symbol"], "PF_TESTUSD")
-        self.assertEqual(
-            document["resolved_blocks"]["PF_TESTUSD|bullish"]["reason"],
-            "swing_box_exit",
-        )
+        self.assertNotIn("PF_TESTUSD|bullish", document["resolved_blocks"])
 
     def test_retained_candidate_window_is_cleared_when_btc_gate_is_closed(self):
         now = datetime.now(timezone.utc)
