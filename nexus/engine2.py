@@ -728,7 +728,7 @@ def _hourly_reversal(asset: dict[str, Any], direction: str,
         "correction_swing": {
             "qualified": False,
             "type": None,
-            "reason": "replaced_by_directional_continuation_confirmation",
+            "reason": "no_local_1h_trigger_required_engine3_owns_entry",
         },
         "closed_1h_reversal_candle": bool(price_confirmation),
         "indicator_turn": bool(macd_confirmation or rsi_confirmation),
@@ -834,10 +834,11 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
                  daily_leader: bool = False,
                  btc_timing: dict[str, Any] | None = None,
                  direction_override: str | None = None) -> dict[str, Any]:
-    """Discover assets at an active 1h S/R test with a closed 1h reversal trigger.
+    """Discover assets at a qualified multi-day 1h S/R test.
 
-    BTC timing is a soft market-clock/ranking input only: it never gates scanning
-    or substitutes for the asset's own support/resistance and reversal trigger.
+    BTC daily direction and the asset's 4h alignment define the permitted
+    continuation regime. A local 1h reversal trigger is deliberately not an
+    Engine 2 admission gate; Engine 3 owns entry timing and confirmation.
     """
     symbol = asset.get("symbol", "unknown")
     daily = asset.get("daily_trend") or {}
@@ -1329,7 +1330,7 @@ class TrendIntelligenceEngine:
                 "confirmation_timeframe": "4h",
                 "entry_timeframe_owner": "engine3",
                 "ranking_priority": [
-                    "BTC_daily_direction_and_stage_gate_plus_asset_1h_direction_confirmed_by_4h",
+                    "BTC_daily_direction_and_stage_gate_plus_asset_4h_direction_alignment",
                     "active_multi_day_1h_clustered_resistance_or_support_zone_test_within_0.35_ATR",
                     "1h_price_MACD_RSI_DI_continuation_readings_diagnostic_only",
                     "BTC_1h_level_and_reversal_timing_alarm_soft_rank_only_never_blocks_scan",
@@ -1339,8 +1340,8 @@ class TrendIntelligenceEngine:
                     "liquidity_and_technical_rating_tiebreakers",
                 ],
                 "excluded_conditions": [
-                    "btc_daily_gate_closed", "asset_direction_opposes_btc_daily",
-                    "asset_1h_4h_direction_mismatch", "missing_active_multi_day_1h_support_resistance_zone",
+                    "btc_daily_gate_closed", "asset_4h_direction_opposes_btc_daily",
+                    "missing_active_multi_day_1h_support_resistance_zone",
 
                     "insufficient_1h_or_4h_data", "missing_live_price",
                 ],
