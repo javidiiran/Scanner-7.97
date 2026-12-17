@@ -1153,7 +1153,7 @@ class EntryTradePlanner:
             "waiting_confirmation_count": sum(1 for x in plans if x.get("status") == "waiting_confirmation"),
             "plans": plans,
             "policy": {
-                "entry_timeframe": "15m_then_5m_then_1m", "trend_validation_timeframe": "1h",
+                "entry_timeframe": "15m_then_5m_then_1m", "trend_validation_timeframe": "1h_context_diagnostic_only; Engine2 owns asset 1h/4h selection confirmation",
                 "reversal_confirmation": "closed_15m_MACD_histogram_or_SQZMOM_counter_move_turn_or_MACD_line_signal_cross_plus_RSI_EMA_or_DMI_support_and_volume_at_least_0.65x; then_5m_MACD_histogram_or_SQZMOM_alignment_or_MACD_cross; finally_1m_MACD_line_signal_alignment",
                 "smc_confirmation": "closed_15m_directional_order_block_displacement_with_volume_at_least_0.65x_then_5m_alignment_and_1m_MACD_confirmation",
                 "entry_setups": ["15m_to_5m_momentum_reversal", "smc_15m_order_block_breakout"],
