@@ -32,6 +32,7 @@ class TelegramArchiveTests(unittest.TestCase):
 
     @patch("nexus.telegram_archive.requests.put")
     def test_archives_original_photo_and_metadata(self, put):
+        put.return_value.status_code = 201
         put.return_value.raise_for_status.return_value = None
         with patch.dict("os.environ", {
             "GITHUB_TOKEN": "token",
