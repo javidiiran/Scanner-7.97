@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 from datetime import datetime, timedelta, timezone
 
-from telegram_controller import TelegramAPIError, dispatch_listener_restart, handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, send_market_report, _load_matching_engine1_context, _fresh_engine2_handoff, github_read_json
+from telegram_controller import TelegramAPIError, dispatch_listener_restart, handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, send_market_report, _load_matching_engine1_context, _fresh_engine2_handoff, github_read_json, trigger_full_scan
 from main import build_engine1_report
 
 
@@ -29,6 +29,30 @@ class TelegramControllerTests(unittest.TestCase):
         confirmation = next(value for value in sent if "درخواست بازانتخاب کامل فهرست" in value)
         self.assertIn("ابتدای یا میانه", confirmation)
         self.assertIn("روند روزانه BTC", confirmation)
+
+    @patch("telegram_controller.requests.post")
+    @patch("telegram_controller.github_read_json")
+    def test_manual_full_reselection_dispatches_engine2_from_fresh_snapshot(self, read_json, post):
+        read_json.return_value = {"generated_at": datetime.now(timezone.utc).isoformat()}
+        post.return_value.status_code = 204
+        with patch("telegram_controller.GITHUB_TOKEN", "token"), \
+             patch("telegram_controller.REPO", "owner/repo"):
+            trigger_full_scan()
+        self.assertIn("nexus-engine2.yml/dispatches", post.call_args.args[0])
+        self.assertEqual(post.call_args.kwargs["json"], {
+            "ref": "main", "inputs": {"force_reselect": "true"}
+        })
+
+    @patch("telegram_controller.requests.post")
+    @patch("telegram_controller.github_read_json")
+    def test_manual_full_reselection_does_not_dispatch_or_clear_when_snapshot_is_stale(self, read_json, post):
+        stale = (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat()
+        read_json.return_value = {"generated_at": stale}
+        with patch("telegram_controller.GITHUB_TOKEN", "token"), \
+             patch("telegram_controller.REPO", "owner/repo"):
+            with self.assertRaisesRegex(RuntimeError, "snapshot موتور اول تازه نیست"):
+                trigger_full_scan()
+        post.assert_not_called()
 
     @patch("telegram_controller.telegram")
     def test_start_command_sends_menu(self, tg):
