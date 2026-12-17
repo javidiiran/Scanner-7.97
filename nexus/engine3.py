@@ -810,39 +810,56 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
                        "plan_status": "technical_conditions_confirmed_waiting_btc",
                        "reason": "تریگرهای ۱۵ و ۵ دقیقه در پنجره هفت‌کندلی و هم‌جهتی روند یک‌دقیقه تأیید شده‌اند؛ کنترل نهایی جهت روزانه BTC باقی است."})
 
-    # When the new signal sequence is incomplete, retain the previous setup
-    # formula as a separate reporting fallback. This keeps a calculated entry
-    # point visible without treating the legacy setup as a signal confirmation.
-    if not result.get("entry_setup_confirmed"):
-        legacy = _plan_one(
-            candidate, raw_1h, raw_5m, now_ms,
-            raw_15m=raw_15m, raw_1m=None,
+    # Preserve the complete pre-existing setup calculation for every listed
+    # candidate. Its setup readiness and calculated limit-entry zone are
+    # additional requirements before a final signal; they do not replace the
+    # new rolling 15M/5M trigger sequence.
+    legacy = _plan_one(
+        candidate, raw_1h, raw_5m, now_ms,
+        raw_15m=raw_15m, raw_1m=None,
+    )
+    result["legacy_setup_plan"] = {
+        key: legacy.get(key) for key in (
+            "status", "plan_status", "trigger", "entry", "entry_zone",
+            "entry_basis", "current_reference_price", "stop_loss",
+            "stop_reference", "stop_structure_timeframe", "targets",
+            "target_timeframe", "risk_reward", "reason",
+            "entry_status", "five_minute_trend_confirmed",
+            "five_minute_volume_confirmed", "entry_confluence_score",
+            "entry_confluence_checks", "volume_ratio_5m",
         )
-        result["legacy_setup_plan"] = {
-            key: legacy.get(key) for key in (
-                "status", "plan_status", "trigger", "entry", "entry_zone",
-                "entry_basis", "current_reference_price", "stop_loss",
-                "stop_reference", "stop_structure_timeframe", "targets",
-                "target_timeframe", "risk_reward", "reason",
-            )
-        }
-        if legacy.get("entry") is not None:
-            result.update({
-                "entry": legacy.get("entry"),
-                "planned_entry": legacy.get("entry"),
-                "entry_zone": legacy.get("entry_zone"),
-                "planned_entry_zone": legacy.get("entry_zone"),
-                "entry_basis": legacy.get("entry_basis", "legacy_setup_formula"),
-                "optimal_entry_method": legacy.get("entry_basis", "legacy_setup_formula"),
-                "current_reference_price": legacy.get("current_reference_price"),
-                "stop_loss": legacy.get("stop_loss"),
-                "stop_reference": legacy.get("stop_reference"),
-                "stop_structure_timeframe": legacy.get("stop_structure_timeframe"),
-                "targets": legacy.get("targets") or {},
-                "target_timeframe": legacy.get("target_timeframe", "1h"),
-                "risk_reward": legacy.get("risk_reward") or {},
-                "reported_entry_source": "legacy_setup_formula_until_new_signal_conditions_confirm",
-            })
+    }
+    legacy_ready = (
+        legacy.get("status") == "setup_ready"
+        and legacy.get("entry_status") == "entry_zone_reached_waiting_live_confirmation"
+        and isinstance(legacy.get("entry_zone"), dict)
+    )
+    result["legacy_setup_ready"] = legacy_ready
+    result["legacy_entry_status"] = legacy.get("entry_status")
+    result["legacy_setup_reason"] = legacy.get("reason")
+    # Keep the legacy limit entry as the published planned entry point. The
+    # active structural stop/targets from this staged planner remain intact.
+    if legacy.get("entry") is not None:
+        result.update({
+            "entry": legacy.get("entry"),
+            "planned_entry": legacy.get("entry"),
+            "entry_zone": legacy.get("entry_zone"),
+            "planned_entry_zone": legacy.get("entry_zone"),
+            "entry_basis": legacy.get("entry_basis", "legacy_setup_formula"),
+            "reported_entry_source": "preserved_existing_setup_formula",
+            "legacy_entry_point": legacy.get("entry"),
+        })
+    result["entry_setup_confirmed"] = bool(
+        trigger15.get("confirmed") and align5.get("confirmed")
+        and macd1.get("confirmed") and legacy_ready
+    )
+    if not legacy_ready:
+        result.update({
+            "status": "waiting_confirmation",
+            "signal_gate_status": "waiting_for_structural_setup",
+            "reason": "تریگرهای جدید تایم‌فریم کامل‌اند یا در حال تکمیل‌اند؛ اما ستاپ قبلی هنوز آماده ورود و قیمت در محدوده ورود آن نیست: "
+                      + str(legacy.get("reason") or legacy.get("entry_status") or "ستاپ آماده نیست"),
+        })
     return result
 
 def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
