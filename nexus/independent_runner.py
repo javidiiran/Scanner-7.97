@@ -1682,99 +1682,53 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     planner = EntryTradePlanner()
     ranked = {"selected_top_20": candidates, "generated_at": document.get("generated_at")}
     result = planner.run(ranked)
-    # A closed 15M trigger enters a persistent per-candidate confirmation basket.
-    # The 5M trend and 1M MACD may align at any time during the next hour.
-    # Only the one-hour deadline closes the triggered basket; after trigger, monitor 5M and 1M.
-    candidate_by_id = {str(x.get("candidate_id")): x for x in candidates if x.get("candidate_id")}
+    # Engine 3 confirmations are evaluated independently on every cycle:
+    # 15M trigger in the last seven closed candles, 5M trigger in the last
+    # seven closed candles, and 1M directional trend alignment only.
     for candidate, plan in zip(candidates, result.get("plans") or []):
         cid = str(candidate.get("candidate_id") or "")
-        if not cid or cid not in candidate_windows:
+        if not cid:
             continue
-        window = candidate_windows[cid]
-        trigger = plan.get("15m_trigger") or {}
-        pending = window.get("pending_15m_trigger")
         if plan.get("status") == "invalidated":
-            window.pop("pending_15m_trigger", None)
-            window["15m_trigger_latched"] = False
-            plan["triggered_basket_status"] = "invalidated"
             continue
-
-        if isinstance(pending, dict):
-            # Migrate already-open legacy two-hour baskets to one hour from
-            # their original trigger timestamp; never extend an existing basket.
-            trigger_started = parse_time(pending.get("started_at"))
-            if trigger_started is not None:
-                one_hour_deadline = trigger_started.timestamp() + TRIGGERED_BASKET_TTL_SECONDS
-                current_deadline = float(pending.get("expires_at") or one_hour_deadline)
-                pending["expires_at"] = min(current_deadline, one_hour_deadline)
-            pending.setdefault("basket", "triggered_15m_confirmation_basket")
-            expires_at = float(pending.get("expires_at") or 0)
-            if (expires_at <= now.timestamp()
-                    or pending.get("direction") != plan.get("direction")):
-                window.pop("pending_15m_trigger", None)
-                plan["triggered_basket_status"] = (
-                    "expired" if expires_at <= now.timestamp() else "invalidated"
-                )
-                plan["triggered_basket_expires_at"] = pending.get("expires_at")
-                # Do not restart the same still-active 15M trigger after expiry.
-                window["15m_trigger_latched"] = bool(trigger.get("confirmed"))
-                continue
-
-        if trigger.get("confirmed"):
-            if not isinstance(pending, dict) and not window.get("15m_trigger_latched"):
-                pending = {
-                    "started_at": now.isoformat(),
-                    "expires_at": now.timestamp() + TRIGGERED_BASKET_TTL_SECONDS,
-                    "direction": plan.get("direction"),
-                    "basket": "triggered_15m_confirmation_basket",
-                }
-                window["pending_15m_trigger"] = pending
-                window["15m_trigger_latched"] = True
-            if isinstance(pending, dict):
-                plan["15m_trigger_started_at"] = pending.get("started_at")
-                plan["triggered_basket_status"] = "awaiting_5m_and_1m_alignment"
-                plan["triggered_basket_expires_at"] = pending.get("expires_at")
-                trigger["confirmed"] = True
-                plan["15m_trigger"] = trigger
-        elif isinstance(pending, dict):
-            # A temporary loss of the raw 15M trigger does not cancel the basket;
-            # only its fixed one-hour deadline ends the two follow-up checks.
-            trigger["confirmed"] = True
-            trigger["restored_from_pending_state"] = True
-            plan["15m_trigger"] = trigger
-            plan["15m_trigger_started_at"] = pending.get("started_at")
-            plan["triggered_basket_status"] = "awaiting_5m_and_1m_alignment"
-            plan["triggered_basket_expires_at"] = pending.get("expires_at")
+        trigger15 = plan.get("15m_trigger") or {}
+        trigger5 = plan.get("5m_alignment") or {}
+        trend1 = plan.get("1m_macd_alignment") or {}
+        plan["entry_setup_confirmed"] = bool(
+            trigger15.get("confirmed") and trigger5.get("confirmed")
+            and trend1.get("confirmed")
+        )
+        plan["trigger_window_policy"] = {
+            "15m_lookback_closed_candles": 7,
+            "5m_lookback_closed_candles": 7,
+            "1m_filter": "directional_trend_alignment_only",
+        }
+        if not trigger15.get("confirmed"):
+            plan.update({
+                "status": "waiting_confirmation",
+                "signal_gate_status": "waiting_for_15m_trigger",
+                "reason": "در انتظار وقوع تریگر ۱۵ دقیقه همراه با حرکت بعد از تریگر در جهت سیگنال، در هفت کندل بسته‌شده اخیر.",
+            })
+        elif not trigger5.get("confirmed"):
+            plan.update({
+                "status": "waiting_confirmation",
+                "signal_gate_status": "waiting_for_5m_trigger",
+                "reason": "تریگر ۱۵ دقیقه تأیید شده؛ در انتظار وقوع ترکیب تریگر ۵ دقیقه و حرکت هم‌جهت در هفت کندل بسته‌شده اخیر.",
+            })
+        elif not trend1.get("confirmed"):
+            plan.update({
+                "status": "waiting_confirmation",
+                "signal_gate_status": "waiting_for_1m_trend_alignment",
+                "reason": "تریگرهای ۱۵ و ۵ دقیقه تأیید شده‌اند؛ در انتظار هم‌جهتی روند یک‌دقیقه.",
+            })
         else:
-            # Re-arm only after the 15M trigger has genuinely gone inactive.
-            window["15m_trigger_latched"] = False
-
-        if isinstance(pending, dict):
-            align5 = plan.get("5m_alignment") or {}
-            macd1 = plan.get("1m_macd_alignment") or {}
-            plan["triggered_basket_confirmations"] = {
-                "5m_aligned": bool(align5.get("confirmed")),
-                "1m_macd_aligned": bool(macd1.get("confirmed")),
-                "remaining_seconds": max(0, int(float(pending.get("expires_at") or 0) - now.timestamp())),
-            }
-            if align5.get("confirmed") and macd1.get("confirmed"):
-                plan.update({
-                    "status": "waiting_confirmation",
-                    "signal_gate_status": "waiting_for_final_btc_gate",
-                    "plan_status": "technical_conditions_confirmed_waiting_btc",
-                    "entry_setup_confirmed": True,
-                    "reason": "تریگر ۱۵ دقیقه وارد سبد تأیید یک‌ساعته شده؛ هم‌جهتی ۵ و MACD یک‌دقیقه کامل است؛ منتظر کنترل نهایی BTC.",
-                })
-            elif not align5.get("confirmed"):
-                plan.update({"status": "waiting_confirmation",
-                             "signal_gate_status": "waiting_for_5m_alignment",
-                             "entry_setup_confirmed": False,
-                             "reason": "تریگر ۱۵ دقیقه در سبد یک‌ساعته حفظ شده؛ منتظر هم‌جهتی ۵ دقیقه هستیم."})
-            else:
-                plan.update({"status": "waiting_confirmation",
-                             "signal_gate_status": "waiting_for_1m_macd_alignment",
-                             "entry_setup_confirmed": False,
-                             "reason": "تریگر ۱۵ دقیقه حفظ شده و ۵ دقیقه هم‌جهت است؛ منتظر MACD یک‌دقیقه هستیم."})
+            plan.update({
+                "status": "waiting_confirmation",
+                "signal_gate_status": "waiting_for_final_btc_gate",
+                "plan_status": "technical_conditions_confirmed_waiting_btc",
+                "entry_setup_confirmed": True,
+                "reason": "تریگرهای ۱۵ و ۵ دقیقه در پنجره هفت‌کندلی و هم‌جهتی روند یک‌دقیقه تأیید شده‌اند؛ کنترل نهایی BTC باقی است.",
+            })
     symbols = [str(x.get("symbol")) for x in candidates if x.get("symbol")]
     prices = _load_ticker_prices(planner.client, symbols + [BTC_SYMBOL, "PF_XAUTUSD"])
     new_events = []
@@ -1826,17 +1780,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "swing_setup": dict(candidate.get("swing_setup") or {}),
             }
             continue
-        # Once the 15M trigger occurs, the one-hour basket is the only time
-        # window for the two follow-up checks (5M alignment and 1M MACD).
-        candidate_window = candidate_windows.get(candidate_id) or {}
-        if not _pending_trigger_basket_is_active(
-            candidate_window, direction, utc_now().timestamp()
-        ):
-            plan["status"] = "waiting_confirmation"
-            plan["signal_gate_status"] = "trigger_basket_expired_or_inactive"
-            plan["plan_status"] = "trigger_basket_expired_or_inactive"
-            plan["reason"] = "مهلت یک‌ساعته سبد پس از تریگر ۱۵ دقیقه پایان یافته یا سبد فعال نیست."
-            continue
+        # No one-hour trigger latch: both 15M and 5M triggers must still be
+        # present in their own rolling seven-closed-candle windows.
         entry_confirmed_live = live_entry_confirmed(plan, live_price)
         # Price is recorded for diagnostics only; it is not a signal gate.
         plan["live_entry_confirmed"] = entry_confirmed_live
@@ -1844,7 +1789,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             missing = [
                 label for key, label in (
                     ("5m_alignment", "تأیید ۵ دقیقه"),
-                    ("1m_macd_alignment", "هم‌جهتی MACD یک‌دقیقه"),
+                    ("1m_macd_alignment", "هم‌جهتی روند یک‌دقیقه"),
                 )
                 if not ((plan.get(key) or {}).get("confirmed") is True)
             ]
@@ -2039,7 +1984,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             signal_gate_reason = plan.get("reason") or "هدف ساختاری معتبر 1H هنوز موجود نیست."
         elif plan.get("signal_gate_status") in (
             "waiting_for_15m_trigger", "waiting_for_5m_alignment",
-            "waiting_for_1m_macd_alignment", "waiting_for_final_btc_gate",
+            "waiting_for_1m_trend_alignment", "waiting_for_final_btc_gate",
             "waiting_for_btc_daily_direction", "waiting_for_two_post_trigger_confirmations",
             "trigger_basket_expired_or_inactive",
             "waiting_for_structural_target", "waiting_for_15m_swing",
