@@ -109,7 +109,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }
         self.assertIsNone(_swing_persistence_setup(asset, "bullish"))
 
-    def test_legacy_15m_box_cannot_be_mislabelled_and_retained_as_1h(self):
+    def test_legacy_15m_box_is_preserved_in_its_original_timeframe(self):
         asset = {
             "last_price": 101.0,
             "timeframes": {"15m": {"status": "ok", "atr14": 2.0}},
@@ -120,9 +120,12 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "pivot_timeframe": "15m",
             "price_box_atr_timeframe": "15m",
         }
-        self.assertIsNone(_swing_persistence_setup(asset, "bullish", old_box))
+        result = _swing_persistence_setup(asset, "bullish", old_box)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["pivot_timeframe"], "15m")
+        self.assertEqual(result["price_check_status"], "inside_original_intraday_swing_box")
 
-    def test_incumbent_persistence_uses_only_immutable_1h_box(self):
+    def test_incumbent_persistence_uses_only_immutable_15m_30m_box(self):
         asset = {
             "last_price": 101.0,
             "timeframes": {"15m": {"status": "broken"}, "30m": {"status": "broken"}},
@@ -130,13 +133,13 @@ class AutomaticSignalGateTests(unittest.TestCase):
         stored = {
             "allowed_price_box_low": 100.0,
             "allowed_price_box_high": 102.0,
-            "pivot_timeframe": "1h",
-            "price_box_atr_timeframe": "1h",
+            "pivot_timeframe": "15m",
+            "price_box_atr_timeframe": "15m",
         }
         result = _swing_persistence_setup(asset, "bullish", stored)
         self.assertIsNotNone(result)
-        self.assertEqual(result["pivot_timeframe"], "1h")
-        self.assertEqual(result["price_check_status"], "inside_original_1h_box")
+        self.assertEqual(result["pivot_timeframe"], "15m")
+        self.assertEqual(result["price_check_status"], "inside_original_intraday_swing_box")
         asset["last_price"] = 102.5
         self.assertIsNone(_swing_persistence_setup(asset, "bullish", stored))
 
@@ -324,7 +327,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "candidate_id": "incumbent-1", "source_key": "PF_KEEPUSD",
             "symbol": "PF_KEEPUSD", "direction": "bullish", "score": 70.0,
             "swing_setup": {
-                "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+                "pivot_timeframe": "15m", "price_box_atr_timeframe": "15m",
                 "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             },
             "components": {"multi_timeframe_adx_er_smoothness": 80.0},
@@ -384,7 +387,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "candidate_id": "incumbent-rank", "source_key": "PF_KEEPUSD",
             "symbol": "PF_KEEPUSD", "direction": "bullish", "score": 40.0,
             "swing_setup": {
-                "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+                "pivot_timeframe": "15m", "price_box_atr_timeframe": "15m",
                 "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
             },
             "components": {"multi_timeframe_adx_er_smoothness": 30.0},
@@ -403,7 +406,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         evaluation = {
             "source_key": "PF_KEEPUSD", "symbol": "PF_KEEPUSD", "direction": "bullish",
             "eligible": False, "score": 95.0,
-            "rejection_reasons": ["1h_correction_end_trigger_not_confirmed"],
+            "rejection_reasons": ["no_valid_15m_or_30m_swing_at_directional_support_resistance"],
             "components": {"multi_timeframe_adx_er_smoothness": 90.0},
             "daily": {"adx14": 35.0}, "hourly": {"direction": "bullish"},
         }
@@ -1008,7 +1011,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
-    def test_engine3_immediately_invalidates_candidate_when_live_price_exits_1h_box(
+    def test_engine3_immediately_invalidates_candidate_when_live_price_exits_intraday_swing_box(
         self, send, save, planner_class, prices
     ):
         now = datetime.now(timezone.utc).isoformat()
