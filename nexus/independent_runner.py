@@ -574,11 +574,12 @@ def _candidate_key(item: dict[str, Any]) -> str:
     return f"{source_key}|{item.get('direction', '')}"
 
 def _candidate_swing_box_status(candidate: dict[str, Any], live_price: Any) -> bool | None:
-    """Return whether a live quote is inside the candidate's immutable 1H swing box."""
+    """Return whether a live quote is inside the candidate's immutable 15m/30m swing box."""
     setup = candidate.get("swing_setup") or {}
+    timeframe = setup.get("pivot_timeframe") if isinstance(setup, dict) else None
     if (not isinstance(setup, dict)
-            or setup.get("pivot_timeframe") != "1h"
-            or setup.get("price_box_atr_timeframe") != "1h"):
+            or timeframe not in ("15m", "30m")
+            or setup.get("price_box_atr_timeframe") != timeframe):
         return None
     try:
         price = float(live_price)
@@ -981,7 +982,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                           == str(old.get("symbol") or "").strip().upper()), None)
         # A changed or neutral 1H/4H direction invalidates the incumbent.
         # Missing/unknown data does not re-run admission filters; the immutable
-        # 1H price box remains the persistence test until direction is readable.
+        # The immutable 15m/30m price box remains the persistence test until direction is readable.
         asset_timeframes = (asset or {}).get("timeframes") or {}
         asset_h1_direction = (asset_timeframes.get("1h") or {}).get("direction")
         asset_h4_direction = (asset_timeframes.get("4h") or {}).get("direction")
