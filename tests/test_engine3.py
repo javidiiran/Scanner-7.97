@@ -16,6 +16,28 @@ class EngineThreeTests(unittest.TestCase):
             "hourly": {"four_hour_direction": "bullish"},
         }
 
+    def test_production_planner_calls_staged_path_not_legacy_planner(self):
+        class FakeClient:
+            def get_many_1h(self, symbols, lookback_hours):
+                return ({symbol: [] for symbol in symbols}, set())
+            def get_many_15m(self, symbols, lookback_hours):
+                return ({symbol: [] for symbol in symbols}, set())
+            def get_many_5m(self, symbols, lookback_hours):
+                return ({symbol: [] for symbol in symbols}, set())
+            def get_many_1m(self, symbols, lookback_hours):
+                return ({symbol: [] for symbol in symbols}, set())
+        candidate = {"symbol": "PF_TESTUSD", "direction": "bullish"}
+        with patch("nexus.engine3._plan_one_triggered", return_value={
+            "symbol": "PF_TESTUSD", "direction": "bullish",
+            "status": "waiting_confirmation", "entry": 100.0,
+            "stop_loss": 99.0, "signal_gate_status": "waiting_for_15m_trigger",
+        }) as staged, patch("nexus.engine3._plan_one", side_effect=AssertionError(
+            "legacy planner must not be used by production"
+        )):
+            result = EntryTradePlanner(client=FakeClient()).run({"selected_top_20": [candidate]})
+        staged.assert_called_once()
+        self.assertEqual(result["plans"][0]["signal_gate_status"], "waiting_for_15m_trigger")
+
     def test_planner_builds_a_separate_entry_plan_for_all_twenty_engine2_candidates(self):
         lookbacks = {}
         class FakeClient:
@@ -41,7 +63,7 @@ class EngineThreeTests(unittest.TestCase):
                                   "1h": "BULLISH", "4h": "BULLISH", "1d": "BULLISH"}}
             for i in range(20)
         ]
-        with patch("nexus.engine3._plan_one", side_effect=lambda item, *_: {
+        with patch("nexus.engine3._plan_one_triggered", side_effect=lambda item, *_: {
             "symbol": item["symbol"], "direction": item["direction"],
             "status": "waiting_confirmation", "reason": "simulated provisional plan",
         }):
@@ -65,7 +87,7 @@ class EngineThreeTests(unittest.TestCase):
                     {tf: [] for tf in lookbacks},
                 )
         candidate = {"symbol": "PF_TESTUSD", "direction": "bullish"}
-        with patch("nexus.engine3._plan_one", return_value={
+        with patch("nexus.engine3._plan_one_triggered", return_value={
             "symbol": "PF_TESTUSD", "direction": "bullish",
             "status": "waiting_confirmation", "reason": "provisional",
         }):
@@ -386,8 +408,18 @@ class EngineThreeTests(unittest.TestCase):
         m15 = [candle(self.now - (90-i)*900000, 100+i*0.12, 1200) for i in range(80)]
         m5 = [candle(self.now - (90-i)*300000, 100+i*0.05, 1200) for i in range(80)]
         m1 = [candle(self.now - (90-i)*60000, 109+i*0.01, 1200) for i in range(80)]
-        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(106.0, 106.5)), patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})), patch("nexus.engine3._momentum_turn", return_value=True):
-            result = _plan_one(self.candidate, h1, m5, self.now, m15, m1)
+        momentum = {"confirmed": True, "momentum_count": 1, "checks": {}}
+        support = {"checks": {"rsi_recovery": True, "ema9_direction": False,
+                              "dmi_adx_direction": False, "volume_participation": False}}
+        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(106.0, 106.5)), \
+             patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})), \
+             patch("nexus.engine3._directional_momentum_state", return_value=momentum), \
+             patch("nexus.engine3._timeframe_support", return_value=support), \
+             patch("nexus.engine3._smc_15m_breakout", return_value={"confirmed": False}), \
+             patch("nexus.engine3._recent_volume_ratio", return_value=0.8), \
+             patch("nexus.engine3._macd_directional_cross", return_value=False), \
+             patch("nexus.engine3._macd_line_aligned", return_value={"confirmed": True}):
+            result = _plan_one_triggered(self.candidate, h1, m15, m5, m1, self.now)
         self.assertEqual(result["status"], "waiting_confirmation", result.get("reason"))
         self.assertEqual(result["signal_gate_status"], "waiting_for_final_btc_gate")
         self.assertTrue(result["entry_setup_confirmed"])
