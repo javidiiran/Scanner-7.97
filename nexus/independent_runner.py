@@ -928,9 +928,21 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         cid = str(old.get("candidate_id") or "")
         key = _candidate_key(old)
         if cid and cid in resolved_ids:
-            # Resolved Engine 3 candidates are no longer active. A swing-box
-            # exit is not a permanent symbol/direction blacklist; a later
-            # genuinely eligible Engine 2 cycle may admit it again.
+            resolution = resolved.get(cid) or {}
+            if (
+                isinstance(resolution, dict)
+                and resolution.get("reason") == "swing_box_exit"
+                and key in current_keys
+            ):
+                blocked[key] = {
+                    "candidate_id": cid,
+                    "blocked_at": resolution.get("resolved_at") or now.isoformat(),
+                    "reason": "swing_box_exit",
+                    "swing_setup": dict(resolution.get("swing_setup") or old.get("swing_setup") or {}),
+                }
+            # A resolved candidate ID is never retained. If the same old zone
+            # is still being proposed in this cycle, block that stale zone;
+            # otherwise do not create a needless symbol-level blacklist.
             continue
         if key in active_keys or not old.get("symbol") or old.get("direction") not in ("bullish", "bearish"):
             continue
@@ -972,9 +984,16 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             continue
         live_swing = _swing_persistence_setup(asset, old_direction, old.get("swing_setup"))
         if live_swing is None:
-            # Leaving the immutable 1H swing box removes the candidate from
-            # this cycle immediately; it must not create a stale blacklist.
-            blocked.pop(key, None)
+            # Block only when the current discovery pass still proposes the
+            # same symbol/direction (same old zone); otherwise just remove it.
+            if key in current_keys:
+                blocked[key] = {
+                    "candidate_id": cid, "blocked_at": now.isoformat(),
+                    "reason": "swing_box_exit",
+                    "swing_setup": dict(old.get("swing_setup") or {}),
+                }
+            else:
+                blocked.pop(key, None)
             continue
         # Refresh ranking metrics for an incumbent even when today's
         # preselection checks fail. Eligibility is not re-applied to retained
