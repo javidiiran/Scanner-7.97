@@ -667,8 +667,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         }
     else:
         fresh = True
-        # Apply the BTC 1h/4h directional market gate before any optional Futures
-        # fallback requests. A closed gate must stop Engine 2 immediately.
+        # Apply the BTC daily direction/stage gate before optional Futures
+        # fallback requests. A closed gate stops new Engine 2 admissions.
         gate_precheck = TrendIntelligenceEngine._btc_gate(context)
         if gate_precheck.get("active"):
             fallback = supplement_missing_engine1_futures_data(context)
@@ -678,7 +678,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 "source": "Kraken Futures",
                 "attempted": 0, "updated": 0, "failed": 0,
                 "symbols": [], "failed_symbols": [],
-                "skipped_reason": "btc_1h_4h_directional_gate_closed",
+                "skipped_reason": "btc_daily_directional_gate_closed",
             }
         raw_result = TrendIntelligenceEngine().run(context)
         raw_result["futures_fallback"] = fallback
@@ -745,8 +745,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         blocked = {k: v for k, v in blocked.items() if k in current_keys}
 
     gate_open = bool((raw_result.get("btc_gate") or {}).get("active"))
-    # A closed BTC 1h/4h directional gate clears directional candidates so Engine 3 cannot
-    # continue monitoring assets under a permission that no longer exists.
+    # A changed BTC daily direction clears old candidates. A paused daily
+    # stage stops new admissions but does not erase incumbents inside their 1H box.
     daily_direction = str(
         ((context.get("btc") or {}).get("daily_trend") or {}).get("direction") or "unknown"
     ).lower()
@@ -903,7 +903,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "selection_diagnostics": raw_result.get("selection_diagnostics") or {},
         "futures_fallback": raw_result.get("futures_fallback") or context.get("futures_fallback") or {},
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "Initial selection and ranking are owned by Engine 2: BTC 1h direction confirmed by 4h, asset 1h direction confirmed by 4h, 1h supply/demand zone, and multi-hour correction-end reversal. Daily/6h/1h ADX-ER are ranking-only among eligible assets. Incumbents persist only while price remains inside their immutable admission-time 1h supply/demand box and BTC direction remains aligned. 15m/5m/1m are reserved for Engine 3 entry timing.",
+        "policy": "New selection is owned by Engine 2: BTC daily direction and developing/persistent stage, asset 1h direction confirmed by its 4h, matching BTC daily direction, 1h supply/demand zone, and multi-hour correction-end reversal. Daily/6h/1h ADX-ER are ranking-only among eligible assets. Incumbents persist only while BTC daily direction is unchanged, asset 1h/4h direction has not reversed, and price remains inside the immutable admission-time 1h supply/demand box. A late/range daily stage pauses new admissions but does not by itself remove incumbents. 15m/5m/1m are reserved for Engine 3 entry timing.",
     }
     old_hash = previous.get("candidate_set_hash")
     changed = document["candidate_set_hash"] != old_hash
