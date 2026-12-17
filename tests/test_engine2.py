@@ -356,6 +356,36 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertIn("insufficient_multi_day_1h_ohlcv_or_atr",
                       item["discovery_setup"]["zone"]["reason"])
 
+    def test_wrong_pivot_sequence_is_rejected_even_when_zone_is_qualified(self):
+        asset = candidate(direction="bearish")
+        def wrong_shape(_asset, _direction):
+            zone = test_hourly_zone(_asset, _direction)
+            zone["pivot_shape"] = "higher_high"
+            return zone
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=wrong_shape):
+            item = _asset_score(asset, 1_000_000)
+        self.assertFalse(item["eligible"])
+        self.assertIn(
+            "hourly_pivot_sequence_not_lower_high_for_sell_or_higher_low_for_buy",
+            item["rejection_reasons"],
+        )
+
+    def test_daily_adx_er_is_the_primary_rank_key_after_hard_gates(self):
+        strong_daily = candidate("PF_DAILYUSD", "bullish", er=0.85, score=25)
+        weak_daily = candidate("PF_SCOREUSD", "bullish", er=0.20, score=99)
+        strong_daily["daily_trend"]["adx14"] = 36
+        weak_daily["daily_trend"]["adx14"] = 18
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
+            result = TrendIntelligenceEngine().run(
+                context({"PF_DAILYUSD": strong_daily, "PF_SCOREUSD": weak_daily}, "bullish")
+            )
+        selected = result["selected_top_20"]
+        self.assertEqual(selected[0]["symbol"], "PF_DAILYUSD")
+        self.assertGreater(
+            selected[0]["components"]["daily_adx_er_priority"],
+            selected[1]["components"]["daily_adx_er_priority"],
+        )
+
     def test_adx_er_and_smoothness_rank_only_already_eligible_assets(self):
         good = candidate("PF_GOODUSD", er=0.85)
         noisy = candidate("PF_NOISYUSD", er=0.25)
