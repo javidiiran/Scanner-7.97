@@ -1111,22 +1111,23 @@ def live_entry_confirmed(plan: dict[str, Any], live_price: float | None = None) 
 def _final_signal_geometry(
     plan: dict[str, Any], live_price: float | None, direction: str
 ) -> dict[str, Any]:
-    """Validate SL/TP against the actual live signal entry and recalculate risk."""
+    """Calculate optional SL/TP diagnostics without adding signal veto conditions."""
     if (not isinstance(live_price, (int, float)) or isinstance(live_price, bool)
             or not isfinite(float(live_price)) or live_price <= 0):
         return {"valid": False, "reason": "قیمت زنده معتبر برای ورود نهایی در دسترس نیست."}
     side = "long" if direction == "bullish" else "short" if direction == "bearish" else None
     if side is None:
         return {"valid": False, "reason": "جهت سیگنال نهایی معتبر نیست."}
-    stop = plan.get("stop_loss")
-    if (not isinstance(stop, (int, float)) or isinstance(stop, bool)
-            or not isfinite(float(stop)) or stop <= 0):
-        return {"valid": False, "reason": "حد ضرر ساختاری معتبر نیست."}
+
     entry = float(live_price)
-    stop = float(stop)
-    protective = stop < entry if side == "long" else stop > entry
-    if not protective:
-        return {"valid": False, "reason": "قیمت زنده از حد ضرر عبور کرده؛ هندسه ورود دیگر معتبر نیست."}
+    raw_stop = plan.get("stop_loss")
+    stop = None
+    if (isinstance(raw_stop, (int, float)) and not isinstance(raw_stop, bool)
+            and isfinite(float(raw_stop)) and raw_stop > 0):
+        candidate_stop = float(raw_stop)
+        if candidate_stop < entry if side == "long" else candidate_stop > entry:
+            stop = candidate_stop
+
     raw_targets = plan.get("targets") or {}
     valid_values = []
     for value in raw_targets.values():
@@ -1137,25 +1138,24 @@ def _final_signal_geometry(
         if target > entry if side == "long" else target < entry:
             valid_values.append(target)
     ordered = sorted(set(valid_values), reverse=(side == "short"))
-    if not ordered:
-        return {"valid": False, "reason": "هیچ هدف ساختاری معتبری در جهت معامله و جلوتر از قیمت زنده باقی نمانده است."}
-    risk_distance = abs(entry - stop)
-    if risk_distance <= 0:
-        return {"valid": False, "reason": "فاصله ریسک تا حد ضرر صفر یا نامعتبر است."}
     targets = {f"tp{index}": value for index, value in enumerate(ordered, 1)}
-    risk_reward = {
-        key: abs(value - entry) / risk_distance for key, value in targets.items()
-    }
-    nearest_rr = min(risk_reward.values())
-    risk_pct = risk_distance / entry * 100.0
+
+    risk_distance = abs(entry - stop) if stop is not None else None
+    risk_pct = risk_distance / entry * 100.0 if risk_distance is not None else None
+    risk_reward = (
+        {key: abs(value - entry) / risk_distance for key, value in targets.items()}
+        if risk_distance is not None and risk_distance > 0 else {}
+    )
+    nearest_rr = min(risk_reward.values()) if risk_reward else None
     leverage = plan.get("recommended_leverage", 10.0)
     if (not isinstance(leverage, (int, float)) or isinstance(leverage, bool)
             or not isfinite(float(leverage)) or leverage <= 0):
         leverage = 10.0
-    margin_loss = risk_pct * float(leverage)
-    # Reward/risk and leveraged margin loss are reported for transparency,
-    # never used as additional signal gates. The user-defined gates are the
-    # 15M trigger, 5M alignment, 1M MACD confirmation and BTC daily direction.
+    margin_loss = risk_pct * float(leverage) if risk_pct is not None else None
+
+    # Missing/crossed SL or missing 1H target is reported as unavailable;
+    # neither is an extra signal gate. Final issuance depends on the staged
+    # 15M -> 5M -> 1M confirmations, matching BTC daily direction and live price.
     return {
         "valid": True, "entry_price": entry, "stop_loss": stop,
         "targets": targets, "risk_distance": risk_distance,
@@ -1163,6 +1163,8 @@ def _final_signal_geometry(
         "nearest_target_reward_risk": nearest_rr,
         "recommended_leverage": float(leverage),
         "margin_loss_pct_at_recommended_leverage": margin_loss,
+        "protective_stop_available": stop is not None,
+        "structural_target_available": bool(targets),
     }
 
 
