@@ -445,6 +445,12 @@ class FinalSignalGeometryTests(unittest.TestCase):
         self.assertEqual(geometry["targets"], {})
         self.assertFalse(geometry["structural_target_available"])
         self.assertIsNone(geometry["nearest_target_reward_risk"])
+        no_levels = runner._final_signal_geometry(
+            {"stop_loss": None, "targets": {}}, 100.0, "bullish"
+        )
+        self.assertTrue(no_levels["valid"], no_levels)
+        self.assertIsNone(no_levels["stop_loss"])
+        self.assertEqual(no_levels["targets"], {})
 
     def test_signal_is_allowed_when_leveraged_stop_risk_exceeds_thirty_percent(self):
         geometry = runner._final_signal_geometry(
