@@ -217,6 +217,200 @@ def _aggregate_1h_to_6h(candles: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return result
 
 
+
+def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
+    """Discover multi-day 1h support/resistance from confirmed pivots and repeated reactions.
+
+    Pivot levels are clustered in ATR-normalized bands. A level must show either
+    repeated reactions or one unusually strong rejection, remain unbroken, and
+    be close enough to the live price to be actionable. Lower-timeframe triggers
+    are deliberately not required here; Engine 3 owns entry timing.
+    """
+    if direction not in ("bullish", "bearish"):
+        return {"qualified": False, "reason": "no_directional_hourly_trend"}
+    candles = _hourly_candles(asset)
+    price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
+    atr = _e2_atr(candles, 14) if candles else None
+    if len(candles) < 72 or price is None or price <= 0 or atr is None or atr <= 0:
+        return {"qualified": False, "reason": "insufficient_multi_day_1h_ohlcv_or_atr"}
+
+    # Use up to seven days of closed hourly bars. Two bars on the right confirm
+    # a fractal pivot; no still-forming candle can become a pivot.
+    start = max(2, len(candles) - 168)
+    pivots: list[dict[str, Any]] = []
+    for index in range(start, len(candles) - 2):
+        bar = candles[index]
+        left = candles[index - 2:index]
+        right = candles[index + 1:index + 3]
+        is_high = bar["high"] > max(row["high"] for row in left) and bar["high"] >= max(row["high"] for row in right)
+        is_low = bar["low"] < min(row["low"] for row in left) and bar["low"] <= min(row["low"] for row in right)
+        if direction == "bearish" and is_high:
+            reaction_bars = candles[index + 1:min(len(candles), index + 9)]
+            if len(reaction_bars) < 3:
+                continue
+            rejection_atr = (bar["high"] - min(row["low"] for row in reaction_bars)) / atr
+            if rejection_atr >= 0.55:
+                pivots.append({"type": "high", "index": index, "price": bar["high"],
+                               "rejection_atr": rejection_atr})
+        elif direction == "bullish" and is_low:
+            reaction_bars = candles[index + 1:min(len(candles), index + 9)]
+            if len(reaction_bars) < 3:
+                continue
+            rejection_atr = (max(row["high"] for row in reaction_bars) - bar["low"]) / atr
+            if rejection_atr >= 0.55:
+                pivots.append({"type": "low", "index": index, "price": bar["low"],
+                               "rejection_atr": rejection_atr})
+
+    if not pivots:
+        return {"qualified": False, "reason": "no_reacted_confirmed_1h_swing_pivot"}
+
+    # Repeated pivot prices become a zone. ATR normalization keeps the same
+    # logic usable across high- and low-priced contracts.
+    clusters: list[dict[str, Any]] = []
+    for pivot in pivots:
+        cluster = next((item for item in clusters
+                        if abs(item["level"] - pivot["price"]) <= 0.45 * atr), None)
+        if cluster is None:
+            cluster = {"level": pivot["price"], "touches": 0, "rejection_sum": 0.0,
+                       "last_index": -1, "pivot_indices": []}
+            clusters.append(cluster)
+        if pivot["index"] - cluster["last_index"] < 3:
+            continue
+        count = cluster["touches"]
+        cluster["level"] = (cluster["level"] * count + pivot["price"]) / (count + 1)
+        cluster["touches"] += 1
+        cluster["rejection_sum"] += pivot["rejection_atr"]
+        cluster["last_index"] = pivot["index"]
+        cluster["pivot_indices"].append(pivot["index"])
+
+    choices: list[dict[str, Any]] = []
+    max_age_bars = 120
+    for cluster in clusters:
+        if not cluster["touches"]:
+            continue
+        avg_rejection = cluster["rejection_sum"] / cluster["touches"]
+        # A single level is accepted only when its rejection is particularly
+        # strong; otherwise require at least two independent touches.
+        if cluster["touches"] < 2 and avg_rejection < 1.40:
+            continue
+        age_bars = len(candles) - 1 - cluster["last_index"]
+        if age_bars < 2 or age_bars > max_age_bars:
+            continue
+        level = cluster["level"]
+        if direction == "bearish":
+            invalidated = any(row["close"] > level + 0.20 * atr
+                              for row in candles[cluster["last_index"] + 1:])
+            distance_atr = (level - price) / atr
+            location_ok = -0.10 <= distance_atr <= 0.85
+            zone_low, zone_high = level - 0.85 * atr, level + 0.10 * atr
+            location = "1h_clustered_resistance"
+        else:
+            invalidated = any(row["close"] < level - 0.20 * atr
+                              for row in candles[cluster["last_index"] + 1:])
+            distance_atr = (price - level) / atr
+            location_ok = -0.10 <= distance_atr <= 0.85
+            zone_low, zone_high = level - 0.10 * atr, level + 0.85 * atr
+            location = "1h_clustered_support"
+        if invalidated or not location_ok:
+            continue
+        recency = 1.0 - age_bars / max_age_bars
+        zone_strength = min(3.0, float(cluster["touches"])) * 1.5 + min(2.5, avg_rejection)
+        selection_score = zone_strength + 2.0 * recency - 2.0 * max(0.0, distance_atr)
+        choices.append({
+            "qualified": True, "timeframe": "1h", "location": location,
+            "zone_low": zone_low, "zone_high": zone_high, "level": level,
+            "pivot_price": level, "pivot_type": "high" if direction == "bearish" else "low",
+            "age_bars": age_bars, "age_minutes": age_bars * 60,
+            "distance_atr": distance_atr, "atr": atr, "price": price,
+            "touch_count": cluster["touches"], "average_rejection_atr": avg_rejection,
+            "zone_strength": zone_strength, "selection_score": selection_score,
+            "last_pivot_index": cluster["last_index"],
+            "reason": None,
+        })
+    if not choices:
+        return {"qualified": False, "reason": "no_active_1h_support_resistance_zone_near_price"}
+
+    chosen = max(choices, key=lambda item: item["selection_score"])
+    same_side = [item for item in pivots
+                 if item["type"] == ("high" if direction == "bearish" else "low")]
+    shape = "first_or_unconfirmed_sequence"
+    if len(same_side) >= 2:
+        previous, latest = same_side[-2], same_side[-1]
+        if direction == "bearish" and latest["price"] < previous["price"]:
+            shape = "lower_high"
+        elif direction == "bullish" and latest["price"] > previous["price"]:
+            shape = "higher_low"
+        else:
+            shape = "higher_high" if direction == "bearish" else "lower_low"
+    chosen["pivot_shape"] = shape
+
+    closes = [row["close"] for row in candles]
+    recent = candles[-24:]
+    recent_high = max(row["high"] for row in recent)
+    recent_low = min(row["low"] for row in recent)
+    donchian_position = (price - recent_low) / (recent_high - recent_low) if recent_high > recent_low else 0.5
+    bb_values = closes[-20:]
+    bb_mid = sum(bb_values) / len(bb_values)
+    bb_sd = (sum((value - bb_mid) ** 2 for value in bb_values) / len(bb_values)) ** 0.5
+    bb_position = (price - (bb_mid - 2.0 * bb_sd)) / (4.0 * bb_sd) if bb_sd > 0 else 0.5
+    volumes = [_number(row.get("volume")) or 0.0 for row in candles]
+    prior_volume = sum(volumes[-21:-1]) / max(1, len(volumes[-21:-1]))
+    recent_volume = sum(volumes[-3:]) / max(1, len(volumes[-3:]))
+    relative_volume = recent_volume / prior_volume if prior_volume > 0 else None
+
+    # Anchored VWAP from the latest pivot of the relevant side.
+    anchor_index = chosen["last_pivot_index"]
+    anchored_rows = candles[anchor_index:]
+    anchored_volume = sum(_number(row.get("volume")) or 0.0 for row in anchored_rows)
+    anchored_vwap = (
+        sum(((row["high"] + row["low"] + row["close"]) / 3.0)
+            * (_number(row.get("volume")) or 0.0) for row in anchored_rows) / anchored_volume
+        if anchored_volume > 0 else None
+    )
+
+    # Approximate volume profile: candle typical price is assigned to one of
+    # 24 bins. This is a context signal, not a hard admission filter.
+    profile_rows = candles[-168:]
+    profile_low = min(row["low"] for row in profile_rows)
+    profile_high = max(row["high"] for row in profile_rows)
+    poc = None
+    if profile_high > profile_low:
+        bin_size = (profile_high - profile_low) / 24.0
+        bins = [0.0] * 24
+        for row in profile_rows:
+            typical = (row["high"] + row["low"] + row["close"]) / 3.0
+            index = min(23, max(0, int((typical - profile_low) / bin_size)))
+            bins[index] += _number(row.get("volume")) or 0.0
+        poc = profile_low + (bins.index(max(bins)) + 0.5) * bin_size
+
+    # RSI divergence is measured at the two latest confirmed same-side pivots.
+    divergence = False
+    if len(same_side) >= 2:
+        previous, latest = same_side[-2], same_side[-1]
+        previous_rsi = _e2_rsi(closes[:previous["index"] + 1], 14)
+        latest_rsi = _e2_rsi(closes[:latest["index"] + 1], 14)
+        if previous_rsi is not None and latest_rsi is not None:
+            divergence = (
+                latest["price"] > previous["price"] and latest_rsi < previous_rsi
+                if direction == "bearish"
+                else latest["price"] < previous["price"] and latest_rsi > previous_rsi
+            )
+
+    chosen["market_indicators"] = {
+        "donchian_24_position": round(donchian_position, 4),
+        "bollinger_20_2_position": round(bb_position, 4),
+        "relative_volume_3_vs_previous_20": round(relative_volume, 4) if relative_volume is not None else None,
+        "anchored_vwap": anchored_vwap,
+        "price_vs_anchored_vwap_atr": round((price - anchored_vwap) / atr, 4) if anchored_vwap is not None else None,
+        "volume_profile_poc": poc,
+        "price_vs_volume_poc_atr": round((price - poc) / atr, 4) if poc is not None else None,
+        "rsi_pivot_divergence": bool(divergence),
+        "pivot_sequence": shape,
+        "pivot_count_7d": len(pivots),
+        "lookback_hours": min(168, len(candles)),
+    }
+    return chosen
+
 def _intraday_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     """Select a confirmed 15m/30m support or resistance swing for discovery."""
     if direction not in ("bullish", "bearish"):
@@ -626,7 +820,7 @@ def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
 
 def _asset_score(asset: dict[str, Any], max_quote_volume: float,
                  daily_leader: bool = False) -> dict[str, Any]:
-    """Discover a 1h/4h trend at a confirmed 15m/30m support-resistance swing."""
+    """Discover BTC-aligned 1h/4h trends only when price is at a multi-day 1h S/R zone."""
     symbol = asset.get("symbol", "unknown")
     daily = asset.get("daily_trend") or {}
     tfs = asset.get("timeframes") or {}
@@ -648,32 +842,33 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     if price is None or price <= 0:
         rejects.append("live_price_unavailable")
 
-    # Trend direction is determined by 1h and confirmed by 4h. The actual
-    # discovery location is a confirmed swing at 15m/30m support or resistance.
-    zone = _intraday_swing_zone(asset, direction) if _directional(direction) else {"qualified": False}
+    # The multi-day 1h support/resistance zone is the hard discovery gate.
+    # 15m/30m swings are retained only as secondary confluence, not as the
+    # source of the main resistance/support level.
+    zone = _hourly_swing_zone(asset, direction) if _directional(direction) else {"qualified": False}
+    micro_zone = _intraday_swing_zone(asset, direction) if _directional(direction) else {"qualified": False}
     trigger = {
         "qualified": bool(zone.get("qualified")),
-        "timeframe": zone.get("timeframe"),
+        "timeframe": "1h" if zone.get("qualified") else None,
         "pivot_type": zone.get("pivot_type"),
         "pivot_price": zone.get("pivot_price"),
         "pivot_shape": zone.get("pivot_shape"),
         "age_minutes": zone.get("age_minutes"),
         "distance_atr": zone.get("distance_atr"),
-        "trigger_confirmation_count": zone.get("trigger_confirmation_count"),
-        "momentum_confirmations": zone.get("momentum_confirmations"),
-        "smc_break": zone.get("smc_break"),
+        "touch_count": zone.get("touch_count"),
+        "average_rejection_atr": zone.get("average_rejection_atr"),
+        "market_indicators": zone.get("market_indicators"),
+        "micro_timeframe_confirmation": bool(micro_zone.get("qualified")),
+        "micro_timeframe": micro_zone.get("timeframe"),
         "reason": zone.get("reason"),
     }
     if not zone.get("qualified"):
-        rejects.append(zone.get("reason") or "no_confirmed_15m_or_30m_support_resistance_swing")
-
-    # Daily indicators are ranking context only; they cannot admit or reject a setup.
+        rejects.append(zone.get("reason") or "no_confirmed_1h_support_resistance_zone_near_price")
 
     quality = _timeframe_quality(asset, direction) if _directional(direction) else {
         "score": 0.0, "daily": {}, "6h": {}, "1h": {},
         "policy": "ranking_only_after_all_discovery_conditions_pass",
     }
-
     swing = ((h1.get("structure") or {}).get("swing") or {})
     dmi = h1.get("dmi_adx14") or {}
     di_aligned = _aligned(direction, dmi.get("plus_di"), dmi.get("minus_di")) if _directional(direction) else None
@@ -681,31 +876,56 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     h4_strength = abs(_number(h4.get("trend_score")) or 0.0)
     zone_distance_value = _number(zone.get("distance_atr"))
     zone_distance = zone_distance_value if zone_distance_value is not None else 99.0
-    zone_age = _number(zone.get("age_minutes")) or 180.0
+    zone_age = _number(zone.get("age_minutes")) or 7200.0
 
-    # Indicators are complementary ranking evidence, never extra hard gates.
-    zone_quality = 12.0 * _clamp(1.0 - zone_distance / 2.0)
-    freshness = 6.0 * _clamp(1.0 - max(0.0, zone_age - 3.0) / 357.0)
+    # Quality, freshness and distance rank only assets that already passed
+    # the 1h zone and 1h/4h direction gates.
+    zone_quality = 12.0 * _clamp(1.0 - zone_distance / 0.85)
+    freshness = 6.0 * _clamp(1.0 - max(0.0, zone_age) / 7200.0)
     trend_alignment = 5.0 * _clamp(trend_strength / 100.0) + 3.0 * _clamp(h4_strength / 100.0)
     di_points = 3.0 if di_aligned is True else 1.0 if di_aligned is None else 0.0
 
-    # Reward a structurally cleaner pivot and independent momentum/participation
-    # evidence. Missing indicator data is neutral, not a rejection.
-    trigger_data = ((zone.get("momentum_confirmations") or {}))
+    market = zone.get("market_indicators") or {}
+    shape = zone.get("pivot_shape")
+    trigger_data = market
     swing_points = 0.0
-    if zone.get("pivot_shape") in ("higher_low", "lower_high"):
-        swing_points += 1.5
-    confirmation_count = _number(zone.get("trigger_confirmation_count")) or 0.0
-    swing_points += min(1.5, confirmation_count * 0.5)
-    if (zone.get("smc_break") or {}).get("confirmed") is True:
+    if shape in ("higher_low", "lower_high"):
+        swing_points += 2.0
+    if _number(zone.get("touch_count")) is not None:
+        swing_points += min(2.0, float(zone.get("touch_count")) * 0.5)
+    if micro_zone.get("qualified"):
         swing_points += 1.0
-    if trigger_data.get("macd_histogram_turning_toward_trend") is True:
-        swing_points += 0.75
-    if trigger_data.get("sqzmom_turning_toward_trend") is True:
-        swing_points += 0.75
-    if trigger_data.get("volume_and_obv_confirming") is True:
-        swing_points += 0.5
+    if market.get("rsi_pivot_divergence") is True:
+        swing_points += 1.0
     swing_points = min(6.0, swing_points)
+
+    # Independent confluence: range location, volatility envelope, participation,
+    # and anchored value. These are ranking signals, never substitute S/R gates.
+    structure_points = 0.0
+    donchian_position = _number(market.get("donchian_24_position"))
+    bb_position = _number(market.get("bollinger_20_2_position"))
+    relative_volume = _number(market.get("relative_volume_3_vs_previous_20"))
+    avwap_atr = _number(market.get("price_vs_anchored_vwap_atr"))
+    if donchian_position is not None and (
+        donchian_position >= 0.70 if direction == "bearish" else donchian_position <= 0.30
+    ):
+        structure_points += 1.5
+    if bb_position is not None and (
+        bb_position >= 0.70 if direction == "bearish" else bb_position <= 0.30
+    ):
+        structure_points += 1.0
+    if relative_volume is not None and relative_volume >= 1.15:
+        structure_points += 1.5
+    if avwap_atr is not None and (
+        avwap_atr <= 0.0 if direction == "bearish" else avwap_atr >= 0.0
+    ):
+        structure_points += 1.0
+    if _number(zone.get("average_rejection_atr")) is not None:
+        structure_points += min(2.0, max(0.0, float(zone["average_rejection_atr"])) * 0.8)
+    if zone.get("touch_count", 0) >= 2:
+        structure_points += 1.0
+    structure_points = min(8.0, structure_points)
+
     liquidity_points = (
         2.0 * log1p(max(0.0, quote_volume)) / log1p(max_quote_volume)
         if quote_volume is not None and max_quote_volume > 0 else 0.0
@@ -718,11 +938,20 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         value = str(rating_map.get(tf) or "").upper()
         rating_points += weight if value == expected else 0.0 if value == opposite else weight / 2.0
 
-    total = min(100.0, quality["score"] * 0.60 + zone_quality + freshness
-                + trend_alignment + di_points + liquidity_points + rating_points + swing_points)
+    total = min(100.0, quality["score"] * 0.52 + zone_quality + freshness
+                + trend_alignment + di_points + liquidity_points + rating_points
+                + swing_points + structure_points)
     if zone.get("qualified"):
-        evidence.append("confirmed_15m_or_30m_resistance_swing_for_sell" if direction == "bearish"
-                        else "confirmed_15m_or_30m_support_swing_for_buy")
+        evidence.append("multi_day_1h_clustered_resistance_for_sell" if direction == "bearish"
+                        else "multi_day_1h_clustered_support_for_buy")
+    if shape in ("higher_low", "lower_high"):
+        evidence.append(f"confirmed_1h_{shape}")
+    if micro_zone.get("qualified"):
+        evidence.append("15m_or_30m_swing_secondary_confluence")
+    if market.get("rsi_pivot_divergence"):
+        evidence.append("rsi_pivot_divergence")
+    if relative_volume is not None and relative_volume >= 1.15:
+        evidence.append("relative_volume_expansion")
     if di_aligned is True:
         evidence.append("1h_directional_DI_confirmation")
     if daily_leader:
@@ -745,7 +974,8 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
             "1h_di_confirmation": di_points,
             "liquidity": round(liquidity_points, 3),
             "technical_rating_confluence": round(rating_points, 3),
-            "swing_momentum_volume_confluence": round(swing_points, 3),
+            "swing_structure_confluence": round(swing_points, 3),
+            "market_indicator_confluence": round(structure_points, 3),
         },
         "trend_quality": quality,
         "daily": {key: daily.get(key) for key in (
@@ -760,16 +990,17 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
             "four_hour_trend_score": h4.get("trend_score") or 0,
         },
         "discovery_setup": {
-            "timeframe": zone.get("timeframe"),
+            "timeframe": "1h" if zone.get("qualified") else None,
             "zone": zone,
             "swing_trigger": trigger,
+            "micro_timeframe_confirmation": micro_zone,
             "requires_4h_confirmation": True,
             "entry_timeframe_owner": "engine3",
         },
         "entry_setup": {
             "ready": False,
             "watchlist_only_until_engine3_trigger": True,
-            "type": "15m_30m_resistance_sell" if direction == "bearish" else "15m_30m_support_buy",
+            "type": "1h_resistance_sell" if direction == "bearish" else "1h_support_buy",
         },
         "quote_volume_24h": quote_volume,
         "daily_return_24h_pct": daily.get("return_24h_pct"),
@@ -778,10 +1009,10 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "wave2_review": False,
         "swing_setup": {
             "qualified": bool(zone.get("qualified")),
-            "timeframe": zone.get("timeframe"),
-            "pivot_timeframe": zone.get("timeframe"),
-            "price_box_atr_timeframe": zone.get("timeframe"),
-            "price_box_rule": "fixed_admission_15m_or_30m_swing_box_until_live_price_exit",
+            "timeframe": "1h" if zone.get("qualified") else None,
+            "pivot_timeframe": "1h",
+            "price_box_atr_timeframe": "1h",
+            "price_box_rule": "multi_day_1h_clustered_swing_zone_until_live_price_exit",
             "location": zone.get("location"),
             "pivot_price": zone.get("level"),
             "supply_demand_zone_low": zone.get("zone_low"),
@@ -791,12 +1022,12 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
             "trend_state": swing.get("trend_state"),
             "allowed_price_box_low": (
                 round(float(zone["zone_low"]), 10)
-                if _number(zone.get("zone_low")) is not None and _number(zone.get("atr")) is not None
+                if _number(zone.get("zone_low")) is not None
                 else None
             ),
             "allowed_price_box_high": (
                 round(float(zone["zone_high"]), 10)
-                if _number(zone.get("zone_high")) is not None and _number(zone.get("atr")) is not None
+                if _number(zone.get("zone_high")) is not None
                 else None
             ),
             "current_price": price,
@@ -805,7 +1036,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
 
 
 class TrendIntelligenceEngine:
-    """Engine 2 discovery: BTC daily gate, 1h/4h trend, 15m/30m swing ranking."""
+    """Engine 2 discovery: BTC daily gate, 1h/4h trend and multi-day 1h S/R zones."""
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
@@ -976,7 +1207,7 @@ class TrendIntelligenceEngine:
 
         return {
             "schema_version": SCHEMA_VERSION,
-            "engine": "btc_gated_15m_30m_swing_discovery",
+            "engine": "btc_gated_multi_day_1h_swing_zone_discovery",
             "generated_at": engine1_context.get("generated_at"),
             "source_schema": engine1_context.get("schema_version"),
             "btc_gate": btc_gate,
@@ -986,38 +1217,38 @@ class TrendIntelligenceEngine:
                                 "btc_bearish_directional" if btc_direction == "bearish" and gate_active else "btc_gate_closed",
                 "dominant_direction": btc_direction if gate_active else None,
                 "excluded_before_scoring_count": len(skipped),
-                "policy": "BTC daily direction is the market permission. Each asset 1h direction must be confirmed by its own 4h direction and match BTC daily direction. Candidate location is a confirmed 15m or 30m swing at resistance for SELL or support for BUY. Daily, aggregated 6h and 1h ADX/ER/smoothness rank only candidates that pass the directional swing gate.",
+                "policy": "BTC daily direction is the market permission. Each asset 1h direction must be confirmed by its own 4h direction and match BTC daily direction. The hard location gate is an active, reacted, multi-day 1h pivot cluster at resistance for SELL or support for BUY. 15m/30m swings, Bollinger/Donchian position, anchored VWAP, approximate volume-profile POC, relative volume and RSI pivot divergence add ranking confluence only. Daily, aggregated 6h and 1h ADX/ER/smoothness rank eligible candidates only.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
-                "discovery_timeframe": "15m_or_30m",
+                "discovery_timeframe": "multi_day_1h_clustered_swing_zone",
                 "confirmation_timeframe": "4h",
                 "entry_timeframe_owner": "engine3",
                 "ranking_priority": [
                     "BTC_daily_direction_and_stage_gate_plus_asset_1h_direction_confirmed_by_4h",
-                    "confirmed_15m_or_30m_resistance_or_support_swing",
+                    "active_multi_day_1h_clustered_resistance_or_support_zone",
                     "daily_6h_1h_ADX_ER_and_normalized_smoothness_among_eligible_only",
                     "zone_quality_freshness_and_trend_strength",
-                    "pivot_shape_MACD_SQZMOM_SMC_volume_OBV_soft_confluence",
+                    "pivot_sequence_Bollinger_Donchian_AVWAP_volume_profile_relative_volume_RSI_divergence_soft_confluence",
                     "liquidity_and_technical_rating_tiebreakers",
                 ],
                 "excluded_conditions": [
                     "btc_daily_gate_closed", "asset_direction_opposes_btc_daily",
-                    "asset_1h_4h_direction_mismatch", "missing_valid_15m_or_30m_swing_at_support_resistance",
-                    "missing_confirmed_15m_or_30m_swing",
+                    "asset_1h_4h_direction_mismatch", "missing_active_multi_day_1h_support_resistance_zone",
+                    "no_reacted_confirmed_1h_swing_pivot",
                     "insufficient_1h_or_4h_data", "missing_live_price",
                 ],
                 "timeframe_15m_policy": "read_by_engine2_for_swing_location; engine3 owns final entry trigger and 5m/1m confirmation",
                 "score_weights": {
                     "multi_timeframe_adx_er_smoothness": 65,
-                    "15m_30m_swing_location_quality": 12,
-                    "15m_30m_swing_freshness": 6,
+                    "multi_day_1h_zone_quality": 12,
+                    "multi_day_1h_zone_freshness": 6,
                     "1h_4h_trend_alignment": 10,
                     "directional_di_confirmation": 3,
                     "liquidity": 2,
                     "technical_rating_confluence": 3,
                 },
-                "note": "New candidates require BTC daily direction and stage permission, an asset 1h direction confirmed by its own 4h and aligned with BTC daily direction, and a confirmed 15m or 30m swing pivot located at resistance for SELL or support for BUY. ADX/ER on daily, aggregated 6h and 1h only rank assets after these hard gates. Engine 3 owns the final 15m trigger and 5m/1m entry confirmation.",
+                "note": "New candidates require BTC daily direction and stage permission, an asset 1h direction confirmed by its own 4h and aligned with BTC daily direction, and an active reacted multi-day 1h pivot cluster at resistance for SELL or support for BUY. 15m/30m pivots and Bollinger, Donchian, anchored VWAP, approximate volume profile, relative volume and RSI divergence are ranking confluence only. ADX/ER on daily, aggregated 6h and 1h rank only assets after hard gates. Engine 3 owns final entry confirmation.",
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
