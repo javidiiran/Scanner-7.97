@@ -234,11 +234,16 @@ def _intraday_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any
         pivot = _number(swing.get("pivot_price"))
         distance = _number(swing.get("distance_to_pivot_atr"))
         age = _number(swing.get("pivot_age_minutes"))
+        confirmations = _number(swing.get("trigger_confirmation_count"))
+        expected_shape = "higher_low" if direction == "bullish" else "lower_high"
         if frame.get("status") != "ok" or swing.get("qualified") is not True:
             continue
         if atr is None or atr <= 0 or pivot is None or distance is None or age is None:
             continue
-        if swing.get("pivot_type") != expected_pivot or distance < 0 or distance > 1.0 or age > 180:
+        if (swing.get("pivot_type") != expected_pivot
+                or swing.get("pivot_shape") != expected_shape
+                or confirmations is None or confirmations < 2
+                or distance < 0 or distance > 1.0 or age > 180):
             continue
         # The live price must remain on the trend side of the pivot and inside
         # its fixed admission box: resistance for SELL, support for BUY.
