@@ -390,7 +390,7 @@ class Engine2DiscoveryTests(unittest.TestCase):
         for candle in asset["discovery_1h_candles"][-4:-1]:
             candle["low"] = 97.0
         trigger = _hourly_reversal(asset, "bearish")
-        self.assertTrue(trigger["closed_1h_price_continuation"])
+        self.assertTrue(trigger["confirmations"]["closed_1h_price_continuation"])
         self.assertGreaterEqual(trigger["confirmation_count"], 2)
         self.assertTrue(trigger["qualified"], trigger)
 
