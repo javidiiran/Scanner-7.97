@@ -61,6 +61,24 @@ class EngineSupervisorTests(unittest.TestCase):
 
     @patch("nexus.engine_supervisor.requests.post")
     @patch("nexus.engine_supervisor.requests.get")
+    def test_guardian_reads_large_engine1_snapshot_through_git_blob(self, get, post):
+        stamp = datetime.now(timezone.utc).isoformat()
+        raw = json.dumps({"generated_at": stamp}).encode("utf-8")
+        encoded = base64.b64encode(raw).decode("ascii")
+        get.side_effect = [
+            response({"workflow_runs": []}),
+            response({"status": "ahead", "files": [{"filename": "nexus/engine1.py"}]}),
+            response({"sha": "large-blob-sha", "content": ""}),
+            response({"encoding": "base64", "content": encoded}),
+        ]
+        result = ensure_engine_workflow("owner/repo", "token", "nexus-engine1.yml", "current-sha")
+        self.assertIn("fresh", result.lower())
+        self.assertEqual(get.call_count, 4)
+        self.assertIn("/git/blobs/large-blob-sha", get.call_args_list[3].args[0])
+        post.assert_not_called()
+
+    @patch("nexus.engine_supervisor.requests.post")
+    @patch("nexus.engine_supervisor.requests.get")
     def test_engine2_dispatches_for_a_fresh_unconsumed_engine1_package(self, get, post):
         source_stamp = datetime.now(timezone.utc).isoformat()
         old_source_stamp = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
