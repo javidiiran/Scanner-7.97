@@ -926,7 +926,6 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     # that passed the 1h zone and 1h/4h direction gates.
     zone_quality = 12.0 * _clamp(1.0 - zone_distance / 0.85)
     continuation_count = int(reversal.get("confirmation_count") or 0)
-    continuation_points = min(3.0, max(0.0, continuation_count) * 0.75)
     freshness = 6.0 * _clamp(1.0 - max(0.0, zone_age) / 7200.0)
     trend_alignment = 5.0 * _clamp(trend_strength / 100.0) + 3.0 * _clamp(h4_strength / 100.0)
     di_points = 3.0 if di_aligned is True else 1.0 if di_aligned is None else 0.0
@@ -984,14 +983,13 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     btc_timing_points = (2.0 if btc_near_level else 0.0) + (3.0 if btc_triggered else 0.0)
     total = min(100.0, quality["score"] * 0.47 + zone_quality + freshness
                 + trend_alignment + di_points + liquidity_points + rating_points
-                + swing_points + structure_points + btc_timing_points
-                + continuation_points)
+                + swing_points + structure_points + btc_timing_points)
     if btc_near_level:
         evidence.append("btc_1h_directional_level_test_timing_alarm")
     if btc_triggered:
         evidence.append("btc_1h_reversal_timing_confirmation")
     if continuation_count:
-        evidence.append("1h_continuation_evidence_ranking_only")
+        evidence.append("1h_continuation_diagnostic_only")
     if zone.get("qualified"):
         evidence.append("multi_day_1h_clustered_resistance_for_sell" if direction == "bearish"
                         else "multi_day_1h_clustered_support_for_buy")
@@ -1020,7 +1018,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "components": {
             "multi_timeframe_adx_er_smoothness": quality["score"],
             "zone_quality": round(zone_quality, 3),
-            "1h_continuation_evidence_ranking_only": round(continuation_points, 3),
+            "1h_continuation_confirmation_count": continuation_count,
             "zone_freshness": round(freshness, 3),
             "1h_4h_trend_alignment": round(trend_alignment, 3),
             "1h_di_confirmation": di_points,
@@ -1323,7 +1321,7 @@ class TrendIntelligenceEngine:
                                 "btc_bearish_directional" if btc_direction == "bearish" and gate_active else "btc_gate_closed",
                 "dominant_direction": btc_direction if gate_active else None,
                 "excluded_before_scoring_count": len(skipped),
-                "policy": "BTC daily direction is the market permission. Each asset 1h direction must be confirmed by its own 4h direction and match BTC daily direction. The hard location gate is an active, reacted, multi-day 1h pivot cluster at resistance for SELL or support for BUY, At that location, a closed 1h bar needs at least two of four directional continuation confirmations (price, MACD histogram, RSI slope, DI alignment), including price or MACD. 15m/30m swings and the remaining market indicators add ranking confluence only. Daily, aggregated 6h and 1h ADX/ER/smoothness rank eligible candidates only.",
+                "policy": "BTC daily direction is the market permission. Each candidate's 4h direction must match BTC daily direction. The hard location gate is an active, reacted, multi-day 1h pivot cluster at resistance for SELL or support for BUY. No local 1h reversal trigger is required for discovery: price, MACD histogram, RSI slope and DI are diagnostics; 4h direction alignment provides trend continuation context and Engine 3 owns entry timing. 15m/30m swings and the remaining market indicators add ranking confluence only. Daily, aggregated 6h and 1h ADX/ER/smoothness rank eligible candidates only.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
@@ -1333,7 +1331,7 @@ class TrendIntelligenceEngine:
                 "ranking_priority": [
                     "BTC_daily_direction_and_stage_gate_plus_asset_1h_direction_confirmed_by_4h",
                     "active_multi_day_1h_clustered_resistance_or_support_zone_test_within_0.35_ATR",
-                    "latest_closed_1h_two_of_four_directional_continuation_confirmations",
+                    "1h_price_MACD_RSI_DI_continuation_readings_diagnostic_only",
                     "BTC_1h_level_and_reversal_timing_alarm_soft_rank_only_never_blocks_scan",
                     "daily_6h_1h_ADX_and_multi_day_1h_ER_24h_72h_168h_among_eligible_only",
                     "1h_zone_quality_freshness_and_trend_strength",
@@ -1343,7 +1341,7 @@ class TrendIntelligenceEngine:
                 "excluded_conditions": [
                     "btc_daily_gate_closed", "asset_direction_opposes_btc_daily",
                     "asset_1h_4h_direction_mismatch", "missing_active_multi_day_1h_support_resistance_zone",
-                    "insufficient_1h_directional_continuation_confirmations",
+
                     "insufficient_1h_or_4h_data", "missing_live_price",
                 ],
                 "timeframe_15m_policy": "15m_30m swings are secondary ranking confluence only; engine3 owns final entry trigger and 5m/1m confirmation",
@@ -1359,7 +1357,7 @@ class TrendIntelligenceEngine:
                     "market_indicator_confluence": 8,
                     "btc_1h_level_and_reversal_timing_soft_alarm": 5,
                 },
-                "note": "New candidates require BTC daily direction/stage permission, asset 1h direction confirmed by its own 4h, an active reacted multi-day 1h support/resistance test within 0.35 ATR, and at least two of four latest-closed-1h continuation confirmations (price/MACD/RSI/DI), including price or MACD. BTC 1h level/reversal is only a soft timing/ranking alarm (+2/+3 points), never an eligibility gate and never pauses full-universe scanning. 15m/30m pivots and other listed indicators are confluence/ranking only. ADX/ER rank only after discovery gates. Engine 3 owns final entry confirmation.",
+                "note": "New candidates require BTC daily direction/stage permission, asset 4h direction aligned with BTC daily direction, and an active reacted multi-day 1h support/resistance test within 0.35 ATR. No local 1h reversal trigger is required in Engine 2. 1h price/MACD/RSI/DI readings are diagnostic only; Engine 3 owns final entry confirmation. BTC 1h level/reversal is a soft timing/ranking alarm (+2/+3 points), never an eligibility gate and never pauses full-universe scanning. 15m/30m pivots and other listed indicators are confluence/ranking only. ADX/ER rank only after discovery gates.",
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
@@ -1374,7 +1372,7 @@ class TrendIntelligenceEngine:
                 "zone_qualified_count": zone_qualified_count,
                 "zone_qualified_continuation_trigger_checks": zone_qualified_trigger_checks,
                 "selection_cap": MAX_CANDIDATES,
-                "selection_note": "Fewer than 20 means fewer assets passed BTC daily permission, matching 1h/4h direction, an active multi-day 1h support/resistance cluster, and at least two of four closed-1h continuation confirmations. ADX/ER and smoothness only rank eligible assets.",
+                "selection_note": "Fewer than 20 means fewer assets passed BTC daily permission, matching 4h direction, and an active multi-day 1h support/resistance cluster. No local 1h reversal trigger is required; ADX/ER and smoothness only rank eligible assets.",
             },
             "selected_top_20": selected,
             "daily_leader_review": {
@@ -1385,7 +1383,7 @@ class TrendIntelligenceEngine:
             },
             "all_asset_evaluations": evaluations,
             "handoff_to_engine3": {
-                "instruction": "Engine 2 supplies BTC-daily-aligned 1h/4h candidates only at an active multi-day 1h resistance/support zone with two of four closed-1h directional continuation confirmations (price/MACD/RSI/DI). Engine 3 owns final 15m trigger and 5m/1m entry confirmation.",
+                "instruction": "Engine 2 supplies BTC-daily-aligned 4h candidates only at an active multi-day 1h resistance/support zone. It does not wait for a local 1h reversal trigger; Engine 3 owns final 15m trigger and 5m/1m entry confirmation.",
                 "candidate_symbols": [item["symbol"] for item in selected],
                 "wave2_review_symbols": [],
             },
