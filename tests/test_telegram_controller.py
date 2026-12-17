@@ -5,15 +5,61 @@ import unittest
 from unittest.mock import Mock, patch
 from datetime import datetime, timedelta, timezone
 
-from telegram_controller import TelegramAPIError, dispatch_listener_restart, handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, send_market_report, _load_matching_engine1_context, _fresh_engine2_handoff, github_read_json, trigger_full_scan
+from telegram_controller import TelegramAPIError, clear_final_signal_archive, dispatch_listener_restart, handle_update, keyboard, main as poller_main, send_signal_archive_report, send_top20_candidates, send_entry_points_report, send_market_report, _load_matching_engine1_context, _fresh_engine2_handoff, github_read_json, trigger_full_scan
 from main import build_engine1_report
 
 
 class TelegramControllerTests(unittest.TestCase):
-    def test_keyboard_exposes_watchlist_scan_and_final_signal_archive_only(self):
+    def test_keyboard_exposes_watchlist_scan_archive_and_clear_control(self):
         rows = keyboard()["inline_keyboard"]
         self.assertEqual([row[0]["callback_data"] for row in rows],
-                         ["market_report", "show_top20", "entry_points", "full_scan", "signal_archive"])
+                         ["market_report", "show_top20", "entry_points", "full_scan", "signal_archive", "clear_signal_archive"])
+
+    @patch("telegram_controller.telegram")
+    @patch("telegram_controller.clear_final_signal_archive")
+    def test_clear_archive_button_requires_explicit_confirmation(self, clear_archive, tg):
+        update = {"callback_query": {"id": "q-clear", "data": "clear_signal_archive",
+                  "message": {"chat": {"id": 123}}}}
+        with patch("telegram_controller.CHAT_ID", "123"):
+            self.assertTrue(handle_update(update))
+        clear_archive.assert_not_called()
+        prompt = next(call.args[1] for call in tg.call_args_list
+                      if call.args[0] == "sendMessage")
+        self.assertIn("قابل بازگشت نیست", prompt["text"])
+        self.assertEqual(prompt["reply_markup"]["inline_keyboard"][0][0]["callback_data"],
+                         "confirm_clear_signal_archive")
+
+    @patch("telegram_controller.telegram")
+    @patch("telegram_controller.clear_final_signal_archive", return_value=7)
+    def test_confirm_clear_archive_clears_and_reports_removed_count(self, clear_archive, tg):
+        update = {"callback_query": {"id": "q-confirm-clear", "data": "confirm_clear_signal_archive",
+                  "message": {"chat": {"id": 123}}}}
+        with patch("telegram_controller.CHAT_ID", "123"):
+            self.assertTrue(handle_update(update))
+        clear_archive.assert_called_once_with()
+        sent = [call.args[1].get("text", "") for call in tg.call_args_list
+                if call.args[0] == "sendMessage"]
+        self.assertTrue(any("تعداد سیگنال‌های حذف‌شده: 7" in value for value in sent))
+
+    @patch("telegram_controller.requests.put")
+    @patch("telegram_controller.requests.get")
+    def test_clear_final_signal_archive_writes_empty_timestamped_archive(self, get, put):
+        get.return_value.status_code = 200
+        get.return_value.json.return_value = {
+            "sha": "old-blob",
+            "content": base64.b64encode(json.dumps({"events": [{"signal_id": "old"}]}).encode()).decode(),
+        }
+        put.return_value.status_code = 200
+        put.return_value.json.return_value = {"content": {"sha": "new-blob"}}
+        with patch("telegram_controller.GITHUB_TOKEN", "token"), \
+             patch("telegram_controller.REPO", "owner/repo"):
+            self.assertEqual(clear_final_signal_archive(), 1)
+        payload = put.call_args.kwargs["json"]
+        self.assertEqual(payload["sha"], "old-blob")
+        stored = json.loads(base64.b64decode(payload["content"]).decode())
+        self.assertEqual(stored["events"], [])
+        self.assertTrue(stored["cleared_at"])
+        self.assertEqual(stored["schema_version"], "nexus.engine3.signals.v1")
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.trigger_full_scan")
