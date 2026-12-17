@@ -32,6 +32,17 @@ jobs:
         env:
           STUDY_LOOKBACK_HOURS: "240"
         run: python scripts/engine2_event_study.py
+      - name: Compare zone-gated and trend-only discovery
+        env:
+          STUDY_LOOKBACK_HOURS: "240"
+        run: python scripts/engine2_level_vs_trend_study.py
+      - name: Upload comparative study
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-engine2-level-vs-trend-50coin
+          path: artifacts/engine2-comparison/
+          if-no-files-found: error
+          retention-days: 30
       - name: Upload event study
         uses: actions/upload-artifact@v4
         with:
