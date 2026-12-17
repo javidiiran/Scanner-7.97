@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "213829921005-0ab67c14789a",
+  "sent_at": "2026-12-17T21:38:29.920988+00:00",
+  "source": "telegram_controller",
+  "kind": "photo",
+  "text": "",
+  "caption": "لیست ۲۰ ارز | ۵۰ کندل ۱ساعته و اندیکاتورها | PF_LUNA2USD",
+  "telegram_message_id": 12074,
+  "telegram_date": 1797543509,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/17/213829921005-0ab67c14789a.image.PF_LUNA2USD.png"
+}
