@@ -246,7 +246,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         is_low = bar["low"] < min(row["low"] for row in left) and bar["low"] <= min(row["low"] for row in right)
         if direction == "bearish" and is_high:
             reaction_bars = candles[index + 1:min(len(candles), index + 9)]
-            if len(reaction_bars) < 3:
+            if len(reaction_bars) < 2:
                 continue
             rejection_atr = (bar["high"] - min(row["low"] for row in reaction_bars)) / atr
             if rejection_atr >= 0.55:
@@ -254,7 +254,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
                                "rejection_atr": rejection_atr})
         elif direction == "bullish" and is_low:
             reaction_bars = candles[index + 1:min(len(candles), index + 9)]
-            if len(reaction_bars) < 3:
+            if len(reaction_bars) < 2:
                 continue
             rejection_atr = (max(row["high"] for row in reaction_bars) - bar["low"]) / atr
             if rejection_atr >= 0.55:
