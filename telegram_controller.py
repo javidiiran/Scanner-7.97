@@ -332,10 +332,12 @@ def send_top20_candidates() -> None:
             f"منبع انتخاب: {consumed_engine1_at or 'نامشخص'} | "
             f"آخرین snapshot موتور اول: {latest_engine1_at or 'نامشخص'}."
         )
-    if (not gate_open or permitted_direction not in ("bullish", "bearish")
+    if (permitted_direction not in ("bullish", "bearish")
             or btc_daily_direction != permitted_direction
             or any(item.get("direction") != permitted_direction for item in candidates)):
-        lines.append("⚠️ مجوز انتخاب/سیگنال روزانه BTC فعال نیست یا جهت آن منطبق نیست؛ این فهرست فقط برای مشاهده است و نباید سیگنال جهت‌دار صادر کند.")
+        lines.append("⚠️ جهت روزانه BTC با جهت فهرست منطبق نیست؛ این فهرست فقط برای مشاهده است و نباید سیگنال جهت‌دار صادر کند.")
+    elif not gate_open:
+        lines.append("ℹ️ پذیرش نامزد جدید به‌علت مرحله روند روزانه متوقف است؛ نامزدهای باقی‌مانده تا زمانی که جهت روزانه BTC تغییر نکرده و قیمت در باکس سویینگ باشد حفظ می‌شوند.")
     if not candidates:
         lines.append("در آخرین بسته موتور دوم نامزد هم‌جهتی وجود ندارد یا مجوز روزانهٔ BTC بسته است.")
     from main import format_asset_summary
@@ -492,9 +494,9 @@ def send_entry_points_report() -> None:
     market_context = status.get("market_context") or {}
     btc_daily = ((market_context.get("btc") or {}).get("daily_trend") or {})
     gate = status.get("btc_gate") or {}
-    permitted_direction = gate.get("direction") if gate.get("active") else None
+    permitted_direction = gate.get("direction") if gate.get("direction") in ("bullish", "bearish") else None
     if permitted_direction not in ("bullish", "bearish") or btc_daily.get("direction") != permitted_direction:
-        warnings.append("⚠️ جهت روزانه BTC در snapshot با مجوز ذخیره‌شده کاملاً منطبق نیست؛ هیچ‌یک از برنامه‌ها به‌معنای مجوز سیگنال نیست.")
+        warnings.append("⚠️ جهت روزانه BTC در snapshot با جهت نامزدها منطبق نیست؛ هیچ‌یک از برنامه‌ها به‌معنای مجوز سیگنال نیست.")
     elif any(plan.get("direction") != permitted_direction for plan in plans):
         warnings.append("⚠️ دست‌کم یک نامزد با جهت مجاز BTC هم‌جهت نیست؛ گزارش برای مشاهده حفظ شده ولی سیگنال صادر نمی‌شود.")
 
