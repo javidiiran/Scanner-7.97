@@ -1977,6 +1977,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "structural_target_available": bool(plan.get("targets")),
                 "protective_stop_available": isinstance(plan.get("stop_loss"), (int, float)),
                 "live_price_available": isinstance(live_price, (int, float)) and live_price > 0,
+                "live_price_inside_swing_box": plan.get("live_price_inside_swing_box"),
+                "swing_box_active": plan.get("swing_box_active"),
                 "technical_confirmations_complete": bool(plan.get("live_entry_confirmed")),
                 "live_market_entry_validated": False,
                 "live_entry_gate_required": False,
