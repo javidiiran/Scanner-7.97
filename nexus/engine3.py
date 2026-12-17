@@ -624,7 +624,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     side = "long" if direction == "bullish" else "short" if direction == "bearish" else None
     result: dict[str, Any] = {
         "symbol": candidate.get("symbol", "unknown"), "direction": direction, "side": side,
-        "status": "no_setup", "entry_basis": "live_market_price_when_all_conditions_confirmed",
+        "status": "no_setup", "entry_basis": "preserved_existing_setup_formula",
         "trigger": "15m_momentum_or_smc_trigger",
     }
     if side is None:
@@ -804,7 +804,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
                        "reason": "تریگر ۱۵ دقیقه رخ داده؛ در انتظار هم‌جهتی ۵ دقیقه در مهلت سبد یک‌ساعته."})
     elif not macd1["confirmed"]:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_1m_trend_alignment",
-                       "reason": "تریگر ۱۵ دقیقه و تأیید ۵ دقیقه کامل است؛ در انتظار MACD یک‌دقیقه در مهلت سبد."})
+                       "reason": "تریگرهای ۱۵ و ۵ دقیقه کامل‌اند؛ در انتظار هم‌جهتی روند یک‌دقیقه."})
     else:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_final_btc_gate",
                        "plan_status": "technical_conditions_confirmed_waiting_btc",
