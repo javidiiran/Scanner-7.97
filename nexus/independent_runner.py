@@ -734,7 +734,7 @@ def _engine2_watchlist_report(document: dict[str, Any]) -> str:
             + " — فقط عامل کمکی رتبه‌بندی است و اسکن ارزها را متوقف نمی‌کند."
         ),
         f"نامزدهای هم‌جهت فعال در پایش موتور سوم: {len(candidates)}/{MAX_ACTIVE_CANDIDATES}",
-        "پس از تریگر بسته‌شده ۱۵M، ارز تا یک ساعت در سبد تأیید محافظت می‌شود و با افت رتبه از فهرست حذف نمی‌شود؛ سیگنال بلافاصله پس از تأیید تریگر ۱۵M، هم‌جهتی ۵M و MACD یک‌دقیقه صادر می‌شود؛ BTC فقط اطلاعات زمینه‌ای است.",
+        "پس از تریگر بسته‌شده ۱۵M، ارز تا یک ساعت در سبد تأیید محافظت می‌شود و با افت رتبه از فهرست حذف نمی‌شود؛ سیگنال بلافاصله پس از تأیید تریگر ۱۵M، هم‌جهتی ۵M و روند یک‌دقیقه صادر می‌شود؛ BTC فقط اطلاعات زمینه‌ای است.",
         "",
     ]
     if not gate.get("active"):
@@ -1969,7 +1969,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             signal_gate_reason = "قیمت زنده از Kraken دریافت نشده است."
         elif plan.get("entry_basis") == "live_market_price_when_all_conditions_confirmed" and plan.get("status") == "setup_ready":
             signal_gate_status = "live_market_entry_checking_btc"
-            signal_gate_reason = "تریگر ۱۵ دقیقه، هم‌جهتی ۵ دقیقه و MACD یک‌دقیقه کامل است؛ قیمت زنده برای ورود بررسی می‌شود."
+            signal_gate_reason = "تریگر ۱۵ دقیقه، هم‌جهتی ۵ دقیقه و روند یک‌دقیقه کامل است؛ قیمت زنده برای ورود بررسی می‌شود."
         elif plan.get("status") == "setup_ready" and not live_inside_zone:
             signal_gate_status = "waiting_for_live_entry_zone"
             signal_gate_reason = "محرک قبلی تأیید شده، اما قیمت زنده هنوز داخل محدوده ورود نیست."
