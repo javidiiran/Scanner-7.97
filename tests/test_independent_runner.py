@@ -494,6 +494,69 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.TrendIntelligenceEngine")
     @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
     @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
+    def test_engine2_propagates_engine3_live_swing_box_exit_block(
+        self, fresh_check, supplement, engine_class, save, send
+    ):
+        now = datetime.now(timezone.utc)
+        old_box = {
+            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+            "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
+            "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
+        }
+        candidate = {
+            "candidate_id": "exit-from-engine3", "source_key": "PF_EXITUSD",
+            "symbol": "PF_EXITUSD", "direction": "bullish", "score": 80.0,
+            "swing_setup": dict(old_box),
+        }
+        context = {
+            "generated_at": now.isoformat(),
+            "btc": {"daily_trend": {
+                "status": "ok", "direction": "bullish", "trend_stage": "persistent",
+                "last_closed_candle_time": int(now.timestamp() * 1000) - 24 * 3600 * 1000,
+                "late_or_extended": False, "range_like": False,
+            }},
+            "assets": {"PF_EXITUSD": {"last_price": 100.0, "timeframes": {
+                "1h": {"direction": "bullish"}, "4h": {"direction": "bullish"},
+            }}},
+        }
+        raw_result = {
+            "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent",
+                         "rejection_reasons": []},
+            "selected_top_20": [candidate],
+            "all_asset_evaluations": [dict(candidate, eligible=True)],
+            "eligible_count": 1, "universe_count": 1,
+        }
+        engine_class._btc_gate.return_value = raw_result["btc_gate"]
+        engine_class.return_value.run.return_value = raw_result
+        previous = {"btc_daily_direction": "bullish", "active_candidates": [candidate],
+                    "resolved_blocks": {}}
+        engine3_state = {"resolved_candidates": {
+            "exit-from-engine3": {
+                "symbol": "PF_EXITUSD", "direction": "bullish",
+                "reason": "swing_box_exit",
+                "resolved_at": (now - timedelta(minutes=2)).isoformat(),
+                "swing_setup": dict(old_box),
+            },
+        }, "candidate_windows": {}}
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            (context, "engine1-sha"), (previous, "engine2-sha"),
+            (engine3_state, "engine3-state-sha"),
+        ]):
+            run_engine2_cycle("token", "owner/repo")
+        documents = [call.args[1] for call in save.call_args_list
+                     if call.args[0] == "data/engine2_candidates.json"]
+        self.assertTrue(documents)
+        self.assertEqual(documents[-1]["selected_count"], 0)
+        self.assertEqual(
+            documents[-1]["resolved_blocks"]["PF_EXITUSD|bullish"]["reason"],
+            "swing_box_exit",
+        )
+
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.TrendIntelligenceEngine")
+    @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
+    @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
     def test_engine2_drops_incumbent_when_btc_daily_direction_changes(
         self, fresh_check, supplement, engine_class, save, send
     ):
