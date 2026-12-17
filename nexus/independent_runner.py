@@ -395,7 +395,8 @@ def _dispatch_engine2_refill(
             flush=True,
         )
 
-    last_error = None\n    for attempt in range(3):
+    last_error = None
+    for attempt in range(3):
         try:
             response = requests.post(
                 f"https://api.github.com/repos/{repository}/actions/workflows/nexus-engine2.yml/dispatches",
