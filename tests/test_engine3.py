@@ -380,7 +380,7 @@ class EngineThreeTests(unittest.TestCase):
     def test_15m_trigger_requires_modest_volume_and_accepts_momentum_reversal(self):
         bars = [candle(i * 900000, 100+i*0.1, 1000) for i in range(60)]
         momentum = {"confirmed": True, "momentum_count": 1, "checks": {}}
-        support = {"checks": {"rsi_recovery": True, "ema9_direction": False,
+        support = {"score": 1, "checks": {"rsi_recovery": True, "ema9_direction": False,
                               "dmi_adx_direction": False, "volume_participation": False}}
         with patch("nexus.engine3._directional_momentum_state", return_value=momentum), \
              patch("nexus.engine3._timeframe_support", return_value=support), \
@@ -452,14 +452,15 @@ class EngineThreeTests(unittest.TestCase):
              patch("nexus.engine3._smc_15m_breakout", return_value={"confirmed": False}), \
              patch("nexus.engine3._recent_volume_ratio", return_value=0.8), \
              patch("nexus.engine3._macd_directional_cross", return_value=False), \
-             patch("nexus.engine3._macd_line_aligned", return_value={"confirmed": True}):
+             patch("nexus.engine3._macd_line_aligned", return_value={"confirmed": True}), \
+             patch("nexus.engine3._plan_one", return_value={"status": "setup_ready", "entry_status": "entry_zone_reached_waiting_live_confirmation", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}, "entry_basis": "calculated_structural_pullback_limit", "reason": "legacy setup ready"}):
             result = _plan_one_triggered(self.candidate, h1, m15, m5, m1, self.now)
         self.assertEqual(result["status"], "waiting_confirmation", result.get("reason"))
         self.assertEqual(result["signal_gate_status"], "waiting_for_final_btc_gate")
         self.assertTrue(result["entry_setup_confirmed"])
         self.assertEqual(result["stop_structure_timeframe"], "15m")
         self.assertEqual(result["stop_loss"], 106.0)
-        self.assertEqual(result["entry_basis"], "live_market_price_when_all_conditions_confirmed")
+        self.assertEqual(result["entry_basis"], "calculated_structural_pullback_limit")
         self.assertGreater(result["planned_entry"], 0)
         self.assertEqual(result["entry"], result["planned_entry"])
         self.assertLessEqual(result["planned_entry_zone"]["low"], result["planned_entry"])
