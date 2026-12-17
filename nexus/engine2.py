@@ -304,7 +304,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
             continue
         level = cluster["level"]
         if direction == "bearish":
-            invalidated = any(row["close"] > level + PIVOT_ZONE_TOLERANCE_ATR * atr
+            invalidated = any(row["close"] > level + 0.20 * atr
                               for row in candles[cluster["last_index"] + 1:])
             distance_atr = (level - price) / atr
             # Admission is event-timed: price must be testing the resistance,
@@ -314,7 +314,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
             zone_low, zone_high = level - 0.35 * atr, level + 0.05 * atr
             location = "1h_clustered_resistance"
         else:
-            invalidated = any(row["close"] < level - PIVOT_ZONE_TOLERANCE_ATR * atr
+            invalidated = any(row["close"] < level - 0.20 * atr
                               for row in candles[cluster["last_index"] + 1:])
             distance_atr = (price - level) / atr
             # Mirror the resistance rule: admit only a live support test,
