@@ -618,46 +618,52 @@ class TrendIntelligenceEngine:
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
-        """Use BTC 1h direction confirmed by 4h as the market-wide permission."""
+        """Use BTC daily direction/stage as the sole market permission for new discovery."""
         btc = context.get("btc") or {}
-        frames = btc.get("timeframes") or {}
-        regime_frames = ((btc.get("regime_analysis") or {}).get("timeframes") or {})
-        regime_h1, regime_h4 = regime_frames.get("1h") or {}, regime_frames.get("4h") or {}
-        if regime_h1.get("status") == "ok" and regime_h4.get("status") == "ok":
-            # Prefer Engine 1's dedicated confirmed BTC regime analysis when it
-            # has valid 1h+4h results; raw summaries can be neutral while the
-            # full structure/EMA/DI model has a clear directional conclusion.
-            h1, h4 = regime_h1, regime_h4
-        else:
-            h1, h4 = frames.get("1h") or {}, frames.get("4h") or {}
-        direction = h1.get("direction")
+        daily = btc.get("daily_trend") or {}
+        direction = str(daily.get("direction") or "unknown").lower()
+        stage = str(daily.get("trend_stage") or "unknown").lower()
         reasons: list[str] = []
-        if h1.get("status") != "ok":
-            reasons.append("btc_1h_data_unavailable")
-        if h4.get("status") != "ok":
-            reasons.append("btc_4h_data_unavailable")
+
+        if daily.get("status") != "ok":
+            reasons.append("btc_daily_data_unavailable")
         if direction not in ("bullish", "bearish"):
-            reasons.append("btc_1h_has_no_directional_trend")
-        if h4.get("direction") != direction:
-            reasons.append("btc_4h_does_not_confirm_1h_direction")
-        last_closed = (btc.get("last_closed_1h_candle_ms") or btc.get("last_closed_candle_ms")
-                       or h1.get("last_closed_candle_time") or context.get("as_of_closed_1h_candle_ms"))
+            reasons.append("btc_daily_has_no_directional_trend")
+
+        last_closed = daily.get("last_closed_candle_time")
         try:
-            age_ms = int(time.time() * 1000) - int(float(last_closed)) if last_closed is not None else None
+            stamp = float(last_closed)
+            if stamp < 10_000_000_000:
+                stamp *= 1000
+            age_ms = int(time.time() * 1000) - int(stamp)
         except (TypeError, ValueError, OverflowError):
             age_ms = None
-        if age_ms is None or age_ms < 0 or age_ms > 2 * 3600 * 1000:
-            reasons.append("btc_1h_data_stale_or_unavailable")
+        if age_ms is None or age_ms < -5 * 60 * 1000 or age_ms > 48 * 3600 * 1000:
+            reasons.append("btc_daily_data_stale")
+
+        if daily.get("late_or_extended") is True or stage in ("late", "late_or_extended"):
+            reasons.append("btc_daily_trend_is_late")
+        elif daily.get("range_like") is True or stage in ("range", "range_or_choppy", "neutral"):
+            reasons.append("btc_daily_is_neutral_or_range")
+        elif stage not in ("developing", "persistent"):
+            reasons.append("btc_daily_trend_stage_unavailable")
+
         reasons = list(dict.fromkeys(reasons))
-        stage = h1.get("trend_lifecycle_stage") or h1.get("stage") or "directional_confirmed"
-        stage_fa = h1.get("trend_lifecycle_stage_fa") or h1.get("stage_fa") or "روند یک‌ساعته با تأیید چهارساعته"
+        stage_fa = {
+            "developing": "ابتدای روند",
+            "persistent": "وسط روند",
+            "late_or_extended": "انتهای روند",
+            "range_or_choppy": "رنج",
+            "neutral": "خنثی",
+        }.get(stage, "نامشخص")
+        consistency = _number(daily.get("directional_consistency_7d"))
         return {
             "active": not reasons,
             "direction": direction if direction in ("bullish", "bearish") else None,
             "stage": stage,
             "stage_fa": stage_fa,
-            "confidence": h1.get("trend_confidence", h1.get("confidence")),
-            "timeframe": "1h_confirmed_by_4h",
+            "confidence": round(consistency * 100.0, 1) if consistency is not None else None,
+            "timeframe": "1d",
             "last_closed_candle_time": last_closed,
             "rejection_reasons": reasons,
         }
