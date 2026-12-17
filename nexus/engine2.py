@@ -886,6 +886,9 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     # A qualified multi-day zone is sufficient for discovery; the 1h
     # continuation readings below are advisory only.
     zone_ok = zone.get("qualified") is True
+    expected_pivot_shape = "lower_high" if direction == "bearish" else "higher_low"
+    if zone_ok and zone.get("pivot_shape") != expected_pivot_shape:
+        rejects.append("hourly_pivot_sequence_not_lower_high_for_sell_or_higher_low_for_buy")
     continuation_confirmed = reversal.get("continuation_confirmed") is True
     trigger = {
         "qualified": bool(zone_ok),
@@ -982,6 +985,14 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     btc_near_level = btc_timing.get("near_level") is True
     btc_triggered = btc_timing.get("trigger_confirmed") is True
     btc_timing_points = (2.0 if btc_near_level else 0.0) + (3.0 if btc_triggered else 0.0)
+    daily_adx = _number((quality.get("daily") or {}).get("adx"))
+    daily_er = _number((quality.get("daily") or {}).get("er"))
+    # Daily ADX + directionally aligned ER is the primary ranking key.
+    # This key is considered only after all hard discovery gates pass.
+    daily_adx_er_priority = (
+        50.0 * _clamp((daily_adx or 0.0) / 40.0)
+        + 50.0 * _clamp(daily_er or 0.0)
+    )
     total = min(100.0, quality["score"] * 0.47 + zone_quality + freshness
                 + trend_alignment + di_points + liquidity_points + rating_points
                 + swing_points + structure_points + btc_timing_points)
@@ -1017,6 +1028,9 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "rejection_reasons": list(dict.fromkeys(rejects)),
         "evidence": evidence,
         "components": {
+            "daily_adx_er_priority": round(daily_adx_er_priority, 3),
+            "daily_adx": daily_adx,
+            "daily_er": daily_er,
             "multi_timeframe_adx_er_smoothness": quality["score"],
             "zone_quality": round(zone_quality, 3),
             "1h_continuation_confirmation_count": continuation_count,
@@ -1254,8 +1268,10 @@ class TrendIntelligenceEngine:
         # All admission conditions have already passed. ADX/ER/smoothness are
         # ranking dimensions only and cannot admit an otherwise rejected asset.
         eligible.sort(key=lambda item: (
+            (item.get("components") or {}).get("daily_adx_er_priority", 0.0),
+            (item.get("trend_quality") or {}).get("6h", {}).get("quality", 0.0),
+            (item.get("trend_quality") or {}).get("1h", {}).get("quality", 0.0),
             item.get("score", 0.0),
-            (item.get("components") or {}).get("multi_timeframe_adx_er_smoothness", 0.0),
             (item.get("components") or {}).get("zone_quality", 0.0),
             (item.get("components") or {}).get("zone_freshness", 0.0),
             item.get("quote_volume_24h") or 0.0,
@@ -1334,7 +1350,8 @@ class TrendIntelligenceEngine:
                     "active_multi_day_1h_clustered_resistance_or_support_zone_test_within_0.35_ATR",
                     "1h_price_MACD_RSI_DI_continuation_readings_diagnostic_only",
                     "BTC_1h_level_and_reversal_timing_alarm_soft_rank_only_never_blocks_scan",
-                    "daily_6h_1h_ADX_and_multi_day_1h_ER_24h_72h_168h_among_eligible_only",
+                    "daily_ADX_plus_directionally_aligned_ER_first_priority_among_zone_qualified_only",
+                    "6h_ADX_ER_then_1h_multi_day_ER_24h_72h_168h",
                     "1h_zone_quality_freshness_and_trend_strength",
                     "pivot_sequence_Bollinger_Donchian_anchored_VWAP_volume_profile_relative_volume_RSI_divergence_soft_confluence",
                     "liquidity_and_technical_rating_tiebreakers",
@@ -1347,6 +1364,9 @@ class TrendIntelligenceEngine:
                 ],
                 "timeframe_15m_policy": "15m_30m swings are secondary ranking confluence only; engine3 owns final entry trigger and 5m/1m confirmation",
                 "score_weights": {
+                    "daily_adx_plus_directionally_aligned_er_primary_rank_key": "lexicographic_first",
+                    "6h_adx_er_secondary_rank_key": "lexicographic_second",
+                    "1h_multi_day_er_third_rank_key": "lexicographic_third",
                     "daily_6h_1h_adx_and_multi_day_er_24h_72h_168h": 47,
                     "multi_day_1h_zone_quality": 12,
                     "multi_day_1h_zone_freshness": 6,
