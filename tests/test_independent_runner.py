@@ -1101,7 +1101,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(len(saved_status[0]["plans"]), 1)
         self.assertFalse(saved_status[0]["plans"][0]["condition_status"]["btc_daily_gate_active"])
 
-    def test_live_1h_swing_box_status_uses_immutable_candidate_bounds(self):
+    def test_live_intraday_swing_box_status_uses_immutable_candidate_bounds(self):
         candidate = {"swing_setup": {
             "pivot_timeframe": "15m", "price_box_atr_timeframe": "15m",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
@@ -1110,7 +1110,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertFalse(_candidate_swing_box_status(candidate, 102.0))
         self.assertIsNone(_candidate_swing_box_status(candidate, None))
         self.assertIsNone(_candidate_swing_box_status({"swing_setup": {
-            "pivot_timeframe": "15m", "price_box_atr_timeframe": "15m",
+            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
             "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
         }}, 100.0))
 
