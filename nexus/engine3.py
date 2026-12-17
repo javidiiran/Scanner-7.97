@@ -1023,18 +1023,16 @@ def _plan_one(candidate: dict[str, Any], raw_1h: list[dict], raw_5m: list[dict],
     liquidation_risk_ceiling_pct = 30.0
     recommended_leverage = LEVERAGE
     margin_loss_at_leverage = risk_pct * LEVERAGE
-    if margin_loss_at_leverage > liquidation_risk_ceiling_pct:
-        result.update({
-            "status": "invalidated",
-            "plan_status": "risk_too_wide_for_10x",
-            "leverage_assumption": LEVERAGE,
-            "recommended_leverage": LEVERAGE,
-            "margin_loss_pct_at_recommended_leverage": margin_loss_at_leverage,
-            "stop_margin_budget_pct": stop_margin_budget_pct,
-            "liquidation_risk_ceiling_pct": liquidation_risk_ceiling_pct,
-            "reason": "Stop distance would exceed the 30% margin-loss planning ceiling at fixed 10x; no 10x setup is approved.",
-        })
-        return result
+    # Legacy fallback reports leverage exposure but does not veto a setup by
+    # a fixed 10x margin-loss ceiling. The active staged path uses the 15M stop
+    # and applies the same diagnostic-only treatment in final geometry.
+    result.update({
+        "leverage_assumption": LEVERAGE,
+        "recommended_leverage": LEVERAGE,
+        "margin_loss_pct_at_recommended_leverage": margin_loss_at_leverage,
+        "stop_margin_budget_pct": stop_margin_budget_pct,
+        "liquidation_risk_ceiling_pct": liquidation_risk_ceiling_pct,
+    })
     # A setup cannot be called ready when the final-signal validator would
     # reject it for having no intact 1H target. Keep the structural plan visible
     # and wait for a valid target zone rather than presenting a false-ready state.
