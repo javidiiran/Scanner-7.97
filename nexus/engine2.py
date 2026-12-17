@@ -916,14 +916,11 @@ class TrendIntelligenceEngine:
         rejection_counts: dict[str, int] = {}
         zone_rejection_counts: dict[str, int] = {}
         trigger_checks = {
-            "correction_qualified": 0,
-            "closed_1h_reversal_candle": 0,
-            "rsi_signal_cross": 0,
-            "rsi_signal_turn": 0,
-            "macd_histogram_turn": 0,
-            "rsi_in_correction_zone": 0,
-            "indicator_turn": 0,
-            "turn_confirmation": 0,
+            "swing_qualified": 0,
+            "15m_swing_qualified": 0,
+            "30m_swing_qualified": 0,
+            "pivot_age_valid": 0,
+            "pivot_within_one_atr": 0,
             "qualified": 0,
         }
         zone_qualified_trigger_checks = {key: 0 for key in trigger_checks}
@@ -937,15 +934,16 @@ class TrendIntelligenceEngine:
             if not zone.get("qualified"):
                 reason = str(zone.get("reason") or "unknown_zone_failure")
                 zone_rejection_counts[reason] = zone_rejection_counts.get(reason, 0) + 1
-            trigger = ((item.get("discovery_setup") or {}).get("correction_end_trigger") or {})
+            trigger = ((item.get("discovery_setup") or {}).get("swing_trigger") or {})
             zone_is_qualified = bool(zone.get("qualified"))
             if zone_is_qualified:
                 zone_qualified_count += 1
-            for key in trigger_checks:
-                if trigger.get(key):
-                    trigger_checks[key] += 1
-                    if zone_is_qualified:
-                        zone_qualified_trigger_checks[key] += 1
+                trigger_checks["swing_qualified"] += 1
+                trigger_checks[f"{zone.get('timeframe')}_swing_qualified"] += 1
+                trigger_checks["pivot_age_valid"] += int((_number(zone.get("age_minutes")) or 999) <= 180)
+                trigger_checks["pivot_within_one_atr"] += int((_number(zone.get("distance_atr")) or 999) <= 1.0)
+                trigger_checks["qualified"] += 1
+                zone_qualified_trigger_checks.update(trigger_checks)
 
         selected = eligible[:MAX_CANDIDATES]
         for rank, item in enumerate(selected, 1):
