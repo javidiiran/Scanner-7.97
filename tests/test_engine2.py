@@ -274,6 +274,22 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertIn("no_valid_15m_or_30m_swing_at_directional_support_resistance",
                       second["rejection_reasons"])
 
+    def test_intraday_swing_requires_directional_shape_and_two_trigger_confirmations(self):
+        asset = candidate(direction="bearish")
+        asset["timeframes"]["15m"]["swing_trigger"]["pivot_shape"] = "higher_high"
+        item = _asset_score(asset, 1_000_000)
+        self.assertFalse(item["eligible"])
+        self.assertIn("no_valid_15m_or_30m_swing_at_directional_support_resistance",
+                      item["rejection_reasons"])
+
+        asset = candidate(direction="bullish")
+        asset["timeframes"]["15m"]["swing_trigger"]["trigger_confirmation_count"] = 1
+        asset["timeframes"]["30m"]["swing_trigger"]["trigger_confirmation_count"] = 1
+        item = _asset_score(asset, 1_000_000)
+        self.assertFalse(item["eligible"])
+        self.assertIn("no_valid_15m_or_30m_swing_at_directional_support_resistance",
+                      item["rejection_reasons"])
+
     def test_high_adx_er_cannot_admit_asset_without_intraday_swing(self):
         asset = candidate(er=0.99)
         asset["timeframes"].pop("15m")
