@@ -1218,10 +1218,10 @@ class TrendIntelligenceEngine:
         rejection_counts: dict[str, int] = {}
         zone_rejection_counts: dict[str, int] = {}
         trigger_checks = {
-            "swing_qualified": 0,
+            "zone_qualified": 0,
             "1h_swing_qualified": 0,
-            "15m_swing_qualified": 0,
-            "30m_swing_qualified": 0,
+            "correction_swing_confirmed": 0,
+            "correction_shape_valid": 0,
             "pivot_age_valid": 0,
             "pivot_within_allowed_distance": 0,
             "qualified": 0,
@@ -1241,12 +1241,19 @@ class TrendIntelligenceEngine:
             zone_is_qualified = bool(zone.get("qualified"))
             if zone_is_qualified:
                 zone_qualified_count += 1
-                trigger_checks["swing_qualified"] += 1
-                trigger_checks[f"{zone.get('timeframe')}_swing_qualified"] += 1
+                trigger_checks["zone_qualified"] += 1
+                if zone.get("timeframe") == "1h":
+                    trigger_checks["1h_swing_qualified"] += 1
+                correction = trigger.get("correction_swing") or {}
+                trigger_checks["correction_swing_confirmed"] += int(correction.get("qualified") is True)
+                expected_shape = "lower_high" if item.get("direction") == "bearish" else "higher_low"
+                trigger_checks["correction_shape_valid"] += int(correction.get("type") == expected_shape)
                 trigger_checks["pivot_age_valid"] += int((_number(zone.get("age_minutes")) or 99999) <= 7200)
                 distance_value = _number(zone.get("distance_atr"))
-                trigger_checks["pivot_within_allowed_distance"] += int(distance_value is not None and -0.10 <= distance_value <= 0.85)
-                trigger_checks["qualified"] += 1
+                trigger_checks["pivot_within_allowed_distance"] += int(
+                    distance_value is not None and -0.10 <= distance_value <= 0.85
+                )
+                trigger_checks["qualified"] += int(trigger.get("qualified") is True)
                 zone_qualified_trigger_checks.update(trigger_checks)
 
         selected = eligible[:MAX_CANDIDATES]
@@ -1266,7 +1273,7 @@ class TrendIntelligenceEngine:
                                 "btc_bearish_directional" if btc_direction == "bearish" and gate_active else "btc_gate_closed",
                 "dominant_direction": btc_direction if gate_active else None,
                 "excluded_before_scoring_count": len(skipped),
-                "policy": "BTC daily direction is the market permission. Each asset 1h direction must be confirmed by its own 4h direction and match BTC daily direction. The hard location gate is an active, reacted, multi-day 1h pivot cluster at resistance for SELL or support for BUY. 15m/30m swings, Bollinger/Donchian position, anchored VWAP, approximate volume-profile POC, relative volume and RSI pivot divergence add ranking confluence only. Daily, aggregated 6h and 1h ADX/ER/smoothness rank eligible candidates only.",
+                "policy": "BTC daily direction is the market permission. Each asset 1h direction must be confirmed by its own 4h direction and match BTC daily direction. The hard location gate is an active, reacted, multi-day 1h pivot cluster at resistance for SELL or support for BUY, plus a confirmed 1h lower-high at resistance for SELL or higher-low at support for BUY. 15m/30m swings, Bollinger/Donchian position, anchored VWAP, approximate volume-profile POC, relative volume and RSI pivot divergence add ranking confluence only. Daily, aggregated 6h and 1h ADX/ER/smoothness rank eligible candidates only.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES,
@@ -1276,6 +1283,7 @@ class TrendIntelligenceEngine:
                 "ranking_priority": [
                     "BTC_daily_direction_and_stage_gate_plus_asset_1h_direction_confirmed_by_4h",
                     "active_multi_day_1h_clustered_resistance_or_support_zone",
+                    "confirmed_1h_lower_high_for_sell_or_higher_low_for_buy_inside_zone",
                     "daily_6h_1h_ADX_and_multi_day_1h_ER_24h_72h_168h_among_eligible_only",
                     "1h_zone_quality_freshness_and_trend_strength",
                     "pivot_sequence_Bollinger_Donchian_anchored_VWAP_volume_profile_relative_volume_RSI_divergence_soft_confluence",
@@ -1300,7 +1308,7 @@ class TrendIntelligenceEngine:
                     "swing_structure_confluence": 6,
                     "market_indicator_confluence": 8,
                 },
-                "note": "New candidates require BTC daily direction and stage permission, an asset 1h direction confirmed by its own 4h and aligned with BTC daily direction, and an active reacted multi-day 1h pivot cluster at resistance for SELL or support for BUY. 15m/30m pivots and Bollinger, Donchian, anchored VWAP, approximate volume profile, relative volume and RSI pivot divergence are ranking confluence only. ADX and 24h/72h/168h 1h ER plus aggregated 6h and daily ER rank only assets after hard gates. Engine 3 owns final entry confirmation.",
+                "note": "New candidates require BTC daily direction and stage permission, an asset 1h direction confirmed by its own 4h and aligned with BTC daily direction, an active reacted multi-day 1h pivot cluster at resistance for SELL or support for BUY, and a confirmed 1h lower-high (SELL) or higher-low (BUY) correction pivot located at that zone. 15m/30m pivots and Bollinger, Donchian, anchored VWAP, approximate volume profile, relative volume and RSI pivot divergence are ranking confluence only. ADX and 24h/72h/168h 1h ER plus aggregated 6h and daily ER rank only assets after hard gates. Engine 3 owns final entry confirmation.",
             },
             "universe_count": len(assets),
             "scored_count": len(scoring_assets),
