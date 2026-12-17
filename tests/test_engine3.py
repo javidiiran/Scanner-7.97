@@ -521,7 +521,7 @@ class EngineThreeTests(unittest.TestCase):
              patch("nexus.engine3._15m_trigger_confirmation", return_value=confirmed), \
              patch("nexus.engine3._five_minute_alignment", return_value=confirmed), \
              patch("nexus.engine3._timeframe_support", return_value={
-                 "checks": {"rsi_recovery": True, "ema9_direction": False,
+                 "score": 1, "checks": {"rsi_recovery": True, "ema9_direction": False,
                             "dmi_adx_direction": False}}), \
              patch("nexus.engine3._recent_volume_ratio", return_value=0.8), \
              patch("nexus.engine3._macd_line_aligned", return_value=confirmed), \
