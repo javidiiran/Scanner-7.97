@@ -442,16 +442,24 @@ def _directional_momentum_state(candles: list[dict], side: str,
 
 
 def _macd_line_aligned(candles: list[dict], side: str) -> dict[str, Any]:
-    """Check directional MACD line/signal alignment on the latest closed 1M bar."""
+    """1M is only a directional trend-alignment filter, not an independent trigger."""
     closes = [float(x["close"]) for x in candles]
-    current = _macd(closes)
-    line, signal = current.get("line"), current.get("signal")
+    ema9 = _ema_series(closes, 9)
     aligned = bool(
-        line is not None and signal is not None
-        and (line > signal if side == "long" else line < signal)
+        len(ema9) >= 2
+        and (closes[-1] > ema9[-1] and ema9[-1] >= ema9[-2] if side == "long" else
+             closes[-1] < ema9[-1] and ema9[-1] <= ema9[-2])
     )
-    return {"confirmed": aligned, "line": line, "signal": signal,
-            "histogram": current.get("histogram")}
+    current = _macd(closes)
+    return {
+        "confirmed": aligned,
+        "trend": "bullish" if aligned and side == "long" else
+                 "bearish" if aligned and side == "short" else "not_aligned",
+        "ema9": ema9[-1] if ema9 else None,
+        "ema9_previous": ema9[-2] if len(ema9) >= 2 else None,
+        "line": current.get("line"), "signal": current.get("signal"),
+        "histogram": current.get("histogram"),
+    }
 
 def _support_without_volume(support: dict[str, Any]) -> bool:
     checks = support.get("checks") or {}
@@ -460,8 +468,8 @@ def _support_without_volume(support: dict[str, Any]) -> bool:
     ))
 
 
-def _15m_trigger_confirmation(candles: list[dict], side: str) -> dict[str, Any]:
-    """15M trigger: counter-momentum or SMC displacement, with modest volume support."""
+def _15m_trigger_at_latest_closed_candle(candles: list[dict], side: str) -> dict[str, Any]:
+    """Evaluate the agreed 15M trigger combination at the latest candle of a prefix."""
     momentum = _directional_momentum_state(candles, side, require_counter_move=True)
     support = _timeframe_support(candles, side)
     smc = _smc_15m_breakout(candles, side)
@@ -494,8 +502,8 @@ def _15m_trigger_confirmation(candles: list[dict], side: str) -> dict[str, Any]:
     }
 
 
-def _five_minute_alignment(candles: list[dict], side: str) -> dict[str, Any]:
-    """5M confirmation after the 15M trigger; MACD cross is an accepted alignment path."""
+def _five_minute_trigger_at_latest_closed_candle(candles: list[dict], side: str) -> dict[str, Any]:
+    """Evaluate the agreed 5M trigger combination at the latest candle of a prefix."""
     momentum = _directional_momentum_state(candles, side)
     support = _timeframe_support(candles, side)
     macd_cross = _macd_directional_cross(candles, side)
@@ -516,6 +524,74 @@ def _five_minute_alignment(candles: list[dict], side: str) -> dict[str, Any]:
         "macd_line_signal_cross": bool(macd_cross),
         "volume_ratio": momentum.get("volume_ratio"),
     }
+
+
+def _trigger_in_recent_seven_with_followthrough(
+    candles: list[dict], side: str, evaluator, timeframe: str
+) -> dict[str, Any]:
+    """Find a trigger in the last seven closed bars and require a later close in its direction.
+
+    The trigger candle may be any of the seven most recent closed candles, but it
+    must have at least one subsequent closed candle that moves beyond its close
+    in the trade direction. A trigger on the newest candle is therefore pending
+    until directional follow-through is actually observed.
+    """
+    if len(candles) < 2:
+        return {"confirmed": False, "score": 0, "checks": {},
+                "reason": f"Insufficient closed {timeframe} candles for follow-through.",
+                "trigger_lookback_bars": 7, "trigger_candle_index": None,
+                "directional_followthrough": False}
+    start = max(0, len(candles) - 7)
+    latest_diagnostic = None
+    for trigger_index in range(start, len(candles) - 1):
+        evaluated = evaluator(candles[:trigger_index + 1], side)
+        latest_diagnostic = evaluated
+        trigger_close = float(candles[trigger_index]["close"])
+        later = candles[trigger_index + 1:]
+        followthrough = any(
+            float(bar["close"]) > trigger_close if side == "long"
+            else float(bar["close"]) < trigger_close
+            for bar in later
+        )
+        if evaluated.get("confirmed") and followthrough:
+            result = dict(evaluated)
+            result.update({
+                "confirmed": True,
+                "trigger_lookback_bars": 7,
+                "trigger_candle_index": trigger_index,
+                "trigger_candle_time": candles[trigger_index].get("time"),
+                "trigger_close": trigger_close,
+                "directional_followthrough": True,
+                "followthrough_close": (
+                    next(float(bar["close"]) for bar in later
+                         if (float(bar["close"]) > trigger_close if side == "long"
+                             else float(bar["close"]) < trigger_close))
+                ),
+            })
+            return result
+    result = dict(latest_diagnostic or {"score": 0, "checks": {}})
+    result.update({
+        "confirmed": False,
+        "trigger_lookback_bars": 7,
+        "trigger_candle_index": None,
+        "directional_followthrough": False,
+        "reason": f"No {timeframe} trigger with directional follow-through was found in the last seven closed candles.",
+    })
+    return result
+
+
+def _15m_trigger_confirmation(candles: list[dict], side: str) -> dict[str, Any]:
+    """A 15M trigger may occur on any of the last seven closed candles."""
+    return _trigger_in_recent_seven_with_followthrough(
+        candles, side, _15m_trigger_at_latest_closed_candle, "15M"
+    )
+
+
+def _five_minute_alignment(candles: list[dict], side: str) -> dict[str, Any]:
+    """A 5M trigger may occur on any of the last seven closed candles."""
+    return _trigger_in_recent_seven_with_followthrough(
+        candles, side, _five_minute_trigger_at_latest_closed_candle, "5M"
+    )
 
 
 def _recent_15m_protective_stop(candles: list[dict], side: str) -> tuple[float | None, float | None]:
@@ -692,7 +768,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "5m_macd_line_signal_cross": align5.get("macd_line_signal_cross"),
         "volume_ratio_15m": trigger15.get("volume_ratio"),
         "volume_ratio_5m": align5.get("volume_ratio"),
-        "15m_trigger": trigger15, "5m_alignment": align5, "1m_macd_alignment": macd1,
+        "15m_trigger": trigger15, "5m_alignment": align5, "1m_trend_alignment": macd1,
         "entry_setup_confirmed": bool(trigger15["confirmed"] and align5["confirmed"] and macd1["confirmed"]),
         "five_minute_trend_confirmed": bool(align5["confirmed"]),
         "five_minute_volume_confirmed": bool(align5["checks"].get("volume_participation")),
@@ -726,7 +802,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_5m_alignment",
                        "reason": "تریگر ۱۵ دقیقه رخ داده؛ در انتظار هم‌جهتی ۵ دقیقه در مهلت سبد یک‌ساعته."})
     elif not macd1["confirmed"]:
-        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_1m_macd_alignment",
+        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_1m_trend_alignment",
                        "reason": "تریگر ۱۵ دقیقه و تأیید ۵ دقیقه کامل است؛ در انتظار MACD یک‌دقیقه در مهلت سبد."})
     else:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_final_btc_gate",
