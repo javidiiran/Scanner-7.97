@@ -14,6 +14,7 @@ from nexus.independent_runner import (
     _rank_active_candidates,
     _swing_persistence_setup,
     _candidate_key,
+    _candidate_swing_box_status,
     _signal_key,
     _signal_cooldown_active,
     _is_final_signal_resolution,
@@ -880,6 +881,63 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(statuses[-1]["paused_candidate_count"], 1)
         self.assertEqual(statuses[-1]["plans"], [])
 
+    @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_EXITUSD": 102.0})
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    def test_engine3_immediately_invalidates_candidate_when_live_price_exits_1h_box(
+        self, send, save, planner_class, prices
+    ):
+        now = datetime.now(timezone.utc).isoformat()
+        candidate = {
+            "candidate_id": "exit-live-1", "symbol": "PF_EXITUSD",
+            "direction": "bullish", "score": 80.0,
+            "swing_setup": {
+                "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+                "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
+                "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
+            },
+        }
+        planner_class.return_value.run.return_value = {"plans": [{
+            "symbol": "PF_EXITUSD", "direction": "bullish",
+            "status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_trigger",
+            "15m_trigger": {"confirmed": True, "checks": {}},
+            "5m_alignment": {"confirmed": False, "checks": {}},
+            "1m_macd_alignment": {"confirmed": False},
+            "entry_setup_confirmed": False, "entry": 100.0, "stop_loss": 98.0,
+            "targets": {"tp1": 105.0},
+        }]}
+        old_signature = runner._LAST_ENGINE3_STATUS_SIGNATURE
+        old_published = runner._LAST_ENGINE3_STATUS_PUBLISHED_AT
+        runner._LAST_ENGINE3_STATUS_SIGNATURE = None
+        runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = 0.0
+        try:
+            with patch("nexus.independent_runner.load_json", side_effect=[
+                ({"generated_at": now, "source_engine1_generated_at": now,
+                  "source_engine1_fresh": True, "selected_top_20": [candidate],
+                  "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent"}},
+                 "engine2-sha"),
+                ({"events": []}, "archive-sha"),
+                ({"resolved_candidates": {}, "candidate_windows": {}}, "state-sha"),
+            ]):
+                run_engine3_cycle("token", "owner/repo")
+        finally:
+            runner._LAST_ENGINE3_STATUS_SIGNATURE = old_signature
+            runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = old_published
+        state_docs = [call.args[1] for call in save.call_args_list
+                      if call.args[0] == "data/engine3_state.json"]
+        status_docs = [call.args[1] for call in save.call_args_list
+                       if call.args[0] == "data/engine3_status.json"]
+        self.assertTrue(state_docs)
+        self.assertEqual(state_docs[-1]["candidate_windows"], {})
+        resolved = state_docs[-1]["resolved_candidates"]["exit-live-1"]
+        self.assertEqual(resolved["reason"], "swing_box_exit")
+        self.assertEqual(resolved["swing_setup"], candidate["swing_setup"])
+        self.assertTrue(status_docs)
+        self.assertEqual(status_docs[-1]["plans"][0]["status"], "invalidated")
+        self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "swing_box_exit")
+        send.assert_not_called()
+
     @patch("nexus.independent_runner._load_ticker_prices", return_value={})
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
@@ -920,6 +978,19 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.EntryTradePlanner")
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
+    def test_live_1h_swing_box_status_uses_immutable_candidate_bounds(self):
+        candidate = {"swing_setup": {
+            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+            "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
+        }}
+        self.assertTrue(_candidate_swing_box_status(candidate, 100.0))
+        self.assertFalse(_candidate_swing_box_status(candidate, 102.0))
+        self.assertIsNone(_candidate_swing_box_status(candidate, None))
+        self.assertIsNone(_candidate_swing_box_status({"swing_setup": {
+            "pivot_timeframe": "15m", "price_box_atr_timeframe": "15m",
+            "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
+        }}, 100.0))
+
     def test_engine3_does_not_reprocess_candidates_already_resolved(self, send, save, planner_class):
         candidate = {"candidate_id": "resolved-1", "symbol": "PF_TESTUSD", "direction": "bullish"}
         planner_class.return_value.run.return_value = {"plans": [{
