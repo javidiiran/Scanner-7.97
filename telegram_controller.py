@@ -618,6 +618,20 @@ def trigger_full_scan() -> None:
     # Engine 1 is a long-lived 10-minute publisher. Dispatching another Engine 1
     # run queues behind that session, so the existing Market Scan button must
     # request Engine 2's immediate full reselection from the latest fresh snapshot.
+    engine1 = github_read_json("data/engine1_latest.json")
+    generated_at = engine1.get("generated_at") if isinstance(engine1, dict) else None
+    try:
+        snapshot_time = datetime.fromisoformat(str(generated_at).replace("Z", "+00:00"))
+        if snapshot_time.tzinfo is None:
+            snapshot_time = snapshot_time.replace(tzinfo=timezone.utc)
+        age_seconds = (datetime.now(timezone.utc) - snapshot_time.astimezone(timezone.utc)).total_seconds()
+    except (TypeError, ValueError):
+        raise RuntimeError("بازانتخاب انجام نشد: زمان snapshot موتور اول معتبر نیست.")
+    if age_seconds < -300 or age_seconds > 15 * 60:
+        raise RuntimeError(
+            f"بازانتخاب انجام نشد: snapshot موتور اول تازه نیست ({int(age_seconds)} ثانیه). "
+            "فهرست قبلی پاک نشد؛ پس از انتشار داده تازه دوباره اسکن بازار را بزنید."
+        )
     response = requests.post(
         f"{GITHUB_API}/repos/{REPO}/actions/workflows/nexus-engine2.yml/dispatches",
         headers={
