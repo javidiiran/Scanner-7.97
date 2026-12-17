@@ -67,8 +67,8 @@ class EngineSupervisorTests(unittest.TestCase):
         encoded = base64.b64encode(raw).decode("ascii")
         get.side_effect = [
             response({"workflow_runs": [{
-                "id": 123, "run_number": 1, "status": "in_progress",
-                "head_sha": "current-sha", "created_at": stamp,
+                "id": 123, "run_number": 1, "head_branch": "main",
+                "status": "in_progress", "head_sha": "current-sha", "created_at": stamp,
             }]}),
             response({"sha": "large-blob-sha", "content": ""}),
             response({"encoding": "base64", "content": encoded}),
