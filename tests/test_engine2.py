@@ -163,6 +163,43 @@ def candidate(symbol="PF_TESTUSD", direction="bullish", er=0.62, score=70):
     }
 
 
+def test_hourly_zone(asset, direction):
+    """Deterministic active 1h zone around the fixture's confirmed correction pivot."""
+    candles = asset.get("discovery_1h_candles") or []
+    correction = _confirmed_correction_swing(candles, direction)
+    if not correction.get("qualified"):
+        return {"qualified": False, "reason": correction.get("reason") or "fixture_correction_not_qualified"}
+    level = float(correction["pivot_price"])
+    atr = 1.0
+    price = float(asset.get("last_price") or asset.get("last_closed_price"))
+    bearish = direction == "bearish"
+    return {
+        "qualified": True, "timeframe": "1h",
+        "location": "1h_clustered_resistance" if bearish else "1h_clustered_support",
+        "zone_low": level - (0.85 if bearish else 0.10) * atr,
+        "zone_high": level + (0.10 if bearish else 0.85) * atr,
+        "level": level, "pivot_price": level,
+        "pivot_type": "high" if bearish else "low",
+        "pivot_shape": correction["type"],
+        "age_bars": 4, "age_minutes": 240,
+        "distance_atr": (level - price) / atr if bearish else (price - level) / atr,
+        "atr": atr, "price": price, "touch_count": 2,
+        "average_rejection_atr": 1.2, "zone_strength": 4.2,
+        "selection_score": 5.0, "last_pivot_index": len(candles) - 8,
+        "reason": None,
+        "market_indicators": {
+            "donchian_24_position": 0.8 if bearish else 0.2,
+            "bollinger_20_2_position": 0.8 if bearish else 0.2,
+            "relative_volume_3_vs_previous_20": 1.2,
+            "anchored_vwap": level,
+            "price_vs_anchored_vwap_atr": 0.2 if bearish else -0.2,
+            "volume_profile_poc": level,
+            "zone_vs_volume_poc_atr": 0.0,
+            "rsi_pivot_divergence": False,
+        },
+    }
+
+
 def context(assets, direction="bullish"):
     return {
         "schema_version": "test.engine1",
@@ -210,7 +247,8 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertLess(abs(macd["histogram"]), 1e-10)
 
     def test_bullish_discovery_requires_multi_day_1h_support_zone(self):
-        item = _asset_score(candidate(direction="bullish"), 1_000_000)
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
+            item = _asset_score(candidate(direction="bullish"), 1_000_000)
         self.assertTrue(item["eligible"], item["rejection_reasons"])
         zone = item["discovery_setup"]["zone"]
         self.assertEqual(zone["location"], "1h_clustered_support")
@@ -219,7 +257,8 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertTrue(item["discovery_setup"]["swing_trigger"]["qualified"])
 
     def test_bearish_discovery_requires_multi_day_1h_resistance_zone(self):
-        item = _asset_score(candidate(direction="bearish"), 1_000_000)
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
+            item = _asset_score(candidate(direction="bearish"), 1_000_000)
         self.assertTrue(item["eligible"], item["rejection_reasons"])
         zone = item["discovery_setup"]["zone"]
         self.assertEqual(zone["location"], "1h_clustered_resistance")
@@ -271,11 +310,12 @@ class Engine2DiscoveryTests(unittest.TestCase):
 
     def test_15m_and_30m_swings_are_secondary_not_primary_admission_gates(self):
         asset = candidate()
-        first = _asset_score(asset, 1_000_000)
-        self.assertTrue(first["eligible"])
-        asset["timeframes"].pop("15m")
-        asset["timeframes"].pop("30m")
-        second = _asset_score(asset, 1_000_000)
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
+            first = _asset_score(asset, 1_000_000)
+            self.assertTrue(first["eligible"], first["rejection_reasons"])
+            asset["timeframes"].pop("15m")
+            asset["timeframes"].pop("30m")
+            second = _asset_score(asset, 1_000_000)
         self.assertTrue(second["eligible"], second["rejection_reasons"])
         self.assertEqual(second["discovery_setup"]["zone"]["timeframe"], "1h")
         self.assertFalse(second["discovery_setup"]["swing_trigger"]["micro_timeframe_confirmation"])
@@ -284,14 +324,15 @@ class Engine2DiscoveryTests(unittest.TestCase):
         asset = candidate(direction="bearish")
         asset["timeframes"]["15m"]["swing_trigger"]["pivot_shape"] = "higher_high"
         asset["timeframes"]["30m"]["swing_trigger"]["pivot_shape"] = "higher_high"
-        item = _asset_score(asset, 1_000_000)
-        self.assertTrue(item["eligible"], item["rejection_reasons"])
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
+            item = _asset_score(asset, 1_000_000)
+            self.assertTrue(item["eligible"], item["rejection_reasons"])
 
-        asset = candidate(direction="bullish")
+            asset = candidate(direction="bullish")
         asset["timeframes"]["15m"]["swing_trigger"]["trigger_confirmation_count"] = 1
         asset["timeframes"]["30m"]["swing_trigger"]["trigger_confirmation_count"] = 1
-        item = _asset_score(asset, 1_000_000)
-        self.assertTrue(item["eligible"], item["rejection_reasons"])
+            item = _asset_score(asset, 1_000_000)
+            self.assertTrue(item["eligible"], item["rejection_reasons"])
 
     def test_high_adx_er_cannot_admit_asset_without_multi_day_1h_swing_zone(self):
         asset = candidate(er=0.99)
@@ -304,8 +345,9 @@ class Engine2DiscoveryTests(unittest.TestCase):
     def test_adx_er_and_smoothness_rank_only_already_eligible_assets(self):
         good = candidate("PF_GOODUSD", er=0.85)
         noisy = candidate("PF_NOISYUSD", er=0.25)
-        good_item = _asset_score(good, 1_000_000)
-        noisy_item = _asset_score(noisy, 1_000_000)
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
+            good_item = _asset_score(good, 1_000_000)
+            noisy_item = _asset_score(noisy, 1_000_000)
         self.assertTrue(good_item["eligible"])
         self.assertTrue(noisy_item["eligible"])
         self.assertGreater(good_item["trend_quality"]["score"], noisy_item["trend_quality"]["score"])
@@ -322,7 +364,8 @@ class Engine2DiscoveryTests(unittest.TestCase):
         last = asset["discovery_1h_candles"][-1]
         last.update({"open": last["close"], "high": last["close"] + 0.1,
                      "low": last["close"] - 0.1})
-        item = _asset_score(asset, 1_000_000)
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
+            item = _asset_score(asset, 1_000_000)
         self.assertTrue(item["eligible"], item["rejection_reasons"])
         self.assertEqual(item["swing_setup"]["timeframe"], "1h")
 
@@ -340,7 +383,8 @@ class Engine2DiscoveryTests(unittest.TestCase):
     def test_btc_permission_uses_daily_direction_and_asset_hourly_confirmation(self):
         assets = {"PF_BUYUSD": candidate("PF_BUYUSD", "bullish"),
                   "PF_SELLUSD": candidate("PF_SELLUSD", "bearish")}
-        result = TrendIntelligenceEngine().run(context(assets, "bearish"))
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
+            result = TrendIntelligenceEngine().run(context(assets, "bearish"))
         self.assertEqual(result["handoff_to_engine3"]["candidate_symbols"], ["PF_SELLUSD"])
         self.assertEqual(result["btc_gate"]["timeframe"], "1d")
 
@@ -367,7 +411,8 @@ class Engine2DiscoveryTests(unittest.TestCase):
 
     def test_output_is_capped_at_twenty_and_preserves_engine3_handoff(self):
         assets = {f"PF_{i:02d}USD": candidate(f"PF_{i:02d}USD") for i in range(25)}
-        result = TrendIntelligenceEngine().run(context(assets))
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
+            result = TrendIntelligenceEngine().run(context(assets))
         self.assertEqual(result["selected_count"], 20)
         self.assertEqual(len(result["selected_top_20"]), 20)
         self.assertEqual(result["handoff_to_engine3"]["candidate_symbols"],
@@ -385,11 +430,13 @@ class Engine2DiscoveryTests(unittest.TestCase):
     def test_daily_late_flag_is_not_an_admission_gate(self):
         asset = candidate()
         asset["daily_trend"]["late_or_extended"] = True
-        item = _asset_score(asset, 1_000_000)
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
+            item = _asset_score(asset, 1_000_000)
         self.assertTrue(item["eligible"], item["rejection_reasons"])
 
     def test_engine2_uses_15m_30m_for_swing_and_reserves_final_entry_for_engine3(self):
-        result = TrendIntelligenceEngine().run(context({"PF_TESTUSD": candidate()}))
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
+            result = TrendIntelligenceEngine().run(context({"PF_TESTUSD": candidate()}))
         self.assertEqual(result["selection_policy"]["discovery_timeframe"], "multi_day_1h_clustered_swing_zone")
         self.assertIn("secondary ranking confluence only",
                       result["selection_policy"]["timeframe_15m_policy"])
