@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch
-from nexus.engine3 import (EntryTradePlanner, LEVERAGE, _directional_momentum_state, _hourly_swing_levels, _limit_entry_zone, _plan_one, _plan_one_triggered, _recent_volume_ratio, _sqzmom_series, _smc_order_block, _valid_entry_zone)
+from nexus.engine3 import (EntryTradePlanner, LEVERAGE, _directional_momentum_state, _hourly_swing_levels, _limit_entry_zone, _plan_one, _plan_one_triggered, _recent_volume_ratio, _sqzmom_series, _smc_order_block, _valid_entry_zone, _15m_trigger_confirmation, _five_minute_alignment)
 
 
 def candle(ts, value, volume=1000):
@@ -321,6 +321,54 @@ class EngineThreeTests(unittest.TestCase):
         self.assertEqual(result["status"], "insufficient_data")
 
 
+    def test_15m_trigger_requires_modest_volume_and_accepts_momentum_reversal(self):
+        bars = [candle(i * 900000, 100+i*0.1, 1000) for i in range(60)]
+        momentum = {"confirmed": True, "momentum_count": 1, "checks": {}}
+        support = {"checks": {"rsi_recovery": True, "ema9_direction": False,
+                              "dmi_adx_direction": False, "volume_participation": False}}
+        with patch("nexus.engine3._directional_momentum_state", return_value=momentum), \
+             patch("nexus.engine3._timeframe_support", return_value=support), \
+             patch("nexus.engine3._smc_15m_breakout", return_value={"confirmed": False}), \
+             patch("nexus.engine3._macd_directional_cross", return_value=False), \
+             patch("nexus.engine3._recent_volume_ratio", return_value=0.66):
+            trigger = _15m_trigger_confirmation(bars, "long")
+        self.assertTrue(trigger["confirmed"])
+        self.assertEqual(trigger["trigger_type"], "15m_momentum_reversal")
+        self.assertTrue(trigger["checks"]["volume_participation_0_65x"])
+
+        with patch("nexus.engine3._directional_momentum_state", return_value=momentum), \
+             patch("nexus.engine3._timeframe_support", return_value=support), \
+             patch("nexus.engine3._smc_15m_breakout", return_value={"confirmed": False}), \
+             patch("nexus.engine3._macd_directional_cross", return_value=False), \
+             patch("nexus.engine3._recent_volume_ratio", return_value=0.64):
+            rejected = _15m_trigger_confirmation(bars, "long")
+        self.assertFalse(rejected["confirmed"])
+
+    def test_15m_smc_breakout_is_an_independent_volume_confirmed_trigger(self):
+        bars = [candle(i * 900000, 100+i*0.1, 1000) for i in range(60)]
+        with patch("nexus.engine3._directional_momentum_state", return_value={
+                "confirmed": False, "momentum_count": 0, "checks": {}}), \
+             patch("nexus.engine3._timeframe_support", return_value={"checks": {}}), \
+             patch("nexus.engine3._smc_15m_breakout", return_value={
+                "confirmed": True, "box": {"status": "valid", "low": 100.0, "high": 101.0}}), \
+             patch("nexus.engine3._macd_directional_cross", return_value=False), \
+             patch("nexus.engine3._recent_volume_ratio", return_value=0.70):
+            trigger = _15m_trigger_confirmation(bars, "long")
+        self.assertTrue(trigger["confirmed"])
+        self.assertEqual(trigger["trigger_type"], "smc_15m_order_block_breakout")
+
+    def test_5m_macd_cross_can_confirm_after_the_15m_trigger(self):
+        bars = [candle(i * 300000, 100+i*0.1, 1000) for i in range(60)]
+        with patch("nexus.engine3._directional_momentum_state", return_value={
+                "confirmed": False, "momentum_count": 0, "checks": {}}), \
+             patch("nexus.engine3._timeframe_support", return_value={
+                "checks": {"rsi_recovery": False, "ema9_direction": True,
+                           "dmi_adx_direction": False}}), \
+             patch("nexus.engine3._macd_directional_cross", return_value=True):
+            aligned = _five_minute_alignment(bars, "long")
+        self.assertTrue(aligned["confirmed"])
+        self.assertTrue(aligned["checks"]["macd_line_signal_cross"])
+
     def test_15m_trigger_requires_counter_move_then_directional_turn(self):
         candles = [candle(i * 900000, 100+i*0.1, 1200) for i in range(60)]
         with patch("nexus.engine3._macd_histogram_series", return_value=[0.1, 0.2, 0.3, 0.4, 0.5]), patch("nexus.engine3._sqzmom_series", return_value=[0.1, 0.2, 0.3, 0.4, 0.5]):
@@ -395,6 +443,10 @@ class EngineThreeTests(unittest.TestCase):
              patch("nexus.engine3._limit_entry_zone", return_value=None), \
              patch("nexus.engine3._hourly_swing_levels", return_value=(None, {})), \
              patch("nexus.engine3._directional_momentum_state", return_value=confirmed), \
+             patch("nexus.engine3._timeframe_support", return_value={
+                 "checks": {"rsi_recovery": True, "ema9_direction": False,
+                            "dmi_adx_direction": False}}), \
+             patch("nexus.engine3._recent_volume_ratio", return_value=0.8), \
              patch("nexus.engine3._macd_line_aligned", return_value=confirmed):
             result = _plan_one_triggered(
                 {**self.candidate, "direction": "bearish"},
