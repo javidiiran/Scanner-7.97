@@ -1530,15 +1530,6 @@ def run_engine3_cycle(token: str, repository: str) -> None:
     archive = archive if isinstance(archive, dict) else {"events": []}
     archive_cleared_at = archive.get("cleared_at")
     events = list(archive.get("events") or [])
-    # A Telegram clear action may run while this long-lived engine is active.
-    # Re-read immediately before retrying deliveries so an in-flight old snapshot
-    # cannot re-send events that the user has just cleared.
-    latest_archive, _ = load_json(ENGINE3_ARCHIVE_PATH, token, repository, default={"events": []})
-    latest_archive = latest_archive if isinstance(latest_archive, dict) else {"events": []}
-    if latest_archive.get("cleared_at") != archive_cleared_at:
-        archive = latest_archive
-        archive_cleared_at = archive.get("cleared_at")
-        events = list(archive.get("events") or [])
     # Delivery retries must run even when Engine 2 currently has no candidates,
     # its handoff is stale, or the BTC scan gate is closed.
     _deliver_pending_signal_events(events, token, repository)
