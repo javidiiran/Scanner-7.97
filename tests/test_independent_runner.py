@@ -375,6 +375,67 @@ class AutomaticSignalGateTests(unittest.TestCase):
     @patch("nexus.independent_runner.TrendIntelligenceEngine")
     @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
     @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
+    def test_engine2_retains_incumbent_when_admission_checks_fail_but_updates_rank_metrics(
+        self, fresh_check, supplement, engine_class, save, send
+    ):
+        now = datetime.now(timezone.utc)
+        old_candidate = {
+            "candidate_id": "incumbent-rank", "source_key": "PF_KEEPUSD",
+            "symbol": "PF_KEEPUSD", "direction": "bullish", "score": 40.0,
+            "swing_setup": {
+                "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+                "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
+            },
+            "components": {"multi_timeframe_adx_er_smoothness": 30.0},
+        }
+        context = {
+            "generated_at": now.isoformat(),
+            "btc": {"daily_trend": {
+                "status": "ok", "direction": "bullish", "trend_stage": "persistent",
+                "last_closed_candle_time": int(now.timestamp() * 1000) - 24 * 3600 * 1000,
+                "late_or_extended": False, "range_like": False,
+            }},
+            "assets": {"PF_KEEPUSD": {"last_price": 100.0, "timeframes": {
+                "1h": {"direction": "bullish"}, "4h": {"direction": "bullish"},
+            }}},
+        }
+        evaluation = {
+            "source_key": "PF_KEEPUSD", "symbol": "PF_KEEPUSD", "direction": "bullish",
+            "eligible": False, "score": 95.0,
+            "rejection_reasons": ["1h_correction_end_trigger_not_confirmed"],
+            "components": {"multi_timeframe_adx_er_smoothness": 90.0},
+            "daily": {"adx14": 35.0}, "hourly": {"direction": "bullish"},
+        }
+        raw_result = {
+            "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent",
+                         "rejection_reasons": []},
+            "selected_top_20": [], "all_asset_evaluations": [evaluation],
+            "eligible_count": 0, "universe_count": 1,
+        }
+        engine_class._btc_gate.return_value = raw_result["btc_gate"]
+        engine_class.return_value.run.return_value = raw_result
+        previous = {"btc_daily_direction": "bullish", "active_candidates": [old_candidate],
+                    "resolved_blocks": {}}
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            (context, "engine1-sha"), (previous, "engine2-sha"),
+            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine3-state-sha"),
+        ]):
+            run_engine2_cycle("token", "owner/repo")
+        documents = [call.args[1] for call in save.call_args_list
+                     if call.args[0] == "data/engine2_candidates.json"]
+        self.assertTrue(documents)
+        kept = documents[-1]["selected_top_20"][0]
+        self.assertEqual(kept["candidate_id"], "incumbent-rank")
+        self.assertEqual(kept["score"], 95.0)
+        self.assertFalse(kept["latest_evaluation_eligible"])
+        self.assertTrue(kept["retention_override"])
+        self.assertEqual(documents[-1]["newly_selected_count"], 0)
+
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.TrendIntelligenceEngine")
+    @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
+    @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
     def test_engine2_drops_incumbent_when_btc_daily_direction_changes(
         self, fresh_check, supplement, engine_class, save, send
     ):
