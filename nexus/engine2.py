@@ -740,7 +740,15 @@ def _hourly_reversal(asset: dict[str, Any], direction: str,
     # Keep the confirmed pivot as explicit diagnostic evidence. The
     # discovery trigger remains correction + directional turn + RSI zone;
     # Engine 3 owns the lower-timeframe entry confirmation.
-    qualified = bool(correction_qualified and turn_confirmation and rsi_zone)
+    # The correction pivot must itself be a valid, confirmed lower-high /
+    # higher-low inside the active 1h zone. Do not let RSI/MACD turn alone
+    # override a structurally invalid pivot.
+    qualified = bool(
+        correction_qualified
+        and correction_swing.get("qualified") is True
+        and turn_confirmation
+        and rsi_zone
+    )
     return {
         "qualified": qualified,
         "correction_qualified": bool(correction_qualified),
