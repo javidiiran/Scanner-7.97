@@ -133,7 +133,7 @@ def candidate(symbol="PF_TESTUSD", direction="bullish", er=0.62, score=70):
                 "status": "ok", "direction": direction, "atr14": 1.0,
                 "swing_trigger": {
                     "qualified": True, "pivot_type": "low" if bullish else "high",
-                    "pivot_price": live_price + 0.4 if bullish else live_price - 0.4,
+                    "pivot_price": live_price - 0.4 if bullish else live_price + 0.4,
                     "pivot_age_bars": 3, "pivot_age_minutes": 45,
                     "distance_to_pivot_atr": 0.4,
                     "pivot_shape": "higher_low" if bullish else "lower_high",
@@ -145,7 +145,7 @@ def candidate(symbol="PF_TESTUSD", direction="bullish", er=0.62, score=70):
                 "status": "ok", "direction": direction, "atr14": 1.0,
                 "swing_trigger": {
                     "qualified": True, "pivot_type": "low" if bullish else "high",
-                    "pivot_price": live_price + 0.5 if bullish else live_price - 0.5,
+                    "pivot_price": live_price - 0.5 if bullish else live_price + 0.5,
                     "pivot_age_bars": 2, "pivot_age_minutes": 60,
                     "distance_to_pivot_atr": 0.5,
                     "pivot_shape": "higher_low" if bullish else "lower_high",
