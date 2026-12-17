@@ -15,6 +15,10 @@ def raw_hourly(direction):
     ]
 
     def put(i, open_price, close, high, low):
+        # Keep synthetic OHLCV bars internally valid so the production
+        # validator does not discard the final correction/confirmation window.
+        high = max(high, open_price, close)
+        low = min(low, open_price, close)
         rows[i] = {"time": i * 3_600_000, "open": open_price,
                    "high": high, "low": low, "close": close, "volume": 120.0 + i}
 
