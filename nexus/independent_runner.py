@@ -21,7 +21,7 @@ from typing import Any
 import requests
 
 from .engine1 import MarketIntelligenceEngine
-from .engine2 import TrendIntelligenceEngine, _intraday_swing_zone, _number
+from .engine2 import TrendIntelligenceEngine, _hourly_swing_zone, _number
 from .engine3 import EntryTradePlanner, _valid_entry_zone
 from .pipeline_store import load_json, save_json
 from .telegram_archive import archive_telegram_delivery
@@ -612,12 +612,12 @@ def _candidate_key(item: dict[str, Any]) -> str:
     return f"{source_key}|{item.get('direction', '')}"
 
 def _candidate_swing_box_status(candidate: dict[str, Any], live_price: Any) -> bool | None:
-    """Return whether a live quote is inside the candidate's immutable 15m/30m swing box."""
+    """Return whether a live quote remains inside the candidate's immutable multi-day 1h swing box."""
     setup = candidate.get("swing_setup") or {}
     timeframe = setup.get("pivot_timeframe") if isinstance(setup, dict) else None
     if (not isinstance(setup, dict)
-            or timeframe not in ("15m", "30m")
-            or setup.get("price_box_atr_timeframe") != timeframe):
+            or timeframe != "1h"
+            or setup.get("price_box_atr_timeframe") != "1h"):
         return None
     try:
         price = float(live_price)
@@ -674,11 +674,11 @@ def _format_technical_rating_all(value: dict[str, Any] | None, direction: str | 
 
 
 def _engine2_candidate_rank_key(item: dict[str, Any]) -> tuple[float, ...]:
-    """Match Engine 2's ADX/ER-first ranking for every candidate-list surface."""
+    """Use Engine 2's composite score, with multi-timeframe quality as a tie-breaker."""
     components = item.get("components") or {}
     return (
-        float(components.get("multi_timeframe_adx_er_smoothness") or 0.0),
         float(item.get("score") or 0.0),
+        float(components.get("multi_timeframe_adx_er_smoothness") or 0.0),
         float(components.get("zone_quality") or 0.0),
         float(components.get("zone_freshness") or 0.0),
         float(item.get("quote_volume_24h") or 0.0),
@@ -748,14 +748,14 @@ def _swing_persistence_setup(
     direction: str,
     stored_setup: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Retain an admitted candidate only while price stays in its immutable 15m/30m swing box."""
+    """Retain an admitted candidate only while price stays in its immutable multi-day 1h S/R box."""
     if direction not in ("bullish", "bearish") or not isinstance(asset, dict):
         return None
     stored = dict(stored_setup) if isinstance(stored_setup, dict) else {}
     stored_low, stored_high = stored.get("allowed_price_box_low"), stored.get("allowed_price_box_high")
     has_box = (
-        stored.get("pivot_timeframe") in ("15m", "30m")
-        and stored.get("price_box_atr_timeframe") == stored.get("pivot_timeframe")
+        stored.get("pivot_timeframe") == "1h"
+        and stored.get("price_box_atr_timeframe") == "1h"
         and isinstance(stored_low, (int, float)) and not isinstance(stored_low, bool)
         and isinstance(stored_high, (int, float)) and not isinstance(stored_high, bool)
         and float(stored_high) > float(stored_low)
@@ -767,19 +767,21 @@ def _swing_persistence_setup(
             return stored
         return None
     if not has_box:
-        zone = _intraday_swing_zone(asset, direction)
+        # Legacy 15m/30m boxes are not carried forward. Rebuild the incumbent's
+        # admission box from the current multi-day 1h support/resistance zone.
+        zone = _hourly_swing_zone(asset, direction)
         if not zone.get("qualified"):
             return None
         zone_low, zone_high = zone.get("zone_low"), zone.get("zone_high")
-        if not all(isinstance(v, (int, float)) and not isinstance(v, bool)
-                   for v in (zone_low, zone_high)):
+        if not all(isinstance(value, (int, float)) and not isinstance(value, bool)
+                   for value in (zone_low, zone_high)):
             return None
         stored_low, stored_high = float(zone_low), float(zone_high)
         stored.update({
             "required_location": zone.get("location"),
-            "pivot_timeframe": zone.get("timeframe"),
-            "price_box_atr_timeframe": zone.get("timeframe"),
-            "price_box_rule": "fixed_admission_15m_or_30m_swing_box_until_live_price_exit",
+            "pivot_timeframe": "1h",
+            "price_box_atr_timeframe": "1h",
+            "price_box_rule": "fixed_admission_multi_day_1h_swing_box_until_live_price_exit",
             "allowed_price_box_low": round(stored_low, 10),
             "allowed_price_box_high": round(stored_high, 10),
             "supply_demand_zone_low": zone_low,
@@ -788,13 +790,17 @@ def _swing_persistence_setup(
             "pivot_age_bars": zone.get("age_bars"),
             "pivot_age_minutes": zone.get("age_minutes"),
             "distance_atr": zone.get("distance_atr"),
+            "pivot_shape": zone.get("pivot_shape"),
+            "touch_count": zone.get("touch_count"),
+            "average_rejection_atr": zone.get("average_rejection_atr"),
+            "market_indicators": zone.get("market_indicators"),
         })
     if not float(stored_low) <= float(price) <= float(stored_high):
         return None
     stored.update({
         "qualified": True, "current_price": float(price),
-        "price_box_rule": "fixed_admission_15m_or_30m_swing_box_until_live_price_exit",
-        "price_check_status": "inside_original_intraday_swing_box",
+        "price_box_rule": "fixed_admission_multi_day_1h_swing_box_until_live_price_exit",
+        "price_check_status": "inside_original_1h_swing_box",
     })
     return stored
 
@@ -905,7 +911,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     # Candidate lists have no duplicate-symbol filter and are not blocked by
     # prior signal history. The one-hour guard runs only at final signal issuance.
     # Engine 2 owns the score and ranking. Keep its full eligible pool only for
-    # persistence/refill; never sort by Engine 3 entry triggers or 15m/30m data.
+    # persistence/refill; never sort by Engine 3 entry triggers; 15m/30m are secondary confluence only.
     raw_selected = list(raw_result.get("selected_top_20") or [])
     if fresh and current_gate.get("active"):
         eligible_pool = raw_result.get("all_asset_evaluations")
@@ -950,7 +956,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         and "btc_daily_data_stale" not in gate_reasons
         and "btc_daily_has_no_directional_trend" not in gate_reasons
     )
-    # Incumbents persist on their original 15m/30m swing box while the BTC daily
+    # Incumbents persist on their original multi-day 1h swing box while the BTC daily
     # direction is unchanged. A late daily stage pauses new admissions, but
     # does not force an otherwise-valid incumbent out of its swing box.
     # Iterate prior incumbents even when BTC direction changed so the
@@ -1020,7 +1026,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                           == str(old.get("symbol") or "").strip().upper()), None)
         # A changed or neutral 1H/4H direction invalidates the incumbent.
         # Missing/unknown data does not re-run admission filters; the immutable
-        # The immutable 15m/30m price box remains the persistence test until direction is readable.
+        # The immutable multi-day 1h price box remains the persistence test until direction is readable.
         asset_timeframes = (asset or {}).get("timeframes") or {}
         asset_h1_direction = (asset_timeframes.get("1h") or {}).get("direction")
         asset_h4_direction = (asset_timeframes.get("4h") or {}).get("direction")
@@ -1067,7 +1073,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         active_keys.add(key)
 
     # Expired trigger windows may be reconsidered after a newer Engine 1
-    # snapshot. A swing-box exit requires a genuinely new 15m/30m swing before the
+    # snapshot. A swing-box exit requires a genuinely new multi-day 1h zone before the
     # same symbol/direction can re-enter; a signal-issued ID is never retained.
     source_snapshot_at = parse_time(context.get("generated_at"))
     for item in raw_selected:
@@ -1101,7 +1107,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     gate = dict(raw_result.get("btc_gate") or {})
     document = {
         "schema_version": "nexus.engine2.candidates.v2",
-        "engine": "engine2_btc_gated_candidate_selector",
+        "engine": "engine2_btc_gated_multi_day_1h_swing_zone_selector",
         "generated_at": utc_now().isoformat(),
         "source_engine1_generated_at": context.get("generated_at"),
         "source_engine1_fresh": fresh,
@@ -1125,7 +1131,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "selection_diagnostics": raw_result.get("selection_diagnostics") or {},
         "futures_fallback": raw_result.get("futures_fallback") or context.get("futures_fallback") or {},
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "New selection is owned by Engine 2: BTC daily direction and developing/persistent stage, asset 1h direction confirmed by its 4h, matching BTC daily direction, and a confirmed 15m/30m support/resistance swing. Daily/6h/1h ADX-ER are ranking-only among eligible assets. Incumbents persist only while BTC daily direction is unchanged, asset 1h/4h direction has not reversed, and price remains inside the immutable admission-time 15m/30m swing box. A late/range daily stage pauses new admissions but does not by itself remove incumbents. Engine 3 owns the final 15m trigger and 5m/1m entry confirmation.",
+        "policy": "New selection is owned by Engine 2: BTC daily direction and developing/persistent stage, asset 1h direction confirmed by its 4h, matching BTC daily direction, and an active reacted multi-day 1h pivot cluster at resistance for SELL or support for BUY. 15m/30m pivots, Bollinger/Donchian position, anchored VWAP, approximate volume-profile POC, relative volume and RSI pivot divergence are ranking confluence only. Daily/6h/1h ADX and 24h/72h/168h 1h ER rank only eligible assets. Incumbents persist only while BTC daily direction is unchanged, asset 1h/4h direction has not reversed, and price remains inside the immutable admission-time 1h swing box. A late/range daily stage pauses new admissions but does not by itself remove incumbents. Engine 3 owns the final 15m trigger and 5m/1m entry confirmation.",
     }
     old_hash = previous.get("candidate_set_hash")
     changed = document["candidate_set_hash"] != old_hash
