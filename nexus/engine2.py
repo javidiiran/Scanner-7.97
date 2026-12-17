@@ -1183,8 +1183,8 @@ class TrendIntelligenceEngine:
         # All admission conditions have already passed. ADX/ER/smoothness are
         # ranking dimensions only and cannot admit an otherwise rejected asset.
         eligible.sort(key=lambda item: (
-            (item.get("components") or {}).get("multi_timeframe_adx_er_smoothness", 0.0),
             item.get("score", 0.0),
+            (item.get("components") or {}).get("multi_timeframe_adx_er_smoothness", 0.0),
             (item.get("components") or {}).get("zone_quality", 0.0),
             (item.get("components") or {}).get("zone_freshness", 0.0),
             item.get("quote_volume_24h") or 0.0,
@@ -1193,6 +1193,7 @@ class TrendIntelligenceEngine:
         zone_rejection_counts: dict[str, int] = {}
         trigger_checks = {
             "swing_qualified": 0,
+            "1h_swing_qualified": 0,
             "15m_swing_qualified": 0,
             "30m_swing_qualified": 0,
             "pivot_age_valid": 0,
