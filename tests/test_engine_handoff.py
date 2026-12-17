@@ -434,7 +434,7 @@ class FinalSignalGeometryTests(unittest.TestCase):
         self.assertTrue(geometry["valid"], geometry)
         self.assertIsNone(geometry["stop_loss"])
         self.assertFalse(geometry["protective_stop_available"])
-        self.assertEqual(geometry["targets"], {"tp1": 105.0})
+        self.assertEqual(geometry["targets"], {})
 
     def test_signal_geometry_reports_missing_target_without_vetoing_signal(self):
         geometry = runner._final_signal_geometry(
