@@ -30,17 +30,17 @@ def raw_hourly(direction):
             (102.7, 102.4, 102.9, 102.2),
             (102.4, 102.1, 102.6, 101.9),
             (102.1, 101.8, 102.3, 101.6),
-            (101.8, 101.5, 102.0, 101.3),
-            (101.5, 101.3, 101.7, 101.1),
-            (101.3, 101.2, 101.5, 101.0),
-            (101.2, 101.1, 101.4, 100.9),
-            (101.1, 101.0, 101.3, 100.8),
-            (101.0, 100.95, 101.2, 100.7),
-            (100.95, 100.9, 101.1, 100.6),
-            (100.9, 100.85, 101.05, 100.55),
-            (100.85, 100.8, 101.0, 100.5),
-            (100.8, 100.75, 100.95, 100.45),
-            (100.75, 101.8, 102.0, 100.6),
+            (101.8, 102.0, 102.2, 101.7),
+            (102.0, 102.2, 102.3, 101.9),
+            (102.2, 102.1, 102.3, 101.9),
+            (102.1, 102.0, 102.2, 101.8),
+            (102.0, 101.9, 102.1, 101.7),
+            (101.9, 101.8, 102.0, 101.6),
+            (101.8, 101.7, 101.9, 101.55),
+            (101.7, 101.65, 101.8, 101.52),
+            (101.65, 101.6, 101.75, 101.4),
+            (101.6, 101.7, 102.3, 101.55),
+            (101.7, 101.8, 102.4, 101.6),
         ]
     else:
         # Supply base, bearish displacement, multi-hour rally, then closed 1h reversal.
@@ -56,15 +56,15 @@ def raw_hourly(direction):
             (96.8, 97.1, 97.2, 96.7),
             (97.1, 97.4, 97.5, 97.0),
             (97.4, 97.7, 97.8, 97.3),
-            (97.7, 97.9, 98.0, 97.6),
-            (97.9, 98.1, 98.2, 97.8),
-            (98.1, 98.2, 98.3, 98.0),
-            (98.2, 98.3, 98.4, 98.1),
-            (98.3, 98.4, 98.5, 98.2),
-            (98.4, 98.5, 98.6, 98.3),
-            (98.5, 98.6, 98.7, 98.4),
-            (98.6, 98.7, 99.0, 98.5),
-            (98.7, 97.9, 98.8, 97.7),
+            (97.7, 97.8, 98.0, 97.6),
+            (97.8, 98.0, 98.1, 97.7),
+            (98.0, 98.05, 98.05, 97.9),
+            (98.05, 98.1, 98.1, 98.0),
+            (98.1, 98.1, 98.15, 98.05),
+            (98.1, 98.15, 98.18, 98.1),
+            (98.15, 98.2, 98.2, 98.12),
+            (98.2, 98.1, 98.15, 97.6),
+            (98.1, 97.9, 98.1, 97.5),
         ]
     for index, values in enumerate(sequence, 221):
         put(index, *values)
@@ -205,19 +205,21 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertGreater(macd["line"], 0.0)
         self.assertLess(abs(macd["histogram"]), 1e-10)
 
-    def test_bullish_discovery_requires_confirmed_15m_support_swing(self):
+    def test_bullish_discovery_requires_multi_day_1h_support_zone(self):
         item = _asset_score(candidate(direction="bullish"), 1_000_000)
         self.assertTrue(item["eligible"], item["rejection_reasons"])
         zone = item["discovery_setup"]["zone"]
-        self.assertEqual(zone["location"], "15m_support")
+        self.assertEqual(zone["location"], "1h_clustered_support")
+        self.assertEqual(zone["timeframe"], "1h")
         self.assertLess(zone["zone_low"], zone["zone_high"])
         self.assertTrue(item["discovery_setup"]["swing_trigger"]["qualified"])
 
-    def test_bearish_discovery_requires_confirmed_15m_resistance_swing(self):
+    def test_bearish_discovery_requires_multi_day_1h_resistance_zone(self):
         item = _asset_score(candidate(direction="bearish"), 1_000_000)
         self.assertTrue(item["eligible"], item["rejection_reasons"])
         zone = item["discovery_setup"]["zone"]
-        self.assertEqual(zone["location"], "15m_resistance")
+        self.assertEqual(zone["location"], "1h_clustered_resistance")
+        self.assertEqual(zone["timeframe"], "1h")
         self.assertLess(zone["zone_low"], zone["zone_high"])
         self.assertTrue(item["discovery_setup"]["swing_trigger"]["qualified"])
 
@@ -263,16 +265,16 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertEqual(len(candles), 1)
         self.assertEqual(candles[-1]["time"], asset["discovery_1h_candles"][-1]["time"])
 
-    def test_15m_or_30m_swing_is_required_for_discovery(self):
+    def test_15m_and_30m_swings_are_secondary_not_primary_admission_gates(self):
         asset = candidate()
         first = _asset_score(asset, 1_000_000)
         self.assertTrue(first["eligible"])
         asset["timeframes"].pop("15m")
         asset["timeframes"].pop("30m")
         second = _asset_score(asset, 1_000_000)
-        self.assertFalse(second["eligible"])
-        self.assertIn("no_valid_15m_or_30m_swing_at_directional_support_resistance",
-                      second["rejection_reasons"])
+        self.assertTrue(second["eligible"], second["rejection_reasons"])
+        self.assertEqual(second["discovery_setup"]["zone"]["timeframe"], "1h")
+        self.assertFalse(second["discovery_setup"]["swing_trigger"]["micro_timeframe_confirmation"])
 
     def test_intraday_swing_gate_does_not_duplicate_engine3_trigger_confirmations(self):
         asset = candidate(direction="bearish")
@@ -287,13 +289,12 @@ class Engine2DiscoveryTests(unittest.TestCase):
         item = _asset_score(asset, 1_000_000)
         self.assertTrue(item["eligible"], item["rejection_reasons"])
 
-    def test_high_adx_er_cannot_admit_asset_without_intraday_swing(self):
+    def test_high_adx_er_cannot_admit_asset_without_multi_day_1h_swing_zone(self):
         asset = candidate(er=0.99)
-        asset["timeframes"].pop("15m")
-        asset["timeframes"].pop("30m")
+        asset["discovery_1h_candles"] = []
         item = _asset_score(asset, 1_000_000)
         self.assertFalse(item["eligible"])
-        self.assertIn("no_valid_15m_or_30m_swing_at_directional_support_resistance",
+        self.assertIn("insufficient_multi_day_1h_ohlcv_or_atr",
                       item["discovery_setup"]["zone"]["reason"])
 
     def test_adx_er_and_smoothness_rank_only_already_eligible_assets(self):
@@ -319,7 +320,7 @@ class Engine2DiscoveryTests(unittest.TestCase):
                      "low": last["close"] - 0.1})
         item = _asset_score(asset, 1_000_000)
         self.assertTrue(item["eligible"], item["rejection_reasons"])
-        self.assertEqual(item["swing_setup"]["timeframe"], "15m")
+        self.assertEqual(item["swing_setup"]["timeframe"], "1h")
 
     def test_early_bearish_rejection_does_not_need_three_bar_low_break(self):
         asset = candidate(direction="bearish")
@@ -385,8 +386,8 @@ class Engine2DiscoveryTests(unittest.TestCase):
 
     def test_engine2_uses_15m_30m_for_swing_and_reserves_final_entry_for_engine3(self):
         result = TrendIntelligenceEngine().run(context({"PF_TESTUSD": candidate()}))
-        self.assertEqual(result["selection_policy"]["discovery_timeframe"], "15m_or_30m")
-        self.assertIn("read_by_engine2_for_swing_location",
+        self.assertEqual(result["selection_policy"]["discovery_timeframe"], "multi_day_1h_clustered_swing_zone")
+        self.assertIn("secondary ranking confluence only",
                       result["selection_policy"]["timeframe_15m_policy"])
 
     def test_selection_diagnostics_expose_swing_gate_counts(self):
@@ -394,7 +395,7 @@ class Engine2DiscoveryTests(unittest.TestCase):
         diagnostics = result["selection_diagnostics"]
         self.assertIn("zone_rejection_counts", diagnostics)
         self.assertEqual(diagnostics["zone_qualified_count"], 1)
-        self.assertEqual(result["selected_top_20"][0]["swing_setup"]["timeframe"], "15m")
+        self.assertEqual(result["selected_top_20"][0]["swing_setup"]["timeframe"], "1h")
 
 
 if __name__ == "__main__":
