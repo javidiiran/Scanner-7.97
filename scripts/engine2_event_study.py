@@ -59,6 +59,10 @@ def normalize_candles(raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
             continue
         if values["low"] > min(values["open"], values["close"], values["high"]):
             continue
+        # Exclude the currently forming 1h candle; all event timestamps must
+        # refer to bars whose close was available at decision time.
+        if stamp_ms + 3_600_000 > int(datetime.now(timezone.utc).timestamp() * 1000):
+            continue
         rows.append({"time": stamp_ms, **values})
     unique = {row["time"]: row for row in rows}
     return [unique[key] for key in sorted(unique)]
@@ -72,7 +76,10 @@ def select_universe(client: KrakenPublicClient) -> tuple[list[str], list[str], d
         if not symbol or symbol == BTC:
             continue
         base = base_asset(ticker)
-        if base and base not in by_base:
+        if base and (
+            base not in by_base
+            or quote_turnover(ticker) > quote_turnover(by_base[base])
+        ):
             by_base[base] = ticker
     ranked = sorted(by_base.items(), key=lambda pair: quote_turnover(pair[1]), reverse=True)
     top50 = [str(ticker.get("symbol")).upper() for _, ticker in ranked[:TOP_N]]
@@ -118,6 +125,14 @@ def replay_symbol(symbol: str, raw: list[dict[str, Any]]) -> tuple[list[dict[str
             # One event per symbol/direction/closed candle; repeated adjacent
             # qualifying states are de-duplicated into a single event episode.
             key = (direction, trigger_time)
+            previous_same_direction = next(
+                (event for event in reversed(events) if event["direction"] == direction),
+                None,
+            )
+            if previous_same_direction and (
+                trigger_time - previous_same_direction["trigger_time_ms"] < 6 * 3_600_000
+            ):
+                continue
             if events and events[-1].get("_key") == key:
                 continue
             correction = reversal.get("correction_swing") or {}
