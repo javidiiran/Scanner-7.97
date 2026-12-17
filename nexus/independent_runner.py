@@ -907,7 +907,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         asset_h1_direction = (asset_timeframes.get("1h") or {}).get("direction")
         asset_h4_direction = (asset_timeframes.get("4h") or {}).get("direction")
         if any(
-            value in ("bullish", "bearish") and value != old_direction
+            value not in (None, "", "unknown", old_direction)
             for value in (asset_h1_direction, asset_h4_direction)
         ):
             continue
