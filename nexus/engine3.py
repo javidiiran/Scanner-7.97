@@ -453,6 +453,69 @@ def _macd_line_aligned(candles: list[dict], side: str) -> dict[str, Any]:
     return {"confirmed": aligned, "line": line, "signal": signal,
             "histogram": current.get("histogram")}
 
+def _support_without_volume(support: dict[str, Any]) -> bool:
+    checks = support.get("checks") or {}
+    return any(bool(checks.get(key)) for key in (
+        "rsi_recovery", "ema9_direction", "dmi_adx_direction",
+    ))
+
+
+def _15m_trigger_confirmation(candles: list[dict], side: str) -> dict[str, Any]:
+    """15M trigger: counter-momentum or SMC displacement, with modest volume support."""
+    momentum = _directional_momentum_state(candles, side, require_counter_move=True)
+    support = _timeframe_support(candles, side)
+    smc = _smc_15m_breakout(candles, side)
+    macd_cross = _macd_directional_cross(candles, side)
+    volume_ratio = _recent_volume_ratio(candles, baseline_bars=20, recent_bars=2)
+    volume_ok = volume_ratio is not None and volume_ratio >= 0.65
+    momentum_turn = bool(
+        momentum.get("momentum_count") or momentum.get("confirmed") or macd_cross
+    )
+    momentum_path = momentum_turn and _support_without_volume(support) and volume_ok
+    smc_path = bool(smc.get("confirmed")) and volume_ok
+    confirmed = bool(momentum_path or smc_path)
+    trigger_type = (
+        "smc_15m_order_block_breakout" if smc_path else
+        "15m_momentum_reversal" if momentum_path else None
+    )
+    checks = {
+        "macd_or_sqzmom_counter_move_turn": momentum_turn,
+        "macd_line_signal_cross": bool(macd_cross),
+        "rsi_ema_or_dmi_support": _support_without_volume(support),
+        "volume_participation_0_65x": bool(volume_ok),
+        "smc_15m_order_block_breakout": bool(smc.get("confirmed")),
+    }
+    return {
+        "confirmed": confirmed, "score": sum(int(value) for value in checks.values()),
+        "checks": checks, "momentum": momentum, "support": support,
+        "smc_15m_breakout": smc, "macd_line_signal_cross": bool(macd_cross),
+        "volume_ratio": volume_ratio, "volume_confirmation_floor": 0.65,
+        "trigger_type": trigger_type,
+    }
+
+
+def _five_minute_alignment(candles: list[dict], side: str) -> dict[str, Any]:
+    """5M confirmation after the 15M trigger; MACD cross is an accepted alignment path."""
+    momentum = _directional_momentum_state(candles, side)
+    support = _timeframe_support(candles, side)
+    macd_cross = _macd_directional_cross(candles, side)
+    momentum_turn = bool(
+        momentum.get("momentum_count") or momentum.get("confirmed") or macd_cross
+    )
+    support_ok = _support_without_volume(support)
+    confirmed = bool(momentum_turn and support_ok)
+    checks = {
+        "macd_or_sqzmom_alignment": momentum_turn,
+        "macd_line_signal_cross": bool(macd_cross),
+        "rsi_ema_or_dmi_support": support_ok,
+    }
+    return {
+        "confirmed": confirmed, "score": sum(int(value) for value in checks.values()),
+        "checks": checks, "momentum": momentum, "support": support,
+        "macd_line_signal_cross": bool(macd_cross),
+        "volume_ratio": momentum.get("volume_ratio"),
+    }
+
 
 def _recent_15m_protective_stop(candles: list[dict], side: str) -> tuple[float | None, float | None]:
     """Place protection beyond the latest intact 15M swing, buffered by 0.25 ATR."""
@@ -485,7 +548,7 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     result: dict[str, Any] = {
         "symbol": candidate.get("symbol", "unknown"), "direction": direction, "side": side,
         "status": "no_setup", "entry_basis": "live_market_price_when_all_conditions_confirmed",
-        "trigger": "15m_momentum_trigger",
+        "trigger": "15m_momentum_or_smc_trigger",
     }
     if side is None:
         result["reason"] = "Engine 2 did not provide a directional candidate."
@@ -592,10 +655,11 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     risk_pct = risk / planned_entry * 100.0 if risk is not None and risk > 0 else None
     margin_loss = risk_pct * LEVERAGE if risk_pct is not None else None
 
-    trigger15 = _directional_momentum_state(m15, side, require_counter_move=True)
+    trigger15 = _15m_trigger_confirmation(m15, side)
     align5 = (
-        _directional_momentum_state(m5, side) if len(m5) >= 40 else
+        _five_minute_alignment(m5, side) if len(m5) >= 40 else
         {"confirmed": False, "score": 0, "checks": {}, "volume_ratio": None,
+         "macd_line_signal_cross": False,
          "reason": "Closed 5M history is not yet available."}
     )
     macd1 = (
@@ -621,13 +685,17 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "leverage_assumption": LEVERAGE, "recommended_leverage": LEVERAGE,
         "margin_loss_pct_at_recommended_leverage": margin_loss,
         "estimated_margin_loss_pct_at_10x": margin_loss,
+        "trigger": trigger15.get("trigger_type") or "15m_momentum_or_smc_trigger",
+        "15m_smc_breakout": trigger15.get("smc_15m_breakout"),
+        "15m_macd_line_signal_cross": trigger15.get("macd_line_signal_cross"),
+        "5m_macd_line_signal_cross": align5.get("macd_line_signal_cross"),
         "volume_ratio_15m": trigger15.get("volume_ratio"),
         "volume_ratio_5m": align5.get("volume_ratio"),
         "15m_trigger": trigger15, "5m_alignment": align5, "1m_macd_alignment": macd1,
         "entry_setup_confirmed": bool(trigger15["confirmed"] and align5["confirmed"] and macd1["confirmed"]),
         "five_minute_trend_confirmed": bool(align5["confirmed"]),
         "five_minute_volume_confirmed": bool(align5["checks"].get("volume_participation")),
-        "volume_confirmation_floor": 0.65,
+        "volume_confirmation_floor": trigger15.get("volume_confirmation_floor", 0.65),
         "entry_confluence_score": trigger15["score"] + align5["score"],
         "entry_confluence_checks": {"15m": trigger15["checks"], "5m": align5["checks"],
                                     "1m_macd": macd1["confirmed"]},
@@ -1084,16 +1152,16 @@ class EntryTradePlanner:
             "waiting_confirmation_count": sum(1 for x in plans if x.get("status") == "waiting_confirmation"),
             "plans": plans,
             "policy": {
-                "entry_timeframe": "15m_then_5m", "trend_validation_timeframe": "1h",
-                "reversal_confirmation": "closed_15m_counter_move_turn_then_closed_5m_confirmation_using_SQZMOM_or_MACD_histogram_or_MACD_cross",
-                "smc_confirmation": "closed_15m_directional_order_block_displacement_then_5m_confirmation",
-                "entry_setups": ["15m_to_5m_momentum_reversal", "smc_15m_order_block_breakout", "breakout", "pullback_reclaim", "healthy_pullback_continuation", "calculated_pullback_limit", "SMC_order_block_retest"],
-                "entry_confluence_minimum": "legacy_5m_paths_3_of_8; new_MTF_reversal_and_15m_SMC_paths_require_independent_15m_and_5m_confirmation_plus_at_least_1_existing_5m_confluence",
-                "entry_extreme_policy": "prefer the nearest valid 5M SMC order-block retest price; otherwise use closed-candle swing and EMA/ATR pullback structure; no exact absolute low/high is claimed",
-                "planned_levels_policy": "Every candidate with valid 1H direction and sufficient 5M/1H data receives a provisional structural limit entry, a stop beyond the confirmed 1H floor/ceiling, and up to four next 1H swing targets even before 5M trigger confirmation; status remains waiting_confirmation until trigger and volume align.",
-                "healthy_pullback_rule": "EMA20/EMA50 aligned; a recent closed candle tests the EMA20/EMA50 area without losing EMA50 structure; latest closed candle resumes in trend direction; volume ratio >= 0.80.",
-                "entry_method": "estimated_structural_pullback_limit_below_market_for_long_above_market_for_short",
-                "stop_method": "confirmed_1h_structural_floor_or_ceiling_with_0.25_ATR_buffer",
+                "entry_timeframe": "15m_then_5m_then_1m", "trend_validation_timeframe": "1h",
+                "reversal_confirmation": "closed_15m_MACD_histogram_or_SQZMOM_counter_move_turn_or_MACD_line_signal_cross_plus_RSI_EMA_or_DMI_support_and_volume_at_least_0.65x; then_5m_MACD_histogram_or_SQZMOM_alignment_or_MACD_cross; finally_1m_MACD_line_signal_alignment",
+                "smc_confirmation": "closed_15m_directional_order_block_displacement_with_volume_at_least_0.65x_then_5m_alignment_and_1m_MACD_confirmation",
+                "entry_setups": ["15m_to_5m_momentum_reversal", "smc_15m_order_block_breakout"],
+                "entry_confluence_minimum": "15m momentum/SMC trigger plus 5m directional alignment plus 1m MACD line/signal alignment; volume is a modest 0.65x floor on the 15m trigger",
+                "entry_extreme_policy": "provisional entry uses the nearest valid 15M SMC order-block midpoint or EMA20 bounded by the 15M swing and ATR; final signal entry uses live price after all three confirmations",
+                "planned_levels_policy": "Every candidate with sufficient closed 1H/15M data receives a provisional structural entry, a stop beyond the confirmed 15M swing low/high with a 0.25 ATR buffer, and up to four next intact 1H structural targets even before trigger confirmation; status remains waiting_confirmation until 15M trigger, 5M alignment and 1M MACD confirmation.",
+                "healthy_pullback_rule": "Legacy-only path: EMA20/EMA50 aligned; recent closed candle tests EMA20/EMA50 without losing EMA50 structure; latest closed candle resumes in trend direction.",
+                "entry_method": "provisional_15m_structural_entry_then_live_market_entry_after_confirmations",
+                "stop_method": "confirmed_15m_swing_low_or_high_with_0.25_ATR_buffer",
                 "recommended_leverage_policy": "fixed 10x; reject a plan if stop-distance exposure exceeds 30% of initial margin; warn above 20%; these are planning estimates, not liquidation guarantees",
                 "targets": "first-touch edges of intact 1H supply/demand zones; discard zones after confirmed hourly breakout/breakdown; up to four, no fixed multiple or percentage target",
                 "leverage_assumption": LEVERAGE,
