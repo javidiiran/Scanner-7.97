@@ -1503,6 +1503,11 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         if not cid or not symbol or direction not in ("bullish", "bearish"):
             continue
         candidate.pop("expires_at", None)
+        if cid in resolved:
+            # Resolved IDs remain visible in the report/archive, but their
+            # trigger baskets are no longer active and must not be recreated.
+            merged_candidates.append(candidate)
+            continue
         previous_window = previous_candidate_windows.get(cid) or {}
         previous_symbol = str(previous_window.get("symbol") or "").strip().upper()
         previous_direction = str(previous_window.get("direction") or "").strip().lower()
