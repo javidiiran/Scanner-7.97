@@ -5,6 +5,7 @@ from main import (
     build_entry_report,
     build_market_state_change_report,
     build_telegram_report,
+    format_final_direction_permission_lines,
 )
 
 
@@ -37,6 +38,14 @@ class ReportHeaderOrderTests(unittest.TestCase):
         self.assertIn("روند روزانه BTC: نزولی | مرحله: میانه روند سالم", lines[1])
         self.assertIn("روند چهارساعته BTC: صعودی | مرحله: میانه روند سالم", lines[2])
         self.assertIn("روند یک‌ساعته BTC: نزولی | مرحله: ابتدای روند", lines[3])
+
+    def test_daily_transition_stage_never_closes_directional_permission(self):
+        lines = format_final_direction_permission_lines({
+            "direction": "bearish", "timeframe": "1d",
+            "stage": "transition", "stage_fa": "گذار",
+        })
+        self.assertIn("مجوز روزانه BTC: فعال", lines[0])
+        self.assertIn("مرحله (اطلاعاتی): گذار", lines[0])
 
     def test_all_report_types_start_with_permission_then_btc_trends(self):
         reports = [
