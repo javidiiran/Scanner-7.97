@@ -452,6 +452,8 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "qualified": False, "continuation_confirmed": False,
         "confirmation_count": 0, "reason": "pivot_and_reversal_deferred_to_engine3",
     }
+    tfs = asset.get("timeframes") or {}
+    h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
     rejects = []
     if asset.get("data_status") != "ok":
         rejects.append("asset_data_unavailable")
@@ -459,6 +461,14 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         rejects.append("insufficient_closed_1h_ohlcv")
     if price is None or price <= 0:
         rejects.append("live_price_unavailable")
+    # In the 1D scanner, BTC daily direction is the market permission.
+    # Each candidate must independently confirm that same direction on BOTH
+    # its own closed 1H and 4H trend frames; neutral/unknown is not alignment.
+    if _directional(direction):
+        if str(h1.get("direction") or "").lower() != direction:
+            rejects.append("asset_1h_trend_not_aligned_with_permitted_direction")
+        if str(h4.get("direction") or "").lower() != direction:
+            rejects.append("asset_4h_trend_not_aligned_with_permitted_direction")
     if not zone.get("qualified"):
         rejects.append(zone.get("reason") or "no_1h_price_area")
 
@@ -468,8 +478,6 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "score": 0.0, "daily": {}, "1h": {}, "4h": {},
     }
     daily = asset.get("daily_trend") or {}
-    tfs = asset.get("timeframes") or {}
-    h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
     daily_return = _number(daily.get("return_24h_pct"))
     aligned_return = (daily_return or 0.0) * (1 if direction == "bullish" else -1)
     # Daily ADX/ER and hourly ADX/ER are major ranking features, not gates.
