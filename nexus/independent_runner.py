@@ -1989,10 +1989,10 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             signal_gate_reason = "تریگر ۱۵ دقیقه، هم‌جهتی ۵ دقیقه و روند یک‌دقیقه کامل است؛ قیمت زنده برای ورود بررسی می‌شود."
         elif plan.get("status") == "setup_ready" and not live_inside_zone:
             signal_gate_status = "waiting_for_live_entry_zone"
-            signal_gate_reason = "محرک قبلی تأیید شده، اما قیمت زنده هنوز داخل محدوده ورود نیست."
+            signal_gate_reason = "قیمت زنده هنوز معتبر نیست یا تریگرهای لازم کامل نشده‌اند؛ محدوده ورود صرفاً مرجع برنامه‌ریزی است."
         elif plan.get("status") == "setup_ready" and live_inside_zone:
             signal_gate_status = "live_entry_zone_touched_checking_btc"
-            signal_gate_reason = "قیمت به محدوده ورود رسیده؛ بررسی نهایی روند روزانه BTC لازم است."
+            signal_gate_reason = "تریگرها کامل‌اند؛ جهت روزانه BTC پیش از صدور نهایی بررسی می‌شود."
         elif plan.get("plan_status") == "waiting_for_structural_pullback":
             signal_gate_status = "waiting_for_safe_pullback_zone"
             signal_gate_reason = "برای قیمت فعلی هنوز محدوده اصلاحی معتبر با فاصله ایمن از سقف/کف ساختاری وجود ندارد."
