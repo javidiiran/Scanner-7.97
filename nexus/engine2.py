@@ -586,7 +586,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
 
 
 class TrendIntelligenceEngine:
-    """Engine 2: BTC 1D permission -> copied 1H soft-zone discovery -> top-20 ranking."""
+    """Engine 2: BTC 1D permission -> in-zone 1H discovery -> top-20 ranking."""
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
