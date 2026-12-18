@@ -774,9 +774,9 @@ class MarketIntelligenceEngine:
             ticker_map.get(BTC_SYMBOL, {}), btc1d,
         )
         btc_scan_direction = btc_state.get("daily_trend", {}).get("direction")
-        btc_scan_stage = btc_state.get("daily_trend", {}).get("trend_stage")
         swing_scan_symbols = []
-        if btc_scan_direction in ("bullish", "bearish") and btc_scan_stage in ("developing", "persistent"):
+        # BTC daily direction alone controls discovery; lifecycle stage is report-only.
+        if btc_scan_direction in ("bullish", "bearish"):
             for sym, asset in assets.items():
                 daily = asset.get("daily_trend") or {}
                 tfs = asset.get("timeframes") or {}
@@ -919,7 +919,7 @@ class MarketIntelligenceEngine:
             "assets":assets,
             "handoff":{
                 "engine2":{"scope":"all_active_kraken_futures_perpetuals",
-                    "instruction":"Use btc.daily_trend as the sole Engine 2 scan permission. BTC daily direction must be bullish or bearish and daily trend_stage must be developing (early) or persistent (middle). Daily neutral/range, late_or_extended, stale or unavailable data closes the gate. BTC 1H/4H are contextual only and must not replace the daily permission. When the gate is open, require each asset's 1H direction to match BTC daily direction and be confirmed by the same asset's 4H direction. Then require an intact 1H supply/resistance zone plus an upward multi-hour correction nearing completion and a closed bearish 1H reversal for SELL; or an intact 1H demand/support zone plus a downward multi-hour correction nearing completion and a closed bullish 1H reversal for BUY. Daily, aggregated 6H and 1H ADX/ER/smoothness rank only assets that already pass these admission conditions; they cannot admit a failed setup. Engine 2 discovery excludes 15M/30M; those timeframes belong to Engine 3 entry timing.",
+                    "instruction":"Use btc.daily_trend as the sole Engine 2 scan permission. A fresh BTC daily bullish/bearish direction alone sets BUY/SELL permission; lifecycle stage is informational and never blocks discovery. Missing/stale data or no directional trend closes the gate. BTC 1H/4H are contextual only and must not replace the daily permission. When the gate is open, require each asset's 1H direction to match BTC daily direction and be confirmed by the same asset's 4H direction. Then require an intact 1H supply/resistance zone plus an upward multi-hour correction nearing completion and a closed bearish 1H reversal for SELL; or an intact 1H demand/support zone plus a downward multi-hour correction nearing completion and a closed bullish 1H reversal for BUY. Daily, aggregated 6H and 1H ADX/ER/smoothness rank only assets that already pass these admission conditions; they cannot admit a failed setup. Engine 2 discovery excludes 15M/30M; those timeframes belong to Engine 3 entry timing.",
                     "per_symbol_records":len(assets),"records_include_insufficient_data":True},
                 "engine3":{"scope":"engine2_active_candidates","instruction":"For each active Engine 2 candidate, re-fetch fresh 1H/15M/5M/1M candles and live ticker data. Require the asset's 1H/4H direction to remain aligned with its candidate and recheck BTC daily direction before issuing a final signal; daily stage controls new Engine 2 admissions but is informational at the final Engine 3 gate. Require the closed 15M trigger, then 5M alignment and 1M MACD confirmation, plus valid live entry geometry."}
             },
