@@ -73,7 +73,7 @@ class TelegramControllerTests(unittest.TestCase):
                 if call.args[0] == "sendMessage"]
         self.assertTrue(any("درخواست بازانتخاب کامل فهرست" in value for value in sent))
         confirmation = next(value for value in sent if "درخواست بازانتخاب کامل فهرست" in value)
-        self.assertIn("ابتدای یا میانه", confirmation)
+        self.assertIn("مرحله روند فقط اطلاعاتی است", confirmation)
         self.assertIn("روند روزانه BTC", confirmation)
 
     @patch("telegram_controller.requests.post")
