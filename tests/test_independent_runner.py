@@ -1620,7 +1620,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
         archived_event = archived_calls[0]["events"][0]
         self.assertEqual(set(archived_event), {
             "symbol", "direction", "signal_at", "signal_price",
-            "price_after_1h", "price_after_6h", "price_after_12h", "price_after_24h",
+            "price_after_1h", "price_after_1h_at", "price_after_1h_status",
+            "price_after_6h", "price_after_6h_at", "price_after_6h_status",
+            "price_after_12h", "price_after_12h_at", "price_after_12h_status",
+            "price_after_24h", "price_after_24h_at", "price_after_24h_status",
         })
         self.assertEqual(archived_event["signal_price"], 100.0)
         self.assertTrue(all(archived_event[key] is None for key in (
@@ -1952,7 +1955,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
         })
         self.assertEqual(set(record), {
             "symbol", "direction", "signal_at", "signal_price",
-            "price_after_1h", "price_after_6h", "price_after_12h", "price_after_24h",
+            "price_after_1h", "price_after_1h_at", "price_after_1h_status",
+            "price_after_6h", "price_after_6h_at", "price_after_6h_status",
+            "price_after_12h", "price_after_12h_at", "price_after_12h_status",
+            "price_after_24h", "price_after_24h_at", "price_after_24h_status",
         })
         self.assertEqual(record["symbol"], "PF_TESTUSD")
         self.assertEqual(record["direction"], "bullish")
@@ -1963,20 +1969,13 @@ class AutomaticSignalGateTests(unittest.TestCase):
 
     def test_signal_archive_records_first_closed_minute_price_at_each_checkpoint(self):
         now = datetime(2026, 12, 18, 17, 0, tzinfo=timezone.utc)
-        signal_at = now - timedelta(hours=25)
+        signal_at = now - timedelta(hours=1, minutes=2)
         event = runner._signal_archive_record({
             "symbol": "PF_TESTUSD", "direction": "bearish",
             "signal_at": signal_at.isoformat(), "live_price": 100.0,
         })
-        candles = []
-        expected = {}
-        for hours, field, price in (
-            (1, "price_after_1h", 101.0), (6, "price_after_6h", 106.0),
-            (12, "price_after_12h", 112.0), (24, "price_after_24h", 124.0),
-        ):
-            target = signal_at + timedelta(hours=hours)
-            candles.append({"time": int(target.timestamp()) + 60, "close": price})
-            expected[field] = price
+        target = signal_at + timedelta(hours=1)
+        candles = [{"time": int(target.timestamp()), "close": 101.0}]
 
         class FakeKrakenClient:
             def get_candles(self, symbol, resolution, lookback_hours):
@@ -1984,18 +1983,20 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 return candles
 
         client = FakeKrakenClient()
-        with patch.object(runner, "utc_now", return_value=now), \
+        with patch.object(runner, "utc_now", return_value=now), \\
              patch.object(runner, "save_json") as save:
             changed = runner._update_signal_archive_price_checkpoints(
                 [event], client, "token", "owner/repo"
             )
         self.assertTrue(changed)
-        self.assertEqual(client.args, ("PF_TESTUSD", "1m", 48))
-        for field, price in expected.items():
-            self.assertEqual(event[field], price)
+        self.assertEqual(client.args, ("PF_TESTUSD", "1m", 2))
+        self.assertEqual(event["price_after_1h"], 101.0)
+        self.assertEqual(event["price_after_1h_status"], "recorded")
+        self.assertTrue(all(event[f"price_after_{hours}h_status"] == "pending"
+                            for hours in (6, 12, 24)))
         save.assert_called_once()
         self.assertEqual(save.call_args.args[0], runner.ENGINE3_ARCHIVE_PATH)
-
+        self.assertEqual(save.call_args.args[1]["events"][0], event)
 
 if __name__ == "__main__":
     unittest.main()
