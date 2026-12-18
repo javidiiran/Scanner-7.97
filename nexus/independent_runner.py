@@ -467,11 +467,7 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
 
 
 def _btc_three_state(context: dict[str, Any]) -> str:
-    """Return the actual daily BTC direction, independent of Engine 2 scan permission.
-
-    A bullish/bearish daily trend remains that direction even when its lifecycle
-    stage temporarily closes the scan gate. This value is used only for notices.
-    """
+    """Return the actual daily BTC direction; lifecycle stage is report-only."""
     daily = ((context.get("btc") or {}).get("daily_trend") or {})
     if daily.get("status") != "ok":
         return "unknown"
@@ -480,9 +476,6 @@ def _btc_three_state(context: dict[str, Any]) -> str:
         return direction
     if direction in ("neutral", "range", "sideways"):
         return "neutral" if direction == "neutral" else "range"
-    stage = str(daily.get("trend_stage") or "").lower()
-    if stage in ("range", "range_or_choppy", "neutral"):
-        return "range"
     return "unknown"
 
 
