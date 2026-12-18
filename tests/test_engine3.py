@@ -507,7 +507,7 @@ class EngineThreeTests(unittest.TestCase):
 
 
 
-    def test_three_confirmations_are_not_blocked_by_missing_stop_target_or_hourly_trend(self):
+    def test_three_confirmations_are_not_blocked_by_missing_stop_target(self):
         candles = [candle(self.now - (70-i)*60000, 100+i*0.1) for i in range(70)]
         confirmed = {"confirmed": True, "score": 1, "checks": {}, "volume_ratio": None}
         with patch("nexus.engine3._closed_candles", return_value=candles), \
@@ -528,7 +528,9 @@ class EngineThreeTests(unittest.TestCase):
              patch("nexus.engine3._macd_line_aligned", return_value=confirmed), \
              patch("nexus.engine3._plan_one", return_value={"status": "setup_ready", "entry_status": "entry_zone_reached_waiting_live_confirmation", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}, "reason": "legacy setup ready"}):
             result = _plan_one_triggered(
-                {**self.candidate, "direction": "bearish"},
+                {**self.candidate, "direction": "bearish", "hourly": {
+                    "asset_1h_trend_direction": "bearish", "four_hour_direction": "bearish",
+                }},
                 candles, candles, candles, candles, self.now
             )
         self.assertEqual(result["signal_gate_status"], "waiting_for_final_btc_gate")
@@ -537,7 +539,7 @@ class EngineThreeTests(unittest.TestCase):
         self.assertTrue(result["1m_macd_alignment"]["confirmed"])
         self.assertFalse(result["structural_diagnostics"]["protective_stop_available"])
         self.assertFalse(result["structural_diagnostics"]["hourly_target_available"])
-        self.assertFalse(result["structural_diagnostics"]["one_hour_trend_supports_direction"])
+        self.assertTrue(result["structural_diagnostics"]["one_hour_trend_supports_direction"])
 
     def test_planner_keeps_provisional_plan_when_5m_and_1m_fetches_fail(self):
         now_ms = int(__import__("time").time() * 1000)
