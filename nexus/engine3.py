@@ -663,11 +663,28 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     h1_momentum = h1_closes[-1] / h1_closes[-7] - 1.0 if h1_closes[-7] else 0.0
     hourly_ok = (h1_e20 > h1_e50 and h1_momentum > 0) if side == "long" else (
         h1_e20 < h1_e50 and h1_momentum < 0)
-    h4_direction = (candidate.get("hourly") or {}).get("four_hour_direction", "unknown")
-    # Engine 3 follows the selected 1H trend. The 4H reading is context only;
-    # it must not veto an otherwise valid 1H + 15M/5M/1M entry sequence.
-    higher_timeframe_ok = bool(hourly_ok)
+    candidate_hourly = candidate.get("hourly") or {}
+    asset_1h_direction = str(
+        candidate_hourly.get("asset_1h_trend_direction") or "unknown"
+    ).lower()
+    h4_direction = str(candidate_hourly.get("four_hour_direction") or "unknown").lower()
+    # Engine 2's fresh Engine 1 snapshot is authoritative for the asset's
+    # classified 1H/4H trends. Recheck both here so an outdated/malformed
+    # candidate can never bypass the scanner's asset-direction agreement.
     four_hour_context_supports_direction = h4_direction == direction
+    asset_1h_context_supports_direction = asset_1h_direction == direction
+    higher_timeframe_ok = bool(
+        asset_1h_context_supports_direction and four_hour_context_supports_direction
+    )
+    if not higher_timeframe_ok:
+        result.update({
+            "status": "invalidated",
+            "signal_gate_status": "asset_trend_alignment_lost",
+            "reason": "روند یک‌ساعته و چهارساعته خود ارز دیگر هر دو هم‌جهت با سیگنال نیستند؛ نامزد از مسیر ورود خارج شد.",
+            "asset_1h_trend_direction": asset_1h_direction,
+            "asset_4h_trend_direction": h4_direction,
+        })
+        return result
 
     m15_atr = _atr(m15, 14)
     h1_atr = _atr(h1, 14)
