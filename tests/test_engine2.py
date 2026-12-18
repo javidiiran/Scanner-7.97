@@ -118,7 +118,7 @@ class Engine2RewriteTests(unittest.TestCase):
         self.assertEqual(result["btc_gate"]["direction"],"bearish")
         self.assertEqual(result["market_direction_gate"]["dominant_direction"],"bearish")
 
-    def test_engine2_discovers_near_zone_without_pivot_confirmation(self):
+    def test_engine2_requires_live_price_inside_zone_without_pivot_confirmation(self):
         asset = make_asset("bullish")
         zone = _hourly_swing_zone(asset, "bullish")
         self.assertTrue(zone.get("qualified"), zone)
@@ -128,9 +128,8 @@ class Engine2RewriteTests(unittest.TestCase):
         atr = zone["atr"]
         asset["last_price"] = zone["zone_high"] + 1.5 * atr
         near_zone = _hourly_swing_zone(asset, "bullish")
-        self.assertTrue(near_zone.get("qualified"), near_zone)
-        self.assertGreater(near_zone["distance_atr"], 0)
-        self.assertLessEqual(near_zone["distance_atr"], 2.0)
+        self.assertFalse(near_zone.get("qualified"), near_zone)
+        self.assertEqual(near_zone.get("reason"), "no_structural_1h_price_area")
 
     def test_candidate_output_has_box_confirmation_and_rank_fields(self):
         asset=make_asset("bullish")
