@@ -568,12 +568,31 @@ def send_signal_archive_report() -> None:
         signal_price = event.get("signal_price")
         if signal_price is None:
             signal_price = event.get("live_price")
+        price_24h = event.get("price_after_24h")
+        change_24h_text = "—"
+        if (
+            isinstance(signal_price, (int, float)) and not isinstance(signal_price, bool)
+            and signal_price > 0
+            and isinstance(price_24h, (int, float)) and not isinstance(price_24h, bool)
+            and price_24h > 0
+        ):
+            change_24h_pct = (float(price_24h) / float(signal_price) - 1.0) * 100.0
+            if change_24h_pct == 0:
+                change_square = "⬜"
+            elif (
+                (direction in ("bullish", "long", "buy") and change_24h_pct > 0)
+                or (direction in ("bearish", "short", "sell") and change_24h_pct < 0)
+            ):
+                change_square = "🟩"
+            else:
+                change_square = "🟥"
+            change_24h_text = f"{change_square} {price_text(price_24h)} ({change_24h_pct:+.2f}%)"
         lines.append(
             f"{circle} {symbol} | صدور: {price_text(signal_price)}"
             f" | ۱ساعت: {price_text(event.get('price_after_1h'))}"
             f" | ۶ساعت: {price_text(event.get('price_after_6h'))}"
             f" | ۱۲ساعت: {price_text(event.get('price_after_12h'))}"
-            f" | ۲۴ساعت: {price_text(event.get('price_after_24h'))}"
+            f" | ۲۴ساعت: {change_24h_text}"
         )
     if not lines:
         lines.append("هنوز سیگنال نهایی در آرشیو ثبت نشده است.")
