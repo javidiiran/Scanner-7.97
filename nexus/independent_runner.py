@@ -622,7 +622,11 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
     # Independent lifecycle reports use the existing BTC daily trend output only.
-    _publish_btc_lifecycle_transition(context, state, token, repository)
+    try:
+        _publish_btc_lifecycle_transition(context, state, token, repository)
+    except Exception as exc:
+        # Display-only BTC reporting must never interrupt Engine 1 publication or Engine 2 dispatch.
+        print(f"BTC lifecycle reporting isolated: {type(exc).__name__}: {exc}", flush=True)
     state.update({
         "last_btc_summary": summary,
         "updated_at": utc_now().isoformat(),
