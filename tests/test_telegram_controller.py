@@ -358,15 +358,19 @@ class TelegramControllerTests(unittest.TestCase):
         ).decode()}
         send_signal_archive_report()
         report = send.call_args.args[0]
-        self.assertIn("تعداد سیگنال‌های ثبت‌شده: 45", report)
         for i in range(45):
             self.assertIn(f"PF_SIGNAL{i}USD", report)
-        self.assertIn("🟢🔴🟡", report)
-        self.assertIn("محدوده مرجع اولیه:", report)
-        self.assertIn("حجم 5M: 1.40x میانگین (اطلاعاتی؛ شرط مستقل سیگنال نیست)", report)
-        self.assertIn("حجم تریگر 15M: 1.80x میانگین | مشارکت در امتیاز تریگر: بله", report)
-        self.assertIn("RR: TP1 1.50R", report)
-        self.assertIn("وضعیت ستاپ: تکمیل شده", report)
+        self.assertIn("🟢 PF_SIGNAL0USD | صدور: 100", report)
+        self.assertIn("۱ساعت: —", report)
+        self.assertIn("۶ساعت: —", report)
+        self.assertIn("۱۲ساعت: —", report)
+        self.assertIn("۲۴ساعت: —", report)
+        self.assertNotIn("تعداد سیگنال", report)
+        self.assertNotIn("محدوده مرجع", report)
+        self.assertNotIn("حجم 5M", report)
+        self.assertNotIn("RR:", report)
+        self.assertNotIn("وضعیت ستاپ", report)
+        self.assertNotIn("BTC", report)
 
     @patch("telegram_controller.dispatch_listener_restart")
     @patch("telegram_controller.time.sleep")
