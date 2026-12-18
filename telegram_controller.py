@@ -547,86 +547,36 @@ def send_signal_archive_report() -> None:
             raise
         archive = {"events": []}
     events = sorted(archive.get("events") or [], key=lambda x: x.get("signal_at") or "")
-    lines = [
-        "📚 NEXUS FUTURES | آرشیو سیگنال‌های نهایی موتور سوم",
-        f"تعداد سیگنال‌های ثبت‌شده: {len(events)}",
-        "این آرشیو فقط سیگنال‌هایی را نشان می‌دهد که شروط ورود موتور سوم را تکمیل کرده‌اند.",
-        "",
-    ]
-    if not events:
+
+    def price_text(value: Any) -> str:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return f"{float(value):.10g}"
+        return "—"
+
+    lines = []
+    for event in events:
+        direction = str(event.get("direction") or "").strip().lower()
+        if direction in ("bullish", "long", "buy"):
+            circle = "🟢"
+        elif direction in ("bearish", "short", "sell"):
+            circle = "🔴"
+        else:
+            continue
+        symbol = str(event.get("symbol") or "").strip().upper()
+        if not symbol:
+            continue
+        signal_price = event.get("signal_price")
+        if signal_price is None:
+            signal_price = event.get("live_price")
+        lines.append(
+            f"{circle} {symbol} | صدور: {price_text(signal_price)}"
+            f" | ۱ساعت: {price_text(event.get('price_after_1h'))}"
+            f" | ۶ساعت: {price_text(event.get('price_after_6h'))}"
+            f" | ۱۲ساعت: {price_text(event.get('price_after_12h'))}"
+            f" | ۲۴ساعت: {price_text(event.get('price_after_24h'))}"
+        )
+    if not lines:
         lines.append("هنوز سیگنال نهایی در آرشیو ثبت نشده است.")
-    from main import format_asset_summary
-    for index, event in enumerate(events, 1):
-        display_item = {
-            "symbol": event.get("symbol"),
-            "direction": event.get("direction"),
-            "technical_rating": event.get("technical_rating"),
-            "daily_mover_top10_aligned": event.get("daily_mover_top10_aligned", False),
-            "daily_adx_er_top10": event.get("daily_adx_er_top10", False),
-            "hourly": event.get("hourly") or {},
-            "daily_return_24h_pct": event.get("daily_return_24h_pct"),
-        }
-        direction_circle = "🟢" if event.get("direction") == "bullish" else "🔴"
-        targets = event.get("targets") or {}
-        target_text = " | ".join(
-            f"TP{i}: {targets[key]:.8g}"
-            for i, key in enumerate(("tp1", "tp2", "tp3", "tp4"), 1)
-            if isinstance(targets.get(key), (int, float))
-        ) or "هدف ساختاری ثبت نشده"
-        zone = event.get("planned_entry_zone") or event.get("entry_zone") or {}
-        zone_text = (
-            f"{zone['low']:.8g} تا {zone['high']:.8g}"
-            if isinstance(zone.get("low"), (int, float)) and isinstance(zone.get("high"), (int, float))
-            else "ناموجود"
-        )
-        volume_ratio_5m = event.get("volume_ratio_5m")
-        volume_ratio_15m = event.get("volume_ratio_15m")
-        volume_5m_text = (
-            f"{volume_ratio_5m:.2f}x میانگین (اطلاعاتی؛ شرط مستقل سیگنال نیست)"
-            if isinstance(volume_ratio_5m, (int, float)) else "ناموجود"
-        )
-        volume_15m_confirmed = event.get("volume_participation_15m_confirmed")
-        if volume_15m_confirmed is None:
-            volume_15m_confirmed = (
-                ((event.get("15m_trigger") or {}).get("checks") or {}).get("volume_participation")
-            )
-        volume_15m_status = (
-            "بله" if volume_15m_confirmed is True
-            else "خیر" if volume_15m_confirmed is False
-            else "نامشخص"
-        )
-        volume_15m_text = (
-            f"{volume_ratio_15m:.2f}x میانگین | مشارکت در امتیاز تریگر: {volume_15m_status}"
-            if isinstance(volume_ratio_15m, (int, float)) else "ناموجود"
-        )
-        rr = event.get("risk_reward") or {}
-        if not rr:
-            entry_price = event.get("entry_price")
-            stop_price = event.get("stop_loss")
-            risk_distance = (
-                abs(float(entry_price) - float(stop_price))
-                if isinstance(entry_price, (int, float)) and isinstance(stop_price, (int, float))
-                else 0.0
-            )
-            if risk_distance > 0:
-                rr = {
-                    key: abs(float(target) - float(entry_price)) / risk_distance
-                    for key, target in (event.get("targets") or {}).items()
-                    if isinstance(target, (int, float))
-                }
-        rr_text = " | ".join(
-            f"{key.upper()} {float(value):.2f}R"
-            for key, value in rr.items() if isinstance(value, (int, float))
-        ) or "ناموجود"
-        lines.extend([
-            format_asset_summary(display_item),
-            f"   زمان سیگنال (تهران): {_tehran_signal_time_and_age(event.get('signal_at'))[0]} | مدت از تأیید نهایی: {_tehran_signal_time_and_age(event.get('signal_at'))[1]}",
-            f"   قیمت زنده: {event.get('live_price', 'ناموجود')} | ورود بازار: {event.get('entry_price', 'ناموجود')}",
-            f"   ورود برنامه‌ریزی اولیه: {event.get('planned_entry', 'ناموجود')} | محدوده مرجع اولیه: {zone_text}",
-            f"   حد ضرر: {event.get('stop_loss', 'ناموجود')} | {target_text} | RR: {rr_text}",
-            f"   حجم تریگر 15M: {volume_15m_text} | حجم 5M: {volume_5m_text}",
-            f"   وضعیت ارسال: {event.get('delivery_status', 'نامشخص')} | وضعیت ستاپ: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
-        ])
     send_report("\n".join(lines))
 
 
