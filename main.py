@@ -185,9 +185,10 @@ def format_final_direction_permission_lines(
     stage = gate.get("stage_fa") or _btc_report_stage({"stage": stage_raw})
     active = gate.get("active")
     if active is None:
-        active = direction in ("صعودی", "نزولی") and stage in ("ابتدای روند", "میانه روند سالم", "میانه روند")
+        # Lifecycle stage is informational only; a directional daily trend grants permission.
+        active = direction in ("صعودی", "نزولی")
     status = "فعال" if active and direction != "بدون جهت مجاز" else "بسته"
-    return [f"جهت مجاز نهایی برای کل فهرست: {direction} | مجوز {timeframe_label} BTC: {status} | مرحله مجوز: {stage}"]
+    return [f"جهت مجاز نهایی برای کل فهرست: {direction} | مجوز {timeframe_label} BTC: {status} | مرحله (اطلاعاتی): {stage}"]
 
 
 def build_market_context_header(
@@ -295,7 +296,8 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     market = (market_context or {}).get("market") or {}
     btc = (market_context or {}).get("btc") or {}
     btc_daily = btc.get("daily_trend") or {}
-    permitted_direction = {"صعودی": "bullish", "نزولی": "bearish"}.get(btc_daily.get("direction"), btc_daily.get("direction"))
+    permitted_direction_raw = gate.get("direction") or btc_daily.get("direction")
+    permitted_direction = {"صعودی": "bullish", "نزولی": "bearish"}.get(permitted_direction_raw, permitted_direction_raw)
     if permitted_direction in ("bullish", "bearish"):
         selected = [x for x in selected if x.get("direction") == permitted_direction]
     else:
