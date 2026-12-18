@@ -1410,6 +1410,76 @@ def _load_ticker_prices(client: KrakenPublicClient, symbols: list[str]) -> dict[
     return prices
 
 
+def _send_signal_chart_images(event: dict[str, Any]) -> bool:
+    """Deliver BTC, XAUT and the signalled asset; retry only missing photos."""
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
+    if not token or not chat_id:
+        # The text sender already gates delivery on credentials; keep this helper
+        # a no-op success in credential-free unit/test contexts.
+        return True
+    from .telegram_charts import fetch_asset_charts
+    candidate = event.get("candidate") if isinstance(event.get("candidate"), dict) else {}
+    asset = event.get("asset") if isinstance(event.get("asset"), dict) else {}
+    signal_symbol = str(
+        event.get("symbol") or event.get("asset_symbol")
+        or candidate.get("symbol") or asset.get("symbol") or ""
+    ).strip().upper()
+    if not signal_symbol:
+        print("signal delivery: signal symbol is missing; chart delivery remains pending.", flush=True)
+        return False
+    symbols = list(dict.fromkeys(
+        [item for item in (BTC_SYMBOL, "PF_XAUTUSD") if item != signal_symbol] + [signal_symbol]
+    ))
+    delivered = set(str(item).upper() for item in (event.get("chart_delivered_symbols") or []))
+    remaining = [symbol for symbol in symbols if symbol not in delivered]
+    if not remaining:
+        return signal_symbol in delivered
+    images, failures = fetch_asset_charts(remaining)
+    available = [symbol for symbol in remaining if images.get(symbol)]
+    upload_failures: dict[str, str] = {}
+    for index, symbol in enumerate(available):
+        payload = images[symbol]
+        data = {"chat_id": chat_id, "caption": f"NEXUS FUTURES | سیگنال {signal_symbol} | {symbol}"}
+        # The keyboard stays on the last report part; if any upload fails, the
+        # final warning message below carries it instead.
+        if not failures and not upload_failures and index == len(available) - 1:
+            data["reply_markup"] = json.dumps(_telegram_inline_keyboard(), ensure_ascii=False)
+        try:
+            response = requests.post(
+                f"{API}/bot{token}/sendPhoto",
+                data=data,
+                files={"photo": (f"{symbol}.png", BytesIO(payload), "image/png")},
+                timeout=90,
+            )
+            response.raise_for_status()
+            result = response.json()
+            if not result.get("ok"):
+                raise RuntimeError(f"Telegram sendPhoto failed for {symbol}: {result}")
+            archive_telegram_delivery(
+                kind="photo", caption=str(data.get("caption") or ""),
+                telegram_result=result.get("result") or {},
+                image_bytes=payload, image_name=f"{symbol}.png",
+                source="independent_runner",
+            )
+            delivered.add(symbol)
+            event["chart_delivered_symbols"] = [item for item in symbols if item in delivered]
+        except Exception as exc:
+            upload_failures[symbol] = f"{type(exc).__name__}: {exc}"
+    all_failures = {**failures, **upload_failures}
+    signal_photo_delivered = signal_symbol in delivered
+    if all_failures or not signal_photo_delivered:
+        if not signal_photo_delivered and signal_symbol not in all_failures:
+            all_failures[signal_symbol] = "تصویر ارز سیگنال دریافت یا ارسال نشد"
+        failed_text = " | ".join(f"{symbol}: {reason}" for symbol, reason in all_failures.items())
+        print("signal chart delivery remains pending: " + failed_text, flush=True)
+        return False
+    if not available and remaining:
+        print("signal chart delivery remains pending; chart generation will be retried.", flush=True)
+        return False
+    return True
+
+
 def _signal_archive_record(event: dict[str, Any]) -> dict[str, Any]:
     """Create the permanent archive row; follow-up prices are filled asynchronously."""
     return {
