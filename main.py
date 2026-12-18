@@ -296,6 +296,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     market = (market_context or {}).get("market") or {}
     btc = (market_context or {}).get("btc") or {}
     btc_daily = btc.get("daily_trend") or {}
+    gate = ranked.get("btc_gate") or (market_context or {}).get("btc_gate") or {}
     permitted_direction_raw = gate.get("direction") or btc_daily.get("direction")
     permitted_direction = {"صعودی": "bullish", "نزولی": "bearish"}.get(permitted_direction_raw, permitted_direction_raw)
     if permitted_direction in ("bullish", "bearish"):
@@ -303,7 +304,6 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     else:
         selected = []
     xaut = ((market_context or {}).get("assets") or {}).get("PF_XAUTUSD") or {}
-    gate = ranked.get("btc_gate") or (market_context or {}).get("btc_gate") or {}
     lines = [
         *format_final_direction_permission_lines(gate, btc),
         *format_btc_regime_report_lines(btc),
