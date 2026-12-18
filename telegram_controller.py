@@ -606,7 +606,7 @@ def clear_final_signal_archive() -> int:
             previous_events = list(previous.get("events") or []) if isinstance(previous, dict) else []
         cleared_at = datetime.now(timezone.utc).isoformat()
         empty_archive = {
-            "schema_version": "nexus.engine3.signals.v1",
+            "schema_version": "nexus.engine3.signals.v2",
             "events": [],
             "cleared_at": cleared_at,
         }
