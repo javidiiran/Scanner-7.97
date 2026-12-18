@@ -1411,14 +1411,16 @@ def _load_ticker_prices(client: KrakenPublicClient, symbols: list[str]) -> dict[
 
 
 def _signal_archive_record(event: dict[str, Any]) -> dict[str, Any]:
-    """Minimal permanent signal record plus four future price checkpoints."""
+    """Create the permanent archive row; follow-up prices are filled asynchronously."""
     return {
-        "symbol": str(event.get("symbol") or "").upper(),
+        "symbol": str(event.get("symbol") or event.get("asset_symbol") or "").upper(),
         "direction": str(event.get("direction") or "").lower(),
         "signal_at": event.get("signal_at"),
-        "signal_price": event.get("live_price"),
-        "price_after_1h": None, "price_after_6h": None,
-        "price_after_12h": None, "price_after_24h": None,
+        "signal_price": event.get("live_price", event.get("signal_price")),
+        "price_after_1h": None, "price_after_1h_at": None, "price_after_1h_status": "pending",
+        "price_after_6h": None, "price_after_6h_at": None, "price_after_6h_status": "pending",
+        "price_after_12h": None, "price_after_12h_at": None, "price_after_12h_status": "pending",
+        "price_after_24h": None, "price_after_24h_at": None, "price_after_24h_status": "pending",
     }
 
 
@@ -1426,36 +1428,70 @@ def _update_signal_archive_price_checkpoints(
     archive_events: list[dict[str, Any]], client: KrakenPublicClient,
     token: str, repository: str, cleared_at: str | None = None,
 ) -> bool:
-    """Use 1M historical candles to capture the first closed price after each horizon."""
-    checkpoints = ((3600, "price_after_1h"), (21600, "price_after_6h"),
-                   (43200, "price_after_12h"), (86400, "price_after_24h"))
+    """Backfill archive-only prices from the nearest closed 1m candle within +/-10m.
+
+    A checkpoint is finalized only after its complete tolerance window has elapsed.
+    Transient API failures leave it pending for the next Engine 3 cycle. Existing
+    prices/timestamps are immutable, and this function never sends a user report.
+    """
+    checkpoints = (
+        (3600, "price_after_1h", "price_after_1h_at", "price_after_1h_status"),
+        (21600, "price_after_6h", "price_after_6h_at", "price_after_6h_status"),
+        (43200, "price_after_12h", "price_after_12h_at", "price_after_12h_status"),
+        (86400, "price_after_24h", "price_after_24h_at", "price_after_24h_status"),
+    )
     now = utc_now()
-    now_ms = int(now.timestamp() * 1000)
+    now_ts = now.timestamp()
+    now_ms = int(now_ts * 1000)
     cleared_time = parse_time(cleared_at)
-    due_by_symbol: dict[str, list[tuple[dict[str, Any], float, str]]] = {}
+    due_by_symbol: dict[str, list[tuple[dict[str, Any], float, str, str, str]]] = {}
+    changed = False
+
     for event in archive_events:
-        # Legacy rich records remain untouched; checkpoints apply only to new compact records.
-        if event.get("candidate_id") or event.get("signal_id"):
+        if not isinstance(event, dict):
             continue
         signal_at = parse_time(event.get("signal_at"))
-        symbol = str(event.get("symbol") or "").upper()
+        candidate = event.get("candidate") if isinstance(event.get("candidate"), dict) else {}
+        asset = event.get("asset") if isinstance(event.get("asset"), dict) else {}
+        symbol = str(
+            event.get("symbol") or event.get("asset_symbol")
+            or candidate.get("symbol") or asset.get("symbol") or ""
+        ).strip().upper()
         if signal_at is None or not symbol or (cleared_time and signal_at <= cleared_time):
             continue
-        for seconds, field in checkpoints:
+
+        for seconds, price_field, at_field, status_field in checkpoints:
+            # A previously recorded checkpoint is immutable, including legacy records
+            # that already have a price but no timestamp metadata.
+            if event.get(price_field) is not None:
+                continue
+            if event.get(status_field) in ("unavailable", "missed_window"):
+                continue
             target = signal_at.timestamp() + seconds
-            if event.get(field) is None and target <= now.timestamp() - 60 and now.timestamp() - target <= 48 * 3600:
-                due_by_symbol.setdefault(symbol, []).append((event, target, field))
+            # Wait until the entire +/-10 minute window is closed so the nearest
+            # valid candle can be selected rather than prematurely taking a later one.
+            if now_ts < target + 10 * 60:
+                continue
+            due_by_symbol.setdefault(symbol, []).append(
+                (event, target, price_field, at_field, status_field)
+            )
+
     if not due_by_symbol:
         return False
 
-    changed = False
     for symbol, due_items in due_by_symbol.items():
+        oldest_target = min(item[1] for item in due_items)
+        lookback_hours = max(2, min(7 * 24, int((now_ts - oldest_target) / 3600) + 2))
         try:
-            candles = client.get_candles(symbol, "1m", lookback_hours=48)
+            candles = client.get_candles(symbol, "1m", lookback_hours=lookback_hours)
         except Exception as exc:
-            print(f"signal archive candles unavailable for {symbol}: {type(exc).__name__}: {exc}", flush=True)
+            print(
+                f"signal archive candles unavailable for {symbol}; checkpoints remain pending: "
+                f"{type(exc).__name__}: {exc}", flush=True,
+            )
             continue
-        closed = []
+
+        closed: list[tuple[int, float]] = []
         for candle in candles:
             try:
                 stamp = int(float(candle.get("time")))
@@ -1464,14 +1500,31 @@ def _update_signal_archive_price_checkpoints(
                 price = float(candle.get("close"))
             except (TypeError, ValueError):
                 continue
-            if price > 0 and stamp + 60_000 <= now_ms:
-                closed.append((stamp, price))
+            close_at = stamp + 60_000
+            if price > 0 and close_at <= now_ms:
+                closed.append((close_at, price))
         closed.sort(key=lambda item: item[0])
-        for event, target, field in due_items:
+
+        for event, target, price_field, at_field, status_field in due_items:
+            if event.get(price_field) is not None or event.get(status_field) in ("unavailable", "missed_window"):
+                continue
             target_ms = int(target * 1000)
-            match = next(((stamp, price) for stamp, price in closed if stamp >= target_ms), None)
-            if match is not None:
-                event[field] = float(match[1])
+            matches = [
+                (abs(close_at - target_ms), close_at, price)
+                for close_at, price in closed
+                if abs(close_at - target_ms) <= 10 * 60 * 1000
+            ]
+            if matches:
+                _, actual_ms, price = min(matches, key=lambda item: (item[0], item[1]))
+                event[price_field] = float(price)
+                event[at_field] = datetime.fromtimestamp(actual_ms / 1000, tz=timezone.utc).isoformat()
+                event[status_field] = "recorded"
+                changed = True
+            elif now_ts >= target + 10 * 60:
+                # The API call succeeded but no closed candle exists in the allowed
+                # window; record the absence explicitly instead of inventing a price.
+                event[status_field] = "unavailable"
+                event[at_field] = None
                 changed = True
 
     if changed:
@@ -1479,84 +1532,9 @@ def _update_signal_archive_price_checkpoints(
             ENGINE3_ARCHIVE_PATH,
             {"schema_version": "nexus.engine3.signals.v2", "events": archive_events,
              **({"cleared_at": cleared_at} if cleared_at else {})},
-            token, repository, "Update NEXUS final-signal follow-up prices", compress=True,
+            token, repository, "Update NEXUS archived signal performance checkpoints", compress=True,
         )
     return changed
-
-
-def _send_signal_chart_images(event: dict[str, Any]) -> bool:
-    """Deliver BTC, XAUT and the signalled asset; retry only missing photos."""
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
-    if not token or not chat_id:
-        # The text sender already gates delivery on credentials; keep this helper
-        # a no-op success in credential-free unit/test contexts.
-        return True
-    from .telegram_charts import fetch_asset_charts
-    candidate = event.get("candidate") if isinstance(event.get("candidate"), dict) else {}
-    asset = event.get("asset") if isinstance(event.get("asset"), dict) else {}
-    signal_symbol = str(
-        event.get("symbol") or event.get("asset_symbol")
-        or candidate.get("symbol") or asset.get("symbol") or ""
-    ).strip().upper()
-    if not signal_symbol:
-        send_telegram(
-            "⚠️ نماد ارز سیگنال در آرشیو مشخص نیست؛ تصویر ارز سیگنال ارسال نشد و وضعیت ارسال باز می‌ماند."
-        )
-        return False
-    symbols = list(dict.fromkeys(
-        [item for item in (BTC_SYMBOL, "PF_XAUTUSD") if item != signal_symbol] + [signal_symbol]
-    ))
-    delivered = set(str(item).upper() for item in (event.get("chart_delivered_symbols") or []))
-    remaining = [symbol for symbol in symbols if symbol not in delivered]
-    if not remaining:
-        return signal_symbol in delivered
-    images, failures = fetch_asset_charts(remaining)
-    available = [symbol for symbol in remaining if images.get(symbol)]
-    upload_failures: dict[str, str] = {}
-    for index, symbol in enumerate(available):
-        payload = images[symbol]
-        data = {"chat_id": chat_id, "caption": f"NEXUS FUTURES | سیگنال {signal_symbol} | {symbol}"}
-        # The keyboard stays on the last report part; if any upload fails, the
-        # final warning message below carries it instead.
-        if not failures and not upload_failures and index == len(available) - 1:
-            data["reply_markup"] = json.dumps(_telegram_inline_keyboard(), ensure_ascii=False)
-        try:
-            response = requests.post(
-                f"{API}/bot{token}/sendPhoto",
-                data=data,
-                files={"photo": (f"{symbol}.png", BytesIO(payload), "image/png")},
-                timeout=90,
-            )
-            response.raise_for_status()
-            result = response.json()
-            if not result.get("ok"):
-                raise RuntimeError(f"Telegram sendPhoto failed for {symbol}: {result}")
-            archive_telegram_delivery(
-                kind="photo", caption=str(data.get("caption") or ""),
-                telegram_result=result.get("result") or {},
-                image_bytes=payload, image_name=f"{symbol}.png",
-                source="independent_runner",
-            )
-            delivered.add(symbol)
-            event["chart_delivered_symbols"] = [item for item in symbols if item in delivered]
-        except Exception as exc:
-            upload_failures[symbol] = f"{type(exc).__name__}: {exc}"
-    all_failures = {**failures, **upload_failures}
-    signal_photo_delivered = signal_symbol in delivered
-    if all_failures or not signal_photo_delivered:
-        if not signal_photo_delivered and signal_symbol not in all_failures:
-            all_failures[signal_symbol] = "تصویر ارز سیگنال دریافت یا ارسال نشد"
-        failed_text = " | ".join(f"{symbol}: {reason}" for symbol, reason in all_failures.items())
-        send_telegram(
-            "⚠️ تصاویر نموداری سیگنال کامل ارسال نشدند؛ ارسال در چرخه بعدی ادامه می‌یابد.\n" + failed_text
-        )
-        return False
-    if not available and remaining:
-        send_telegram("⚠️ تصاویر نموداری سیگنال در این چرخه قابل ساخت نبودند؛ ارسال دوباره تلاش می‌شود.")
-        return False
-    return True
-
 def _deliver_pending_signal_events(
     events: list[dict[str, Any]], token: str, repository: str
 ) -> int:
