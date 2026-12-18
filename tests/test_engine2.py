@@ -129,7 +129,7 @@ class Engine2RewriteTests(unittest.TestCase):
         asset["last_price"] = zone["zone_high"] + 1.5 * atr
         near_zone = _hourly_swing_zone(asset, "bullish")
         self.assertFalse(near_zone.get("qualified"), near_zone)
-        self.assertEqual(near_zone.get("reason"), "no_structural_1h_price_area")
+        self.assertEqual(near_zone.get("reason"), "price_not_inside_1h_zone")
 
     def test_candidate_output_has_box_confirmation_and_rank_fields(self):
         asset=make_asset("bullish")
