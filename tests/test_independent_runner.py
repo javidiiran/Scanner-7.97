@@ -1913,5 +1913,59 @@ class AutomaticSignalGateTests(unittest.TestCase):
         send.assert_not_called()
 
 
+    def test_signal_archive_record_contains_only_compact_signal_fields(self):
+        record = runner._signal_archive_record({
+            "symbol": "pf_testusd", "direction": "bullish",
+            "signal_at": "2026-12-17T16:00:00+00:00", "live_price": 100.25,
+            "entry_price": 100.0, "stop_loss": 98.0,
+            "technical_rating": {"1h": "BULLISH"}, "candidate_id": "must-not-persist",
+        })
+        self.assertEqual(set(record), {
+            "symbol", "direction", "signal_at", "signal_price",
+            "price_after_1h", "price_after_6h", "price_after_12h", "price_after_24h",
+        })
+        self.assertEqual(record["symbol"], "PF_TESTUSD")
+        self.assertEqual(record["direction"], "bullish")
+        self.assertEqual(record["signal_price"], 100.25)
+        self.assertTrue(all(record[key] is None for key in (
+            "price_after_1h", "price_after_6h", "price_after_12h", "price_after_24h",
+        )))
+
+    def test_signal_archive_records_first_closed_minute_price_at_each_checkpoint(self):
+        now = datetime(2026, 12, 18, 17, 0, tzinfo=timezone.utc)
+        signal_at = now - timedelta(hours=25)
+        event = runner._signal_archive_record({
+            "symbol": "PF_TESTUSD", "direction": "bearish",
+            "signal_at": signal_at.isoformat(), "live_price": 100.0,
+        })
+        candles = []
+        expected = {}
+        for hours, field, price in (
+            (1, "price_after_1h", 101.0), (6, "price_after_6h", 106.0),
+            (12, "price_after_12h", 112.0), (24, "price_after_24h", 124.0),
+        ):
+            target = signal_at + timedelta(hours=hours)
+            candles.append({"time": int(target.timestamp()) + 60, "close": price})
+            expected[field] = price
+
+        class FakeKrakenClient:
+            def get_candles(self, symbol, resolution, lookback_hours):
+                self.args = (symbol, resolution, lookback_hours)
+                return candles
+
+        client = FakeKrakenClient()
+        with patch.object(runner, "utc_now", return_value=now), \\
+             patch.object(runner, "save_json") as save:
+            changed = runner._update_signal_archive_price_checkpoints(
+                [event], client, "token", "owner/repo"
+            )
+        self.assertTrue(changed)
+        self.assertEqual(client.args, ("PF_TESTUSD", "1m", 48))
+        for field, price in expected.items():
+            self.assertEqual(event[field], price)
+        save.assert_called_once()
+        self.assertEqual(save.call_args.args[0], runner.ENGINE3_ARCHIVE_PATH)
+
+
 if __name__ == "__main__":
     unittest.main()
