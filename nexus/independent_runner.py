@@ -1993,7 +1993,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             signal_gate_status = "waiting_for_structural_target"
             signal_gate_reason = plan.get("reason") or "هدف ساختاری معتبر 1H هنوز موجود نیست."
         elif plan.get("signal_gate_status") in (
-            "waiting_for_15m_trigger", "waiting_for_5m_alignment",
+            "waiting_for_15m_trigger", "waiting_for_5m_alignment", "waiting_for_5m_trigger",
             "waiting_for_1m_trend_alignment", "waiting_for_final_btc_gate",
             "waiting_for_btc_daily_direction", "waiting_for_two_post_trigger_confirmations",
             "trigger_basket_expired_or_inactive",
