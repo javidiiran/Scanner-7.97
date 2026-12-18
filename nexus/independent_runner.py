@@ -2077,6 +2077,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 published["status"] = "signal_issued"
                 published["signal_gate_status"] = "signal_issued"
                 published["signal_gate_reason"] = "تمام شروط ورود و مجوز نهایی برقرار شد؛ سیگنال در آرشیو ثبت شده است."
+                published["reason"] = "سیگنال نهایی صادر و در آرشیو دائمی ثبت شد."
                 # A previously issued candidate is deliberately skipped by the
                 # live evaluator. Rehydrate its final execution facts from the
                 # immutable archive so the report does not show a fresh
