@@ -59,7 +59,7 @@ class TelegramControllerTests(unittest.TestCase):
         stored = json.loads(base64.b64decode(payload["content"]).decode())
         self.assertEqual(stored["events"], [])
         self.assertTrue(stored["cleared_at"])
-        self.assertEqual(stored["schema_version"], "nexus.engine3.signals.v1")
+        self.assertEqual(stored["schema_version"], "nexus.engine3.signals.v2")
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.trigger_full_scan")
