@@ -606,12 +606,8 @@ class TrendIntelligenceEngine:
         if age_ms is None or age_ms < -5 * 60 * 1000 or age_ms > 48 * 3600 * 1000:
             reasons.append("btc_daily_data_stale")
 
-        if daily.get("late_or_extended") is True or stage in ("late", "late_or_extended"):
-            reasons.append("btc_daily_trend_is_late")
-        elif daily.get("range_like") is True or stage in ("range", "range_or_choppy", "neutral"):
-            reasons.append("btc_daily_is_neutral_or_range")
-        elif stage not in ("developing", "persistent"):
-            reasons.append("btc_daily_trend_stage_unavailable")
+        # BTC permission is direction-only. Keep lifecycle stage for reporting,
+        # but never use it to block discovery when the daily direction is bullish/bearish.
 
         reasons = list(dict.fromkeys(reasons))
         stage_fa = {
