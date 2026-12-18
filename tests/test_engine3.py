@@ -528,9 +528,7 @@ class EngineThreeTests(unittest.TestCase):
              patch("nexus.engine3._macd_line_aligned", return_value=confirmed), \
              patch("nexus.engine3._plan_one", return_value={"status": "setup_ready", "entry_status": "entry_zone_reached_waiting_live_confirmation", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}, "reason": "legacy setup ready"}):
             result = _plan_one_triggered(
-                {**self.candidate, "direction": "bearish", "hourly": {
-                    "asset_1h_trend_direction": "bearish", "four_hour_direction": "bearish",
-                }},
+                self.candidate,
                 candles, candles, candles, candles, self.now
             )
         self.assertEqual(result["signal_gate_status"], "waiting_for_final_btc_gate")
