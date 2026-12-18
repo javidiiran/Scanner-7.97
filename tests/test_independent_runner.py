@@ -1008,7 +1008,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
             }, "engine2-sha"),
             ({"events": []}, "archive-sha"),
             ({"events": []}, "pending-sha"),
-            ({"events": []}, "pending-sha"),
         ]):
             run_engine3_cycle("token", "owner/repo")
         planner_class.assert_not_called()
@@ -1581,7 +1580,6 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "source_engine1_fresh": True, "selected_top_20": [candidate],
                       "btc_gate": {"active": True, "direction": "bullish", "stage": "middle"}}, "engine2-sha"),
                     ({"events": []}, "archive-sha"),
-                    ({"events": []}, "pending-sha"),
                     ({"events": []}, "pending-sha"),
                     ({"resolved_candidates": {}, "candidate_windows": {
                         "candidate-1": {
