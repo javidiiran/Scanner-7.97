@@ -254,6 +254,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
                            if independent else 0.0)
 
     candidates = []
+    nearby_outside_box = False
     for cluster in clusters:
         points = sorted(cluster["points"], key=lambda x: x["index"])
         if not points:
@@ -330,6 +331,8 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         distance = max(0.0, (low_box - price) / atr if price < low_box
                        else (price - high_box) / atr if price > high_box else 0.0)
         if distance > 0.0:
+            if distance <= 2.0:
+                nearby_outside_box = True
             continue
         proximity_score = 18.0
         structural_score = (touch_score + reaction_score + freshness_score +
@@ -364,7 +367,9 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
                       else "near_1h_resistance_box",
         })
     if not candidates:
-        return {"qualified": False, "reason": "no_structural_1h_price_area"}
+        return {"qualified": False, "reason": (
+            "price_not_inside_1h_zone" if nearby_outside_box else "no_structural_1h_price_area"
+        )}
     return max(candidates, key=lambda x: x["selection_score"])
 
 
@@ -449,8 +454,8 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     candles = _hourly_candles(asset)
     quote_volume = _number((asset.get("derivatives") or {}).get("quote_volume_24h"))
     zone = _hourly_swing_zone(asset, direction) if _directional(direction) else {"qualified": False, "reason": "btc_1h_direction_unavailable"}
-    # Engine 2 discovers location only. Pivot/reversal confirmation belongs
-    # to Engine 3 and must never veto a structurally valid near-zone candidate.
+    # Engine 2 admits only an in-box location. Pivot/reversal confirmation
+    # belongs to Engine 3 and must not veto an otherwise valid in-box candidate.
     reversal = {
         "qualified": False, "continuation_confirmed": False,
         "confirmation_count": 0, "reason": "pivot_and_reversal_deferred_to_engine3",
