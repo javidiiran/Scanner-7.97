@@ -354,6 +354,10 @@ class TelegramControllerTests(unittest.TestCase):
                                   "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"}}
             for i in range(45)
         ]
+        events[1]["direction"] = "bearish"
+        events[1]["price_after_24h"] = 90
+        events[2]["direction"] = "bearish"
+        events[2]["price_after_24h"] = 110
         events[0].pop("volume_participation_15m_confirmed")
         events[0]["15m_trigger"] = {"checks": {"volume_participation": True}}
         github_get.return_value = {"content": base64.b64encode(
@@ -367,7 +371,9 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertIn("۱ساعت: 101", report)
         self.assertIn("۶ساعت: 106", report)
         self.assertIn("۱۲ساعت: 112", report)
-        self.assertIn("۲۴ساعت: 124", report)
+        self.assertIn("۲۴ساعت: 🟩 124 (+24.00%)", report)
+        self.assertIn("۲۴ساعت: 🟩 90 (-10.89%)", report)
+        self.assertIn("۲۴ساعت: 🟥 110 (+7.84%)", report)
         self.assertNotIn("تعداد سیگنال", report)
         self.assertNotIn("محدوده مرجع", report)
         self.assertNotIn("حجم 5M", report)
