@@ -506,6 +506,7 @@ def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, 
     stage_raw = str(stage or "").strip().lower()
     stage_map = {
         "early": "شروع / انتقال", "developing": "شروع / انتقال",
+        "transition": "شروع / انتقال",
         "middle": "ادامه", "persistent": "ادامه",
         "late": "خستگی", "late_or_extended": "خستگی",
     }
