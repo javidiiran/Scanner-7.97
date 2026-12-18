@@ -466,8 +466,10 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     rejects = []
     if asset.get("data_status") != "ok":
         rejects.append("asset_data_unavailable")
-    if fatigue.get("blocked"):
-        rejects.append("hourly_reversal_guard_blocked" if fatigue.get("reversal_confirmed") else "hourly_fatigue_guard_blocked")
+    if fatigue.get("status") == "unknown":
+        rejects.append("hourly_fatigue_data_unavailable")
+    elif fatigue.get("blocked"):
+        rejects.append("hourly_fatigue_guard_blocked")
     if len(candles) < 80:
         rejects.append("insufficient_closed_1h_ohlcv")
     if price is None or price <= 0:
