@@ -495,8 +495,8 @@ def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, 
     btc = context.get("btc") or {}
     profile = btc.get("daily_trend") or {}
     if profile.get("status") != "ok":
-        return None, None
-    return profile.get("direction"), profile.get("trend_stage")
+        return False
+    direction, stage = profile.get("direction"), profile.get("trend_stage")
     direction = str(direction or "").strip().lower()
     direction_map = {"bullish": "صعودی", "bearish": "نزولی",
                      "neutral": "خنثی", "range": "خنثی", "sideways": "خنثی"}
@@ -537,7 +537,7 @@ def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, 
             lines.append(f"تغییر مرحله روند {direction_map[direction]}: {stage_map.get(previous_stage, 'نامشخص')} ← {stage_fa}")
         lines.append("این گزارش صرفاً اطلاع‌رسانی است؛ هیچ اثری بر جهت مجاز، فیلترها، فهرست ارزها یا صدور سیگنال ندارد.")
         try:
-            if not send_telegram("\\n".join(lines), include_menu=False):
+            if not send_telegram("\n".join(lines), include_menu=False):
                 return False
         except Exception as exc:
             print(f"BTC lifecycle notification failed: {type(exc).__name__}: {exc}", flush=True)
