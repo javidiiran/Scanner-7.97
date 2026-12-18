@@ -1,8 +1,10 @@
-"""Directional 1H exhaustion and reversal guard shared by NEXUS Engines 2 and 3."""
+"""Causal 1H directional-exhaustion guard for NEXUS Engines 2 and 3.
+
+The guard looks for loss of trend quality near a recent extreme, not merely
+an overbought RSI or an extended price. It consumes closed 1H candles only.
+"""
 from __future__ import annotations
-
 from typing import Any
-
 
 def _num(value: Any) -> float | None:
     try:
@@ -11,10 +13,8 @@ def _num(value: Any) -> float | None:
     except (TypeError, ValueError, OverflowError):
         return None
 
-
 def _ema(values: list[float], period: int) -> list[float]:
-    if len(values) < period:
-        return []
+    if len(values) < period: return []
     alpha = 2.0 / (period + 1.0)
     current = sum(values[:period]) / period
     out = [current]
@@ -23,142 +23,111 @@ def _ema(values: list[float], period: int) -> list[float]:
         out.append(current)
     return out
 
-
 def _rsi(values: list[float], period: int = 14) -> list[float]:
-    if len(values) <= period:
-        return []
+    if len(values) <= period: return []
     changes = [values[i] - values[i - 1] for i in range(1, len(values))]
-    gains = [max(x, 0.0) for x in changes]
-    losses = [max(-x, 0.0) for x in changes]
-    avg_gain = sum(gains[:period]) / period
-    avg_loss = sum(losses[:period]) / period
-    out = [100.0 if avg_loss == 0 and avg_gain else 50.0 if avg_loss == 0
-           else 100.0 - 100.0 / (1.0 + avg_gain / avg_loss)]
+    gains, losses = [max(x, 0.0) for x in changes], [max(-x, 0.0) for x in changes]
+    avg_gain, avg_loss = sum(gains[:period]) / period, sum(losses[:period]) / period
+    def value(gain: float, loss: float) -> float:
+        return 100.0 if loss == 0 and gain else 50.0 if loss == 0 else 100.0 - 100.0 / (1.0 + gain / loss)
+    out = [value(avg_gain, avg_loss)]
     for i in range(period, len(gains)):
         avg_gain = (avg_gain * (period - 1) + gains[i]) / period
         avg_loss = (avg_loss * (period - 1) + losses[i]) / period
-        out.append(100.0 if avg_loss == 0 and avg_gain else 50.0 if avg_loss == 0
-                   else 100.0 - 100.0 / (1.0 + avg_gain / avg_loss))
+        out.append(value(avg_gain, avg_loss))
     return out
-
 
 def _atr(candles: list[dict[str, Any]], period: int = 14) -> float | None:
     tr = []
     for i in range(1, len(candles)):
         row, prev = candles[i], candles[i - 1]
-        tr.append(max(row["high"] - row["low"],
-                      abs(row["high"] - prev["close"]),
-                      abs(row["low"] - prev["close"])))
+        tr.append(max(row["high"] - row["low"], abs(row["high"] - prev["close"]), abs(row["low"] - prev["close"])))
     return sum(tr[-period:]) / period if len(tr) >= period else None
-
 
 def _macd_histogram(values: list[float]) -> list[float]:
     fast, slow = _ema(values, 12), _ema(values, 26)
-    if not fast or not slow:
-        return []
+    if not fast or not slow: return []
     line = [a - b for a, b in zip(fast[-len(slow):], slow)]
     signal = _ema(line, 9)
     return [line[-len(signal) + i] - signal[i] for i in range(len(signal))] if signal else []
 
-
 def evaluate_hourly_fatigue(candles: list[dict[str, Any]], direction: str) -> dict[str, Any]:
-    """Score directional exhaustion; >=40 is held out of the final list pending review."""
+    """Block only on convergent exhaustion evidence from closed 1H candles."""
     direction = str(direction or "").lower()
     if direction not in ("bullish", "bearish"):
-        return {"status": "unknown", "score": None, "blocked": False,
-                "reversal_confirmed": False, "reason": "direction_unavailable"}
+        return {"status": "unknown", "score": None, "blocked": False, "reversal_confirmed": False, "reason": "direction_unavailable"}
     rows = []
     for item in (candles or [])[-240:]:
-        if not isinstance(item, dict):
-            continue
+        if not isinstance(item, dict): continue
         row = {key: _num(item.get(key)) for key in ("open", "high", "low", "close", "volume")}
-        if any(row[key] is None for key in ("open", "high", "low", "close")):
-            continue
-        if row["high"] < max(row["open"], row["close"], row["low"]) or row["low"] > min(row["open"], row["close"], row["high"]):
-            continue
+        if any(row[key] is None for key in ("open", "high", "low", "close")): continue
+        if row["high"] < max(row["open"], row["close"], row["low"]) or row["low"] > min(row["open"], row["close"], row["high"]): continue
         row["volume"] = max(0.0, row["volume"] or 0.0)
         rows.append(row)
-    if len(rows) < 55:
-        return {"status": "unknown", "score": None, "blocked": False,
-                "reversal_confirmed": False, "reason": "insufficient_closed_1h_history"}
-
+    if len(rows) < 60:
+        return {"status": "unknown", "score": None, "blocked": False, "reversal_confirmed": False, "reason": "insufficient_closed_1h_history"}
     closes = [x["close"] for x in rows]
-    e20_series = _ema(closes, 20)
+    e20_series, rsi_series, hist = _ema(closes, 20), _rsi(closes, 14), _macd_histogram(closes)
     atr = _atr(rows, 14)
-    rsi_series = _rsi(closes, 14)
-    hist = _macd_histogram(closes)
-    if not e20_series or atr is None or atr <= 0 or len(rsi_series) < 4 or len(hist) < 4:
-        return {"status": "unknown", "score": None, "blocked": False,
-                "reversal_confirmed": False, "reason": "fatigue_indicators_unavailable"}
-
-    last, prev = rows[-1], rows[-2]
-    rsi_now, rsi_prev = rsi_series[-1], rsi_series[-2]
-    ema20 = e20_series[-1]
-    histogram = hist[-1]
-    prior_hist = hist[-2]
-    components = {}
-
-    # RSI contributes only when an extreme is losing momentum in the trade direction.
-    rsi_fade = (rsi_now >= 68 and rsi_now < rsi_prev) if direction == "bullish" else (
-        rsi_now <= 32 and rsi_now > rsi_prev)
-    rsi_near_fade = (rsi_now >= 62 and rsi_now < rsi_prev) if direction == "bullish" else (
-        rsi_now <= 38 and rsi_now > rsi_prev)
-    components["rsi_exhaustion"] = 20 if rsi_fade else 10 if rsi_near_fade else 0
-
-    recent_hist = hist[-4:]
-    fading = (recent_hist[-1] < recent_hist[-2] < recent_hist[-3]) if direction == "bullish" else (
-        recent_hist[-1] > recent_hist[-2] > recent_hist[-3])
-    adverse_hist = histogram < 0 if direction == "bullish" else histogram > 0
-    components["macd_momentum_fade"] = 20 if fading and histogram * (1 if direction == "bullish" else -1) > 0 else (
-        16 if adverse_hist else 10 if fading else 0)
-
-    extension = ((last["close"] - ema20) / atr if direction == "bullish"
-                 else (ema20 - last["close"]) / atr)
-    components["ema20_atr_extension"] = (20 if extension >= 2.5 else 15 if extension >= 2.0
-                                          else 10 if extension >= 1.5 else 0)
-
-    recent = rows[-3:]
-    counter_bars = sum(1 for x in recent if (
-        x["close"] < x["open"] if direction == "bullish" else x["close"] > x["open"]))
+    if not e20_series or atr is None or atr <= 0 or len(rsi_series) < 5 or len(hist) < 5:
+        return {"status": "unknown", "score": None, "blocked": False, "reversal_confirmed": False, "reason": "fatigue_indicators_unavailable"}
+    last, rsi_now, ema20 = rows[-1], rsi_series[-1], e20_series[-1]
+    rsi_delta = (rsi_now - rsi_series[-4]) * (1 if direction == "bullish" else -1)
+    rsi_extreme = rsi_now >= 62 if direction == "bullish" else rsi_now <= 38
+    components = {"rsi_rollover": 20 if rsi_extreme and rsi_delta <= -4 else 10 if rsi_extreme and rsi_delta <= -2 else 0}
+    groups = {"momentum": components["rsi_rollover"] > 0}
+    signed_hist = hist[-1] if direction == "bullish" else -hist[-1]
+    signed_old_hist = hist[-4] if direction == "bullish" else -hist[-4]
+    hist_fade, hist_adverse = signed_hist >= 0 and signed_hist < signed_old_hist * 0.72, signed_hist < 0
+    components["macd_histogram_rollover"] = 25 if hist_adverse else 20 if hist_fade else 0
+    groups["momentum"] = groups["momentum"] or components["macd_histogram_rollover"] > 0
+    recent = rows[-12:]
+    extreme = max(x["high"] for x in recent) if direction == "bullish" else min(x["low"] for x in recent)
+    distance = ((extreme - last["close"]) if direction == "bullish" else (last["close"] - extreme)) / atr
     span = max(1e-12, last["high"] - last["low"])
-    adverse_wick = ((min(last["open"], last["close"]) - last["low"]) / span
-                     if direction == "bullish" else
-                     (last["high"] - max(last["open"], last["close"])) / span)
-    components["candle_weakness"] = min(20, counter_bars * 5 + (8 if adverse_wick >= 0.45 else 0))
-
-    # A declining directional push plus opposing money flow adds evidence, not a standalone veto.
-    move_now = closes[-1] - closes[-5]
-    move_prev = closes[-5] - closes[-9]
-    slowing = (move_now < move_prev and move_now > 0) if direction == "bullish" else (
-        move_now > move_prev and move_now < 0)
+    # Exhaustion at a bullish high is an upper-wick rejection; exhaustion
+    # at a bearish low is a lower-wick rejection.
+    rejection_wick = ((last["high"] - max(last["open"], last["close"])) / span if direction == "bullish"
+                      else (min(last["open"], last["close"]) - last["low"]) / span)
+    adverse_close = last["close"] < last["open"] if direction == "bullish" else last["close"] > last["open"]
+    near_extreme = distance <= 0.75
+    components["extreme_rejection"] = 20 if near_extreme and adverse_close and rejection_wick >= 0.38 else 12 if near_extreme and adverse_close else 0
+    groups["price_rejection"] = components["extreme_rejection"] > 0
+    prior = rows[-5:-1]
+    prior_floor, prior_ceiling = min(x["low"] for x in prior), max(x["high"] for x in prior)
+    structural_break = last["close"] < prior_floor if direction == "bullish" else last["close"] > prior_ceiling
+    counter_bars = sum(1 for x in rows[-3:] if (x["close"] < x["open"] if direction == "bullish" else x["close"] > x["open"]))
+    components["short_term_structure_loss"] = 25 if structural_break else 12 if counter_bars >= 2 else 0
+    groups["structure"] = components["short_term_structure_loss"] > 0
+    move_recent, move_prior = closes[-1] - closes[-4], closes[-4] - closes[-7]
+    slowing = (0 < move_recent < move_prior) if direction == "bullish" else (move_prior < move_recent < 0)
     volume_sum = sum(x["volume"] for x in rows[-20:])
-    cmf = (sum((((2*x["close"] - x["high"] - x["low"]) / (x["high"] - x["low"]))
-                if x["high"] > x["low"] else 0.0) * x["volume"] for x in rows[-20:]) / volume_sum
-           if volume_sum > 0 else None)
-    opposing_flow = cmf is not None and (cmf < -0.10 if direction == "bullish" else cmf > 0.10)
-    components["trend_pressure_fade"] = min(20, (10 if slowing else 0) + (10 if opposing_flow else 0))
-
+    cmf = (sum((((2*x["close"] - x["high"] - x["low"]) / (x["high"] - x["low"])) if x["high"] > x["low"] else 0.0) * x["volume"] for x in rows[-20:]) / volume_sum if volume_sum > 0 else None)
+    opposing_flow = cmf is not None and (cmf < -0.08 if direction == "bullish" else cmf > 0.08)
+    components["impulse_and_flow_fade"] = min(15, (8 if slowing else 0) + (7 if opposing_flow else 0))
+    groups["pressure"] = components["impulse_and_flow_fade"] >= 8
     score = int(min(100, sum(components.values())))
-    adverse_momentum = (move_now < 0) if direction == "bullish" else (move_now > 0)
     below_ema = last["close"] < ema20 if direction == "bullish" else last["close"] > ema20
-    rsi_turn = rsi_now < rsi_prev if direction == "bullish" else rsi_now > rsi_prev
-    macd_cross = (histogram < 0 <= prior_hist) if direction == "bullish" else (
-        histogram > 0 >= prior_hist)
+    adverse_momentum = move_recent < 0 if direction == "bullish" else move_recent > 0
+    rsi_turn = rsi_now < rsi_series[-2] if direction == "bullish" else rsi_now > rsi_series[-2]
+    macd_cross = hist[-1] < 0 <= hist[-2] if direction == "bullish" else hist[-1] > 0 >= hist[-2]
     reversal_votes = sum((below_ema, adverse_momentum, rsi_turn, macd_cross))
     reversal = bool(below_ema and reversal_votes >= 3)
-    # Scores 40-59 are not admitted to the final 20 until separately reviewed;
-    # >=60 is a hard fatigue rejection. A confirmed structural turn always blocks.
-    blocked = score >= 40 or reversal
+    evidence_groups = sum(groups.values())
+    # A reversal vote alone is too noisy in one-week full-universe replay.
+    # Require convergent fatigue score plus independent evidence groups;
+    # reversal remains diagnostic and can reinforce the explanation only.
+    blocked = bool(score >= 60 and evidence_groups >= 2)
+    extension = ((last["close"] - ema20) / atr if direction == "bullish" else (ema20 - last["close"]) / atr)
     return {
-        "status": "blocked" if score >= 60 or reversal else "caution" if score >= 40 else "healthy",
+        "status": "blocked" if blocked else "caution" if score >= 35 else "healthy",
         "score": score, "blocked": blocked, "reversal_confirmed": reversal,
-        "threshold": 40, "hard_block_threshold": 60, "components": components, "rsi14": round(rsi_now, 2),
-        "macd_histogram": histogram, "macd_histogram_previous": prior_hist,
-        "ema20": ema20, "atr14": atr, "extension_atr": round(extension, 3),
-        "cmf20": round(cmf, 4) if cmf is not None else None,
-        "reversal_votes": reversal_votes,
-        "reason": "hourly_reversal_confirmed" if reversal else
-                  "hourly_fatigue_score_at_or_above_60" if score >= 60 else
-                  "hourly_fatigue_score_requires_review" if score >= 40 else None,
-        "method": "directional_rsi_macd_ema20_atr_candles_and_money_flow_v1",
+        "threshold": 60, "minimum_evidence_groups": 2, "evidence_group_count": evidence_groups,
+        "evidence_groups": groups, "components": components, "rsi14": round(rsi_now, 2),
+        "rsi_3h_change": round(rsi_delta, 2), "macd_histogram": hist[-1],
+        "macd_histogram_3h_ago": hist[-4], "ema20": ema20, "atr14": atr,
+        "extension_atr_diagnostic_only": round(extension, 3),
+        "cmf20": round(cmf, 4) if cmf is not None else None, "reversal_votes": reversal_votes,
+        "reason": "multi_signal_hourly_fatigue_with_reversal_confirmation" if blocked and reversal else "multi_signal_hourly_fatigue" if blocked else None,
+        "method": "directional_convergent_exhaustion_v5_closed_1h",
     }
