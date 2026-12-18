@@ -13,7 +13,7 @@ class EngineThreeTests(unittest.TestCase):
         self.now = 2_000_000_000_000
         self.candidate = {
             "symbol": "PF_TESTUSD", "direction": "bullish",
-            "hourly": {"four_hour_direction": "bullish"},
+            "hourly": {"asset_1h_trend_direction": "bullish", "four_hour_direction": "bullish"},
         }
 
     def test_production_planner_calls_staged_path_not_legacy_planner(self):
