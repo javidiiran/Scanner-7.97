@@ -142,6 +142,28 @@ class Engine2RewriteTests(unittest.TestCase):
         self.assertIn("components",item)
         self.assertIsInstance(item["eligible"],bool)
 
+    def test_asset_requires_both_1h_and_4h_trends_to_match_daily_permission(self):
+        for timeframe in ("1h", "4h"):
+            asset=make_asset("bullish")
+            asset["timeframes"][timeframe]["direction"]="bearish"
+            item=_asset_score(asset, 2_000_000, direction_override="bullish")
+            self.assertFalse(item["eligible"])
+            self.assertIn(
+                f"asset_{timeframe}_trend_not_aligned_with_permitted_direction",
+                item["rejection_reasons"],
+            )
+
+    def test_unknown_or_neutral_asset_trend_does_not_pass_alignment_gate(self):
+        for timeframe, trend in (("1h", "neutral"), ("4h", None)):
+            asset=make_asset("bullish")
+            asset["timeframes"][timeframe]["direction"]=trend
+            item=_asset_score(asset, 2_000_000, direction_override="bullish")
+            self.assertFalse(item["eligible"])
+            self.assertIn(
+                f"asset_{timeframe}_trend_not_aligned_with_permitted_direction",
+                item["rejection_reasons"],
+            )
+
     def test_neutral_or_late_btc_does_not_admit_new_candidates(self):
         for stage in ("late","range","transition"):
             result=TrendIntelligenceEngine().run(
