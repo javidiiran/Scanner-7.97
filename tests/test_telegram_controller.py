@@ -338,7 +338,10 @@ class TelegramControllerTests(unittest.TestCase):
         events = [
             {"symbol": f"PF_SIGNAL{i}USD", "direction": "bullish",
              "signal_at": f"2026-12-15T{i % 24:02d}:00:00+00:00",
-             "live_price": 100 + i, "entry_price": 99 + i, "stop_loss": 95 + i,
+             "signal_price": 100 + i, "price_after_1h": 101 + i,
+             "price_after_6h": 106 + i, "price_after_12h": 112 + i,
+             "price_after_24h": 124 + i, "live_price": 100 + i,
+             "entry_price": 99 + i, "stop_loss": 95 + i,
              "entry_zone": None,
              "planned_entry": 99 + i,
              "planned_entry_zone": {"low": 98.9 + i, "high": 99.1 + i},
@@ -361,10 +364,10 @@ class TelegramControllerTests(unittest.TestCase):
         for i in range(45):
             self.assertIn(f"PF_SIGNAL{i}USD", report)
         self.assertIn("🟢 PF_SIGNAL0USD | صدور: 100", report)
-        self.assertIn("۱ساعت: —", report)
-        self.assertIn("۶ساعت: —", report)
-        self.assertIn("۱۲ساعت: —", report)
-        self.assertIn("۲۴ساعت: —", report)
+        self.assertIn("۱ساعت: 101", report)
+        self.assertIn("۶ساعت: 106", report)
+        self.assertIn("۱۲ساعت: 112", report)
+        self.assertIn("۲۴ساعت: 124", report)
         self.assertNotIn("تعداد سیگنال", report)
         self.assertNotIn("محدوده مرجع", report)
         self.assertNotIn("حجم 5M", report)
