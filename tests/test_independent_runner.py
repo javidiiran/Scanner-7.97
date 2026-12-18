@@ -1454,20 +1454,20 @@ class AutomaticSignalGateTests(unittest.TestCase):
                     run_engine3_cycle("token", "owner/repo")
         confirmed.assert_called_once()
         prices.assert_called_once()
-        btc_gate.assert_called_once()
-        send.assert_called_once()
+        btc_gate.assert_not_called()
+        send.assert_not_called()
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
-        self.assertEqual(status_docs[-1]["signal_count"], 1)
+        self.assertEqual(status_docs[-1]["signal_count"], 0)
         plan = status_docs[-1]["plans"][0]
-        self.assertEqual(plan["signal_gate_status"], "signal_issued")
-        self.assertEqual(plan["status"], "signal_issued")
+        self.assertEqual(plan["signal_gate_status"], "one_hour_duplicate_signal_cooldown")
+        self.assertEqual(plan["status"], "waiting_confirmation")
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
     @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
     @patch("nexus.independent_runner.EntryTradePlanner")
-    def test_duplicate_cooldown_does_not_block_signal_after_three_conditions_and_btc_alignment(
+    def test_duplicate_cooldown_blocks_same_symbol_direction_for_one_hour(
         self, planner_class, prices, confirmed, send, save
     ):
         now = datetime.now(timezone.utc)
