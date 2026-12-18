@@ -1954,7 +1954,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 return candles
 
         client = FakeKrakenClient()
-        with patch.object(runner, "utc_now", return_value=now), \\
+        with patch.object(runner, "utc_now", return_value=now), \
              patch.object(runner, "save_json") as save:
             changed = runner._update_signal_archive_price_checkpoints(
                 [event], client, "token", "owner/repo"
