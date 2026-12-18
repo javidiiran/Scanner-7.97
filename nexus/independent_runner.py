@@ -1803,6 +1803,17 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 plan["signal_gate_status"] = "waiting_for_live_price"
                 plan["reason"] = "تریگرها تأیید شده‌اند؛ در انتظار قیمت زنده معتبر برای ثبت نقطه ورود."
             continue
+        # Enforce the one-hour same-symbol + same-direction cooldown against
+        # the permanent archive, independent of candidate ID or source row.
+        if _signal_cooldown_active(events, symbol, direction):
+            plan["status"] = "waiting_confirmation"
+            plan["signal_gate_status"] = "one_hour_duplicate_signal_cooldown"
+            plan["plan_status"] = "one_hour_duplicate_signal_cooldown"
+            plan["reason"] = (
+                "برای همین ارز و همین جهت در یک ساعت گذشته سیگنال نهایی ثبت شده؛ "
+                "تا پایان مهلت یک‌ساعته از صدور تکراری جلوگیری شد."
+            )
+            continue
         # The three technical confirmations are complete. BTC daily direction
         # is the sole final gate. A mismatch waits within the one-hour basket.
         btc_check = _btc_final_signal_gate(planner.client, direction)
