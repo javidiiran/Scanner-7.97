@@ -2249,7 +2249,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 # immutable archive so the report does not show a fresh
                 # provisional plan as if it were the issued signal.
                 archived_event = next(
-                    (event for event in events
+                    (event for event in [*events, *archive_events]
                      if str(event.get("candidate_id") or "") == candidate_id),
                     None,
                 )
