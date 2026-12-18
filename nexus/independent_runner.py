@@ -354,7 +354,8 @@ def send_telegram(text: str, include_menu: bool = True) -> bool:
     return True
 
 def _dispatch_engine2_refill(
-    token: str, repository: str, force_reselect: bool = False
+    token: str, repository: str, force_reselect: bool = False,
+    source_generated_at: str | None = None,
 ) -> bool:
     """Dispatch one Engine 2 pass for a newly published Engine 1 package or Engine 3 refill request."""
     if not token or not repository:
@@ -362,8 +363,8 @@ def _dispatch_engine2_refill(
     payload = {"ref": "main"}
     if force_reselect:
         payload["inputs"] = {"force_reselect": "true"}
-    # Engine 2 is a persistent consumer. Avoid duplicate workflow dispatches;
-    # it reads the newest Engine 1 snapshot on its next ten-minute polling tick.
+    # Engine 2 runs once per handoff. Queue one follow-up if an active pass
+    # began before this Engine 1 snapshot and may have consumed an older package.
     try:
         active_response = requests.get(
             f"https://api.github.com/repos/{repository}/actions/workflows/nexus-engine2.yml/runs",
@@ -377,17 +378,23 @@ def _dispatch_engine2_refill(
         )
         active_response.raise_for_status()
         runs = active_response.json().get("workflow_runs") or []
-        if any(
-            run.get("head_branch") == "main"
+        active_runs = [
+            run for run in runs
+            if run.get("head_branch") == "main"
             and run.get("status") in ("queued", "pending", "in_progress")
-            for run in runs
-        ):
-            print(
-                "engine1: Engine 2 monitor is already active; "
-                "newest snapshot will be consumed on its next ten-minute tick.",
-                flush=True,
-            )
-            return True
+        ]
+        if active_runs:
+            if any(run.get("status") in ("queued", "pending") for run in active_runs):
+                print("engine1: an Engine 2 pass is already queued and will consume the newest snapshot.", flush=True)
+                return True
+            source_at = parse_time(source_generated_at)
+            started_times = [parse_time(run.get("run_started_at") or run.get("created_at")) for run in active_runs]
+            started_times = [stamp for stamp in started_times if stamp is not None]
+            newest_started = max(started_times) if started_times else None
+            if source_at is None or newest_started is None or newest_started >= source_at:
+                print("engine1: an Engine 2 pass started after the current snapshot and will consume it.", flush=True)
+                return True
+            print("engine1: queueing one Engine 2 follow-up for the newer Engine 1 snapshot.", flush=True)
     except requests.RequestException as exc:
         print(
             f"engine1: could not verify Engine 2 monitor state; attempting dispatch: "
@@ -592,7 +599,10 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     save_json(ENGINE1_STATE_PATH, state, token, repository,
               "Persist NEXUS Engine 1 BTC regime transition state")
     force_reselect = os.environ.get("NEXUS_FORCE_RESELECT", "").strip().lower() in ("1", "true", "yes")
-    if _dispatch_engine2_refill(token, repository, force_reselect=force_reselect):
+    if _dispatch_engine2_refill(
+        token, repository, force_reselect=force_reselect,
+        source_generated_at=context.get("generated_at"),
+    ):
         if force_reselect:
             os.environ["NEXUS_FORCE_RESELECT"] = "false"
         print("engine1: published fresh market package and dispatched Engine 2.", flush=True)
