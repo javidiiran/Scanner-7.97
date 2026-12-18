@@ -324,12 +324,14 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
         fib_dist = abs(level - fib) / atr if fib is not None else None
         fib_score = 7.0 * _clamp(1.0 - fib_dist / 0.9) if fib_dist is not None else 0.0
 
-        # Proximity is a smooth ranking component, not an inside-the-box gate.
+        # Engine 2 admits a coin only while its live price is actually inside
+        # the 1H support/resistance box. Near-zone prices remain unselected;
+        # otherwise Engine 3 would immediately invalidate them on the same rule.
         distance = max(0.0, (low_box - price) / atr if price < low_box
                        else (price - high_box) / atr if price > high_box else 0.0)
-        if distance > 2.0:
+        if distance > 0.0:
             continue
-        proximity_score = 18.0 * _clamp(1.0 - distance / 2.0)
+        proximity_score = 18.0
         structural_score = (touch_score + reaction_score + freshness_score +
                             volume_score + displacement_score + vwap_score + fib_score)
         score = min(100.0, structural_score + proximity_score)
@@ -440,7 +442,7 @@ def _timeframe_quality(asset: dict[str, Any], direction: str) -> dict[str, Any]:
 def _asset_score(asset: dict[str, Any], max_quote_volume: float,
                  daily_leader: bool = False, btc_timing: dict[str, Any] | None = None,
                  direction_override: str | None = None) -> dict[str, Any]:
-    """Rank BTC-aligned 1H price areas; Engine 3 owns pivot and entry confirmation."""
+    """Rank BTC-aligned 1H support/resistance zones with live price inside the box."""
     symbol = str(asset.get("symbol") or "UNKNOWN").upper()
     direction = direction_override if _directional(direction_override) else "unknown"
     price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
@@ -536,7 +538,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "supply_demand_zone_low": zone.get("zone_low"), "supply_demand_zone_high": zone.get("zone_high"),
         "current_price": price, "distance_atr": zone.get("distance_atr"),
         "zone_score": zone.get("zone_score"), "pivot_shape": "deferred_to_engine3",
-        "price_box_rule": "1h_price_interaction_area_with_soft_2_atr_proximity_scoring; pivot_confirmation_deferred_to_engine3",
+        "price_box_rule": "live_price_must_be_inside_fixed_1h_support_resistance_box; pivot_confirmation_deferred_to_engine3",
     }
     return {
         "symbol": symbol, "direction": direction,
