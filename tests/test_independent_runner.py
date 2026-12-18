@@ -1576,7 +1576,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "source_engine1_fresh": True, "selected_top_20": [candidate],
                       "btc_gate": {"active": True, "direction": "bullish", "stage": "middle"}}, "engine2-sha"),
                     ({"events": []}, "archive-sha"),
-                    ({"events": []}, "archive-current"),
+                    ({"events": []}, "pending-sha"),
                     ({"resolved_candidates": {}, "candidate_windows": {
                         "candidate-1": {
                             "pending_15m_trigger": {
@@ -1586,6 +1586,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                             }
                         }
                     }}, "state-sha"),
+                    ({"events": []}, "archive-current"),
                 ],
             ):
                 snapshots = []
@@ -1611,9 +1612,17 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(status_docs[-1]["plans"][0]["condition_status"]["technical_confirmations_complete"])
         self.assertIn("سیگنال در آرشیو ثبت شده", status_docs[-1]["plans"][0]["signal_gate_reason"])
         archived_calls = [doc for path, doc in snapshots if path == "data/engine3_signal_archive.json"]
-        self.assertEqual(len(archived_calls), 2)
-        self.assertEqual(archived_calls[0]["events"][0]["delivery_status"], "pending")
-        self.assertEqual(archived_calls[1]["events"][0]["delivery_status"], "delivered")
+        self.assertEqual(len(archived_calls), 1)
+        archived_event = archived_calls[0]["events"][0]
+        self.assertEqual(set(archived_event), {
+            "symbol", "direction", "signal_at", "signal_price",
+            "price_after_1h", "price_after_6h", "price_after_12h", "price_after_24h",
+        })
+        self.assertEqual(archived_event["signal_price"], 100.0)
+        self.assertTrue(all(archived_event[key] is None for key in (
+            "price_after_1h", "price_after_6h", "price_after_12h", "price_after_24h",
+        )))
+        self.assertTrue(any(path == runner.ENGINE3_PENDING_DELIVERY_PATH for path, _ in snapshots))
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
