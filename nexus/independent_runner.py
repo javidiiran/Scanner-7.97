@@ -1428,11 +1428,12 @@ def _update_signal_archive_price_checkpoints(
     archive_events: list[dict[str, Any]], client: KrakenPublicClient,
     token: str, repository: str, cleared_at: str | None = None,
 ) -> bool:
-    """Backfill archive-only prices from the nearest closed 1m candle within +/-10m.
+    """Capture the first closed 1m candle at/after each target, retrying each cycle for up to 10m.
 
-    A checkpoint is finalized only after its complete tolerance window has elapsed.
-    Transient API failures leave it pending for the next Engine 3 cycle. Existing
-    prices/timestamps are immutable, and this function never sends a user report.
+    The cycle runs the lookup as soon as the target time has passed. If the target
+    candle is not yet available (or the API temporarily fails), the checkpoint
+    stays pending for the next Engine 3 cycle, but never beyond 10 minutes.
+    Existing checkpoint prices remain immutable; this is archive-only storage.
     """
     checkpoints = (
         (3600, "price_after_1h", "price_after_1h_at", "price_after_1h_status"),
@@ -1444,7 +1445,7 @@ def _update_signal_archive_price_checkpoints(
     now_ts = now.timestamp()
     now_ms = int(now_ts * 1000)
     cleared_time = parse_time(cleared_at)
-    due_by_symbol: dict[str, list[tuple[dict[str, Any], float, str, str, str]]] = {}
+    due_by_symbol: dict[str, list[tuple[dict[str, Any], int, str, str, str]]] = {}
     changed = False
 
     for event in archive_events:
@@ -1461,33 +1462,36 @@ def _update_signal_archive_price_checkpoints(
             continue
 
         for seconds, price_field, at_field, status_field in checkpoints:
-            # A previously recorded checkpoint is immutable, including legacy records
-            # that already have a price but no timestamp metadata.
+            # Never overwrite a previously captured checkpoint.
             if event.get(price_field) is not None:
                 continue
             if event.get(status_field) in ("unavailable", "missed_window"):
                 continue
-            target = signal_at.timestamp() + seconds
-            # Wait until the entire +/-10 minute window is closed so the nearest
-            # valid candle can be selected rather than prematurely taking a later one.
-            if now_ts < target + 10 * 60:
+
+            target_ms = int((signal_at.timestamp() + seconds) * 1000)
+            deadline_ms = target_ms + 10 * 60 * 1000
+            if now_ms < target_ms:
                 continue
+            if now_ms > deadline_ms:
+                event[status_field] = "unavailable"
+                event[at_field] = None
+                event[f"{price_field}_checked_at"] = now.isoformat()
+                event[f"{price_field}_delay_seconds"] = int((now_ms - target_ms) / 1000)
+                changed = True
+                continue
+
             due_by_symbol.setdefault(symbol, []).append(
-                (event, target, price_field, at_field, status_field)
+                (event, target_ms, price_field, at_field, status_field)
             )
 
-    if not due_by_symbol:
-        return False
-
     for symbol, due_items in due_by_symbol.items():
-        oldest_target = min(item[1] for item in due_items)
-        lookback_hours = max(2, min(7 * 24, int((now_ts - oldest_target) / 3600) + 2))
         try:
-            candles = client.get_candles(symbol, "1m", lookback_hours=lookback_hours)
+            # Only recent candles around the just-due target are required.
+            candles = client.get_candles(symbol, "1m", lookback_hours=2)
         except Exception as exc:
             print(
-                f"signal archive candles unavailable for {symbol}; checkpoints remain pending: "
-                f"{type(exc).__name__}: {exc}", flush=True,
+                f"signal archive candles unavailable for {symbol}; checkpoints remain pending "
+                f"for the next cycle: {type(exc).__name__}: {exc}", flush=True,
             )
             continue
 
@@ -1505,26 +1509,33 @@ def _update_signal_archive_price_checkpoints(
                 closed.append((close_at, price))
         closed.sort(key=lambda item: item[0])
 
-        for event, target, price_field, at_field, status_field in due_items:
+        for event, target_ms, price_field, at_field, status_field in due_items:
             if event.get(price_field) is not None or event.get(status_field) in ("unavailable", "missed_window"):
                 continue
-            target_ms = int(target * 1000)
+            deadline_ms = target_ms + 10 * 60 * 1000
+            # Use the first candle that CLOSED at/after the target time. Do not
+            # substitute the nearest candle before the target or the current ticker.
             matches = [
-                (abs(close_at - target_ms), close_at, price)
-                for close_at, price in closed
-                if abs(close_at - target_ms) <= 10 * 60 * 1000
+                (close_at, price) for close_at, price in closed
+                if target_ms <= close_at <= min(now_ms, deadline_ms)
             ]
             if matches:
-                _, actual_ms, price = min(matches, key=lambda item: (item[0], item[1]))
+                actual_ms, price = matches[0]
                 event[price_field] = float(price)
-                event[at_field] = datetime.fromtimestamp(actual_ms / 1000, tz=timezone.utc).isoformat()
+                event[at_field] = datetime.fromtimestamp(
+                    actual_ms / 1000, tz=timezone.utc
+                ).isoformat()
                 event[status_field] = "recorded"
+                event[f"{price_field}_checked_at"] = now.isoformat()
+                event[f"{price_field}_delay_seconds"] = int((now_ms - target_ms) / 1000)
                 changed = True
-            elif now_ts >= target + 10 * 60:
-                # The API call succeeded but no closed candle exists in the allowed
-                # window; record the absence explicitly instead of inventing a price.
+            elif now_ms >= deadline_ms:
+                # The full 10-minute retry allowance elapsed without a usable
+                # closed candle; stop retrying and record the missing checkpoint.
                 event[status_field] = "unavailable"
                 event[at_field] = None
+                event[f"{price_field}_checked_at"] = now.isoformat()
+                event[f"{price_field}_delay_seconds"] = int((now_ms - target_ms) / 1000)
                 changed = True
 
     if changed:
