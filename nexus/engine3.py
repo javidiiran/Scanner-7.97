@@ -1,6 +1,8 @@
 """NEXUS FUTURES Engine 3: closed-candle entry planning for Engine 2 candidates."""
 from __future__ import annotations
 
+from .fatigue_guard import evaluate_hourly_fatigue
+
 from datetime import datetime, timezone
 from math import isfinite
 from typing import Any
@@ -643,6 +645,17 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     if len(h1) < 55 or len(m15) < 40:
         result.update({"status": "insufficient_data",
                        "reason": "Closed 1H/15M history is insufficient for a structural plan."})
+        return result
+
+    fatigue = evaluate_hourly_fatigue(h1, direction)
+    result["hourly_fatigue_guard"] = fatigue
+    if fatigue.get("blocked"):
+        result.update({
+            "status": "blocked_fatigue",
+            "signal_gate_status": "hourly_fatigue_guard_blocked",
+            "plan_status": "hourly_fatigue_or_reversal_detected",
+            "reason": "محافظ خستگی/برگشت یک‌ساعته در بازبینی پیش از ورود فعال شد؛ صدور سیگنال متوقف است.",
+        })
         return result
 
     h1_closes = [x["close"] for x in h1]
