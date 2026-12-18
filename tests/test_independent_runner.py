@@ -1007,6 +1007,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 "btc_gate": {"active": True, "direction": "bearish", "stage": "early"},
             }, "engine2-sha"),
             ({"events": []}, "archive-sha"),
+            ({"events": []}, "pending-sha"),
         ]):
             run_engine3_cycle("token", "owner/repo")
         planner_class.assert_not_called()
@@ -1421,7 +1422,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
             run_engine3_cycle("token", "owner/repo")
         send.assert_called_once()
         self.assertEqual(pending["delivery_status"], "delivered")
-        self.assertTrue(any(call.args[0] == "data/engine3_signal_archive.json" for call in save.call_args_list))
+        self.assertTrue(any(call.args[0] == runner.ENGINE3_PENDING_DELIVERY_PATH for call in save.call_args_list))
 
     @patch("nexus.independent_runner.save_json")
     @patch("nexus.independent_runner.send_telegram", return_value=True)
@@ -1740,10 +1741,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }]
         delivered = _deliver_pending_signal_events(events, "token", "owner/repo")
         self.assertEqual(delivered, 1)
-        self.assertEqual(events[0]["delivery_status"], "delivered")
-        self.assertIsNotNone(events[0]["delivered_at"])
+        self.assertEqual(events, [])
         self.assertFalse(send.call_args.kwargs["include_menu"])
         save.assert_called_once()
+        self.assertEqual(save.call_args.args[0], runner.ENGINE3_PENDING_DELIVERY_PATH)
 
 
     def test_signal_gate_requires_preserved_setup_and_live_entry_zone(self):
